@@ -198,4 +198,56 @@ None of the frozen assertions changed. Tests outside the frozen set whose contra
 
 ## Completion evidence
 
-_Filled in after verification._
+One agent wrote the plan, the tests and the code (TOR-1); the verification tests are not independent.
+
+Design picks (workshops built from the real app's markup): auto-compact 1B (folding model list), new folders 2A
+(toast), dev icon 3A (dark tile, blue mark), project images 4A (frame in place, square picture editor).
+
+| Part | Status | Commits                            | Criteria          |
+| ---- | ------ | ---------------------------------- | ----------------- |
+| P1   | Done   | `887d505c`, `ae1778b9`             | AC-1–AC-6         |
+| P2   | Done   | `887d505c`, `956999fb`, `5e2b841c` | AC-7–AC-10, AC-28 |
+| P3   | Done   | `88dc3493`, `fbb2c4ca`, `6c987095` | AC-11–AC-15       |
+| P4   | Done   | `a043b14c`, `3caf15c7`             | AC-16–AC-19       |
+| P5   | Done   | `a043b14c`, `6c987095`             | AC-20–AC-24       |
+| P6   | Done   | `88dc3493`, `6a1e0fd3`, `5e2b841c` | AC-25–AC-27       |
+
+Docs: `fcbaf697` (architecture README, threat model, design guide, UML coverage, delegation sequence diagram) and
+`956999fb` (page cache persistence). Formatting only: `687121df`.
+
+Commands and results (final tree):
+
+- Frozen tests: every file in the frozen tar and in `frozen/ac28` is byte-identical or, after Prettier, identical
+  token for token (whitespace and trailing commas only).
+- New tests: app (`--conditions=solid`) 8 files 40 pass; app browser (page cache, durable cache) 4 files 21 pass;
+  desktop `scripts/channel` 6 pass; core `test/harness-ask-orchestrator` 9 pass; tenon `brain-folders`,
+  `brain-images`, `command-agent-scope` 20 pass.
+- `bun run check` from the root on the final tree: exit 0 (typecheck, lint with warnings only, format:check,
+  check:generated, test, build). One earlier run failed only on the frozen AC-9 "cache is bounded" test, which
+  times out near 5 s on this machine with or without these changes: it awaits 301 `setTimeout(0)` ticks, and
+  happy-dom's timers on Windows take about 15.6 ms each (301 ticks measured at 4.7 s). It passed in the final run.
+- `bun run test:engine`: tenon 3020 pass, 0 fail; core 1631 pass, 1 fail: `device file > is private to the user`
+  (`core/test/remote-access/registry.test.ts`, untouched by this change) reads `USERDOMAIN`, which is unset under
+  turbo, so it expects `undefined\unknown:(F)`; it passes when run on its own. The first engine run also found two
+  real gaps, fixed in `6c987095`: the phone companion's route table lacked the new project routes, and
+  `core/test/location-layer.test.ts` didn't list `ask_orchestrator`.
+
+Live checks in the dev app (backend 4199, app 4445; screenshots in the session scratchpad `live/`):
+
+- AC-15: the sidebar header has only Add project (no Scan button); a new `projects/` folder raises the toast on
+  load and when the window becomes visible; Add puts the Project in the sidebar; Ignore keeps it out after a
+  reload (`p3-1-header.png`, `p3-2-toast.png`, `p3-3-added.png`).
+- AC-6: Settings › Harnesses shows Auto-compact on Claude Code, Codex and the Default agent; 80 % saves as 80%,
+  an invalid value shows the error, Per model folds open and a model value saves; both survive a reload
+  (`p1-1-opening.png`, `p1-2-open.png`, `p1-3-after-reload.png`).
+- AC-27: a new cover opens the in-place editor before upload; zoom and drag change the frame; Save persists it
+  across a reload and the Projects card applies it; the tile menu adds a picture through the square editor; the
+  menus offer Change/Reposition/Remove once set; Escape cancels (`p6-1` to `p6-6`).
+- AC-28: with every request to the backend held for 8 s after a restart, Home and the Projects page show their
+  data before the server answers (Projects page 8 ms after the click; `restart-2-home-network-held.png`,
+  `restart-3-projects-network-held.png`). The first run of this check found the Projects page held in Suspense by
+  a cover image read; fixed in `5e2b841c`.
+
+Known: `tenon/test/project/instance-bootstrap.test.ts` has two timeouts that also fail on the base commit.
+`docs/architecture/uml.md` was already not Prettier-formatted at the base; new rows follow its style and the file
+was not reformatted wholesale.
