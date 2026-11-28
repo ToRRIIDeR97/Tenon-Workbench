@@ -101,6 +101,20 @@ renderer keeps the last calendar snapshot per workspace in its own localStorage
 once; it holds event and task titles, is never sent anywhere, and is rebuilt
 from the server on the next read.
 
+The renderer also keeps the last loaded page data and the shell's lists in
+`localStorage` so a launch paints at once (`tenon.page-cache`,
+`tenon.query-cache`; `utils/durable-cache.ts`). They hold workspace data at
+rest on this machine: Project names and outcomes, Project timelines and logs,
+page titles, thread titles and directories, hub actions, routines, usage
+figures and GitHub issue titles. They hold no tokens, keys or credentials
+(requests carry those, responses don't), no note bodies and no thread
+transcripts. Only allowlisted queries and successful responses are saved. Each
+cache is capped (entries and about 3 MB), entries unused for 30 days are
+dropped, a format change discards old data, and keys are scoped per server.
+They live in the channel's own `userData` profile, so the dev and daily builds
+don't share them, and clearing the app's data removes them; nothing reads them
+except the renderer that wrote them.
+
 Workspace notes, projects, calendar files, session data, provider tokens, and
 agent tool permissions are sensitive. Treat note contents, provider responses,
 workspace files, URL input, and IPC arguments as untrusted. Keep file access

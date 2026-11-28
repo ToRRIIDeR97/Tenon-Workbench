@@ -891,6 +891,46 @@ handles the server's `session.next.moved` and `session.next.revert.*` names
 manifest in a unit test). `context/drafts.tsx` holds unsent drafts per window and keeps prompt
 state alive across route changes; it replaced the tab store.
 
+Loaded page data stays until something replaces it. The QueryClient never
+garbage-collects by time (`utils/query-client.ts`: `gcTime: Infinity`, no
+refetch on mount, focus or reconnect unless a query asks for it), and directory
+stores are disposed only when more than `MAX_DIR_STORES` exist, least recently
+used first and never a pinned one (`context/global-sync/eviction.ts`); idle
+time alone disposes nothing. Pages that load with a resource (Projects
+timeline, log and conflicts, Command Centre vault, hub actions, Routines,
+Usage, Home usage, GitHub tasks) use `createCachedResource`
+(`utils/page-cache.ts`): the first visit fetches, a revisit shows the last
+value at once and revalidates behind it, `mutate` writes through, and a
+revalidation that lands after the source changed never overwrites the new key.
+The in-memory cache keeps the 300 most recently used entries.
+
+Both caches also survive a restart. `utils/durable-cache.ts` keeps a bounded
+copy in the renderer's `localStorage`: one key per cache (`tenon.page-cache` for
+page resources, `tenon.query-cache` for the shell's queries), a payload with a
+format version (data from another version is discarded), entries in least
+recently used order with their last use time. Each cache is capped at 300 or
+200 entries and 1.5 million characters (about 3 MB in UTF-16), the newest
+entries that fit are written, entries unused for 30 days are dropped on load,
+and writes are throttled to one every 1.5 s plus one on `pagehide`. Reads are
+synchronous, so the first render after a launch already has the data, and a
+restored resource revalidates in the background exactly like an in-memory hit.
+`localStorage` was chosen over the desktop's platform store (`*.dat` files
+through IPC) because that store is asynchronous and cannot feed the first
+render, and over IndexedDB because the capped payload fits comfortably under
+the origin quota; the keys share the `tenon.` prefix, so the persistence
+layer's quota eviction (`utils/persist.ts`, largest first) drops these caches
+before any setting. Unavailable storage, a quota error or corrupt JSON leaves
+the cache memory-only without an error. `utils/query-persist.ts`
+(`persistQueryClient`, called by `QueryProvider` in `app.tsx`) saves only
+successful queries under an allowlist of key roots (`second-brain/project-threads`,
+`second-brain/vault-pages`, `home/session-index`) with the query cache's own
+`dehydrate`, restores them with `hydrate` before the first render, and fetches
+each restored query once when its first enabled observer appears, since the
+Home index is never stale by `staleTime`. The Home index is saved trimmed to
+the 300 most recently updated threads with its event sequence reset to 0, so
+events of the new session apply on top of it. Query and page keys carry the
+server key, so servers never share entries. Notes page bodies are not cached.
+
 | Data                       | Owner and persistence                                                                                                 |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Vault pages, timelines, logs | `packages/tenon/src/knowledge/vault.ts`; the Tenon vault (`TENON_VAULT_DIR`, default `Documents/Tenon`); see [Tenon vault](#tenon-vault) |
@@ -902,6 +942,7 @@ state alive across route changes; it replaced the tab store.
 | Linked-folder index        | `brain.ts` writes, `core/src/workspace-instructions.ts` reads; `workspace-links.json` in the data folder; rebuilt by a scan; the first workspace to link a folder keeps it |
 | Project thread directories | Derived, not stored: the card's `location.path` folder (inside the workspace, or a checked linked folder), else a linked Workspace worktree, else the card folder; thread counts read from `opencode.db` |
 | Local events and tasks     | Second Brain HTTP handler and `packages/tenon/src/planner/calendar.ts`; workspace `.tenon/calendar-v1.json` |
+| Page and shell query caches | `app/src/utils/durable-cache.ts`, `page-cache.ts`, `query-persist.ts`; renderer `localStorage` keys `tenon.page-cache` and `tenon.query-cache` (capped, 30-day expiry); rebuilt from the server on the next read |
 | Sessions and runtime state | `packages/core/src/database/` and runtime session services; `tenon.db` in `$XDG_DATA_HOME/tenon-workbench`            |
 | Unsent desktop drafts      | `packages/desktop/src/main/draft-store.ts`; profile `drafts.sqlite`                                                   |
 | Draft list, sidebar state  | `packages/app/src/context/drafts.tsx`, `components/sidebar/sidebar-controller.ts`; per-window `drafts` and `sidebar` keys |

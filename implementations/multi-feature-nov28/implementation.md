@@ -35,7 +35,7 @@ and the code (TOR-1); the verification tests aren't independent.
 | Part | Outcome | Criteria | Files | Depends |
 | --- | --- | --- | --- | --- |
 | P1 | Auto-compact limits per harness with per-model overrides, applied after every turn | AC-1–AC-6 | `app/src/context/auto-compact.ts` (new), `context/settings.tsx`, `components/auto-compact-watcher.tsx` (new), `app.tsx`, `components/settings-v2/harnesses.tsx`, `i18n/en.ts` | — |
-| P2 | Loaded page data stays until replaced; revisiting shows it at once and refreshes behind it | AC-7–AC-10 | `utils/query-client.ts` (new), `app.tsx`, `context/global-sync/eviction.ts`, `child-store.ts`, `types.ts`, `utils/page-cache.ts` (new), the page loaders listed in the map | — |
+| P2 | Loaded page data stays until replaced, also across restarts; revisiting shows it at once and refreshes behind it | AC-7–AC-10, AC-28 | `utils/query-client.ts` (new), `app.tsx`, `context/global-sync/eviction.ts`, `child-store.ts`, `types.ts`, `utils/page-cache.ts` (new), `utils/durable-cache.ts` (new, AC-28), `utils/query-persist.ts` (new, AC-28), the page loaders listed in the map | — |
 | P3 | New `projects/` folders are offered (Add / Ignore); no scan button | AC-11–AC-15 | `tenon/src/project/brain.ts`, second-brain HttpApi group + handler, app `features/second-brain/client.ts`, `components/sidebar/sidebar-controller.ts`, `components/sidebar/new-folders.ts` (new), `second-brain-sidebar.tsx`, `dialog-project-folder.tsx`, `i18n/en.ts`, `command-agent.md` | — |
 | P4 | `desktop:build:dev` and `desktop:build:prod`, installable side by side | AC-16–AC-19 | `desktop/scripts/channel.ts` (new), `desktop/scripts/package.ts` (new), `electron-builder.config.ts`, `src/main/constants.ts`, `src/main/index.ts`, `icons/dev`, root `package.json`, `docs/release-operations.md` | — |
 | P5 | Scoped instructions per agent kind; `ask_orchestrator` for delegates | AC-20–AC-24 | `tenon/src/agents/command-agent.md`, `app/src/features/command-centre/workflows.ts`, `core/src/harness/delegation.ts`, `delegation-tasks.ts` | — |
@@ -82,6 +82,15 @@ workshop; the criteria below don't depend on the layout.
   used entries go first).
 - **AC-10** The page loaders in the map read through `createCachedResource` (source check); revisiting a page shows
   its last data without a loading state (manual check).
+
+- **AC-28** (plan amendment, 28 Nov, user request "I don't like to wait for things") The page cache survives
+  an app restart: entries written by `createCachedResource` are also saved to renderer storage, and after a restart a
+  resource for the same name and source is ready at once with the stored value and revalidates like an in-memory hit.
+  The shell's queries come back too: successful data for the allowlisted key roots `second-brain/project-threads`,
+  `second-brain/vault-pages` and `home/session-index` is saved with the query cache's `dehydrate`, restored with
+  `hydrate` before the first render and fetched again once something watches it. Bounded (entry cap, about 3 MB per
+  cache, least recently used first, 30-day expiry on load), writes throttled, failure-safe (no storage, quota errors,
+  corrupt data → memory only, nothing thrown), versioned, scoped per server, no secrets, no note bodies.
 
 ### P3 New folders
 
@@ -154,6 +163,7 @@ workshop; the criteria below don't depend on the layout.
 | AC-15 | `app/src/components/sidebar/new-folders.test.ts` | (source check above) |
 | AC-16–19 | `desktop/scripts/channel.test.ts` | `desktop/scripts/channel.verify.test.ts` |
 | AC-20–24 | `core/test/harness-ask-orchestrator.test.ts`, `app/src/features/command-centre/workflows-scope.test.ts`, `tenon/test/agents/command-agent-scope.test.ts` | `core/test/harness-ask-orchestrator.verify.test.ts` |
+| AC-28 | `app/test-browser/durable-cache.test.ts` | `app/test-browser/durable-cache.verify.test.ts` |
 | AC-25–26 | `app/src/features/second-brain/image-frame.test.ts`, `tenon/test/project/brain-images.test.ts` | `app/src/features/second-brain/image-frame.verify.test.ts`, `tenon/test/project/brain-images.verify.test.ts` |
 
 Commands (from `tenon/packages/<package>`): `bun test <file>`. Standard checks from the repository root:
@@ -161,10 +171,28 @@ Commands (from `tenon/packages/<package>`): `bun test <file>`. Standard checks f
 
 ## Not in scope
 
-- Persisting the page cache across app restarts (in-memory only; the sidebar's own stores already persist).
 - Notes page content keeps its live loader (an editor racing a background revalidation is riskier than a reload).
 - Subagents a harness runs inside itself (Claude Code's own Task tool) can't call `ask_orchestrator`; only threads
   Tenon delegated can.
+
+## Test changes after the freeze
+
+None of the frozen assertions changed. Tests outside the frozen set whose contract changed:
+
+- `app/src/context/server-sync.test.ts` eviction case: `ttl`/`now` removed, since idle time no longer disposes a
+  store (AC-8).
+- `tenon/test/project/brain.test.ts`, `tenon/test/server/httpapi-second-brain.test.ts`: the scan result gains
+  `pending: []` (AC-11).
+- `desktop/electron-builder.config.test.ts`, `desktop/src/main/deep-links.test.ts`: the deep-link scheme is per
+  channel (AC-16, AC-18).
+- `core/test/harness-delegation.test.ts`: `ask_orchestrator` is in the tool list and the fake handler gains `ask`
+  (AC-22).
+- The workflow reviewer's `MAY.read` wording changed so the frozen AC-21 check ("never edits files" only for the
+  reviewer) holds while the reviewer stays read-only.
+- AC-28 is a new criterion added after the freeze at the user's request. Its tests
+  (`app/test-browser/durable-cache.test.ts`, `durable-cache.verify.test.ts`) were written and run red before the
+  code, then frozen separately (scratchpad `frozen/ac28/`). AC-28 also removes "Persisting the page cache across app
+  restarts" from Not in scope.
 
 ## Completion evidence
 
