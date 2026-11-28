@@ -4,6 +4,7 @@ export type ComputerUseState = {
   permissions: "granted" | "missing" | "unknown"
   platform: string
   grants?: { accessibility: boolean; screen: boolean }
+  grantCommand?: string
   stopped?: number
 }
 

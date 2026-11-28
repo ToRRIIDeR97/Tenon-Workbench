@@ -4062,15 +4062,25 @@ with computer use on). Every call checks the switch first, so switching off
 refuses the next action. Reading the screen (read-only tools, or names like
 `screenshot`, `list_*`, `get_*`) never asks; the first click or keystroke in a
 thread asks once (ask_user for ACP agents: Allow for this thread, Just this
-once, Don't allow; a `computer_use` permission card for the built-in agent).
+once, Don't allow; a `computer_use` permission card for the built-in agent),
+and asks on the Stop pill at the same time: the proxy sends the question to
+`computer_indicator` (`ask: { id, action }`), the pill grows into it, and its
+answer comes back on `computer_watch` (`answer: { id, choice }`). The first
+answer wins and the other is withdrawn through an abort signal
+(`HarnessAskUser.Ask` takes one).
 Each action shows a pill on screen ("Gemini is using your computer", Stop) from
 the desktop bridge (`computer_indicator`, `desktop/src/main/computer-indicator.ts`);
 the server holds `computer_watch` open while active, and Stop shuts the driver
 down at once and forgets every thread's grant. Codex and Claude Code keep their
-own computer use and never get it. The card shows the driver's install command when
-`cua-driver` isn't on PATH, and on macOS asks for `cua-driver permissions
-grant` when Accessibility or Screen Recording is missing (`cua-driver
-permissions status`); Windows needs no grant.
+own computer use and never get it. The Windows and macOS installers ship a pinned
+Cua Driver under `resources/cua-driver/` (see
+[release operations](../release-operations.md#bundled-cua-driver)); the desktop
+passes its path as `TENON_CUA_DRIVER_PATH`, and `findDriver` uses a `cua-driver`
+on PATH first, then that one. The card shows the driver's install command only
+when neither exists (Linux, or a build without it), and on macOS shows the grant
+command for the driver in use (`grantCommand`, `"<driver>" permissions grant`)
+when Accessibility or Screen Recording is missing (`cua-driver permissions
+status`); Windows needs no grant.
 
 Agents always have the browser and device tools (`browser_*`, `device_*`). They
 are listed by the `tenon` MCP server when the desktop has started its bridge

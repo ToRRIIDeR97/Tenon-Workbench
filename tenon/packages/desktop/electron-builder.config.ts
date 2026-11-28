@@ -60,6 +60,10 @@ const ripgrepResources = existsSync(path.join(packageDir, "resources", "ripgrep"
   ? [{ from: "resources/ripgrep", to: "ripgrep", filter: ["rg", "rg.exe"] }]
   : (console.warn("ripgrep not found in resources/ripgrep; the package will download it on first search"), [])
 
+const cuaDriverResources = existsSync(path.join(packageDir, "resources", "cua-driver", ".version"))
+  ? [{ from: "resources/cua-driver", to: "cua-driver", filter: ["**/*", "!.version"] }]
+  : (console.warn("Cua Driver not found in resources/cua-driver; the package will have no computer use driver"), [])
+
 const CHROMIUM_LOCALES = [
   ..."am ar bg bn ca cs da de el en-GB en-US es es-419 et fa fi fr hi hr hu id it ja ko lt lv ms nb nl pl".split(" "),
   ..."pt-BR pt-PT ro ru sk sl sr sv th tr uk ur vi zh-CN zh-TW".split(" "),
@@ -85,6 +89,7 @@ const getBase = (appId: string): Configuration => ({
     "resources/**/*",
     "!resources/opencode-cli*",
     "!resources/ripgrep/**",
+    "!resources/cua-driver/**",
   ],
   electronFuses: {
     runAsNode: false,
@@ -97,6 +102,7 @@ const getBase = (appId: string): Configuration => ({
   extraResources: [
     ...dictationResources,
     ...ripgrepResources,
+    ...cuaDriverResources,
     ...(channel === "dev" && process.env.TENON_BUNDLE_CLI === "1"
       ? [
           {
@@ -115,6 +121,7 @@ const getBase = (appId: string): Configuration => ({
     gatekeeperAssess: false,
     entitlements: "resources/entitlements.plist",
     entitlementsInherit: "resources/entitlements.plist",
+    signIgnore: ["/cua-driver/CuaDriver\\.app/"],
     extendInfo: {
       NSMicrophoneUsageDescription: "Tenon Workbench uses the microphone for dictation, transcribed on this Mac.",
     },

@@ -171,6 +171,33 @@ looks for `rg` on `PATH`, then at that path, then in its `bin` folder, and only 
 downloads the same verified archive. A failed download is retried on the next
 search. LSP server auto-install still fetches unpinned releases.
 
+## Bundled Cua Driver
+
+`desktop/scripts/prebuild.ts` (and `predev.ts`, so `bun run dev` has it too)
+downloads the pinned Cua Driver release for the build target from
+`github.com/trycua/cua` into `desktop/resources/cua-driver/`, checks it against
+the SHA-256 in `desktop/scripts/cua-driver-release.ts`, and skips the download
+when `.version` there already matches. A failed download or mismatch stops the
+build. `electron-builder.config.ts` copies the folder into the app's
+`resources/cua-driver/`:
+
+- Windows: `cua-driver.exe` with the `cua-driver-uia.exe` and
+  `cua-cursor-theme.exe` helpers it starts, already Authenticode-signed by Cua
+  AI, Inc.; Tenon does not re-sign them.
+- macOS: trycua's signed `CuaDriver.app`, left out of Tenon's signing with
+  `mac.signIgnore` so its identity (`com.trycua.driver`) and grants stay its own.
+  Not yet proved on a signed and notarized macOS candidate: check the app
+  notarizes, then that `CuaDriver.app/Contents/MacOS/cua-driver permissions
+  status` runs from the installed app.
+- Linux: not bundled; the Project card shows the install command.
+
+Each copy carries trycua's `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md`. At
+runtime `preferAppEnv` sets `TENON_CUA_DRIVER_PATH`; a `cua-driver` on `PATH`
+still wins. trycua publishes driver releases several times a day as
+pre-releases, so move deliberately: change `CUA_DRIVER_VERSION` and every
+`sha256` together from that release's `SHA256SUMS`, then check
+`cua-driver mcp` lists its tools.
+
 ## Desktop identity change
 
 Earlier builds used upstream OpenCode Desktop's identity. Current builds use

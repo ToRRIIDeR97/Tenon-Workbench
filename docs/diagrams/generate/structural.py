@@ -142,7 +142,7 @@ def trust():
 def deployment():
     s = SVG(1000, 730, "Deployment view of Tenon Workbench",
             "UML deployment view: the user's machine runs the Electron main, renderer and utility-process server, optional "
-            "harness processes, CLI daemon and dictation engine, with userData, XDG data and workspace artifacts, plus external services.")
+            "harness processes, CLI daemon, dictation engine and bundled Cua Driver, with userData, XDG data and workspace artifacts, plus external services.")
     s.heading("Deployment view", "UML 2.5.1 deployment diagram · unsigned development candidates; auto-update disabled")
     s.zone(20, 70, 740, 645, "«device» user machine")
     s.zone(40, 100, 450, 300, "«executionEnvironment» Electron app")
@@ -167,8 +167,10 @@ def deployment():
     s.box(800, 480, 180, 60, "Package registries", ["npm, Bun, Homebrew, WinGet,", "Scoop, PyPI: harness CLIs"], cls="ext")
     s.box(290, 630, 450, 70, "tenon-dictation (child of the main process)", ["resources/dictation/tenon-dictation[.exe]; JSON lines on stdio",
           "microphone capture and transcription stay on this machine"], cls="proc")
+    s.box(40, 642, 230, 58, "cua-driver (server child)", ["resources/cua-driver/, SHA-256",
+          "MCP on stdio, opt-in per Project"], cls="proc")
     s.box(800, 560, 180, 70, "Hugging Face", ["speech model GGUF files,", "fetched by main, SHA-256"], cls="ext")
-    s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: build-node.ts", "electron-builder,", "publish: null →",
+    s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: node, rg, cua-driver", "electron-builder,", "publish: null →",
           "installer + SHA-256,", "cargo build: dictation"], cls="sub")
     s.edge([(260, 172), (270, 172)])
     s.edge([(160, 216), (160, 240)], "fork", at=(185, 232))
@@ -179,6 +181,7 @@ def deployment():
     s.edge([(740, 150), (765, 150), (765, 195), (800, 195)], "", cls="d")
     s.edge([(800, 285), (790, 285), (790, 415), (160, 415), (160, 386)], "redirect /oauth2/callback", at=(470, 411))
     s.edge([(470, 296), (625, 296), (625, 430)], "file I/O", at=(625, 330))
+    s.edge([(60, 300), (30, 300), (30, 671), (40, 671)])
     s.edge([(470, 280), (770, 280), (770, 510), (800, 510)], "version check, npm/brew", at=(775, 472), lanchor="start")
     s.save(f"{OUT}/deployment.svg")
 

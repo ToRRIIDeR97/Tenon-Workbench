@@ -1,10 +1,11 @@
 import { $ } from "bun"
 import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseChannel } from "./channel"
+import { CUA_DRIVER_VERSION, cuaDriverArchive, cuaDriverFolder, cuaDriverFor, cuaDriverURL } from "./cua-driver-release"
 import { archiveFolder, archiveName, archiveURL, PLATFORM, VERSION } from "../../core/src/ripgrep/release"
 
 const CLI_VERSION = "0.0.0-next-16350"
@@ -128,6 +129,46 @@ export async function downloadRipgrepToResources() {
   if (cli.os !== "win32") await chmod(join("resources/ripgrep", binary), 0o755)
   await writeFile(stamp, `${VERSION}-${key}`)
   console.log(`Copied ripgrep ${VERSION} (${key}) to resources/ripgrep`)
+}
+
+export async function downloadCuaDriverToResources() {
+  const cli = getCurrentCli()
+  const key = `${cli.cpu}-${cli.os}`
+  const config = cuaDriverFor(key)
+  if (!config) {
+    console.warn(`The Cua Driver isn't bundled for ${key}; computer use there needs the user's own install`)
+    return
+  }
+  const dest = "resources/cua-driver"
+  const stamp = join(dest, ".version")
+  if ((await readFile(stamp, "utf8").catch(() => "")) === `${CUA_DRIVER_VERSION}-${key}`) return
+
+  const response = await fetch(cuaDriverURL(config), { signal: AbortSignal.timeout(300_000) })
+  if (!response.ok) throw new Error(`Cua Driver download failed (${response.status})`)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (createHash("sha256").update(bytes).digest("hex") !== config.sha256)
+    throw new Error(`Cua Driver checksum mismatch for ${cuaDriverArchive(config)}`)
+
+  const directory = await mkdtemp(join(tmpdir(), "tenon-cua-driver-"))
+  try {
+    const archive = join(directory, cuaDriverArchive(config))
+    await writeFile(archive, bytes)
+    if (config.extension === "zip")
+      await $`powershell -NoProfile -NonInteractive -Command ${`Expand-Archive -LiteralPath '${archive.replaceAll("'", "''")}' -DestinationPath '${directory.replaceAll("'", "''")}' -Force`}`
+    else await $`tar -xzf ${archive} -C ${directory}`
+    await rm(dest, { recursive: true, force: true })
+    await mkdir(dest, { recursive: true })
+    for (const file of config.files)
+      await cp(join(directory, cuaDriverFolder(config), file), join(dest, file), {
+        recursive: true,
+        verbatimSymlinks: true,
+      })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+  if (!existsSync(join(dest, config.executable))) throw new Error(`Cua Driver archive has no ${config.executable}`)
+  await writeFile(stamp, `${CUA_DRIVER_VERSION}-${key}`)
+  console.log(`Copied the Cua Driver ${CUA_DRIVER_VERSION} (${key}) to ${dest}`)
 }
 
 export function windowsify(path: string) {

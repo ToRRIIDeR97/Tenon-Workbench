@@ -66,6 +66,12 @@ export async function preferAppEnv(userDataPath: string) {
       "ripgrep",
       process.platform === "win32" ? "rg.exe" : "rg",
     )
+  if (!process.env.TENON_CUA_DRIVER_PATH && (process.platform === "win32" || process.platform === "darwin"))
+    process.env.TENON_CUA_DRIVER_PATH = join(
+      app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources"),
+      "cua-driver",
+      process.platform === "win32" ? "cua-driver.exe" : "CuaDriver.app/Contents/MacOS/cua-driver",
+    )
   process.env.TENON_VAULT_DIR = vaultFolder(getStore().get(VAULT_FOLDER_KEY), app.getPath("documents"))
   return shellEnv
 }

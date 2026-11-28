@@ -22,7 +22,15 @@ export type Driver = {
   ) => Promise<{ content?: ReadonlyArray<Record<string, unknown>>; isError?: boolean }>
   stop: () => void
 }
-export type Indicator = (event: { active: boolean; idle?: boolean; harness?: string; sessionID?: string }) => void
+export type IndicatorEvent = {
+  active: boolean
+  idle?: boolean
+  harness?: string
+  sessionID?: string
+  ask?: { id: string; action: string }
+}
+export type Indicator = (event: IndicatorEvent) => void
+export type Ask = (question: string, signal: AbortSignal) => Promise<Answer>
 
 export function isRead(tool: Pick<Tool, "name" | "annotations">) {
   if (tool.annotations?.readOnlyHint) return true
@@ -53,6 +61,8 @@ export function make(input: {
   const now = input.now ?? Date.now
   const grants = new Set<string>()
   const asking = new Map<string, Promise<Answer>>()
+  const onPill = new Map<string, { resolve: (answer: Answer) => void; event: IndicatorEvent }>()
+  let pillAsks = 0
   const stopped = new Set<string>()
   const active = new Set<string>()
   const recent = new Map<string, { directory: string; at: number }>()
@@ -62,18 +72,49 @@ export function make(input: {
   let running = 0
   const list = () => (listed ??= input.driver.tools().catch((error) => ((listed = undefined), Promise.reject(error))))
 
+  const askOnPill = (caller: Caller, action: string) => {
+    const id = `${caller.sessionID}:${++pillAsks}`
+    const event: IndicatorEvent = {
+      active: true,
+      harness: caller.harness,
+      sessionID: caller.sessionID,
+      ask: { id, action },
+    }
+    const answer = new Promise<Answer>((resolve) => onPill.set(id, { resolve, event }))
+    input.indicator?.(event)
+    const settle = () => {
+      if (!onPill.delete(id)) return
+      const waiting = [...onPill.values()].at(-1)
+      input.indicator?.(waiting ? waiting.event : { active: true, idle: true, harness: caller.harness })
+    }
+    return { answer, settle }
+  }
+
+  const decide = (caller: Caller, name: string, args: Record<string, unknown>, ask: Ask) => {
+    const action = describeAction(name, args)
+    const thread = new AbortController()
+    const pill = askOnPill(caller, action)
+    return Promise.race([
+      ask(
+        `Let ${caller.harness} click and type on your desktop?
+First action: ${action}. Screenshots don't ask.`,
+        thread.signal,
+      ).catch((): Answer => "deny"),
+      pill.answer,
+    ]).finally(() => {
+      thread.abort()
+      pill.settle()
+      asking.delete(caller.sessionID)
+    })
+  }
+
   return {
     async tools(caller: Pick<Caller, "directory">) {
       if (!(await input.enabled(caller.directory))) return []
       return list().catch(() => [])
     },
     allTools: () => list().catch(() => [] as ReadonlyArray<Tool>),
-    async call(
-      name: string,
-      args: Record<string, unknown>,
-      caller: Caller,
-      ask: (question: string) => Promise<Answer>,
-    ): Promise<Result> {
+    async call(name: string, args: Record<string, unknown>, caller: Caller, ask: Ask): Promise<Result> {
       if (!(await input.enabled(caller.directory)))
         return {
           content: text("Computer use was turned off for this Project, so this action was not run."),
@@ -87,11 +128,7 @@ export function make(input: {
       const tool = (await list().catch(() => [])).find((item) => item.name === name)
       if (!tool) return { content: text(`${name} isn't a computer use tool.`), isError: true }
       if (!isRead(tool) && !grants.has(caller.sessionID)) {
-        const pending =
-          asking.get(caller.sessionID) ??
-          ask(
-            `Let ${caller.harness} click and type on your desktop?\nFirst action: ${describeAction(name, args)}. Screenshots don't ask.`,
-          ).finally(() => asking.delete(caller.sessionID))
+        const pending = asking.get(caller.sessionID) ?? decide(caller, name, args, ask)
         asking.set(caller.sessionID, pending)
         const asked = generation
         const answer = await pending
@@ -142,8 +179,13 @@ export function make(input: {
       generation++
       input.driver.stop()
       grants.clear()
+      for (const pill of onPill.values()) pill.resolve("deny")
+      onPill.clear()
       listed = undefined
       input.indicator?.({ active: false })
+    },
+    answered(id: string, answer: Answer) {
+      onPill.get(id)?.resolve(answer)
     },
     stoppedIn(folder: string) {
       if (!lastStop || now() - lastStop.at > STOP_NOTE_MS) return 0
@@ -154,8 +196,8 @@ export function make(input: {
   }
 }
 
-export function askInDock(ask: HarnessAskUser.Ask | undefined) {
-  return async (question: string): Promise<Answer> => {
+export function askInDock(ask: HarnessAskUser.Ask | undefined): Ask {
+  return async (question, signal) => {
     if (!ask) return "deny"
     const outcome = await ask(
       [
@@ -173,6 +215,7 @@ export function askInDock(ask: HarnessAskUser.Ask | undefined) {
         },
       ],
       300,
+      signal,
     )
     if (outcome.type !== "answered") return "deny"
     const label = outcome.answers[0]?.[0] ?? ""
@@ -267,9 +310,12 @@ const bridge = (route: string, body: Record<string, unknown>, timeoutMs = 5_000)
     signal: AbortSignal.timeout(timeoutMs),
   })
     .then((response) => response.json() as Promise<{ text?: string }>)
-    .then((body) => (body.text ? (JSON.parse(body.text) as { stop?: boolean }) : {}))
+    .then((body) => (body.text ? (JSON.parse(body.text) as WatchAnswer) : {}))
     .catch(() => undefined)
 }
+
+type WatchAnswer = { stop?: boolean; answer?: { id?: unknown; choice?: unknown } }
+const CHOICES = new Set<unknown>(["thread", "once", "deny"])
 
 let watching = false
 function watchStop() {
@@ -280,6 +326,8 @@ function watchStop() {
       const answer = await bridge("computer_watch", {}, 65_000)
       if (answer === undefined) break
       if (answer.stop) shared.stop()
+      if (typeof answer.answer?.id === "string" && CHOICES.has(answer.answer.choice))
+        shared.answered(answer.answer.id, answer.answer.choice as Answer)
     }
     watching = false
   })()

@@ -1,6 +1,7 @@
 export * as HarnessComputerUse from "./computer-use"
 
 import { execFile } from "child_process"
+import { existsSync } from "fs"
 import fs from "fs/promises"
 import path from "path"
 import { Harness } from "@tenon/schema/harness"
@@ -19,7 +20,12 @@ export function serverFor(
   return { name: "computer", command: driver, args: ["mcp"], env: [] }
 }
 
-export const findDriver = () => which("cua-driver") ?? undefined
+export function findDriver(
+  bundled = process.env.TENON_CUA_DRIVER_PATH,
+  onPath: () => string | null = () => which("cua-driver"),
+) {
+  return onPath() ?? (bundled && existsSync(bundled) ? bundled : undefined)
+}
 
 export function sameFolder(a: string, b: string, api: Pick<typeof path, "resolve" | "sep"> = path) {
   const normal = (value: string) => {
@@ -65,6 +71,7 @@ export type Status = {
   installed: boolean
   permissions: "granted" | "missing" | "unknown"
   grants?: { accessibility: boolean; screen: boolean }
+  grantCommand?: string
 }
 
 export async function status(input: {
@@ -83,11 +90,14 @@ export async function status(input: {
   }
   const accessibility = grant("accessibility")
   const screen = grant("screen")
-  if (accessibility === undefined || screen === undefined) return { installed: true, permissions: "unknown" }
+  const grantCommand = `"${input.driver}" permissions grant`
+  if (accessibility === undefined || screen === undefined)
+    return { installed: true, permissions: "unknown", grantCommand }
   return {
     installed: true,
     permissions: accessibility && screen ? "granted" : "missing",
     grants: { accessibility, screen },
+    grantCommand,
   }
 }
 

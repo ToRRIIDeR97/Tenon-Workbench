@@ -741,9 +741,24 @@ keys anywhere. Controls:
   and clears every grant. The pill is a sandboxed data: page with a CSP that
   allows no loads; Stop reaches the server over the existing token-guarded
   loopback bridge (`computer_watch`).
-- The driver is the user's own install (found with `which`); Tenon runs no
-  installer. On macOS its Accessibility and Screen Recording grants are its
-  own (`com.trycua.driver`), not Tenon's.
+- Asked where the user is looking: the first click or keystroke is asked in
+  the thread and on the pill at once, and the first answer wins; the other is
+  withdrawn (the thread question is withdrawn, the built-in agent's permission
+  request is interrupted). The pill sets its words with `textContent`, never
+  markup, and reports an answer only through its page title, which the main
+  process accepts only as `answer:thread|once|deny` for the question it is
+  showing. Answers wait for the next `computer_watch` for at most a minute and
+  Stop drops them. The pill window can't take focus, so keyboard users answer
+  in the thread.
+- The driver is a `cua-driver` on `PATH` (the user's own install) or, failing
+  that, the copy shipped in the installer (`TENON_CUA_DRIVER_PATH`). The shipped
+  copy is a pinned trycua release checked against its SHA-256 at build time
+  (`desktop/scripts/cua-driver-release.ts`); Tenon runs no installer script. The
+  Windows executables keep trycua's Authenticode signature; on macOS
+  `CuaDriver.app` keeps trycua's signature (`signIgnore`), so its Accessibility
+  and Screen Recording grants stay its own (`com.trycua.driver`), not Tenon's.
+  Shipping it doesn't turn computer use on: the per-Project switch still gates
+  every call.
 - Codex and Claude Code never receive it; they bring their own.
 - Gaps: a thread granted "for this thread" can then act without asking until
   Stop or the server restarts; screen reads never ask, so an enabled Project's
