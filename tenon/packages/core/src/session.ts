@@ -103,6 +103,7 @@ export class OperationUnavailableError extends Schema.TaggedError<OperationUnava
   "Session.OperationUnavailableError",
   {
     operation: Schema.Literals(["move", "shell", "skill", "switchAgent", "switchHarness", "compact", "wait"]),
+    busy: Schema.optional(Schema.Boolean),
   },
 ) {}
 
@@ -586,7 +587,7 @@ const layer = Layer.effect(
       compact: Effect.fn("V2Session.compact")(function* (input) {
         const session = yield* result.get(input.sessionID)
         if ((yield* execution.active).has(input.sessionID) || compacting.has(input.sessionID))
-          return yield* new OperationUnavailableError({ operation: "compact" })
+          return yield* new OperationUnavailableError({ operation: "compact", busy: true })
         const original = session.harnessModel
         const swap =
           input.model !== undefined &&

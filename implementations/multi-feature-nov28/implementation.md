@@ -187,8 +187,6 @@ None of the frozen assertions changed. Tests outside the frozen set whose contra
   channel (AC-16, AC-18).
 - `core/test/harness-delegation.test.ts`: `ask_orchestrator` is in the tool list and the fake handler gains `ask`
   (AC-22).
-- `tenon/test/server/httpapi-session.test.ts`: the compact refusal's service is now `session.compact.busy`, so the
-  client can tell "not now" from a failed compaction (AC-4, review round 1).
 - `core/test/location-layer.test.ts`: a Location's tool list now includes `ask_orchestrator` (AC-22), in both
   the blocked and the allowed case.
 - The workflow reviewer's `MAY.read` wording changed so the frozen AC-21 check ("never edits files" only for the
@@ -269,6 +267,15 @@ Review panel round 1 (on `951eb428`), each fix in its own commit:
 - Notes (`04c424e5`): cancelling a task clears an open `ask_orchestrator` question and returns the waiting call
   (`core/test/harness-ask-cancel.test.ts`); a scan result without `pending` counts as none and the e2e mock
   returns `pending`; the Spanish overlapping-folder error is restored with the new meaning.
+
+Review panel round 2 (on `a2d1c2ec`): every `OperationUnavailableError` from compact had been labelled busy, so
+"nothing to compact", a Codex decline and a blank summary were retried silently up to five times. Now only a
+running or compacting session raises it with `busy: true` and answers `session.compact.busy`; the unavailable
+outcome keeps `session.compact` and its toast (`tenon/test/server/compact-unavailable.test.ts`; the
+`httpapi-session.test.ts` expectation is back to `session.compact`, as at the base). Also: the deep-link test
+uses a real Windows path (`String.raw`), a settled compaction releases its `localStorage` claim
+(`releaseAutoCompact`), and the watcher's retry timers stop on cleanup (`dispose`); tests in
+`auto-compact-busy.test.ts`.
 
 After round 1: `bun run check` exit 0 (app 1573 + 82 pass, desktop 298 pass, build); `bun run test:engine` tenon
 3020 pass, 0 fail, core 1632 pass, 1 fail (the same `device file > is private to the user`, `USERDOMAIN` unset

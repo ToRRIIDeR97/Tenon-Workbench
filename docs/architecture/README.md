@@ -921,14 +921,19 @@ following `session.next.step.ended` that isn't a tool call and whose usage
 calls `POST /api/session/:id/compact` once, and not again until a step starts
 after it settled. The step ends while the session is still running, so the
 server often refuses with `ServiceUnavailableError` and service
-`session.compact.busy` (running or already compacting); the client turns that
-into `CompactBusyError`, which is not an error: the session stays armed and is
+`session.compact.busy`. Only a session that is running or already compacting
+answers that (`OperationUnavailableError` with `busy`); when compaction runs
+but has nothing to do (Codex declines, nothing to compact, no summary recorded)
+the service stays `session.compact` and the watcher shows its toast. The client
+turns the busy refusal into `CompactBusyError`, which is not an error: the session stays armed and is
 compacted again on its `session.idle` (or a `session.status` of idle), or on a
 3-second timer, at most five more times, and a `session.next.compaction.started`
 seen meanwhile ends the wait. With several windows open, each watcher first
 claims the session in `localStorage` (`tenon.auto-compact.<sessionID>`, owner
-and time, valid two minutes, `claimAutoCompact`); a window that loses the claim
-leaves the compaction to the winner. The limit comes from Settings
+and time, valid two minutes, `claimAutoCompact`), removes its claim once the
+compaction settles (`releaseAutoCompact`), and a window that loses the claim
+leaves the compaction to the winner. The watcher's retry timers stop when it is
+cleaned up. The limit comes from Settings
 (`harnesses.autoCompact[harnessID] = { default?, models? }`, a model's value
 wins over the harness value): a share of the window (`80%`), a token count
 (`150k`), `off`, or nothing, which leaves the harness to its own behaviour. A

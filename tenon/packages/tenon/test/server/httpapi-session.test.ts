@@ -735,7 +735,7 @@ describe("session HttpApi", () => {
         expect(yield* responseJson(compact)).toEqual({
           _tag: "ServiceUnavailableError",
           message: "Nothing to compact yet, or the thread is running. Wait for the turn to finish and try again.",
-          service: "session.compact.busy",
+          service: "session.compact",
         })
 
         const bare = yield* request(`/api/session/${session.id}/compact`, { method: "POST", headers })

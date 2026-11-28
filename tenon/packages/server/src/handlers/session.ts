@@ -309,15 +309,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 }),
               ),
             ),
-            Effect.catchTag("Session.OperationUnavailableError", (error) =>
-              Effect.fail(
-                new ServiceUnavailableError({
-                  message:
-                    "Nothing to compact yet, or the thread is running. Wait for the turn to finish and try again.",
-                  service: `session.${error.operation}.busy`,
-                }),
-              ),
-            ),
+            Effect.catchTag("Session.OperationUnavailableError", (error) => Effect.fail(compactUnavailable(error))),
           )
           return HttpApiSchema.NoContent.make()
         }),
@@ -512,3 +504,10 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       )
   }),
 )
+
+export function compactUnavailable(error: { operation: string; busy?: boolean }) {
+  return new ServiceUnavailableError({
+    message: "Nothing to compact yet, or the thread is running. Wait for the turn to finish and try again.",
+    service: error.busy ? `session.${error.operation}.busy` : `session.${error.operation}`,
+  })
+}
