@@ -70,7 +70,10 @@ function useProjectImage(kind: ProjectImageKind, directory: () => string, projec
       ),
   )
   return {
-    image: () => (imageKey(kind, directory(), project()) ? image.latest : undefined),
+    image: () =>
+      imageKey(kind, directory(), project()) && (image.state === "ready" || image.state === "refreshing")
+        ? image.latest
+        : undefined,
     saved: (record: ProjectRecord, dataUrl: string) => {
       storeCover(imageKey(kind, directory(), record), dataUrl)
       actions.mutate(dataUrl)
