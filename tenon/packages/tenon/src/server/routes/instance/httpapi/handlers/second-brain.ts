@@ -191,13 +191,15 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
     const writeInstructions = Effect.fn("SecondBrain.writeInstructions")(function* (ctx: {
       payload: BrainProject.InstructionsInput
     }) {
-      return yield* filesystem(BrainProject.writeInstructions(ctx.payload)).pipe(
+      return yield* serialized(filesystem(BrainProject.writeInstructions(ctx.payload))).pipe(
         failure("writeInstructions", "AGENTS.md"),
       )
     })
 
     const removeInstructions = Effect.fn("SecondBrain.removeInstructions")(function* () {
-      return yield* filesystem(BrainProject.removeInstructions()).pipe(failure("removeInstructions", "AGENTS.md"))
+      return yield* serialized(filesystem(BrainProject.removeInstructions())).pipe(
+        failure("removeInstructions", "AGENTS.md"),
+      )
     })
 
     const readProject = Effect.fn("SecondBrain.readProject")(function* (ctx: { query: { id: string } }) {
@@ -394,17 +396,23 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
         const query = ctx.query.q
         if (!KnowledgeSearch.validQuery(query)) return Effect.succeed(KnowledgeSearch.empty)
         const limit = KnowledgeSearch.limitOf(ctx.query.limit)
-        return Effect.gen(function* () {
-          const pages = yield* vault("searchEverywhere", (opened) => KnowledgeVault.searchPages(opened, query, limit))
-          const snapshot = yield* filesystem(PlannerCalendarStore.read()).pipe(
-            Effect.orElseSucceed(() => ({ events: [], tasks: [] })),
-          )
-          const threads = yield* ThreadSearch.search(query, limit).pipe(
-            Effect.provideService(Database.Service, database),
-            Effect.catch(() => Effect.succeed([] as ThreadSearch.Hit[])),
-          )
-          return { pages, ...KnowledgeSearch.calendar(snapshot, query, limit), threads }
-        })
+        return Effect.all(
+          [
+            vault("searchEverywhere", (opened) => KnowledgeVault.searchPages(opened, query, limit)),
+            filesystem(PlannerCalendarStore.read()).pipe(Effect.orElseSucceed(() => ({ events: [], tasks: [] }))),
+            ThreadSearch.search(query, limit).pipe(
+              Effect.provideService(Database.Service, database),
+              Effect.catch(() => Effect.succeed([] as ThreadSearch.Hit[])),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(
+          Effect.map(([pages, snapshot, threads]) => ({
+            pages,
+            ...KnowledgeSearch.calendar(snapshot, query, limit),
+            threads,
+          })),
+        )
       })
       .handle("readVaultPage", (ctx) =>
         vault("readVaultPage", (opened) => KnowledgeVault.readPage(opened, ctx.query.path), ctx.query.path),

@@ -231,8 +231,11 @@ Security detail and the full scope table are in the
   Pairing codes live in memory; devices live in `remote-devices.json` in the
   data folder (`remote-access/file.ts`: SHA-256 of each token, temp file and
   rename, `0600` or an `icacls` access list for the current user, a broken
-  file renamed aside). File operations run one at a time per registry and read
-  the file each time. `pair` rejects with a `PairError` whose `code` is
+  file renamed aside). File operations run one at a time per registry. The
+  registry keeps the last list it read with the file's inode, size and
+  modification time, and reads the file again only when a `stat` shows any of
+  them changed, so every phone request and the five-second revocation check of
+  each open stream cost a `stat` instead of a read and decode. `pair` rejects with a `PairError` whose `code` is
   `bad_code`, `expired`, `locked` or `invalid_name`.
 - **Scope.** `RemoteAccess.allows({ method, path })` and the two tables it
   reads, `allowed` and `denied` (`remote-access/scope.ts`), cover both route
@@ -879,7 +882,14 @@ recent-session index in that client, and the sidebar and Home read it
 through one set of query options (`homeSessionIndexQueryOptions`, never stale),
 so a thread created, archived, unarchived or pinned anywhere, including in a
 Project that is not open, updates every list without a reload, and revisiting
-Home does not re-read the session table. The index is fetched again
+Home does not re-read the session table. The session events of one stream
+flush are folded into the index together, in one update and one pass over the
+list (`applyAll`, keyed by session ID), so a burst of events after a reconnect
+or a long idle costs one pass, not one per event. The sidebar and Home read the
+index and its event log through `utils/query-value.ts`, which keeps a query's
+result in a plain signal: Solid Query's own `useQuery` copies the whole result
+into a store and walks all of it on every update, which on a large history made
+each live event a long task. The index is fetched again
 only on a reconnect, `global.disposed` or `session.next.moved`. A directory
 list contributes only threads that run in that directory, because events
 reach only their own directory's list. While the window is hidden (minimized or
@@ -965,7 +975,10 @@ the cache memory-only without an error. `utils/query-persist.ts`
 (`persistQueryClient`, called by `QueryProvider` in `app.tsx`) saves only
 successful queries under an allowlist of key roots (`second-brain/project-threads`,
 `second-brain/vault-pages`, `home/session-index`) with the query cache's own
-`dehydrate`, restores them with `hydrate` before the first render, and fetches
+`dehydrate`: a query's first update is saved at once and later ones at most
+once a second, with the latest data (and at once on `pagehide`, when the window
+is hidden and on cleanup), since live session events update the Home index
+many times a second; it restores them with `hydrate` before the first render, and fetches
 each restored query once when its first enabled observer appears, since the
 Home index is never stale by `staleTime`. The Home index is saved trimmed to
 the 300 most recently updated threads with its event sequence reset to 0, so
@@ -1149,6 +1162,12 @@ or workspace (`{ error: "inside_workspace" }`).
   bounded `LIKE` scans over `session_message.data` and `part.data`, kept only
   when the user's or assistant's visible text holds the query, archived threads
   left out. No full-text index yet ([deferred work](../deferred-work.md)).
+  The three sources run concurrently. Page search and backlinks read pages
+  through the vault's page cache (`knowledge/vault.ts`), which keeps each
+  page's parsed info and body keyed by its modification time and size and is
+  dropped on every write through Tenon; an unchanged page costs a `stat`
+  instead of a read and a frontmatter parse. Moving a page still reads every
+  page from disk, because rewriting links needs the exact bytes.
 - Templates are ordinary pages under `Templates/`; Daily notes are
   `Daily/YYYY-MM-DD.md`. Both are created by the renderer through the page
   route; placeholders are filled in `app/.../second-brain/templates.ts`.
@@ -1293,7 +1312,8 @@ to it.
   suspended while a dialog is open.
 - **Search everywhere**: the command palette adds `GET /second-brain/search`
   results (tasks, events, thread messages, page bodies) to its own command,
-  title and file results; Ctrl/Cmd+Shift+F opens the palette.
+  title and file results; Ctrl/Cmd+Shift+F opens the palette. Typing cancels
+  the request of the previous query.
 - **Reminders** (`second-brain/calendar-reminders.tsx`): while the app runs it
   reads the selected workspace's calendar every 5 minutes (and when the
   calendar changes or the window gains focus) and checks every 30 seconds.

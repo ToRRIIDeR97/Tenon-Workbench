@@ -316,6 +316,8 @@ export function createEverywhereEntries(server: () => ServerConnection.Any) {
     const result = await searchEverywhere(
       { server: connection, fetch: platform.fetch, target: { directory } },
       search,
+      undefined,
+      current.signal,
     ).catch(() => undefined)
     if (!result || current.signal.aborted) return []
     const key = ServerConnection.key(connection)

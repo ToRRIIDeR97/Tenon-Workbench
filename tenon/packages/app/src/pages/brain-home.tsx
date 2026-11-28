@@ -5,10 +5,11 @@ import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
 import { Reveal, RevealShow } from "@tenon/ui/v2/reveal"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { makeEventListener } from "@solid-primitives/event-listener"
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { useLanguage } from "@/context/language"
 import { createFreshItems } from "@/utils/fresh-items"
 import { createCachedResource } from "@/utils/page-cache"
+import { createVisibleInterval } from "@/utils/visible-interval"
 import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
@@ -62,8 +63,7 @@ export default function BrainHomePage() {
     () => directory() || undefined,
     (target) => listHarnessUsage({ server: serverSDK().server.http, fetch: platform.fetch }, target),
   )
-  const usageTimer = setInterval(() => void usageActions.refetch(), 60_000)
-  onCleanup(() => clearInterval(usageTimer))
+  createVisibleInterval(() => void usageActions.refetch(), 60_000)
   const usageReports = createMemo(() =>
     (settled(usage) ?? []).filter((report) => report.status === "available" && report.windows.length > 0),
   )

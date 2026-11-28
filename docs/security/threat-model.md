@@ -1638,8 +1638,10 @@ managed in Settings › Servers › Phone access.
   one. A file that cannot be parsed, or parses to the wrong shape, is renamed
   to `remote-devices.json.broken-<milliseconds>` and the registry starts
   empty, so every phone must pair again. Last seen is written at most once a
-  minute per device. The file is read again on every device request, so a
-  revocation made through any registry on the same file applies at once.
+  minute per device. Every device request checks the file with `stat` and
+  reads it again whenever its inode, size or modification time changed, so a
+  revocation made through any registry on the same file, or by editing or
+  deleting the file, applies at once.
 - **File protection.** On macOS and Linux the temporary file is created with
   mode `0600` and the rename keeps it; the data folder itself is `0700`. On
   Windows the mode is ignored, so after writing the temporary file the

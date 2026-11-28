@@ -29,6 +29,14 @@ export async function readDevices(file: string, now: number): Promise<Array<Devi
   return []
 }
 
+export async function fileStamp(file: string) {
+  const info = await fs.stat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined
+    throw error
+  })
+  return info ? `${info.ino}:${info.size}:${info.mtimeMs}` : "missing"
+}
+
 export async function writeDevices(file: string, devices: ReadonlyArray<Device>) {
   await fs.mkdir(path.dirname(file), { recursive: true })
   const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`

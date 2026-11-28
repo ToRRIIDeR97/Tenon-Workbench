@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import { pairError, type PairCode } from "./error"
-import { readDevices, writeDevices, type Device } from "./file"
+import { fileStamp, readDevices, writeDevices, type Device } from "./file"
 
 export const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 export const CODE_LENGTH = 8
@@ -15,6 +15,23 @@ export function registry(input: { file: string; now?: () => number }) {
   const now = input.now ?? Date.now
   const pending: { code?: { value: string; expiresAt: number; misses: number }; locked: boolean } = { locked: false }
   const serial = queue()
+  const cache: { stamp?: string; devices: ReadonlyArray<Device> } = { devices: [] }
+
+  const load = async () => {
+    const stamp = await fileStamp(input.file)
+    if (stamp === cache.stamp) return cache.devices
+    const devices = await readDevices(input.file, now())
+    cache.stamp = stamp
+    cache.devices = devices
+    return devices
+  }
+
+  const save = async (devices: ReadonlyArray<Device>) => {
+    cache.stamp = undefined
+    await writeDevices(input.file, devices)
+    cache.stamp = await fileStamp(input.file)
+    cache.devices = devices
+  }
 
   const refusal = (typed: unknown): PairCode | undefined => {
     if (pending.locked) return "locked"
@@ -56,7 +73,7 @@ export function registry(input: { file: string; now?: () => number }) {
         lastSeenAt: null,
       }
       return serial(async () => {
-        await writeDevices(input.file, [...(await readDevices(input.file, now())), device])
+        await save([...(await load()), device])
         return { id: device.id, name: device.name, token }
       })
     },
@@ -64,7 +81,7 @@ export function registry(input: { file: string; now?: () => number }) {
     authenticate(token: string) {
       return serial(async () => {
         if (typeof token !== "string" || token.length === 0) return undefined
-        const devices = await readDevices(input.file, now())
+        const devices = await load()
         const wanted = Buffer.from(hashToken(token), "hex")
         const found = devices.reduce<Device | undefined>((match, device) => {
           const stored = Buffer.from(device.tokenHash, "hex")
@@ -74,8 +91,7 @@ export function registry(input: { file: string; now?: () => number }) {
         if (!found) return undefined
         const time = now()
         if (found.lastSeenAt === null || time - found.lastSeenAt >= LAST_SEEN_INTERVAL)
-          await writeDevices(
-            input.file,
+          await save(
             devices.map((device) => (device.id === found.id ? { ...device, lastSeenAt: time } : device)),
           ).catch(() => undefined)
         return { id: found.id, name: found.name }
@@ -84,7 +100,7 @@ export function registry(input: { file: string; now?: () => number }) {
 
     devices() {
       return serial(async () =>
-        (await readDevices(input.file, now())).map((device) => ({
+        (await load()).map((device) => ({
           id: device.id,
           name: device.name,
           createdAt: device.createdAt,
@@ -95,10 +111,10 @@ export function registry(input: { file: string; now?: () => number }) {
 
     revoke(id: string) {
       return serial(async () => {
-        const devices = await readDevices(input.file, now())
+        const devices = await load()
         const remaining = devices.filter((device) => device.id !== id)
         if (remaining.length === devices.length) return false
-        await writeDevices(input.file, remaining)
+        await save(remaining)
         return true
       })
     },

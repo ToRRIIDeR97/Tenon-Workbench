@@ -1,7 +1,8 @@
 import type { Session } from "@opencode-ai/sdk/v2/client"
 import { preloadMarkdown } from "@tenon/session-ui/markdown-cache"
 import { useDialog } from "@tenon/ui/context/dialog"
-import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQueryClient } from "@tanstack/solid-query"
+import { useQueryValue } from "@/utils/query-value"
 import { previousLocalDay, sameLocalDay } from "@/utils/date"
 import { type Accessor, createEffect, createMemo, createRoot, type JSX, startTransition } from "solid-js"
 import { produce } from "solid-js/store"
@@ -55,13 +56,13 @@ export function createHomeSessionsController(home: HomeController) {
     () => new Map(home.project.list().flatMap((project) => (project.id ? [[project.id, project] as const] : []))),
   )
   const homeSessions = () => home.server.focusedSync().homeSessions
-  const sessionEventLoad = useQuery(() => ({
+  const sessionEventLoad = useQueryValue(() => ({
     queryKey: homeSessions().eventsKey,
     queryFn: async (): Promise<HomeSessionEvents> => ({ sequence: 0, entries: [] }),
     initialData: { sequence: 0, entries: [] } satisfies HomeSessionEvents,
     enabled: false,
   }))
-  const sessionLoad = useQuery(() => {
+  const sessionLoad = useQueryValue(() => {
     const ctx = home.server.focusedContext()
     return {
       ...homeSessionIndexQueryOptions(homeSessions(), (input, options) =>
@@ -73,8 +74,8 @@ export function createHomeSessionsController(home: HomeController) {
   const queryClient = useQueryClient()
   const homeIndexSessions = createMemo(() =>
     homeSessions().sessions(
-      cachedQueryData<HomeSessionIndex>(queryClient, sessionLoad, homeSessions().indexKey),
-      cachedQueryData<HomeSessionEvents>(queryClient, sessionEventLoad, homeSessions().eventsKey),
+      cachedQueryData<HomeSessionIndex>(queryClient, sessionLoad(), homeSessions().indexKey),
+      cachedQueryData<HomeSessionEvents>(queryClient, sessionEventLoad(), homeSessions().eventsKey),
     ),
   )
   const indexedSessions = createMemo(() => retainHomeSessions(homeIndexSessions(), HOME_SESSION_LIMIT, Date.now()))
@@ -159,7 +160,7 @@ export function createHomeSessionsController(home: HomeController) {
     data: {
       records,
       groups,
-      loading: () => sessionLoad.isLoading,
+      loading: () => sessionLoad().isLoading,
       searchRecords: allRecords,
     },
     session: {

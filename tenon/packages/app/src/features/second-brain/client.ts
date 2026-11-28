@@ -314,10 +314,11 @@ export type SearchEverywhere = {
   threads: ReadonlyArray<{ id: string; title: string; directory: string; snippet: string; updated: number }>
 }
 
-export const searchEverywhere = (client: Client, query: string, limit = 8) =>
+export const searchEverywhere = (client: Client, query: string, limit = 8, signal?: AbortSignal) =>
   request<SearchEverywhere>(
     client,
     `/second-brain/search?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(String(limit))}`,
+    { signal },
   )
 
 export const writeVaultPage = (
