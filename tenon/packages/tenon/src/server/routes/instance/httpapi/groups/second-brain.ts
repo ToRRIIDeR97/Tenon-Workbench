@@ -57,10 +57,13 @@ export const SecondBrainPaths = {
   projects: "/second-brain/projects",
   project: "/second-brain/project",
   projectCover: "/second-brain/project/cover",
+  projectIcon: "/second-brain/project/icon",
   projectThreads: "/second-brain/project-threads",
   projectWorkspace: "/second-brain/projects/workspace",
   projectScan: "/second-brain/projects/scan",
   projectLink: "/second-brain/projects/link",
+  projectAdopt: "/second-brain/projects/adopt",
+  projectIgnore: "/second-brain/projects/ignore",
   projectUnlink: "/second-brain/projects/unlink",
   instructions: "/second-brain/instructions",
   vault: "/second-brain/vault",
@@ -127,6 +130,18 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         success: described(BrainProject.ScanResult, "Project folders scanned"),
         error: errors,
       }),
+      HttpApiEndpoint.post("adoptProjectFolders", SecondBrainPaths.projectAdopt, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        payload: BrainProject.FoldersInput,
+        success: described(BrainProject.ScanResult, "Pending folders added as Projects"),
+        error: errors,
+      }),
+      HttpApiEndpoint.post("ignoreProjectFolders", SecondBrainPaths.projectIgnore, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        payload: BrainProject.FoldersInput,
+        success: described(BrainProject.ScanResult, "Pending folders no longer offered"),
+        error: errors,
+      }),
       HttpApiEndpoint.post("linkProjectFolder", SecondBrainPaths.projectLink, {
         query: Schema.Struct(WorkspaceRoutingQueryFields),
         payload: BrainProject.LinkInput,
@@ -180,6 +195,22 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
       HttpApiEndpoint.delete("removeProjectCover", SecondBrainPaths.projectCover, {
         query: ProjectQuery,
         success: described(BrainProject.Info, "Cover image removed"),
+        error: errors,
+      }),
+      HttpApiEndpoint.get("readProjectIcon", SecondBrainPaths.projectIcon, {
+        query: ProjectQuery,
+        success: described(BrainProject.Cover, "The Project's picture as a data URL, or null"),
+        error: errors,
+      }),
+      HttpApiEndpoint.put("writeProjectIcon", SecondBrainPaths.projectIcon, {
+        query: ProjectQuery,
+        payload: BrainProject.CoverInput,
+        success: described(BrainProject.Info, "Project picture saved"),
+        error: errors,
+      }),
+      HttpApiEndpoint.delete("removeProjectIcon", SecondBrainPaths.projectIcon, {
+        query: ProjectQuery,
+        success: described(BrainProject.Info, "Project picture removed"),
         error: errors,
       }),
       HttpApiEndpoint.get("readVault", SecondBrainPaths.vault, {

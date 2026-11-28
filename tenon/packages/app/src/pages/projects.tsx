@@ -7,6 +7,7 @@ import { MenuV2 } from "@tenon/ui/v2/menu-v2"
 import { RevealShow } from "@tenon/ui/v2/reveal"
 import { debounce } from "@solid-primitives/scheduled"
 import { createEffect, createMemo, createResource, For, on, onCleanup, Show, type JSX } from "solid-js"
+import { createCachedResource } from "@/utils/page-cache"
 import { createStore } from "solid-js/store"
 import { useCommand } from "@/context/command"
 import { useDrafts } from "@/context/drafts"
@@ -119,7 +120,8 @@ export default function ProjectsPage() {
     setState("moved", moved)
     vault.clearMoved()
   })
-  const [conflicts] = createResource(
+  const [conflicts] = createCachedResource(
+    `projects.conflicts:${server.key}`,
     () => directory() || undefined,
     async (target) => {
       await vaultMigration(target)
@@ -177,8 +179,14 @@ ${path}`
   const project = createMemo(() => projects().find((item) => item.id === projectId()))
 
   const projectKey = () => (directory() && projectId() ? ([directory(), projectId()] as const) : undefined)
-  const [timeline, timelineActions] = createResource(projectKey, ([target, id]) => readTimeline(client(target), id))
-  const [log, logActions] = createResource(projectKey, ([target, id]) => readProjectLog(client(target), id))
+  const [timeline, timelineActions] = createCachedResource(
+    `projects.timeline:${server.key}`,
+    projectKey,
+    ([target, id]) => readTimeline(client(target), id),
+  )
+  const [log, logActions] = createCachedResource(`projects.log:${server.key}`, projectKey, ([target, id]) =>
+    readProjectLog(client(target), id),
+  )
 
   const timelineSaver =
     (

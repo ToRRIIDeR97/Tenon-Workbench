@@ -32,6 +32,9 @@ export const ProjectLocation = Schema.Struct({
 })
 export type ProjectLocation = typeof ProjectLocation.Type
 
+export const Frame = Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })
+export type Frame = typeof Frame.Type
+
 export const Info = Schema.Struct({
   id: Schema.String,
   folder: Schema.String,
@@ -46,12 +49,15 @@ export const Info = Schema.Struct({
   tags: Schema.Array(Schema.String),
   location: Schema.optional(Schema.NullOr(ProjectLocation)),
   cover: Schema.optional(Schema.NullOr(Schema.String)),
+  icon: Schema.optional(Schema.NullOr(Schema.String)),
+  coverFrame: Schema.optional(Schema.NullOr(Frame)),
+  iconFrame: Schema.optional(Schema.NullOr(Frame)),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 })
 export type Info = typeof Info.Type
 
-export const CoverInput = Schema.Struct({ dataUrl: Schema.String })
+export const CoverInput = Schema.Struct({ dataUrl: Schema.String, frame: Schema.optional(Frame) })
 export type CoverInput = typeof CoverInput.Type
 export const Cover = Schema.Struct({ dataUrl: Schema.NullOr(Schema.String) })
 export type Cover = typeof Cover.Type
@@ -69,6 +75,18 @@ const coverTypes = {
 } as const
 type CoverExtension = keyof typeof coverTypes
 const coverName = /^cover\.(png|jpg|gif|webp)$/
+const iconName = /^icon\.(png|jpg|gif|webp)$/
+type ImageKind = "cover" | "icon"
+const imageNames: Record<ImageKind, RegExp> = { cover: coverName, icon: iconName }
+const frameKeys = { cover: "coverFrame", icon: "iconFrame" } as const
+
+export function validFrame(frame: unknown): frame is Frame {
+  if (typeof frame !== "object" || frame === null) return false
+  const { x, y, zoom } = frame as Record<string, unknown>
+  const within = (value: unknown, min: number, max: number) =>
+    typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+  return within(x, 0, 100) && within(y, 0, 100) && within(zoom, 1, 4)
+}
 
 export const CreateInput = Schema.Struct({
   name: Schema.String,
@@ -92,6 +110,8 @@ export const UpdateInput = Schema.Struct({
   blocker: Schema.optional(Schema.NullOr(Schema.String)),
   tags: Schema.optional(Schema.Array(Schema.String)),
   location: Schema.optional(Schema.NullOr(ProjectLocation)),
+  coverFrame: Schema.optional(Schema.NullOr(Frame)),
+  iconFrame: Schema.optional(Schema.NullOr(Frame)),
 })
 export type UpdateInput = typeof UpdateInput.Type
 
@@ -257,7 +277,7 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
 
 export const update = Effect.fn("BrainProject.update")(function* (
   id: string,
-  input: UpdateInput & { readonly cover?: string | null },
+  input: UpdateInput & { readonly cover?: string | null; readonly icon?: string | null },
 ) {
   const card = yield* readProjectCard(id)
   if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== card.info.updatedAt) {
@@ -278,6 +298,9 @@ export const update = Effect.fn("BrainProject.update")(function* (
         ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
         ...(input.location !== undefined ? { location: normalizeLocation(input.location) } : {}),
         ...(input.cover !== undefined ? { cover: optional(input.cover) } : {}),
+        ...(input.icon !== undefined ? { icon: optional(input.icon) } : {}),
+        ...(input.coverFrame !== undefined ? { coverFrame: input.coverFrame ?? undefined } : {}),
+        ...(input.iconFrame !== undefined ? { iconFrame: input.iconFrame ?? undefined } : {}),
         updatedAt: new Date().toISOString(),
       }),
     catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
@@ -306,45 +329,59 @@ export const update = Effect.fn("BrainProject.update")(function* (
   return info
 })
 
-export const readCover = Effect.fn("BrainProject.readCover")(function* (id: string) {
+const readImage = Effect.fnUntraced(function* (id: string, kind: ImageKind) {
   const info = yield* get(id)
-  const name = info.cover
-  if (!name) return { dataUrl: null } satisfies Cover
+  const name = info[kind]
+  if (!name || !imageNames[kind].test(name)) return { dataUrl: null } satisfies Cover
   const mutation = yield* LocationMutation.Service
   const fs = yield* FSUtil.Service
   const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
   const bytes = yield* fs
     .readFile(target.canonical)
     .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  const type = coverTypes[name.slice("cover.".length) as CoverExtension]
+  const type = coverTypes[name.slice(name.indexOf(".") + 1) as CoverExtension]
   if (!bytes || bytes.length > coverLimit || !type?.magic(bytes)) return { dataUrl: null } satisfies Cover
   return { dataUrl: `data:${type.mime};base64,${Buffer.from(bytes).toString("base64")}` } satisfies Cover
 })
 
-export const writeCover = Effect.fn("BrainProject.writeCover")(function* (id: string, input: CoverInput) {
+const writeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind, input: CoverInput) {
   const image = yield* Effect.try({
     try: () => parseCover(input.dataUrl),
     catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_cover" })),
   })
+  if (input.frame !== undefined && !validFrame(input.frame)) return yield* new InvalidError({ reason: "invalid_frame" })
   const info = yield* get(id)
-  const name = `cover.${image.extension}`
+  const name = `${kind}.${image.extension}`
   const mutation = yield* LocationMutation.Service
   const files = yield* FileMutation.Service
   const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
   yield* files.write({ target, content: image.bytes })
-  if (info.cover && info.cover !== name) yield* removeCoverFile(info.folder, info.cover)
-  return yield* update(id, { cover: name })
+  const previous = info[kind]
+  if (previous && previous !== name) yield* removeImageFile(info.folder, previous)
+  return yield* update(id, { [kind]: name, [frameKeys[kind]]: input.frame ?? null })
 })
 
-export const removeCover = Effect.fn("BrainProject.removeCover")(function* (id: string) {
+const removeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind) {
   const info = yield* get(id)
-  if (!info.cover) return info
-  const next = yield* update(id, { cover: null })
-  yield* removeCoverFile(info.folder, info.cover)
+  const name = info[kind]
+  if (!name) return info
+  const next = yield* update(id, { [kind]: null, [frameKeys[kind]]: null })
+  yield* removeImageFile(info.folder, name)
   return next
 })
 
-const removeCoverFile = Effect.fnUntraced(function* (folder: string, name: string) {
+export const readCover = Effect.fn("BrainProject.readCover")((id: string) => readImage(id, "cover"))
+export const writeCover = Effect.fn("BrainProject.writeCover")((id: string, input: CoverInput) =>
+  writeImage(id, "cover", input),
+)
+export const removeCover = Effect.fn("BrainProject.removeCover")((id: string) => removeImage(id, "cover"))
+export const readIcon = Effect.fn("BrainProject.readIcon")((id: string) => readImage(id, "icon"))
+export const writeIcon = Effect.fn("BrainProject.writeIcon")((id: string, input: CoverInput) =>
+  writeImage(id, "icon", input),
+)
+export const removeIcon = Effect.fn("BrainProject.removeIcon")((id: string) => removeImage(id, "icon"))
+
+const removeImageFile = Effect.fnUntraced(function* (folder: string, name: string) {
   const mutation = yield* LocationMutation.Service
   const files = yield* FileMutation.Service
   const target = yield* mutation.resolve({ path: `${folder}/${name}`, kind: "file" })
@@ -389,6 +426,7 @@ export const ensureForWorkspace = Effect.fn("BrainProject.ensureForWorkspace")(f
 export const Manifest = Schema.Struct({
   version: Schema.Literal(1),
   linkedFolders: Schema.Array(Schema.String),
+  ignoredFolders: Schema.optional(Schema.Array(Schema.String)),
 })
 export type Manifest = typeof Manifest.Type
 
@@ -396,13 +434,26 @@ export const ScanResult = Schema.Struct({
   folders: Schema.Number,
   created: Schema.Number,
   missing: Schema.Array(Schema.String),
+  pending: Schema.Array(Schema.String),
 })
 export type ScanResult = typeof ScanResult.Type
+
+export const FoldersInput = Schema.Struct({ folders: Schema.Array(Schema.String) })
+export type FoldersInput = typeof FoldersInput.Type
 
 export const LinkInput = Schema.Struct({ folder: Schema.String })
 export type LinkInput = typeof LinkInput.Type
 
 export const scan = Effect.fn("BrainProject.scan")(function* () {
+  return yield* scanWith(new Set())
+})
+
+const folderKey = (root: string, folder: string) => {
+  const resolved = path.resolve(root, folder)
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved
+}
+
+const scanWith = Effect.fnUntraced(function* (adopt: ReadonlySet<string> | "all") {
   const location = yield* Location.Service
   const fs = yield* FSUtil.Service
   const global = yield* Global.Service
@@ -420,11 +471,12 @@ export const scan = Effect.fn("BrainProject.scan")(function* () {
   const linked = manifest.value.linkedFolders.filter((_, index) => present[index] && allowed[index])
   const projects = [...(yield* all())]
   const known = new Set(
-    projects.flatMap((project) => (project.location?.path ? [path.resolve(root, project.location.path)] : [])),
+    projects.flatMap((project) => (project.location?.path ? [folderKey(root, project.location.path)] : [])),
   )
-  const created = yield* Effect.forEach([...local, ...linked], (folder) =>
+  const adopting = local.filter((folder) => !manifest.exists || adopt === "all" || adopt.has(folderKey(root, folder)))
+  const created = yield* Effect.forEach([...adopting, ...linked], (folder) =>
     Effect.gen(function* () {
-      if (known.has(path.resolve(root, folder))) return false
+      if (known.has(folderKey(root, folder))) return false
       const name = uniqueName(
         [...path.basename(folder)].slice(0, 180).join(""),
         new Set(projects.map((project) => project.name.trim().toLowerCase())),
@@ -434,7 +486,7 @@ export const scan = Effect.fn("BrainProject.scan")(function* () {
         projects,
       )
       projects.push(project)
-      known.add(path.resolve(root, folder))
+      known.add(folderKey(root, folder))
       return true
     }).pipe(
       Effect.catch((error) =>
@@ -443,11 +495,45 @@ export const scan = Effect.fn("BrainProject.scan")(function* () {
     ),
   )
   yield* writeLinkIndex(global.data, root, linked)
+  const ignored = new Set((manifest.value.ignoredFolders ?? []).map((folder) => folderKey(root, folder)))
   return {
     folders: local.length + linked.length,
     created: created.filter(Boolean).length,
     missing: manifest.value.linkedFolders.filter((_, index) => !present[index]),
+    pending: local.filter((folder) => !known.has(folderKey(root, folder)) && !ignored.has(folderKey(root, folder))),
   }
+})
+
+const unclaimedFolders = Effect.fnUntraced(function* (folders: ReadonlyArray<string>) {
+  const location = yield* Location.Service
+  const root = location.directory
+  const known = new Set(
+    (yield* all()).flatMap((project) => (project.location?.path ? [folderKey(root, project.location.path)] : [])),
+  )
+  const local = new Map((yield* projectFolders(root)).map((folder) => [folderKey(root, folder), folder]))
+  const chosen = folders.map((folder) => folderKey(root, folder))
+  if (chosen.some((key) => !local.has(key) || known.has(key))) return yield* new InvalidError({ reason: "not_pending" })
+  return { root, chosen: new Set(chosen), spelled: chosen.map((key) => local.get(key)!) }
+})
+
+export const adopt = Effect.fn("BrainProject.adopt")(function* (input: FoldersInput) {
+  const { root, chosen } = yield* unclaimedFolders(input.folders)
+  const manifest = yield* readManifest()
+  const ignored = manifest.value.ignoredFolders ?? []
+  const kept = ignored.filter((folder) => !chosen.has(folderKey(root, folder)))
+  if (kept.length !== ignored.length) yield* writeManifest({ ...manifest.value, ignoredFolders: kept })
+  return yield* scanWith(chosen)
+})
+
+export const ignore = Effect.fn("BrainProject.ignore")(function* (input: FoldersInput) {
+  const { root, spelled } = yield* unclaimedFolders(input.folders)
+  const manifest = yield* readManifest()
+  const ignored = manifest.value.ignoredFolders ?? []
+  const keys = new Set(ignored.map((folder) => folderKey(root, folder)))
+  const added = spelled.filter((folder) => !keys.has(folderKey(root, folder)))
+  if (added.length > 0 || !manifest.exists)
+    yield* writeManifest({ ...manifest.value, ignoredFolders: [...ignored, ...added] })
+  return yield* scanWith(new Set())
 })
 
 export const link = Effect.fn("BrainProject.link")(function* (input: LinkInput) {
@@ -458,7 +544,7 @@ export const link = Effect.fn("BrainProject.link")(function* (input: LinkInput) 
   const manifest = yield* readManifest()
   if (!manifest.value.linkedFolders.some((item) => path.resolve(item) === folder))
     yield* writeManifest({ ...manifest.value, linkedFolders: [...manifest.value.linkedFolders, folder] })
-  const result = yield* scan()
+  const result = yield* scanWith(manifest.exists ? new Set() : "all")
   const archived = (yield* all()).find(
     (item) => item.location?.path && path.resolve(item.location.path) === folder && item.status === "archived",
   )
@@ -918,6 +1004,9 @@ export function decode(source: string, path?: string): Card {
     tags: Array.isArray(data.tags) ? data.tags : [],
     location,
     cover: typeof data.cover === "string" && coverName.test(data.cover) ? data.cover : undefined,
+    icon: typeof data.icon === "string" && iconName.test(data.icon) ? data.icon : undefined,
+    coverFrame: validFrame(data.cover_frame) ? pickFrame(data.cover_frame) : undefined,
+    iconFrame: validFrame(data.icon_frame) ? pickFrame(data.icon_frame) : undefined,
     createdAt: dateString(data.created_at ?? data.updated),
     updatedAt: dateString(data.updated_at ?? data.updated),
   }
@@ -951,6 +1040,9 @@ export function encode(info: Info, previous: Record<string, unknown>, body: stri
   setOptional(data, "blocker", info.blocker)
   setOptional(data, "location", info.location)
   setOptional(data, "cover", info.cover)
+  setOptional(data, "icon", info.icon)
+  setOptional(data, "cover_frame", info.coverFrame && pickFrame(info.coverFrame))
+  setOptional(data, "icon_frame", info.iconFrame && pickFrame(info.iconFrame))
   return Frontmatter.stringify(body, data)
 }
 
@@ -975,6 +1067,9 @@ function validate(info: Info) {
   )
     throw new InvalidError({ reason: "invalid_location" })
   if (info.cover && !coverName.test(info.cover)) throw new InvalidError({ reason: "invalid_cover" })
+  if (info.icon && !iconName.test(info.icon)) throw new InvalidError({ reason: "invalid_icon" })
+  if ([info.coverFrame, info.iconFrame].some((frame) => frame && !validFrame(frame)))
+    throw new InvalidError({ reason: "invalid_frame" })
   return info
 }
 
@@ -1003,6 +1098,10 @@ function normalizeLocation(location: ProjectLocation | null | undefined) {
 function optional(value: string | null | undefined) {
   const trimmed = value?.trim()
   return trimmed || undefined
+}
+
+function pickFrame(frame: Frame): Frame {
+  return { x: frame.x, y: frame.y, zoom: frame.zoom }
 }
 
 function setOptional(data: Record<string, unknown>, key: string, value: unknown) {

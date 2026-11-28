@@ -1,9 +1,4 @@
-"""Render the Tenon Workbench mark into every icon file of the desktop and web app.
-
-Usage, from the repository root: python tenon/packages/desktop/scripts/render-icons.py .
-Requires Python 3 with Pillow. Not part of the build; rerun only when the mark changes.
-The glyph is defined on a 120-unit grid, matching the canvas artboard SVG.
-"""
+import re
 import sys
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -14,7 +9,8 @@ SS = 4
 BLUE = (0x3B, 0x5C, 0xF6)
 WHITE = (0xFF, 0xFF, 0xFF)
 LIGHT = (0xEC, 0xF1, 0xFE)
-CHANNELS = {"dev": (BLUE, WHITE), "prod": (BLUE, WHITE), "beta": (LIGHT, BLUE)}
+DARK = (0x1C, 0x1D, 0x22)
+CHANNELS = {"dev": (DARK, BLUE), "prod": (BLUE, WHITE), "beta": (LIGHT, BLUE)}
 
 
 def mix(fg, bg, a):
@@ -27,7 +23,6 @@ GAP = 4.5
 
 
 def glyph(draw, s, ox, oy, tile, fg, knock):
-    """Draw the two interlocking halves. s = px per unit, (ox, oy) = origin in px."""
     p = lambda x, y: (ox + x * s, oy + y * s)
     r = 18 * s
     right = mix(fg, tile, 0.6) + (255,)
@@ -93,8 +88,7 @@ def channel(folder, tile, fg):
     bg = folder / "android" / "values" / "ic_launcher_background.xml"
     if bg.exists():
         hexc = "#%02x%02x%02x" % tile
-        bg.write_text(bg.read_text().replace("<color name=\"ic_launcher_background\">#fff</color>",
-                                             f"<color name=\"ic_launcher_background\">{hexc}</color>"))
+        bg.write_text(re.sub(r'(<color name="ic_launcher_background">)[^<]*(</color>)', rf"\g<1>{hexc}\g<2>", bg.read_text()))
 
 
 def web(public, tile, fg):
@@ -109,9 +103,13 @@ def web(public, tile, fg):
 
 
 if __name__ == "__main__":
-    icons = ROOT / "opencode" / "packages" / "desktop" / "icons"
+    only = set(sys.argv[2:])
+    icons = ROOT / "tenon" / "packages" / "desktop" / "icons"
     for name, (tile, fg) in CHANNELS.items():
+        if only and name not in only:
+            continue
         channel(icons / name, tile, fg)
         print("rendered", name)
-    web(ROOT / "opencode" / "packages" / "app" / "public", BLUE, WHITE)
-    print("rendered web")
+    if not only or "web" in only:
+        web(ROOT / "tenon" / "packages" / "app" / "public", BLUE, WHITE)
+        print("rendered web")

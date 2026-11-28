@@ -99,8 +99,14 @@ platform exposes `dictation` (desktop); the web build has no mic.
   that outlasts 2 minutes plus ten times the recording rejects `transcribe_timeout`
   and kills the engine, because the worker holds the session for the whole run.
   `cancel()` during a transcription does the same with `cancelled` and counts no
-  crash. After 10 idle minutes the engine exits to free the model, and the next
-  `start()` respawns and reloads it. If the composer unmounts or moves to another
+  crash. The mic button calls `dictation-warm` when it mounts, and choosing a
+  model in Settings warms too, so the engine starts and loads the active model
+  in the background before the first press; `warm()` does nothing without a
+  downloaded model. The loaded engine then stays resident for the life of the
+  app, so every dictation starts at once (memory cost: the model stays loaded).
+  A `start()` that arrives while the engine is still starting or loading waits
+  for that same startup instead of spawning a second engine. Only a caller that
+  passes `idleTimeout` gets the old idle exit. If the composer unmounts or moves to another
   thread mid-dictation, the transcript goes to a toast with a Copy action instead
   of the focused element.
 - **Service and IPC.** `dictation-service.ts` resolves the binary
@@ -854,10 +860,14 @@ same cached project-threads query as the sidebar (`useProjectThreads` and
 `useBrainProjects` in `sidebar-controller.ts`, 30 seconds of freshness, used by
 Project Overview and Calendar too); the
 Projects page keeps its own card list for editing. The controller
-scans each workspace once per app session (`POST /second-brain/projects/scan`)
-and on **Scan for projects**. The automatic scan reloads the Project list only
-when it created cards, and a failed one shows a toast and runs again the next
-time the workspace is shown. Sidebar actions (archive, unarchive, pin through `PATCH /session/:id`;
+scans each workspace once per app session (`POST /second-brain/projects/scan`),
+again every `NEW_FOLDER_CHECK_MS` (60 s) while the window is visible and when it
+becomes visible (`createVisibleInterval`); there is no scan button. A scan
+reloads the Project list only when it created cards, and a failed first scan
+shows a toast and runs again the next time the workspace is shown. The scan's
+`pending` folders go through `newFolderPrompts` (`components/sidebar/new-folders.ts`),
+which offers each folder once per app session, as one persistent toast with Add
+(`POST /second-brain/projects/adopt`) and Ignore (`POST /second-brain/projects/ignore`). Sidebar actions (archive, unarchive, pin through `PATCH /session/:id`;
 rename; delete through `session.remove`, which also deletes child threads, so
 the sidebar drops the subtree and treats a 404 as already deleted) apply the server's reply to every
 loaded directory list and to the recent-session index at once, then offer a
@@ -891,6 +901,77 @@ handles the server's `session.next.moved` and `session.next.revert.*` names
 manifest in a unit test). `context/drafts.tsx` holds unsent drafts per window and keeps prompt
 state alive across route changes; it replaced the tab store.
 
+Loaded page data stays until something replaces it. The QueryClient never
+garbage-collects by time (`utils/query-client.ts`: `gcTime: Infinity`, no
+refetch on mount, focus or reconnect unless a query asks for it), and directory
+stores are disposed only when more than `MAX_DIR_STORES` exist, least recently
+used first and never a pinned one (`context/global-sync/eviction.ts`); idle
+time alone disposes nothing. Pages that load with a resource (Projects
+timeline, log and conflicts, Command Centre vault and threads, hub actions,
+Routines, Usage, Home usage, GitHub tasks) use `createCachedResource`
+(`utils/page-cache.ts`): the first visit fetches, a revisit shows the last
+value at once and revalidates behind it, `mutate` writes through, a
+revalidation that lands after the source changed never overwrites the new key,
+and a failed revalidation keeps the last value (the Command Centre thread list
+throws when its own folder can't be listed, so a failure never replaces the
+list with an empty one).
+The in-memory cache keeps the 300 most recently used entries.
+
+Auto-compact runs in the renderer. `components/auto-compact-watcher.tsx`
+(mounted once in `app.tsx`) feeds every event of the server's stream to
+`createAutoCompactTracker` (`context/auto-compact.ts`). A
+`session.next.step.started` names the thread's harness (`harnessInstanceID`, else
+the Default agent) and model (`harnessModel.id`, else `providerID/modelID`); a
+following `session.next.step.ended` that isn't a tool call and whose usage
+(`contextUsed`, else the token sum, against `contextWindow`) reaches the limit
+calls `POST /api/session/:id/compact` once, and not again until a step starts
+after it settled. The step ends while the session is still running, so the
+server often refuses with `ServiceUnavailableError` and service
+`session.compact.busy`. Only a session that is running or already compacting
+answers that (`OperationUnavailableError` with `busy`); when compaction runs
+but has nothing to do (Codex declines, nothing to compact, no summary recorded)
+the service stays `session.compact` and the watcher shows its toast. The client
+turns the busy refusal into `CompactBusyError`, which is not an error: the session stays armed and is
+compacted again on its `session.idle` (or a `session.status` of idle), or on a
+3-second timer, at most five more times, and a `session.next.compaction.started`
+seen meanwhile ends the wait. With several windows open, each watcher first
+claims the session in `localStorage` (`tenon.auto-compact.<sessionID>`, owner
+and time, valid two minutes, `claimAutoCompact`), removes its claim once the
+compaction settles (`releaseAutoCompact`), and a window that loses the claim
+leaves the compaction to the winner. The watcher's retry timers stop when it is
+cleaned up. The limit comes from Settings
+(`harnesses.autoCompact[harnessID] = { default?, models? }`, a model's value
+wins over the harness value): a share of the window (`80%`), a token count
+(`150k`), `off`, or nothing, which leaves the harness to its own behaviour. A
+failed compact shows a toast.
+
+Both caches also survive a restart. `utils/durable-cache.ts` keeps a bounded
+copy in the renderer's `localStorage`: one key per cache (`tenon.page-cache` for
+page resources, `tenon.query-cache` for the shell's queries), a payload with a
+format version (data from another version is discarded), entries in least
+recently used order with their last use time. Each cache is capped at 300 or
+200 entries and 1.5 million characters (about 3 MB in UTF-16), the newest
+entries that fit are written, entries unused for 30 days are dropped on load,
+and writes are throttled to one every 1.5 s plus one on `pagehide`. Reads are
+synchronous, so the first render after a launch already has the data, and a
+restored resource revalidates in the background exactly like an in-memory hit.
+`localStorage` was chosen over the desktop's platform store (`*.dat` files
+through IPC) because that store is asynchronous and cannot feed the first
+render, and over IndexedDB because the capped payload fits comfortably under
+the origin quota; the keys share the `tenon.` prefix, so the persistence
+layer's quota eviction (`utils/persist.ts`, largest first) drops these caches
+before any setting. Unavailable storage, a quota error or corrupt JSON leaves
+the cache memory-only without an error. `utils/query-persist.ts`
+(`persistQueryClient`, called by `QueryProvider` in `app.tsx`) saves only
+successful queries under an allowlist of key roots (`second-brain/project-threads`,
+`second-brain/vault-pages`, `home/session-index`) with the query cache's own
+`dehydrate`, restores them with `hydrate` before the first render, and fetches
+each restored query once when its first enabled observer appears, since the
+Home index is never stale by `staleTime`. The Home index is saved trimmed to
+the 300 most recently updated threads with its event sequence reset to 0, so
+events of the new session apply on top of it. Query and page keys carry the
+server key, so servers never share entries. Notes page bodies are not cached.
+
 | Data                       | Owner and persistence                                                                                                 |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Vault pages, timelines, logs | `packages/tenon/src/knowledge/vault.ts`; the Tenon vault (`TENON_VAULT_DIR`, default `Documents/Tenon`); see [Tenon vault](#tenon-vault) |
@@ -902,6 +983,7 @@ state alive across route changes; it replaced the tab store.
 | Linked-folder index        | `brain.ts` writes, `core/src/workspace-instructions.ts` reads; `workspace-links.json` in the data folder; rebuilt by a scan; the first workspace to link a folder keeps it |
 | Project thread directories | Derived, not stored: the card's `location.path` folder (inside the workspace, or a checked linked folder), else a linked Workspace worktree, else the card folder; thread counts read from `opencode.db` |
 | Local events and tasks     | Second Brain HTTP handler and `packages/tenon/src/planner/calendar.ts`; workspace `.tenon/calendar-v1.json` |
+| Page and shell query caches | `app/src/utils/durable-cache.ts`, `page-cache.ts`, `query-persist.ts`; renderer `localStorage` keys `tenon.page-cache` and `tenon.query-cache` (capped, 30-day expiry); rebuilt from the server on the next read |
 | Sessions and runtime state | `packages/core/src/database/` and runtime session services; `tenon.db` in `$XDG_DATA_HOME/tenon-workbench`            |
 | Unsent desktop drafts      | `packages/desktop/src/main/draft-store.ts`; profile `drafts.sqlite`                                                   |
 | Draft list, sidebar state  | `packages/app/src/context/drafts.tsx`, `components/sidebar/sidebar-controller.ts`; per-window `drafts` and `sidebar` keys |
@@ -956,10 +1038,19 @@ Entry points (legacy instance routes, scoped to the workspace directory through
 workspace routing):
 
 - `POST /second-brain/projects/scan` writes `.tenon/workspace.json` when it is
-  missing, creates a card for every project folder without one, and points the
-  workspace's linked folders at it in the linked-folder index. It never moves or
-  deletes folders, refuses to overwrite a manifest it cannot parse, and skips a
-  folder that fails with a warning.
+  missing and points the workspace's linked folders at it in the linked-folder
+  index. The workspace's first scan (no manifest yet) creates a card for every
+  `projects/` folder; later scans create none for a new local folder and list it
+  in `pending` (workspace-relative, sorted) unless it is in the manifest's
+  `ignoredFolders`. Linking a workspace's first folder when it has no manifest
+  adopts its folders the same way. It never moves or deletes folders, refuses to
+  overwrite a manifest it cannot parse, and skips a folder that fails with a
+  warning. The result is `{ folders, created, missing, pending }`.
+- `POST /second-brain/projects/adopt` with `{ folders }` creates cards for
+  folders that are pending or ignored (and drops them from `ignoredFolders`);
+  any other folder fails with `not_pending` and nothing is created.
+  `POST /second-brain/projects/ignore` with `{ folders }` records pending
+  folders in `ignoredFolders`. Both answer with the scan result.
 - `POST /second-brain/projects/link` with `{ folder }` adds an absolute folder
   outside the workspace (not containing it) to the manifest, then scans.
   `POST /second-brain/projects/unlink` removes it and archives its card.
@@ -1114,7 +1205,14 @@ to it.
   JPEG, GIF or WebP, at most 6 MB), writes `cover.<ext>` beside `project.md` in the Project's managed folder and
   records it as `cover` in the card's front matter (a card whose `cover` names any other file reads as having
   none). `GET` returns it as a data URL (`{ dataUrl: null }` without one) and `DELETE` removes file and field.
-  Without an image the band keeps the joinery pattern.
+  Without an image the band keeps the joinery pattern. `GET`, `PUT` and `DELETE /second-brain/project/icon?id=`
+  do the same for the Project picture (`icon.<ext>`, the card's `icon`). Each image has a frame on the card
+  (`coverFrame`, `iconFrame`: focal point `x`, `y` in 0–100 and `zoom` 1–4); a `PUT` may carry `{ dataUrl, frame }`,
+  a new image without a frame resets it, and `PATCH /second-brain/project` reframes without uploading. The renderer
+  draws every image with `frameStyle` (`features/second-brain/image-frame.ts`: `object-position` and a matching
+  `scale` with `transform-origin`, so the image always covers its box) on the cover band, the wide page, the
+  Projects card and the tile. `ProjectImageEditor` (`project-image-editor.tsx`) edits a frame in place on the band
+  or in a square card under the tile; a newly chosen image opens it before anything is uploaded.
 - A Project (`features/second-brain/project-view.tsx`) is one column (growing with the page up to 1100px; from a 1400px page a dashboard with an edge-to-edge cover, Pages
   and Settings in a 360px left column and Tasks and Story beside them): a cover band and the Project's tile, a
   header (title, status chip, a "···" menu with Pause/Resume, Archive, Save current state and Project settings, and
@@ -1980,9 +2078,13 @@ separate from upstream OpenCode Desktop's `ai.opencode.desktop[.dev|.beta]`.
 The ID sets Electron `userData` (electron-store files and `XDG_STATE_HOME`),
 the Windows AppUserModelId and NSIS install GUID, and the Linux executable,
 desktop file and metainfo ID. Package names are `tenon-workbench[-beta|-dev]`
-and the deep-link scheme is `tenon://`. The main process validates each deep
+and the deep-link scheme is the channel's own (`tenon://` for the daily build,
+`tenon-dev://` for dev, `tenon-beta://` for beta; `scripts/channel.ts`). The main
+process registers and accepts only its channel's scheme, validates each deep
 link (`desktop/src/main/deep-links.ts`) and asks the user to confirm the folder
-before the renderer receives it. On the dev channel only,
+before the renderer receives it, rebuilt on that scheme; the renderer
+(`app/src/pages/layout/deep-links.ts`) accepts the `open-project` and
+`new-session` hosts on any of the three Tenon schemes. On the dev channel only,
 `desktop/src/main/user-data-migration.ts` copies the old
 `ai.opencode.desktop.dev` `userData` once before `app.setPath("userData")`,
 skipping caches, logs and lock files; beta and prod start fresh because their
@@ -2027,6 +2129,12 @@ Other harness output is mapped onto the built-in views:
   opens the composer's task list as the built-in tool does. OpenCode over ACP
   sends its `todowrite` as a `tool_call` of kind `other` (`acp_other`) with the
   tool's name as the input's `title`; that call is read as a plan too.
+  `todo.updated` is live-only (not durable), so an update sent while the app's
+  event stream was down is never replayed. The app therefore re-reads the
+  checklist instead of trusting the stream alone: the reconnect resync calls
+  `session.refreshTodos()` (every checklist it holds, with `force`), the open
+  thread re-reads its own when the window becomes visible, and opening a thread
+  that is already running loads its checklist at once.
 - ACP `diff` content is kept as `providerMetadata.acp.diffs`
   (`{ path, oldText, newText }`). In the app, `acp_edit` renders with the
   `edit` view, which gets `filePath` and, for one diff, `filediff`.
@@ -2343,7 +2451,16 @@ Tools: `list_agents` (harness instances with models and reasoning efforts,
 the caller's own marked `current`), `delegate_task` (`agent`, `task`, optional
 `model`, `reasoning_effort`, `title`, `wait_seconds` up to 600, default 300),
 `delegate_to_project` (the same plus a required `project_id`),
-`task_result`, `cancel_task` and `message_task` (`task_id`, `text`). Project
+`task_result`, `cancel_task`, `message_task` (`task_id`, `text`) and
+`ask_orchestrator` (`question`, optional `wait_seconds`). A running delegate
+calls `ask_orchestrator` when it is stuck instead of guessing: the handler finds
+the task the thread runs, hands the question to a `task_result` call that is
+already waiting (it returns `status: "running"` with `question`) or queues the
+orchestrator a `[Tenon]` notice naming the task, and waits up to
+`wait_seconds` for the orchestrator's `message_task` reply, which it returns as
+the tool result (`message_task` answers with `answered: true`). Without a reply
+in time the call says so and the question is cleared; a thread that isn't a
+running delegate gets an error pointing at `ask_user`. Project
 placement is its own tool because Claude Code keeps the first copy of each
 tool's schema for the life of a session: a long-running lead never saw a
 `project_id` added to `delegate_task` later, while a new tool reaches it. The

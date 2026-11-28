@@ -1174,7 +1174,7 @@ export const dict = {
   "secondBrain.sidebar.addProject.error.invalidFolder":
     "Esa ruta no es una carpeta de este equipo. Escribe la ruta completa de una carpeta existente.",
   "secondBrain.sidebar.addProject.error.overlapsWorkspace":
-    "Esa carpeta es el espacio de trabajo, lo contiene o está dentro de él. Las carpetas dentro del espacio de trabajo se añaden al buscar proyectos.",
+    "Esa carpeta es el espacio de trabajo, lo contiene o está dentro de él. Una carpeta nueva dentro de la carpeta projects/ del espacio de trabajo se ofrece como proyecto por sí sola.",
   "secondBrain.sidebar.addProject.error.protectedFolder":
     "Esa carpeta es o contiene tu carpeta personal o la carpeta de datos de la aplicación, así que no puede ser un proyecto.",
   "harness.models.loading": "Cargando modelos…",

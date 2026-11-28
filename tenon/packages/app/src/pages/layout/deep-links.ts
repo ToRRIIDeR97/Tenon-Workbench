@@ -1,9 +1,9 @@
 export const deepLinkEvent = "tenon:deep-link"
 
-const scheme = "tenon://"
+export const DEEP_LINK_SCHEMES = ["tenon", "tenon-dev", "tenon-beta"] as const
 
 const parseUrl = (input: string) => {
-  if (!input.startsWith(scheme)) return
+  if (!DEEP_LINK_SCHEMES.some((scheme) => input.startsWith(`${scheme}://`))) return
   if (typeof URL.canParse === "function" && !URL.canParse(input)) return
   try {
     return new URL(input)

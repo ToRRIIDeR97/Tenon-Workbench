@@ -212,6 +212,7 @@ const api: ElectronAPI = {
     stop: () => ipcRenderer.invoke("dictation-stop"),
     transcribe: (samples) => ipcRenderer.invoke("dictation-transcribe", samples),
     cancel: () => ipcRenderer.invoke("dictation-cancel"),
+    warm: () => ipcRenderer.invoke("dictation-warm"),
     onLevel: (cb) => {
       const handler = (_: unknown, rms: number) => cb(rms)
       ipcRenderer.on("dictation-level", handler)

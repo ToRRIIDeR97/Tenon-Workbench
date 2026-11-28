@@ -2,15 +2,11 @@ import { sentryVitePlugin } from "@sentry/vite-plugin"
 import { defineConfig } from "electron-vite"
 import appPlugin from "@tenon/app/vite"
 import * as fs from "node:fs/promises"
+import { parseChannel } from "./scripts/channel"
 
 const TENON_SERVER_DIST = "../tenon/dist/node"
 
-const channel = (() => {
-  const raw = process.env.TENON_CHANNEL
-  if (raw === "dev" || raw === "beta" || raw === "prod") return raw
-  if (process.env.TENON_CHANNEL === "latest") return "prod"
-  return "dev"
-})()
+const channel = parseChannel(process.env.TENON_CHANNEL)
 
 const nodePtyPkg = `@lydell/node-pty-${process.platform}-${process.arch}`
 

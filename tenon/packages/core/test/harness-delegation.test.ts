@@ -16,6 +16,7 @@ const handler: HarnessDelegation.Handler = {
   result: async (_sessionID, taskID) => ({ taskID, agent: "codex", status: "running" }),
   cancel: async () => Promise.reject(new Error("No delegated task ses_x belongs to this thread.")),
   message: async (_sessionID, taskID) => ({ taskID, sent: true }),
+  ask: async () => ({ answered: false, note: "No answer yet." }),
   lead: async (sessionID, input) => {
     leads.push({ sessionID, input })
     return { taskID: "ses_lead", agent: input.agent ?? "claude-code", status: "running" }
@@ -76,6 +77,7 @@ describe("harness delegation MCP protocol", () => {
       "project_lead",
       "task_result",
       "cancel_task",
+      "ask_orchestrator",
       "message_task",
     ])
   })
@@ -167,6 +169,7 @@ describe("harness delegation MCP protocol", () => {
       "project_lead",
       "task_result",
       "cancel_task",
+      "ask_orchestrator",
       "message_task",
     ])
     expect(await list(asking({ type: "open" }))).toEqual(["ask_user"])

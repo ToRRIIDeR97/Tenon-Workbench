@@ -22,12 +22,13 @@ import { pathKey } from "@/utils/path-key"
 import { showToast } from "@/utils/toast"
 import {
   createProject,
-  removeProjectCover,
+  removeProjectImage,
   SecondBrainRequestError,
   updateProject,
-  writeProjectCover,
+  writeProjectImage,
   writeTimeline,
   writeVaultPage,
+  type ImageFrame,
   type ProjectRecord,
   type ProjectStatus,
 } from "./client"
@@ -145,7 +146,19 @@ export function useProjectCard(props: { project: ProjectRecord; directory: strin
     const updated = await project.update(before, { progressPercent: percent }).catch(() => undefined)
     if (!updated) synced.value = ""
   }
-  return { state, setState, dirty, save, discard, discardSettings, setStatus, syncProgress, cover: project.cover }
+  return {
+    state,
+    setState,
+    dirty,
+    save,
+    discard,
+    discardSettings,
+    setStatus,
+    syncProgress,
+    update: project.update,
+    cover: project.cover,
+    icon: project.icon,
+  }
 }
 export type ProjectCard = ReturnType<typeof useProjectCard>
 
@@ -524,9 +537,14 @@ function useProjectActions(directory: () => string) {
       target = directory(),
     ) => updateProject(client(target), project.id, { expectedUpdatedAt: project.updatedAt, ...patch }).then(refresh),
     cover: {
-      write: (project: ProjectRecord, dataUrl: string) =>
-        writeProjectCover(client(directory()), project.id, dataUrl).then(refresh),
-      remove: (project: ProjectRecord) => removeProjectCover(client(directory()), project.id).then(refresh),
+      write: (project: ProjectRecord, dataUrl: string, frame?: ImageFrame) =>
+        writeProjectImage(client(directory()), "cover", project.id, dataUrl, frame).then(refresh),
+      remove: (project: ProjectRecord) => removeProjectImage(client(directory()), "cover", project.id).then(refresh),
+    },
+    icon: {
+      write: (project: ProjectRecord, dataUrl: string, frame?: ImageFrame) =>
+        writeProjectImage(client(directory()), "icon", project.id, dataUrl, frame).then(refresh),
+      remove: (project: ProjectRecord) => removeProjectImage(client(directory()), "icon", project.id).then(refresh),
     },
   }
 }

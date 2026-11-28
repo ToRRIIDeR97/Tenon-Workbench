@@ -4,11 +4,13 @@ import { createSimpleContext } from "@tenon/ui/context"
 import { readPartText } from "@tenon/session-ui/message-part-text"
 import { Harness } from "@tenon/schema/harness"
 import { debounce } from "@solid-primitives/scheduled"
-import { createEffect, createMemo, createResource, on, onCleanup } from "solid-js"
+import { createEffect, createMemo, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
+import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
+import { createCachedResource } from "@/utils/page-cache"
 import { useServerSync } from "@/context/server-sync"
 import { useSettings } from "@/context/settings"
 import {
@@ -141,6 +143,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
   init: () => {
     const layout = useLayout()
     const platform = usePlatform()
+    const server = useServer()
     const serverSDK = useServerSDK()
     const serverSync = useServerSync()
     const settings = useSettings()
@@ -151,46 +154,50 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       fetch: platform.fetch,
       target: { directory },
     })
-    const [vault] = createResource(workspace, (directory) =>
+    const [vault] = createCachedResource(`command-centre.vault:${server.key}`, workspace, (directory) =>
       readVault({ ...client(directory), target: { directory, header: true } }).catch(() => undefined),
     )
     const directory = createMemo(() => {
       const root = vault()?.root
       return root ? commandDirectoryFor(root) : undefined
     })
-    const [threads, { refetch }] = createResource<CommandThread[], string>(directory, async (folder, info) => {
-      const target = workspace()
-      const known = target
-        ? await commandFolders({ ...client(target), target: { directory: target, header: true } }).then(
-            (result) => result.folders,
-            () => [],
-          )
-        : []
-      const folders = [folder, ...known.filter((item) => !sameDirectory(item, folder))]
-      const results = await Promise.all(
-        folders.map((item, index) => {
-          const listed = serverSDK().api.session.list({ directory: item, parentID: null, limit: 100 })
-          return index === 0 ? listed.catch(() => undefined) : listed.catch(() => ({ data: [] }))
-        }),
-      )
-      if (!results[0]) return info.value ?? []
-      return results
-        .flatMap((result) => result?.data ?? [])
-        .filter(
-          (session) =>
-            folders.some((item) => sameDirectory(session.location?.directory, item)) && !session.time.archived,
-        )
-        .map(
-          (session): CommandThread => ({
-            id: session.id,
-            title: session.title,
-            directory: session.location?.directory ?? folder,
-            updated: session.time.updated,
-            session: normalizeSessionInfo(session),
+    const [threads, { refetch }] = createCachedResource(
+      `command-centre.threads:${server.key}`,
+      directory,
+      async (folder) => {
+        const target = workspace()
+        const known = target
+          ? await commandFolders({ ...client(target), target: { directory: target, header: true } }).then(
+              (result) => result.folders,
+              () => [],
+            )
+          : []
+        const folders = [folder, ...known.filter((item) => !sameDirectory(item, folder))]
+        const results = await Promise.all(
+          folders.map((item, index) => {
+            const listed = serverSDK().api.session.list({ directory: item, parentID: null, limit: 100 })
+            return index === 0 ? listed.catch(() => undefined) : listed.catch(() => ({ data: [] }))
           }),
         )
-        .sort((left, right) => right.updated - left.updated)
-    })
+        if (!results[0]) throw new Error("command_threads_unavailable")
+        return results
+          .flatMap((result) => result?.data ?? [])
+          .filter(
+            (session) =>
+              folders.some((item) => sameDirectory(session.location?.directory, item)) && !session.time.archived,
+          )
+          .map(
+            (session): CommandThread => ({
+              id: session.id,
+              title: session.title,
+              directory: session.location?.directory ?? folder,
+              updated: session.time.updated,
+              session: normalizeSessionInfo(session),
+            }),
+          )
+          .sort((left, right) => right.updated - left.updated)
+      },
+    )
     const refresh = debounce(() => void refetch(), 500)
     onCleanup(() => refresh.clear())
     createEffect(() => {

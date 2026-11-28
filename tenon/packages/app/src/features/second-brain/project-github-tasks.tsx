@@ -2,7 +2,7 @@ import { useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
-import { For, Match, Show, Switch, createMemo, createResource } from "solid-js"
+import { For, Match, Show, Switch, createMemo } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
@@ -10,6 +10,7 @@ import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { sessionHref } from "@/utils/session-route"
 import { projectGithubWork } from "@/utils/server"
+import { createCachedResource } from "@/utils/page-cache"
 import { githubTaskRows, type GithubTaskRow, type GithubWork } from "./github-tasks"
 
 const [repoSaves, setRepoSaves] = createStore<Record<string, number>>({})
@@ -25,30 +26,26 @@ export function ProjectGithubTasks(props: {
   const serverSDK = useServerSDK()
   const server = useServer()
   const navigate = useNavigate()
-  const [request, setRequest] = createStore({
-    options: {} as { refresh?: boolean },
-    version: 0,
-  })
-  const [work] = createResource(
-    () =>
-      props.folder
-        ? {
-            folder: props.folder,
-            options: request.options,
-            version: request.version,
-            saved: repoSaves[props.folder] ?? 0,
-          }
-        : undefined,
-    (input): Promise<GithubWork> =>
-      projectGithubWork({ server: serverSDK().server.http, fetch: platform.fetch }, input.folder, input.options).catch(
+  const refresh = { next: false }
+  const [work, workActions] = createCachedResource(
+    `github.work:${server.key}`,
+    () => (props.folder ? { folder: props.folder, saved: repoSaves[props.folder] ?? 0 } : undefined),
+    (input): Promise<GithubWork> => {
+      const options = refresh.next ? { refresh: true } : {}
+      refresh.next = false
+      return projectGithubWork({ server: serverSDK().server.http, fetch: platform.fetch }, input.folder, options).catch(
         (error: unknown) => ({ status: "error", message: error instanceof Error ? error.message : String(error) }),
-      ),
+      )
+    },
   )
   const rows = createMemo(() => {
     const value = work.latest
     return value?.status === "ok" ? githubTaskRows(value, props.show, Date.now(), props.linked) : []
   })
-  const refetch = () => setRequest({ options: { refresh: true }, version: request.version + 1 })
+  const refetch = () => {
+    refresh.next = true
+    void workActions.refetch()
+  }
   const openCount = () => {
     const value = work.latest
     return value?.status === "ok" ? value.issues.filter((issue) => issue.state === "open").length : 0
@@ -199,7 +196,8 @@ export function ProjectRepository(props: { folder: string | undefined }) {
   const serverSDK = useServerSDK()
   const server = () => ({ server: serverSDK().server.http, fetch: platform.fetch })
   const [edit, setEdit] = createStore({ open: false, value: "", busy: false })
-  const [work, { mutate }] = createResource(
+  const [work, { mutate }] = createCachedResource(
+    `github.repository:${serverSDK().server.http.url}`,
     () => props.folder,
     (folder): Promise<GithubWork> =>
       projectGithubWork(server(), folder, {}).catch((error: unknown) => ({

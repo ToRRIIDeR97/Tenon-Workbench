@@ -27,6 +27,7 @@ export function ProjectCoverCard(props: {
       <ProjectCover
         class="w-full transition-transform duration-short ease-standard group-hover:scale-[1.015] motion-reduce:transition-none"
         image={cover.image()}
+        frame={props.project.coverFrame}
         morph={coverMorphing() === props.project.id ? PROJECT_COVER_MORPH : undefined}
       />
       <span class="flex min-w-0 flex-col gap-1.5 px-1 pb-1">

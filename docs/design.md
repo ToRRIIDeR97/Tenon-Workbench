@@ -86,8 +86,11 @@ Use `[font-weight:N]` when a weight must differ from the role.
   The rail's destinations are 44px icon boxes (12px corners, 20px icons, 6px
   apart): hover is `overlay-hover`, where you are is the accent container, and
   each has a tooltip with its name. Settings sits at the rail's foot. Add
-  project and Scan sit in one bordered button group in the panel's header
-  (10px corners, `bg-layer-01`, a hairline between the 32×30 buttons).
+  project sits alone in a bordered button group in the panel's header (10px
+  corners, `bg-layer-01`, a 32×30 button); there is no scan button. A folder
+  that appears in the workspace's `projects/` folder is offered once per app
+  session in a toast that stays until answered ("New folder in projects/",
+  Add and Ignore); Add drops the Project into the list.
 - **Phone (below 600px wide):** the left shell becomes a bottom bar across
   the screen (`bg-layer-01`, a hairline on top, the bottom safe-area inset
   under it): Home, Projects, Calendar, Command Centre, Usage, Threads and
@@ -198,9 +201,20 @@ Use `[font-weight:N]` when a weight must differ from the role.
   the band, Back (a neutral icon button, top left) returns to Projects and a
   small neutral Cover button (top right) opens Add, Change or Remove cover
   image; both sit on `bg-base` with a hairline ring so they read over any
-  image. Below it comes the Project's 64px tile (its first letter in
-  `type-display` on the accent container, 18px corners) overlapping its bottom
-  edge and ringed in `bg-base`. Then the title row, the outcome, a set blocker
+  image. Cover › Reposition (and every new cover image, straight after
+  choosing it) turns the band itself into the editor: a 2px focus ring, the
+  controls step aside, the image follows the pointer (or the arrow keys), and a
+  pill at the band's foot holds the zoom slider, "Drag to move", Cancel and
+  Save; Escape cancels. One frame (focal point and zoom) serves every aspect
+  the cover is shown at (page band, wide page, Projects card). Below it comes
+  the Project's 64px tile (its picture, cropped by its own frame, or else its
+  first letter in `type-display` on the accent container, 18px corners)
+  overlapping its bottom edge and ringed in `bg-base`. The tile is a menu
+  button (hover shows a scrim with the photo icon): Add a picture…, or Change
+  picture…, Reposition and Remove picture once one is set. Choosing or
+  repositioning opens a 248px floating card under the tile (24px corners,
+  `bg-floating`) with a 176px square frame, the zoom slider, Cancel and Save;
+  a click outside cancels. Then the title row, the outcome, a set blocker
   as the warning chip, and the milestone road: a 2px `bg-layer-03` line from a
   small accent start dot, with the accent fill (a `scaleX` transform,
   `--v2-duration-long`, emphasized-decelerate, drawing in on open) through
@@ -231,6 +245,14 @@ Use `[font-weight:N]` when a weight must differ from the role.
   section (settings card of rows: name, "Local · command" or "Remote · URL",
   switch), then a Suggested section of rows with an Add button. Adding flies the
   suggested row into the Installed card. Custom server opens the form.
+- **Auto-compact (Settings › Harnesses):** on every enabled harness, an
+  Auto-compact section of standard rows: Compact at (a share like 80% or a
+  token count like 150k, off, or blank for the harness's own behaviour) and a
+  Per model row that says how many models are set and folds open (chevron,
+  `Reveal`) into a row per visible model with its own field (blank uses the
+  harness value). Rows enter with a 40ms stagger; under reduced motion they
+  show at once. An invalid value replaces the row's description with the
+  error in critical text.
 - **Model profiles:** folding rows like Harnesses (chevron, model id, rule
   count, switch). An open profile has the Built-in harness segmented control:
   Rules lists each rule as a settings row with a remove button and an "Add a

@@ -3,7 +3,8 @@ import { Harness } from "@tenon/schema/harness"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
-import { createMemo, createResource, createSignal, For, onMount, Show } from "solid-js"
+import { createMemo, createSignal, For, onMount, Show } from "solid-js"
+import { createCachedResource } from "@/utils/page-cache"
 import { HarnessIcon } from "@/components/harness-icon"
 import { PageEmpty, PageFrame, PageHeader, pageDashboardColumnClass } from "@/components/page"
 import { useLanguage } from "@/context/language"
@@ -11,7 +12,7 @@ import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
-import { readUsage, type UsageSummary, type UsageThread } from "@/features/second-brain/client"
+import { readUsage, type UsageThread } from "@/features/second-brain/client"
 import {
   bucketDays,
   composition,
@@ -50,8 +51,6 @@ const HARNESS_NAMES: Record<string, string> = {
 
 const grow = "transition-transform duration-long ease-emphasized-decelerate motion-reduce:transition-none"
 
-let lastSummary: { key: string; summary: UsageSummary } | undefined
-
 export default function UsagePage() {
   const language = useLanguage()
   const layout = useLayout()
@@ -69,21 +68,20 @@ export default function UsagePage() {
     const now = Date.now()
     return { range: range(), now, since: rangeSince(range(), now) }
   })
-  const [usage, { refetch }] = createResource(request, (input) =>
-    readUsage(
-      {
-        server: serverSDK().server,
-        fetch: platform.fetch,
-        target: { directory: layout.home.workspace() ?? undefined },
-      },
-      { since: input.since, offset: new Date().getTimezoneOffset() },
-    ).then((summary) => {
-      lastSummary = { key: `${server.key}\0${input.range}`, summary }
-      return summary
-    }),
+  const [usage, { refetch }] = createCachedResource(
+    `usage:${server.key}`,
+    () => ({ range: range(), workspace: layout.home.workspace() ?? "" }),
+    (input) =>
+      readUsage(
+        {
+          server: serverSDK().server,
+          fetch: platform.fetch,
+          target: { directory: input.workspace || undefined },
+        },
+        { since: rangeSince(input.range, Date.now()), offset: new Date().getTimezoneOffset() },
+      ),
   )
-  const summary = () =>
-    settled(usage) ?? (lastSummary?.key === `${server.key}\0${range()}` ? lastSummary.summary : undefined)
+  const summary = () => settled(usage)
   const total = () => {
     const value = summary()
     return value ? totalTokens(value.totals) : 0

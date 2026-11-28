@@ -2,7 +2,7 @@ import { useParams } from "@solidjs/router"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { createStore } from "solid-js/store"
-import { Index, onCleanup, Show } from "solid-js"
+import { Index, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Presence } from "@tenon/ui/v2/presence"
 import { motionDuration, prefersReducedMotion } from "@tenon/ui/v2/motion"
@@ -55,6 +55,7 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
   const follow = () => state.phase !== "idle" && place()
   makeEventListener(window, "resize", follow)
   makeEventListener(window, "scroll", follow, { capture: true, passive: true })
+  onMount(() => void props.dictation.warm?.().catch(() => undefined))
   const offLevel = props.dictation.onLevel((rms) => setState("level", Math.min(1, rms * 4)))
   let bands: number[] | undefined
   const offBands = props.dictation.onBands?.((values) => {

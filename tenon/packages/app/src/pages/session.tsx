@@ -1132,9 +1132,14 @@ export default function Page() {
           }, 0)
         })
       },
-      { defer: true },
     ),
   )
+
+  makeEventListener(document, "visibilitychange", () => {
+    const id = params.id
+    if (document.visibilityState !== "visible" || !id) return
+    void sync().session.todo(id, { force: true })
+  })
 
   createEffect(
     on(

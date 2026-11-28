@@ -535,9 +535,9 @@ describe("BrainProject project folders", () => {
     const root = path.join(tmp.path, "Brain")
     const data = path.join(tmp.path, "data")
     workspace(root)
-    expect(await run(root, data, BrainProject.scan())).toEqual({ folders: 2, created: 2, missing: [] })
+    expect(await run(root, data, BrainProject.scan())).toEqual({ folders: 2, created: 2, missing: [], pending: [] })
     expect(existsSync(path.join(root, ".tenon", "workspace.json"))).toBe(true)
-    expect(await run(root, data, BrainProject.scan())).toEqual({ folders: 2, created: 0, missing: [] })
+    expect(await run(root, data, BrainProject.scan())).toEqual({ folders: 2, created: 0, missing: [], pending: [] })
     const listed = await run(root, data, BrainProject.list())
     expect(listed.map((project) => project.name).toSorted()).toEqual(["Alpha", "Beta"])
     const alpha = listed.find((project) => project.name === "Alpha")!
@@ -565,7 +565,7 @@ describe("BrainProject project folders", () => {
     worktree(path.join(projects, "Mixed", "copy"))
     mkdirSync(path.join(projects, "Mixed", "docs"), { recursive: true })
 
-    expect(await run(root, data, BrainProject.scan())).toEqual({ folders: 3, created: 3, missing: [] })
+    expect(await run(root, data, BrainProject.scan())).toEqual({ folders: 3, created: 3, missing: [], pending: [] })
     expect((await run(root, data, BrainProject.list())).map((project) => project.name).toSorted()).toEqual([
       "Game",
       "Mixed",
@@ -584,6 +584,7 @@ describe("BrainProject project folders", () => {
       folders: 3,
       created: 3,
       missing: [],
+      pending: [],
     })
     expect(JSON.parse(readFileSync(path.join(data, "workspace-links.json"), "utf8"))).toEqual({ [outside]: root })
     const manifest = JSON.parse(readFileSync(path.join(root, ".tenon", "workspace.json"), "utf8"))

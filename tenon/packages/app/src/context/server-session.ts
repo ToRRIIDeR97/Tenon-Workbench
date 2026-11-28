@@ -1446,6 +1446,27 @@ export function createServerSession(
     }
   }
 
+  const loadTodo = async (sessionID: string, request?: { force?: boolean }) => {
+    touch(sessionID)
+    if (data.todo[sessionID] !== undefined && !request?.force) return
+    const v2 = (await options?.protocol) === "v2"
+    return runInflight(inflightTodo, sessionID, () => {
+      const active = generation(sessionID)
+      const load = () => client.session.todo({ sessionID })
+      return (v2 ? load() : (options?.retry ?? retry)(load)).then(
+        (result) => {
+          if (generations.get(sessionID) !== active) return
+          setData("todo", sessionID, reconcile(result.data ?? [], { key: "id" }))
+        },
+        (error: unknown) => {
+          if (!v2) throw error
+          if (generations.get(sessionID) === active && data.todo[sessionID] === undefined)
+            setData("todo", sessionID, [])
+        },
+      )
+    })
+  }
+
   return {
     data,
     set: setData,
@@ -1530,26 +1551,9 @@ export function createServerSession(
         setData(produce((draft) => deleteMessageParts(draft, input.messageID)))
       },
     },
-    async todo(sessionID: string, request?: { force?: boolean }) {
-      touch(sessionID)
-      if (data.todo[sessionID] !== undefined && !request?.force) return
-      const v2 = (await options?.protocol) === "v2"
-      return runInflight(inflightTodo, sessionID, () => {
-        const active = generation(sessionID)
-        const load = () => client.session.todo({ sessionID })
-        return (v2 ? load() : (options?.retry ?? retry)(load)).then(
-          (result) => {
-            if (generations.get(sessionID) !== active) return
-            setData("todo", sessionID, reconcile(result.data ?? [], { key: "id" }))
-          },
-          (error: unknown) => {
-            if (!v2) throw error
-            if (generations.get(sessionID) === active && data.todo[sessionID] === undefined)
-              setData("todo", sessionID, [])
-          },
-        )
-      })
-    },
+    todo: loadTodo,
+    refreshTodos: () =>
+      Promise.allSettled(Object.keys(data.todo).map((sessionID) => loadTodo(sessionID, { force: true }))),
     history: {
       more: (sessionID: string) =>
         data.message[sessionID] !== undefined &&

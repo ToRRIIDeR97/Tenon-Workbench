@@ -13,6 +13,8 @@ import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
+import { useServer } from "@/context/server"
+import { createCachedResource } from "@/utils/page-cache"
 import { useServerSync } from "@/context/server-sync"
 import type { WaitingRequest } from "@/features/command-centre/agent-hands-view"
 import { lastReplyText, useCommandCentre } from "@/features/command-centre/command-centre"
@@ -58,6 +60,7 @@ export function CommandHub(props: {
   const language = useLanguage()
   const layout = useLayout()
   const platform = usePlatform()
+  const server = useServer()
   const serverSDK = useServerSDK()
   const serverSync = useServerSync()
   const centre = useCommandCentre()
@@ -201,7 +204,7 @@ export function CommandHub(props: {
     onCleanup(() => window.removeEventListener("keydown", close))
   })
 
-  const [actions] = createResource(workspace, (target) =>
+  const [actions] = createCachedResource(`hub.actions:${server.key}`, workspace, (target) =>
     listCommandActions(
       { server: serverSDK().server, fetch: platform.fetch, target: { directory: target } },
       new Date().setHours(0, 0, 0, 0),

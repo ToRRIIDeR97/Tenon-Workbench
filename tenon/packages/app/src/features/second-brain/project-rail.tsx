@@ -16,7 +16,7 @@ export type ProjectThread = { id: string; title: string; updated: number; runnin
 const cardClass =
   "flex scroll-mt-6 flex-col gap-3 rounded-[16px] bg-v2-background-bg-layer-01 p-3 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]"
 const fieldClass = "!w-full !min-h-0 [background:var(--v2-background-bg-base)]"
-const sliderClass =
+export const sliderClass =
   "h-1.5 w-full cursor-pointer appearance-none rounded-full outline-none [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-v2-background-bg-accent [&::-webkit-slider-thumb]:[box-shadow:0_0_0_3px_var(--v2-background-bg-layer-01)] focus-visible:[&::-webkit-slider-thumb]:[box-shadow:0_0_0_3px_var(--v2-background-bg-layer-01),0_0_0_5px_var(--v2-border-border-focus)] [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-v2-background-bg-accent [&::-moz-range-thumb]:[box-shadow:0_0_0_3px_var(--v2-background-bg-layer-01)] focus-visible:[&::-moz-range-thumb]:[box-shadow:0_0_0_3px_var(--v2-background-bg-layer-01),0_0_0_5px_var(--v2-border-border-focus)]"
 
 export function loadedView<T>(source: Loaded<T>, view: (value: T) => JSX.Element) {

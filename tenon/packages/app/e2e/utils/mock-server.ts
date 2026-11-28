@@ -101,7 +101,7 @@ export async function mockTenonServer(page: Page, config: MockServerConfig) {
         )
       if (path === "/second-brain/calendar") return json(route, { version: 2, revision: "e2e", events: [], tasks: [] })
       if (path === "/second-brain/projects/scan")
-        return json(route, { folders: threads.length, created: 0, missing: [] })
+        return json(route, { folders: threads.length, created: 0, missing: [], pending: [] })
     }
     if (path === "/experimental/capabilities") return json(route, { backgroundSubagents: true })
     if (path === "/provider")

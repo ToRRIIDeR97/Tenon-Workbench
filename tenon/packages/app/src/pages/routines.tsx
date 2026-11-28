@@ -2,7 +2,8 @@ import { A, useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Switch } from "@tenon/ui/v2/switch-v2"
-import { createEffect, createResource, For, Show } from "solid-js"
+import { createEffect, For, Show } from "solid-js"
+import { createCachedResource } from "@/utils/page-cache"
 import { createStore } from "solid-js/store"
 import { PageEmpty, PageFrame, PageHeader } from "@/components/page"
 import { useCommand } from "@/context/command"
@@ -46,17 +47,10 @@ export default function RoutinesPage() {
   })
   const client = (directory: string) => ({ server: serverSDK().server, fetch: platform.fetch, target: { directory } })
   const workspace = () => layout.home.workspace() ?? undefined
-  const [routines, { refetch }] = createResource(workspace, (directory) =>
-    listRoutines(client(directory)).then(
-      (items) => {
-        lastRoutines.set(`${server.key}\0${directory}`, items)
-        return { items, failed: false }
-      },
-      () => ({ items: [] as Routine[], failed: true }),
-    ),
+  const [routines, { refetch }] = createCachedResource(`routines:${server.key}`, workspace, (directory) =>
+    listRoutines(client(directory)),
   )
-  const items = (): ReadonlyArray<Routine & { unsupported?: ReadonlyArray<string> }> =>
-    settled(routines)?.items ?? lastRoutines.get(`${server.key}\0${workspace() ?? ""}`) ?? []
+  const items = (): ReadonlyArray<Routine & { unsupported?: ReadonlyArray<string> }> => settled(routines) ?? []
   createEffect(() => {
     if (!items().some((routine) => routine.lastStatus === "running")) return
     createVisibleInterval(() => void refetch(), 15_000)
@@ -184,7 +178,7 @@ export default function RoutinesPage() {
         }
       >
         <div class="px-6 pb-6">
-          <Show when={state.failed || settled(routines)?.failed}>
+          <Show when={state.failed || !!routines.error}>
             <p role="alert" class="pb-2 type-meta text-v2-text-text-critical">
               {language.t("common.requestFailed")}
             </p>
@@ -193,7 +187,7 @@ export default function RoutinesPage() {
             when={items().length > 0}
             fallback={
               <Show when={!routines.loading} fallback={<PageEmpty loading title={language.t("common.loading")} />}>
-                <Show when={!settled(routines)?.failed}>
+                <Show when={!routines.error}>
                   <PageEmpty title={language.t("secondBrain.routines.empty.title")}>
                     {language.t("secondBrain.routines.empty.body")}
                   </PageEmpty>
@@ -311,7 +305,5 @@ export default function RoutinesPage() {
     </PageFrame>
   )
 }
-
-const lastRoutines = new Map<string, ReadonlyArray<Routine>>()
 
 const routineHref = (path: string) => `/projects?page=${encodeURIComponent(path)}&from=routines`

@@ -163,8 +163,7 @@ describe("reconnect resync", () => {
 })
 
 describe("pickDirectoriesToEvict", () => {
-  test("keeps pinned stores and evicts idle stores", () => {
-    const now = 5_000
+  test("keeps pinned stores and evicts the least recently used over the cap", () => {
     const picks = pickDirectoriesToEvict({
       stores: ["a", "b", "c", "d"],
       state: new Map([
@@ -175,8 +174,6 @@ describe("pickDirectoriesToEvict", () => {
       ]),
       pins: new Set(["a"]),
       max: 2,
-      ttl: 1_500,
-      now,
     })
 
     expect(picks).toEqual(["d", "c"])

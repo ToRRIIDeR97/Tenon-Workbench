@@ -1312,7 +1312,8 @@ export const dict = {
   "secondBrain.workflows.may.direct": "Directs",
   "secondBrain.workflows.may.edit": "Edits",
   "secondBrain.workflows.may.read": "Reads",
-  "secondBrain.workflows.may.direct.line": "Starts and steers the other roles, and never edits files.",
+  "secondBrain.workflows.may.direct.line":
+    "Starts and steers the other roles, and may edit files itself when that is quicker.",
   "secondBrain.workflows.may.edit.line": "Edits files and runs commands inside the Project.",
   "secondBrain.workflows.may.read.line": "Reads files and runs tests, and never edits files.",
   "secondBrain.workflows.run": "Run settings",
@@ -1558,11 +1559,14 @@ export const dict = {
   "secondBrain.sidebar.folderMissingDescription": "{{path}} was moved or deleted.",
   "secondBrain.sidebar.locateFolder": "Locate folder…",
   "secondBrain.sidebar.removeWorkspace": "Remove from list",
-  "secondBrain.sidebar.scanProjects": "Scan for projects",
-  "secondBrain.sidebar.scanDone": "Projects scanned",
-  "secondBrain.sidebar.scanResult": "{{folders}} project folders, {{created}} new",
-  "secondBrain.sidebar.scanResultCount.one": "{{count}} project folder, {{created}} new",
-  "secondBrain.sidebar.scanResultCount.other": "{{count}} project folders, {{created}} new",
+  "secondBrain.sidebar.newFolder.title.one": "New folder in projects/",
+  "secondBrain.sidebar.newFolder.title.other": "{{count}} new folders in projects/",
+  "secondBrain.sidebar.newFolder.description.one":
+    "{{names}} isn't a Project yet. Add it to give it a card, threads and tasks, or ignore it.",
+  "secondBrain.sidebar.newFolder.description.other":
+    "{{names}} aren't Projects yet. Add them to give them cards, threads and tasks, or ignore them.",
+  "secondBrain.sidebar.newFolder.add": "Add",
+  "secondBrain.sidebar.newFolder.ignore": "Ignore",
   "secondBrain.sidebar.addProject": "Add project…",
   "secondBrain.sidebar.addProject.title": "Add a project",
   "secondBrain.sidebar.addProject.description":
@@ -1575,7 +1579,7 @@ export const dict = {
   "secondBrain.sidebar.addProject.error.invalidFolder":
     "That path is not a folder on this computer. Enter the full path of an existing folder.",
   "secondBrain.sidebar.addProject.error.overlapsWorkspace":
-    "That folder is the workspace, or contains or sits inside it. Add folders inside the workspace with Scan for projects.",
+    "That folder is the workspace, or contains or sits inside it. A new folder inside the workspace's projects/ folder is offered as a Project on its own.",
   "secondBrain.sidebar.addProject.error.protectedFolder":
     "That folder is or contains your home folder or the app data folder, so it cannot be a project.",
   "secondBrain.sidebar.removeProject": "Remove from workspace…",
@@ -2342,6 +2346,21 @@ export const dict = {
   "harness.settings.compaction.cold": "Cold after (minutes)",
   "harness.settings.compaction.cold.description":
     "How long a thread sits idle before /compact uses the cheaper model. Claude's cache lasts 5 minutes by default and up to an hour.",
+  "harness.settings.autoCompact": "Auto-compact",
+  "harness.settings.autoCompact.default": "Compact at",
+  "harness.settings.autoCompact.default.description":
+    "After a turn, compact the thread once its context reaches this: a share of the window (80%) or a token count (150k). Blank leaves it to the harness; off turns it off.",
+  "harness.settings.autoCompact.models": "Per model",
+  "harness.settings.autoCompact.models.description":
+    "A model's value wins over the harness value. Blank uses the harness value.",
+  "harness.settings.autoCompact.inherit": "Harness value",
+  "harness.settings.autoCompact.harness": "Harness decides",
+  "harness.settings.autoCompact.models.count.one": "{{count}} model set · a model's value wins over the harness value",
+  "harness.settings.autoCompact.models.count.other":
+    "{{count}} models set · a model's value wins over the harness value",
+  "harness.settings.autoCompact.models.toggle": "Show per-model values",
+  "harness.settings.autoCompact.invalid": "Use a share like 80% or a token count like 150k, or off.",
+  "harness.settings.autoCompact.failed": "Auto-compact didn't run",
   "harness.settings.models.search": "Search models",
   "harness.settings.models.noMatch": "No models match your search.",
   "harness.settings.hostModels": "The default agent uses the models from the Built-in harness tab.",
@@ -2476,6 +2495,16 @@ export const dict = {
   "secondBrain.project.cover.change": "Change cover image…",
   "secondBrain.project.cover.remove": "Remove cover image",
   "secondBrain.project.cover.failed": "Couldn't save the cover image. Use a PNG, JPEG, WebP or GIF under 6 MB.",
+  "secondBrain.project.image.reposition": "Reposition",
+  "secondBrain.project.image.drag": "Drag to move",
+  "secondBrain.project.image.zoom": "Zoom",
+  "secondBrain.project.image.area": "Image framing. Drag or use the arrow keys to move the image.",
+  "secondBrain.project.picture.menu": "Project picture",
+  "secondBrain.project.picture.title": "Picture",
+  "secondBrain.project.picture.add": "Add a picture…",
+  "secondBrain.project.picture.change": "Change picture…",
+  "secondBrain.project.picture.remove": "Remove picture",
+  "secondBrain.project.picture.failed": "Couldn't save the picture. Use a PNG, JPEG, WebP or GIF under 6 MB.",
   "secondBrain.project.road.done": "Done",
   "secondBrain.project.road.donePlanned": "Done · planned {{date}}",
   "secondBrain.project.road.due": "Due {{date}}",

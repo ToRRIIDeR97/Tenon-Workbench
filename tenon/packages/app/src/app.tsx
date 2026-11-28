@@ -52,6 +52,9 @@ import { LanguageProvider, type Locale, useLanguage } from "@/context/language"
 import { LayoutProvider } from "@/context/layout"
 import { ModelsProvider } from "@/context/models"
 import { NotificationProvider } from "@/context/notification"
+import { AutoCompactWatcher } from "@/components/auto-compact-watcher"
+import { queryClientOptions } from "@/utils/query-client"
+import { persistQueryClient } from "@/utils/query-persist"
 import { PermissionProvider } from "@/context/permission"
 import { usePlatform } from "@/context/platform"
 import { PromptProvider } from "@/context/prompt"
@@ -213,15 +216,8 @@ declare global {
 }
 
 function QueryProvider(props: ParentProps) {
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: {
-        refetchOnReconnect: false,
-        refetchOnMount: false,
-        refetchOnWindowFocus: false,
-      },
-    },
-  })
+  const client = new QueryClient(queryClientOptions)
+  onCleanup(persistQueryClient(client))
   return <QueryClientProvider client={client}>{props.children}</QueryClientProvider>
 }
 
@@ -288,6 +284,7 @@ function ServerScopedProviders(props: ServerScopedShellProps) {
     <LayoutProvider>
       {props.serverScoped}
       <HarnessUpdateNotifier />
+      <AutoCompactWatcher />
       <HarnessSyncNotifier />
       <CalendarAutoSync />
       <ModelsProvider directory={props.directory}>{props.children}</ModelsProvider>

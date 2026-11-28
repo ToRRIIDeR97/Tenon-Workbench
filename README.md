@@ -48,7 +48,8 @@ revision, and migration gaps are recorded in [the archive](docs/archive/tauri/RE
 | --------------------------- | ---------------------------------------------------------- |
 | `bun run dev`               | Start the Tenon Workbench Electron app                     |
 | `bun run build`             | Build the Electron renderer and main process               |
-| `bun run desktop:build`     | Build and package an unsigned Windows candidate            |
+| `bun run desktop:build:dev` | Build and package the dev build (Tenon Workbench Dev)      |
+| `bun run desktop:build:prod`| Build and package the daily build (Tenon Workbench)        |
 | `bun run typecheck`         | Typecheck every package and the app e2e specs via turbo    |
 | `bun run lint`              | Run the linter (oxlint)                                    |
 | `bun run test`              | Run package tests (engine suites excluded) via turbo       |

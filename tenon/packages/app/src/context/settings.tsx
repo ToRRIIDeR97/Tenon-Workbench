@@ -1,4 +1,5 @@
 import { type ModelProfile, profileFor } from "@/utils/model-profile"
+import { type AutoCompactLimit, type AutoCompactSetting, withAutoCompactLimit } from "@/context/auto-compact"
 import { createStore, reconcile } from "solid-js/store"
 import { batch, createEffect, createMemo, createSignal } from "solid-js"
 import { createSimpleContext } from "@tenon/ui/context"
@@ -72,6 +73,7 @@ export interface Settings {
     defaults?: HarnessDefaults
     lastUsed?: HarnessChoice
     compaction?: Record<string, CompactionSetting>
+    autoCompact?: Record<string, AutoCompactSetting>
   }
   modelProfiles?: Record<string, ModelProfile>
 }
@@ -537,6 +539,16 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
             if (value) next[instanceID] = value
             else delete next[instanceID]
             return { ...current, compaction: next }
+          })
+        },
+        autoCompact: (instanceID: string) => store.harnesses?.autoCompact?.[instanceID],
+        setAutoCompact(instanceID: string, modelID: string | undefined, limit: AutoCompactLimit | undefined) {
+          setStore("harnesses", (current) => {
+            const next = { ...current?.autoCompact }
+            const entry = withAutoCompactLimit(next[instanceID], modelID, limit)
+            if (entry) next[instanceID] = entry
+            else delete next[instanceID]
+            return { ...current, autoCompact: next }
           })
         },
         hiddenProviders: (instanceID: string) => store.harnesses?.hiddenProviders?.[instanceID] ?? [],

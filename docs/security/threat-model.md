@@ -39,6 +39,11 @@ Workspace Projects add three file surfaces:
   workspace's folders for its `AGENTS.md`. A card's `location.path` must stay
   inside the workspace (relative) or be one of those checked linked folders
   (absolute) before threads run there; otherwise threads use the card folder.
+- `POST /second-brain/projects/adopt` and `/ignore` take workspace-relative
+  folder names and act only on folders the server itself lists as pending (or,
+  for adopt, already ignored); anything else fails with `not_pending` and
+  nothing is written. Ignore writes only `ignoredFolders` in the workspace's
+  `.tenon/workspace.json`, and a manifest without that field still reads.
 - `POST /second-brain/projects/link` is the one Second Brain route that takes
   an absolute renderer path. The server requires an existing directory that
   neither contains nor sits inside the workspace and is not, and does not
@@ -81,7 +86,9 @@ a PNG, JPEG, GIF or WebP data URL whose bytes start with that format's
 signature, at most 6 MB decoded (SVG is refused, so no script can ride in). The
 server picks the file name (`cover.<ext>` in the Project's managed folder);
 the renderer never names a path, and a hand-edited card whose `cover` names
-anything else is ignored.
+anything else is ignored. The Project picture (`/second-brain/project/icon`,
+`icon.<ext>`) follows the same rules. Image frames are three numbers checked by
+schema (x and y in 0–100, zoom 1–4); an invalid frame is rejected.
 
 Markdown front matter in notes, Project cards, skills and agent configs is
 parsed through `Frontmatter.parse` (`tenon/packages/core/src/frontmatter.ts`),
@@ -100,6 +107,20 @@ renderer keeps the last calendar snapshot per workspace in its own localStorage
 (`tenon.calendar-cache:<directory>`, `calendar-cache.ts`) so a launch paints at
 once; it holds event and task titles, is never sent anywhere, and is rebuilt
 from the server on the next read.
+
+The renderer also keeps the last loaded page data and the shell's lists in
+`localStorage` so a launch paints at once (`tenon.page-cache`,
+`tenon.query-cache`; `utils/durable-cache.ts`). They hold workspace data at
+rest on this machine: Project names and outcomes, Project timelines and logs,
+page titles, thread titles and directories, hub actions, routines, usage
+figures and GitHub issue titles. They hold no tokens, keys or credentials
+(requests carry those, responses don't), no note bodies and no thread
+transcripts. Only allowlisted queries and successful responses are saved. Each
+cache is capped (entries and about 3 MB), entries unused for 30 days are
+dropped, a format change discards old data, and keys are scoped per server.
+They live in the channel's own `userData` profile, so the dev and daily builds
+don't share them, and clearing the app's data removes them; nothing reads them
+except the renderer that wrote them.
 
 Workspace notes, projects, calendar files, session data, provider tokens, and
 agent tool permissions are sensitive. Treat note contents, provider responses,
@@ -656,6 +677,13 @@ Agents can start work in another harness through the delegation endpoint
   model output like the final reply.
 - `message_task` lets only the Run that started a task steer it, and only
   while the task is running in this server process.
+- `ask_orchestrator` reaches only the Run that started the calling task: the
+  handler finds the task by the calling thread's own session, never by a task
+  id the model supplies. The question text is the delegate's model
+  output and reaches the orchestrator as untrusted tool output or a `[Tenon]`
+  notice; the answer is whatever the orchestrator sends with `message_task`.
+  The wait is bounded by `wait_seconds` and the question is cleared when it
+  times out or the task ends.
 - On start, Tenon wakes a thread whose next queued input is one of its own
   `[Tenon]` notices (tasks interrupted when it last closed). The match is on
   queued input text, which a user could also type; that only starts the turn the
@@ -1320,7 +1348,9 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   `dictation-*` IPC handlers with no arguments, a model ID checked against a
   fixed list, or (for `dictation-start`) a spoken-language code that main keeps
   only if it is 2–3 ASCII letters (`dictationLanguageCode`); it can't name a
-  binary, a model path or a URL. Live `partial` transcripts go only to the
+  binary, a model path or a URL. `dictation-warm` only starts the engine and
+  loads the active downloaded model; it never opens the microphone, which still
+  waits for `dictation-start` and its permission check. Live `partial` transcripts go only to the
   window that started the recording, and only while it records; a second
   window's `dictation-start` during a recording is refused before it can take
   over that recording's events. The engine runs as
@@ -1941,6 +1971,8 @@ managed in Settings › Servers › Phone access.
 | `POST` | `/second-brain/projects` | denied |
 | `POST` | `/second-brain/projects/workspace` | denied |
 | `POST` | `/second-brain/projects/scan` | denied |
+| `POST` | `/second-brain/projects/adopt` | denied |
+| `POST` | `/second-brain/projects/ignore` | denied |
 | `POST` | `/second-brain/projects/link` | denied |
 | `POST` | `/second-brain/projects/unlink` | denied |
 | `GET` | `/second-brain/project` | denied |
@@ -1948,6 +1980,9 @@ managed in Settings › Servers › Phone access.
 | `GET` | `/second-brain/project/cover` | denied |
 | `PUT` | `/second-brain/project/cover` | denied |
 | `DELETE` | `/second-brain/project/cover` | denied |
+| `GET` | `/second-brain/project/icon` | denied |
+| `PUT` | `/second-brain/project/icon` | denied |
+| `DELETE` | `/second-brain/project/icon` | denied |
 | `DELETE` | `/second-brain/vault/page` | denied |
 | `POST` | `/second-brain/vault/migrate` | denied |
 | `POST` | `/second-brain/writes/:undo/undo` | denied |
