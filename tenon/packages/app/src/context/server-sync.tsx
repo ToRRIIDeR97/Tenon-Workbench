@@ -593,6 +593,7 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
         if (result.isSuccess) reconcileActiveSessionStatuses(session, result.data, before)
       }),
       ...[...sessionMeta.keys()].map((key) => loadSessions(key, { force: true })),
+      session.refreshTodos(),
     ]).finally(() => {
       resyncRun = undefined
       if (!resyncAgain) return

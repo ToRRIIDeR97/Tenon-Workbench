@@ -2063,6 +2063,12 @@ Other harness output is mapped onto the built-in views:
   opens the composer's task list as the built-in tool does. OpenCode over ACP
   sends its `todowrite` as a `tool_call` of kind `other` (`acp_other`) with the
   tool's name as the input's `title`; that call is read as a plan too.
+  `todo.updated` is live-only (not durable), so an update sent while the app's
+  event stream was down is never replayed. The app therefore re-reads the
+  checklist instead of trusting the stream alone: the reconnect resync calls
+  `session.refreshTodos()` (every checklist it holds, with `force`), the open
+  thread re-reads its own when the window becomes visible, and opening a thread
+  that is already running loads its checklist at once.
 - ACP `diff` content is kept as `providerMetadata.acp.diffs`
   (`{ path, oldText, newText }`). In the app, `acp_edit` renders with the
   `edit` view, which gets `filePath` and, for one diff, `filediff`.
