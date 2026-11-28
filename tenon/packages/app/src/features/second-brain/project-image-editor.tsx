@@ -4,10 +4,14 @@ import { createResource, onCleanup, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import type { ImageFrame } from "./client"
-import { clampFrame, frameStyle, MAX_ZOOM, panFrame, type Size, zoomFrame } from "./image-frame"
+import { clampFrame, frameStyle, MAX_ZOOM, panFrame, type Size, zoomFrame, zoomFrameAt } from "./image-frame"
 import { sliderClass } from "./project-rail"
 
 const KEY_STEP = 12
+const WHEEL_ZOOM_RATE = 0.0015
+const WHEEL_LINE_PIXELS = 16
+const GRID_SETTLE_MS = 600
+const GRID_LINES = ["33.333%", "66.667%"]
 
 export function ProjectImageEditor(props: {
   shape: "banner" | "square"
@@ -21,7 +25,7 @@ export function ProjectImageEditor(props: {
 }) {
   const language = useLanguage()
   const [natural] = createResource(() => props.src, naturalSize)
-  const [drag, setDrag] = createStore({ active: false, x: 0, y: 0 })
+  const [drag, setDrag] = createStore({ active: false, x: 0, y: 0, wheeling: false })
   let area: HTMLDivElement | undefined
   let root: HTMLDivElement | undefined
   const box = (): Size => {
@@ -38,8 +42,34 @@ export function ProjectImageEditor(props: {
     ArrowUp: [0, -KEY_STEP],
     ArrowDown: [0, KEY_STEP],
   }
+  let settle: ReturnType<typeof setTimeout> | undefined
+  const wheel = (event: WheelEvent) => {
+    const size = natural()
+    if (!size || !area) return
+    event.preventDefault()
+    const rect = area.getBoundingClientRect()
+    const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * WHEEL_LINE_PIXELS : event.deltaY
+    const current = clampFrame(props.frame)
+    props.onFrame(
+      zoomFrameAt(
+        current,
+        current.zoom * Math.exp(-delta * WHEEL_ZOOM_RATE),
+        { x: event.clientX - rect.left, y: event.clientY - rect.top },
+        { width: rect.width, height: rect.height },
+        size,
+      ),
+    )
+    setDrag("wheeling", true)
+    clearTimeout(settle)
+    settle = setTimeout(() => setDrag("wheeling", false), GRID_SETTLE_MS)
+  }
   onMount(() => {
     area?.focus({ preventScroll: true })
+    area?.addEventListener("wheel", wheel, { passive: false })
+    onCleanup(() => {
+      area?.removeEventListener("wheel", wheel)
+      clearTimeout(settle)
+    })
     const outside = (event: PointerEvent) => {
       if (props.shape === "square" && root && !root.contains(event.target as Node)) props.onCancel()
     }
@@ -84,6 +114,31 @@ export function ProjectImageEditor(props: {
         props.onCancel()
       }}
     />
+  )
+
+  const grid = (
+    <div
+      aria-hidden="true"
+      data-project-image-grid
+      classList={{
+        "pointer-events-none absolute inset-0 animate-enter transition-opacity duration-short ease-standard motion-reduce:transition-none": true,
+        "opacity-100": drag.active || drag.wheeling,
+        "opacity-60": !drag.active && !drag.wheeling,
+      }}
+    >
+      {GRID_LINES.map((at) => (
+        <>
+          <span
+            class="absolute inset-y-0 w-px -translate-x-1/2 bg-v2-background-bg-base shadow-[0_0_0_0.5px_var(--v2-border-border-muted)]"
+            style={{ left: at }}
+          />
+          <span
+            class="absolute inset-x-0 h-px -translate-y-1/2 bg-v2-background-bg-base shadow-[0_0_0_0.5px_var(--v2-border-border-muted)]"
+            style={{ top: at }}
+          />
+        </>
+      ))}
+    </div>
   )
 
   const zoom = (
@@ -132,10 +187,17 @@ export function ProjectImageEditor(props: {
             aria-hidden="true"
             class="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)]"
           />
+          {grid}
           {surface}
-          <div class="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full bg-v2-background-bg-base py-1 pl-4 pr-1 shadow-[0_0_0_1px_var(--v2-border-border-muted)] animate-enter">
+          <div
+            classList={{
+              "absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-3 whitespace-nowrap rounded-full bg-v2-background-bg-base py-1 pl-4 pr-1 shadow-[0_0_0_1px_var(--v2-border-border-muted)] animate-enter transition-opacity duration-short ease-standard motion-reduce:transition-none": true,
+              "pointer-events-none opacity-0": drag.active || drag.wheeling,
+            }}
+          >
             {zoom}
             <span class="type-meta text-v2-text-text-muted">{language.t("secondBrain.project.image.drag")}</span>
+            <span class="type-meta text-v2-text-text-muted">{language.t("secondBrain.project.image.scroll")}</span>
             {actions}
           </div>
         </div>
@@ -155,6 +217,7 @@ export function ProjectImageEditor(props: {
             class="pointer-events-none absolute inset-0 size-full object-cover"
             style={frameStyle(props.frame)}
           />
+          {grid}
           {surface}
         </div>
         <div class="flex justify-center">{zoom}</div>

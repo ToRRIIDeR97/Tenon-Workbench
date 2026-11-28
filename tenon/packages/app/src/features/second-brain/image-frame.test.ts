@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { clampFrame, DEFAULT_FRAME, frameStyle, imageRect, panFrame, zoomFrame } from "./image-frame"
+import { clampFrame, DEFAULT_FRAME, frameStyle, imageRect, panFrame, zoomFrame, zoomFrameAt } from "./image-frame"
 
 const box = { width: 400, height: 100 }
 const natural = { width: 1600, height: 800 }
@@ -43,5 +43,21 @@ describe("AC-25 frames", () => {
       width: 800,
       height: 400,
     })
+  })
+
+  test("zooming at a point keeps the spot under the pointer where it was", () => {
+    const point = { x: 300, y: 30 }
+    const spot = (frame: { x: number; y: number; zoom: number }) => {
+      const rect = imageRect(frame, box, natural)
+      return { x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height }
+    }
+    const start = { x: 50, y: 40, zoom: 1.5 }
+    const zoomed = zoomFrameAt(start, 2.5, point, box, natural)
+    expect(zoomed.zoom).toBe(2.5)
+    expect(spot(zoomed).x).toBeCloseTo(spot(start).x)
+    expect(spot(zoomed).y).toBeCloseTo(spot(start).y)
+    const back = zoomFrameAt(zoomed, 1, point, box, natural)
+    expect(back.zoom).toBe(1)
+    expect(zoomFrameAt(start, 9, point, box, natural).zoom).toBe(4)
   })
 })

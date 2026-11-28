@@ -2497,6 +2497,7 @@ export const dict = {
   "secondBrain.project.cover.failed": "Couldn't save the cover image. Use a PNG, JPEG, WebP or GIF under 6 MB.",
   "secondBrain.project.image.reposition": "Reposition",
   "secondBrain.project.image.drag": "Drag to move",
+  "secondBrain.project.image.scroll": "Scroll to zoom",
   "secondBrain.project.image.zoom": "Zoom",
   "secondBrain.project.image.area": "Image framing. Drag or use the arrow keys to move the image.",
   "secondBrain.project.picture.menu": "Project picture",

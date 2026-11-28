@@ -41,6 +41,31 @@ export function zoomFrame(frame: ImageFrame, zoom: number): ImageFrame {
   return clampFrame({ ...frame, zoom })
 }
 
+const zoomAxis = (position: number, point: number, rendered: number, zoom: number, next: number, box: number) => {
+  const nextOverflow = rendered * next - box
+  if (nextOverflow <= 0) return position
+  const left = (position / 100) * (box - rendered * zoom)
+  const share = (point - left) / (rendered * zoom)
+  return clamp((100 * (share * rendered * next - point)) / nextOverflow, 0, 100, position)
+}
+
+export function zoomFrameAt(
+  frame: ImageFrame,
+  zoom: number,
+  point: { x: number; y: number },
+  box: Size,
+  natural: Size,
+): ImageFrame {
+  const current = clampFrame(frame)
+  const next = clampFrame({ ...current, zoom }).zoom
+  const fit = coverFit(box, natural)
+  return {
+    x: zoomAxis(current.x, point.x, fit.width, current.zoom, next, box.width),
+    y: zoomAxis(current.y, point.y, fit.height, current.zoom, next, box.height),
+    zoom: next,
+  }
+}
+
 export function frameStyle(frame: ImageFrame | null | undefined) {
   const current = clampFrame(frame)
   const origin = `${current.x}% ${current.y}%`
