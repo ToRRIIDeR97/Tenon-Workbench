@@ -1677,9 +1677,14 @@ assistant that spans workspaces, with its own threads, memory and routines.
 ### Token usage
 
 The rail's Usage item opens `/usage` (`app/src/pages/usage.tsx`): one total for
-7 days, 30 days or all time, what it was made of (input, output, reasoning,
-cache write, cache read), a column per day, a table by harness and the
-heaviest threads with their subagents. `GET /second-brain/usage?since=&offset=`
+today, 7 days, 30 days, all time or a custom From/To range of whole local days,
+what it was made of (input, output, reasoning, cache write, cache read), a
+column per day, a table by harness and the heaviest threads with their
+subagents. Clicking a day's column narrows the range to that day (or the days
+a grouped column covers). Harness and Model selects narrow every figure to one
+harness and model; their lists come from `available`, every harness and its
+models in the date range whatever is selected. The heaviest threads sort by
+most tokens, highest cost or most recent. `GET /second-brain/usage?since=&until=&offset=&harness=&model=&sort=`
 (`tenon/src/agents/token-usage.ts`, `TokenUsage.read`) reads the profile
 database without writing to it and folds three sources:
 
@@ -1716,13 +1721,13 @@ Days are bucketed in the viewer's timezone (`offset`, minutes, from
 `Date.getTimezoneOffset()`). Cost is what each harness reports; plan sign-ins
 may report an API-equivalent figure. The response carries thread titles,
 folders, subagent names and their short descriptions, never prompts or
-message text. Pure aggregation (`TokenUsage.summarize`) is tested in
+message text. Pure aggregation (`TokenUsage.summarize`, `filterRows`, `availableOptions`) is tested in
 `tenon/test/agents/token-usage.test.ts`; day filling and formatting in
 `app/src/features/usage/usage-model.test.ts`.
 
 | Route | Behaviour |
 | --- | --- |
-| `GET /second-brain/usage?since=&offset=` | `{ since, totals, cost, threads, days, harnesses, heaviest }`; usage at or after `since` (ms, `0` for all time) |
+| `GET /second-brain/usage?since=&until=&offset=&harness=&model=&sort=` | `{ since, totals, cost, threads, days, harnesses, heaviest, available }`; usage at or after `since` and before `until` (ms; `since=0` for all time, no `until` for now), only rows from `harness` and `model` when given (`TokenUsage.filterRows`), heaviest threads ordered by `sort` (`tokens`, the default, `cost` or `recent`); `available` lists each harness in the window with its models, before the harness and model filters |
 
 ### Routines
 

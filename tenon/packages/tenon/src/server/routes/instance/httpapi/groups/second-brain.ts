@@ -370,11 +370,15 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         query: Schema.Struct({
           ...WorkspaceRoutingQueryFields,
           since: Schema.optional(Schema.NumberFromString),
+          until: Schema.optional(Schema.NumberFromString),
           offset: Schema.optional(Schema.NumberFromString),
+          harness: Schema.optional(Schema.String),
+          model: Schema.optional(Schema.String),
+          sort: Schema.optional(TokenUsage.Sort),
         }),
         success: described(
           TokenUsage.Summary,
-          "Token usage across every thread since a time in epoch milliseconds, including subagents; offset is the viewer's timezone offset in minutes for day buckets",
+          "Token usage across every thread from since up to (not including) until in epoch milliseconds, including subagents, optionally for one harness and model; offset is the viewer's timezone offset in minutes for day buckets; sort orders the heaviest threads by tokens, cost or most recent; available lists every harness and its models in the window",
         ),
         error: errors,
       }),

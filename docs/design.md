@@ -183,6 +183,12 @@ Use `[font-weight:N]` when a weight must differ from the role.
   fills the page: the total, chart (192px tall) and harness table stack on
   the left, and the heaviest threads (up to 12) take their own column on the
   right (`PageHeader` `column="dashboard"`, `pageDashboardColumnClass`).
+  The header's segmented control picks Today, 7 days, 30 days, All time or
+  Custom; under the header a filter row holds the From/To date fields (Custom
+  only), the Harness and Model selects and a ghost Clear filters button. Each
+  day column is a button that narrows the range to its days. The heaviest
+  threads heading carries an inline Sort select (Most tokens, Highest cost,
+  Most recent).
 - **Project page: one column, a dashboard when wide.** Once the page itself
   is 1400px wide it becomes a dashboard, like a wide notes page: the cover
   runs edge to edge across the page (200px, square, a bottom hairline), the
@@ -415,7 +421,9 @@ Use `[font-weight:N]` when a weight must differ from the role.
   as typed text. Under reduced motion every step shows at once. Escape throws
   the recording away. When the final text differs from the words shown, a
   toast says how many words changed with "Use what I saw". The compact
-  composer has no room and keeps a floating caption above the mic.
+  composer has no room and keeps a floating caption above the mic, as do the
+  Command Centre's single-line Ask/Steer dock and the board's Steer field,
+  which carry the same mic at the end of the field.
 - **Computer use on screen** (`computer-indicator.ts`): while an agent acts on
   the desktop, a Tenon-blue (`--v2-blue-600`, `#3b5cf6`) glow frames the
   display (a 2px edge with a soft inner glow that breathes; steady under

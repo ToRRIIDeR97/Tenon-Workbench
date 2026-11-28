@@ -162,11 +162,64 @@ describe("TokenUsage.summarize", () => {
   })
 })
 
+describe("TokenUsage filters and sort", () => {
+  const rows: TokenUsage.Row[] = [
+    {
+      session: "big",
+      at: NOV_24 - DAY,
+      harness: "claude-code",
+      model: "opus",
+      tokens: tokens(900),
+      cost: 0.1,
+      subagents: [],
+    },
+    {
+      session: "pricey",
+      at: NOV_24 - 2 * DAY,
+      harness: "codex",
+      model: "gpt",
+      tokens: tokens(300),
+      cost: 2,
+      subagents: [],
+    },
+    {
+      session: "new",
+      at: NOV_24,
+      harness: "claude-code",
+      model: "sonnet",
+      tokens: tokens(100),
+      cost: 0.5,
+      subagents: [],
+    },
+  ]
+  const sessions = rows.map((row) => ({ id: row.session, title: row.session, directory: "/acme" }))
+
+  test("orders the heaviest threads by tokens, cost or most recent", () => {
+    const order = (sort?: TokenUsage.Sort) =>
+      TokenUsage.summarize({ rows, sessions, since: 0, offsetMinutes: 0, sort }).heaviest.map((thread) => thread.id)
+    expect(order()).toEqual(["big", "pricey", "new"])
+    expect(order("cost")).toEqual(["pricey", "new", "big"])
+    expect(order("recent")).toEqual(["new", "big", "pricey"])
+  })
+
+  test("keeps rows for one harness and model, and lists every harness with its models", () => {
+    expect(TokenUsage.filterRows(rows, { harness: "claude-code" }).map((row) => row.session)).toEqual(["big", "new"])
+    expect(TokenUsage.filterRows(rows, { harness: "claude-code", model: "sonnet" }).map((row) => row.session)).toEqual([
+      "new",
+    ])
+    expect(TokenUsage.filterRows(rows, {})).toHaveLength(3)
+    expect(TokenUsage.availableOptions(rows)).toEqual([
+      { harness: "claude-code", models: ["opus", "sonnet"] },
+      { harness: "codex", models: ["gpt"] },
+    ])
+  })
+})
+
 describe("TokenUsage.read", () => {
   test("reads assistant messages, subagent tool results and legacy messages from the database", async () => {
     const file = await cacheFile()
     const traced: HarnessSubagentTrace.Ref[] = []
-    const summary = await Effect.runPromise(
+    const result = await Effect.runPromise(
       Effect.gen(function* () {
         const { db } = yield* Database.Service
         yield* db.run(sql.raw("PRAGMA foreign_keys = OFF"))
@@ -210,17 +263,39 @@ describe("TokenUsage.read", () => {
           sql`insert into message (id, session_id, time_created, time_updated, data)
                 values ('l1', 'child', ${NOV_24}, ${NOV_24}, ${JSON.stringify({ role: "assistant", modelID: "nemotron", tokens: { input: 7, output: 1, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0 })})`,
         )
-        return yield* TokenUsage.read({
-          since: NOV_24 - DAY,
+        const trace: TokenUsage.Trace = (refs) => {
+          traced.push(...refs)
+          return Effect.succeed(new Map([["opencode-session:ses_traced", { inputTokens: 6 }]]))
+        }
+        const summary = yield* TokenUsage.read({ since: NOV_24 - DAY, offsetMinutes: 0, cacheFile: file, trace })
+        const earlier = yield* TokenUsage.read({
+          since: NOV_24 - 41 * DAY,
+          until: NOV_24 - DAY,
+          filter: { harness: "opencode-acp", model: "kimi" },
           offsetMinutes: 0,
           cacheFile: file,
-          trace: (refs) => {
-            traced.push(...refs)
-            return Effect.succeed(new Map([["opencode-session:ses_traced", { inputTokens: 6 }]]))
-          },
+          trace,
         })
+        const legacyOnly = yield* TokenUsage.read({
+          since: NOV_24 - DAY,
+          filter: { harness: "opencode" },
+          offsetMinutes: 0,
+          cacheFile: file,
+          trace,
+        })
+        return { summary, earlier, legacyOnly }
       }).pipe(Effect.provide(Database.layerFromPath(":memory:"))),
     )
+    const summary = result.summary
+    expect(TokenUsage.sum(result.earlier.totals)).toBe(112 + 44 + 6)
+    expect(result.earlier.days.map((day) => day.day)).toEqual([TokenUsage.dayOf(NOV_24 - 40 * DAY, 0)])
+    expect(result.earlier.available).toEqual([{ harness: "opencode-acp", models: ["kimi"] }])
+    expect(TokenUsage.sum(result.legacyOnly.totals)).toBe(8)
+    expect(result.legacyOnly.harnesses.map((item) => item.harness)).toEqual(["opencode"])
+    expect(result.legacyOnly.available).toEqual([
+      { harness: "opencode", models: ["nemotron"] },
+      { harness: "opencode-acp", models: ["kimi"] },
+    ])
     expect(traced).toEqual([{ kind: "opencode-session", id: "ses_traced", directory: "/work" }])
     expect(TokenUsage.sum(summary.totals)).toBe(112 + 44 + 6 + 8)
     expect(summary.cost).toBe(0.25)

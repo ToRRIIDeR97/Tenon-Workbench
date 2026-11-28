@@ -345,6 +345,9 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
         commandServices(
           TokenUsage.read({
             since: Math.max(0, ctx.query.since ?? 0),
+            until: ctx.query.until,
+            filter: { harness: ctx.query.harness || undefined, model: ctx.query.model || undefined },
+            sort: ctx.query.sort,
             offsetMinutes: ctx.query.offset ?? 0,
             trace: (refs) =>
               filesystem(

@@ -494,13 +494,32 @@ export type UsageSummary = {
   days: ReadonlyArray<{ day: string; fresh: number; cached: number }>
   harnesses: ReadonlyArray<UsageHarness>
   heaviest: ReadonlyArray<UsageThread>
+  available: ReadonlyArray<{ harness: string; models: ReadonlyArray<string> }>
+}
+export type UsageSort = "tokens" | "cost" | "recent"
+export type UsageQuery = {
+  since: number
+  until?: number
+  offset: number
+  harness?: string
+  model?: string
+  sort?: UsageSort
 }
 
-export const readUsage = (client: Client, input: { since: number; offset: number }) =>
-  request<UsageSummary>(
-    client,
-    `/second-brain/usage?since=${Math.max(0, Math.floor(input.since))}&offset=${Math.trunc(input.offset)}`,
-  )
+export const readUsage = (client: Client, input: UsageQuery) =>
+  request<UsageSummary>(client, `/second-brain/usage?${usageSearch(input)}`)
+
+export function usageSearch(input: UsageQuery) {
+  const search = new URLSearchParams({
+    since: String(Math.max(0, Math.floor(input.since))),
+    offset: String(Math.trunc(input.offset)),
+  })
+  if (input.until !== undefined) search.set("until", String(Math.max(0, Math.floor(input.until))))
+  if (input.harness) search.set("harness", input.harness)
+  if (input.model) search.set("model", input.model)
+  if (input.sort && input.sort !== "tokens") search.set("sort", input.sort)
+  return search.toString()
+}
 
 export const compactCommandMemory = (client: Client, input: { days: number; model?: ModelChoice }) =>
   request<{ summarised: number; deleted: number }>(client, "/command-centre/memory/compact", {

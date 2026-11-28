@@ -3,7 +3,9 @@ import { Harness } from "@tenon/schema/harness"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
+import { SelectV2 } from "@tenon/ui/v2/select-v2"
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
+import { createStore } from "solid-js/store"
 import { createCachedResource } from "@/utils/page-cache"
 import { HarnessIcon } from "@/components/harness-icon"
 import { PageEmpty, PageFrame, PageHeader, pageDashboardColumnClass } from "@/components/page"
@@ -12,7 +14,7 @@ import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
-import { readUsage, type UsageThread } from "@/features/second-brain/client"
+import { readUsage, type UsageSort, type UsageSummary, type UsageThread } from "@/features/second-brain/client"
 import {
   bucketDays,
   composition,
@@ -21,9 +23,10 @@ import {
   folderName,
   formatCost,
   formatTokens,
-  rangeSince,
+  localDay,
   totalTokens,
   USAGE_RANGES,
+  usageWindow,
   type DayBar,
   type TokenKind,
   type UsageRange,
@@ -32,6 +35,13 @@ import { settled } from "@/utils/resource"
 import { sessionHref } from "@/utils/session-route"
 
 const MAX_BARS = 45
+
+const USAGE_SORTS: ReadonlyArray<UsageSort> = ["tokens", "cost", "recent"]
+
+const DEFAULT_CUSTOM_DAYS = 29
+
+const dateField =
+  "h-8 rounded-full bg-v2-background-bg-base px-3 text-[13px] text-v2-text-text-base outline-none [box-shadow:inset_0_0_0_1px_var(--v2-border-border-base)] focus:[box-shadow:inset_0_0_0_2px_var(--v2-border-border-focus)]"
 
 const KIND_FILL: Record<TokenKind, string> = {
   input: "var(--v2-background-bg-accent)",
@@ -58,28 +68,50 @@ export default function UsagePage() {
   const server = useServer()
   const serverSDK = useServerSDK()
   const navigate = useNavigate()
-  const [range, setRange] = createSignal<UsageRange>("month")
+  const [filter, setFilter] = createStore({
+    range: "month" as UsageRange,
+    from: "",
+    to: "",
+    harness: "",
+    model: "",
+    sort: "tokens" as UsageSort,
+  })
+  const range = () => filter.range
   const [revealed, setRevealed] = createSignal(false)
   const [hovered, setHovered] = createSignal<number>()
   const [open, setOpen] = createSignal<string>()
   const locale = () => language.intl()
 
-  const request = createMemo(() => {
-    const now = Date.now()
-    return { range: range(), now, since: rangeSince(range(), now) }
-  })
+  const request = createMemo(() => usageWindow(filter.range, { from: filter.from, to: filter.to }, Date.now()))
   const [usage, { refetch }] = createCachedResource(
     `usage:${server.key}`,
-    () => ({ range: range(), workspace: layout.home.workspace() ?? "" }),
-    (input) =>
-      readUsage(
+    () => ({
+      range: filter.range,
+      from: filter.range === "custom" ? filter.from : "",
+      to: filter.range === "custom" ? filter.to : "",
+      harness: filter.harness,
+      model: filter.model,
+      sort: filter.sort,
+      workspace: layout.home.workspace() ?? "",
+    }),
+    (input) => {
+      const window = usageWindow(input.range, input, Date.now())
+      return readUsage(
         {
           server: serverSDK().server,
           fetch: platform.fetch,
           target: { directory: input.workspace || undefined },
         },
-        { since: rangeSince(input.range, Date.now()), offset: new Date().getTimezoneOffset() },
-      ),
+        {
+          since: window.since,
+          until: window.until,
+          offset: new Date().getTimezoneOffset(),
+          harness: input.harness || undefined,
+          model: input.model || undefined,
+          sort: input.sort,
+        },
+      )
+    },
   )
   const summary = () => settled(usage)
   const total = () => {
@@ -89,7 +121,7 @@ export default function UsagePage() {
   const bars = createMemo(() => {
     const value = summary()
     if (!value) return []
-    return bucketDays(fillDays(value.days, request().since, request().now), MAX_BARS)
+    return bucketDays(fillDays(value.days, request().since, request().end), MAX_BARS)
   })
   const maxBar = () => Math.max(1, ...bars().map((bar) => bar.total))
   const maxHarness = () => Math.max(1, ...(summary()?.harnesses.map((item) => item.total) ?? []))
@@ -103,6 +135,64 @@ export default function UsagePage() {
   const openThread = (id: string) => navigate(sessionHref(server.key, id))
   const kindLabel = (kind: TokenKind) => language.t(`secondBrain.usage.kind.${kind}`)
   const rangeLabel = (value: UsageRange) => language.t(`secondBrain.usage.range.${value}`)
+  const sortLabel = (value: UsageSort) => language.t(`secondBrain.usage.sort.${value}`)
+  const available = createMemo<UsageSummary["available"]>((known) => summary()?.available ?? known, [])
+  const harnessOptions = createMemo(() => {
+    const ids = available().map((item) => item.harness)
+    const shown = filter.harness && !ids.includes(filter.harness) ? [...ids, filter.harness] : ids
+    return [
+      { value: "", label: language.t("secondBrain.usage.filter.allHarnesses") },
+      ...shown.map((id) => ({ value: id, label: harnessName(id) })),
+    ]
+  })
+  const modelsFor = (harness: string) =>
+    available()
+      .filter((item) => !harness || item.harness === harness)
+      .flatMap((item) => item.models)
+  const modelOptions = createMemo(() => {
+    const models = modelsFor(filter.harness)
+    const shown = [...new Set(filter.model ? [...models, filter.model] : models)].sort()
+    return [
+      { value: "", label: language.t("secondBrain.usage.filter.allModels") },
+      ...shown.map((model) => ({ value: model, label: model })),
+    ]
+  })
+  const filtered = () => !!filter.harness || !!filter.model
+  const pickRange = (value: UsageRange) => {
+    setOpen(undefined)
+    if (value !== "custom") return setFilter("range", value)
+    const now = Date.now()
+    const since = request().since || dayDate(summary()?.days[0]?.day ?? localDay(now)).getTime()
+    setFilter({
+      range: "custom",
+      from: filter.from || localDay(Math.max(since, now - DEFAULT_CUSTOM_DAYS * 24 * 60 * 60 * 1000)),
+      to: filter.to || localDay(now),
+    })
+  }
+  const pickDays = (bar: DayBar) => {
+    setOpen(undefined)
+    setHovered(undefined)
+    setFilter({ range: "custom", from: bar.day, to: bar.last })
+  }
+  const longDay = (day: string) =>
+    dayDate(day).toLocaleDateString(locale(), { month: "short", day: "numeric", year: "numeric" })
+  const summaryLabel = () => {
+    if (filter.range !== "custom") return language.t(`secondBrain.usage.summary.${filter.range}`)
+    const ordered = filter.from <= filter.to ? [filter.from, filter.to] : [filter.to, filter.from]
+    if (ordered[0] === ordered[1])
+      return language.t("secondBrain.usage.summary.customDay", { day: longDay(ordered[0]) })
+    return language.t("secondBrain.usage.summary.custom", { from: longDay(ordered[0]), to: longDay(ordered[1]) })
+  }
+  const emptyTitle = () => {
+    if (filtered()) return language.t("secondBrain.usage.empty.filteredTitle")
+    if (filter.range === "custom") return language.t("secondBrain.usage.empty.customTitle")
+    if (filter.range === "today") return language.t("secondBrain.usage.empty.todayTitle")
+    return language.t("secondBrain.usage.empty.rangeTitle", {
+      range: rangeLabel(filter.range).toLocaleLowerCase(locale()),
+    })
+  }
+  const emptyBody = () =>
+    language.t(filtered() ? "secondBrain.usage.empty.filteredBody" : "secondBrain.usage.empty.rangeBody")
   const axis = () => {
     const list = bars()
     const last = list.length - 1
@@ -124,9 +214,7 @@ export default function UsagePage() {
             value={range()}
             onChange={(value) => {
               const next = USAGE_RANGES.find((item) => item === value)
-              if (!next) return
-              setOpen(undefined)
-              setRange(next)
+              if (next) pickRange(next)
             }}
           >
             <For each={USAGE_RANGES}>
@@ -135,6 +223,80 @@ export default function UsagePage() {
           </SegmentedControlV2>
         }
       />
+      <div
+        data-slot="usage-filters"
+        class="mx-auto flex w-full max-w-[1040px] flex-wrap items-center gap-2 px-6 sm:px-10 @min-[1400px]:max-w-none"
+      >
+        <Show when={filter.range === "custom"}>
+          <label class="flex items-center gap-1.5 type-meta text-v2-text-text-muted">
+            {language.t("secondBrain.usage.filter.from")}
+            <input
+              type="date"
+              data-action="usage-from"
+              class={dateField}
+              value={filter.from}
+              max={localDay(Date.now())}
+              onChange={(event) => event.currentTarget.value && setFilter("from", event.currentTarget.value)}
+            />
+          </label>
+          <label class="flex items-center gap-1.5 type-meta text-v2-text-text-muted">
+            {language.t("secondBrain.usage.filter.to")}
+            <input
+              type="date"
+              data-action="usage-to"
+              class={dateField}
+              value={filter.to}
+              max={localDay(Date.now())}
+              onChange={(event) => event.currentTarget.value && setFilter("to", event.currentTarget.value)}
+            />
+          </label>
+        </Show>
+        <Show when={available().length > 0 || filtered()}>
+          <SelectV2
+            data-action="usage-harness"
+            aria-label={language.t("secondBrain.usage.filter.harness")}
+            options={harnessOptions()}
+            current={harnessOptions().find((option) => option.value === filter.harness)}
+            value={(option) => (option.value ? `harness:${option.value}` : "all")}
+            label={(option) => option.label}
+            class="!w-48"
+            sameWidth={false}
+            onSelect={(option) => {
+              if (!option) return
+              setOpen(undefined)
+              setFilter({
+                harness: option.value,
+                model: filter.model && modelsFor(option.value).includes(filter.model) ? filter.model : "",
+              })
+            }}
+          />
+          <SelectV2
+            data-action="usage-model"
+            aria-label={language.t("secondBrain.usage.filter.model")}
+            options={modelOptions()}
+            current={modelOptions().find((option) => option.value === filter.model)}
+            value={(option) => (option.value ? `model:${option.value}` : "all")}
+            label={(option) => option.label}
+            class="!w-56"
+            sameWidth={false}
+            onSelect={(option) => {
+              if (!option) return
+              setOpen(undefined)
+              setFilter("model", option.value)
+            }}
+          />
+        </Show>
+        <Show when={filtered()}>
+          <ButtonV2
+            variant="ghost-muted"
+            size="small"
+            data-action="usage-clear-filters"
+            onClick={() => setFilter({ harness: "", model: "" })}
+          >
+            {language.t("secondBrain.usage.filter.clear")}
+          </ButtonV2>
+        </Show>
+      </div>
       <Show
         when={summary()}
         fallback={
@@ -158,20 +320,14 @@ export default function UsagePage() {
             when={total() > 0}
             fallback={
               <Show
-                when={range() !== "all"}
+                when={range() !== "all" || filtered()}
                 fallback={
                   <PageEmpty title={language.t("secondBrain.usage.empty.title")}>
                     {language.t("secondBrain.usage.empty.body")}
                   </PageEmpty>
                 }
               >
-                <PageEmpty
-                  title={language.t("secondBrain.usage.empty.rangeTitle", {
-                    range: rangeLabel(range()).toLocaleLowerCase(locale()),
-                  })}
-                >
-                  {language.t("secondBrain.usage.empty.rangeBody")}
-                </PageEmpty>
+                <PageEmpty title={emptyTitle()}>{emptyBody()}</PageEmpty>
               </Show>
             }
           >
@@ -190,9 +346,7 @@ export default function UsagePage() {
                       <span data-slot="usage-total" class="type-display text-v2-text-text-base tabular-nums">
                         {tokens(total())}
                       </span>
-                      <span class="type-body text-v2-text-text-muted">
-                        {language.t(`secondBrain.usage.summary.${range()}`)}
-                      </span>
+                      <span class="type-body text-v2-text-text-muted">{summaryLabel()}</span>
                     </p>
                     <div class="text-right type-meta">
                       <p class="text-v2-text-text-base tabular-nums">
@@ -270,7 +424,11 @@ export default function UsagePage() {
                             revealed={revealed()}
                             dimmed={hovered() !== undefined && hovered() !== index()}
                             label={`${dayLabel(bar.day)}: ${tokens(bar.total)}`}
+                            pick={language.t(
+                              bar.day === bar.last ? "secondBrain.usage.day.pickOne" : "secondBrain.usage.day.pickMany",
+                            )}
                             onHover={() => setHovered(index())}
+                            onPick={() => pickDays(bar)}
                           />
                         )}
                       </For>
@@ -288,6 +446,13 @@ export default function UsagePage() {
                           <TipRow label={language.t("secondBrain.usage.day.total")} value={tokens(bar().total)} />
                           <TipRow label={language.t("secondBrain.usage.day.fresh")} value={tokens(bar().fresh)} />
                           <TipRow label={language.t("secondBrain.usage.day.cached")} value={tokens(bar().cached)} />
+                          <p class="mt-1.5 type-meta text-v2-text-text-faint">
+                            {language.t(
+                              bar().day === bar().last
+                                ? "secondBrain.usage.day.pickOne"
+                                : "secondBrain.usage.day.pickMany",
+                            )}
+                          </p>
                         </div>
                       )}
                     </Show>
@@ -400,6 +565,20 @@ export default function UsagePage() {
                     {" · "}
                     {language.t("secondBrain.usage.heaviestNote")}
                   </span>
+                  <SelectV2
+                    appearance="inline"
+                    data-action="usage-sort"
+                    aria-label={language.t("secondBrain.usage.sort.label")}
+                    options={[...USAGE_SORTS]}
+                    current={filter.sort}
+                    label={sortLabel}
+                    placement="bottom-end"
+                    onSelect={(value) => {
+                      if (!value) return
+                      setOpen(undefined)
+                      setFilter("sort", value)
+                    }}
+                  />
                 </div>
                 <ul class="flex flex-col">
                   <For each={value().heaviest}>
@@ -440,7 +619,9 @@ function DayColumn(props: {
   revealed: boolean
   dimmed: boolean
   label: string
+  pick: string
   onHover: () => void
+  onPick: () => void
 }) {
   const style = (value: number) => ({
     height: `${(value / props.max) * 100}%`,
@@ -449,20 +630,28 @@ function DayColumn(props: {
   })
   return (
     <li
-      class="flex h-full min-w-0 flex-1 flex-col justify-end transition-opacity duration-short ease-standard motion-reduce:transition-none"
+      class="flex h-full min-w-0 flex-1 transition-opacity duration-short ease-standard motion-reduce:transition-none"
       classList={{ "opacity-45": props.dimmed }}
-      aria-label={props.label}
       onMouseEnter={() => props.onHover()}
     >
-      <span
-        class={`block w-full origin-bottom rounded-t-[4px] ${grow}`}
-        style={{ ...style(props.bar.cached), background: KIND_FILL.cacheRead }}
-      />
-      <span
-        class={`block w-full origin-bottom rounded-b-[2px] ${grow}`}
-        classList={{ "rounded-t-[4px]": props.bar.cached === 0 }}
-        style={{ ...style(props.bar.fresh), background: KIND_FILL.input }}
-      />
+      <button
+        type="button"
+        data-action="usage-day"
+        class="flex h-full w-full min-w-0 cursor-pointer flex-col justify-end rounded-t-[4px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
+        aria-label={`${props.label}. ${props.pick}`}
+        onFocus={() => props.onHover()}
+        onClick={() => props.onPick()}
+      >
+        <span
+          class={`block w-full origin-bottom rounded-t-[4px] ${grow}`}
+          style={{ ...style(props.bar.cached), background: KIND_FILL.cacheRead }}
+        />
+        <span
+          class={`block w-full origin-bottom rounded-b-[2px] ${grow}`}
+          classList={{ "rounded-t-[4px]": props.bar.cached === 0 }}
+          style={{ ...style(props.bar.fresh), background: KIND_FILL.input }}
+        />
+      </button>
     </li>
   )
 }
