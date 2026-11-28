@@ -209,9 +209,12 @@ Use `[font-weight:N]` when a weight must differ from the role.
   image; both sit on `bg-base` with a hairline ring so they read over any
   image. Cover › Reposition (and every new cover image, straight after
   choosing it) turns the band itself into the editor: a 2px focus ring, the
-  controls step aside, the image follows the pointer (or the arrow keys), and a
-  pill at the band's foot holds the zoom slider, "Drag to move", Cancel and
-  Save; Escape cancels. One frame (focal point and zoom) serves every aspect
+  controls step aside, a rule-of-thirds grid (`bg-base` hairlines) fades in over
+  the image, the image follows the pointer (or the arrow keys) and the scroll
+  wheel zooms around the point under the pointer, and a pill at the band's foot
+  holds the zoom slider, "Drag to move", "Scroll to zoom", Cancel and Save.
+  While a drag or scroll is under way the grid brightens and the pill fades out
+  so the whole crop shows; Escape cancels. One frame (focal point and zoom) serves every aspect
   the cover is shown at (page band, wide page, Projects card). Below it comes
   the Project's 64px tile (its picture, cropped by its own frame, or else its
   first letter in `type-display` on the accent container, 18px corners)
@@ -219,7 +222,8 @@ Use `[font-weight:N]` when a weight must differ from the role.
   button (hover shows a scrim with the photo icon): Add a picture…, or Change
   picture…, Reposition and Remove picture once one is set. Choosing or
   repositioning opens a 248px floating card under the tile (24px corners,
-  `bg-floating`) with a 176px square frame, the zoom slider, Cancel and Save;
+  `bg-floating`) with a 176px square frame (the same grid and wheel zoom), the
+  zoom slider, Cancel and Save;
   a click outside cancels. Then the title row, the outcome, a set blocker
   as the warning chip, and the milestone road: a 2px `bg-layer-03` line from a
   small accent start dot, with the accent fill (a `scaleX` transform,
@@ -277,6 +281,17 @@ Use `[font-weight:N]` when a weight must differ from the role.
   section starts collapsed to "Connectors · N on" with a chevron; open, it
   lists each server on or off and ends with Manage MCP servers. The choice is
   remembered.
+- **Weekly review** (`pages/review.tsx`): a numbers card like the Project
+  page's (tasks done, overdue, in the next 7 days, threads and pages touched;
+  counts rise over `--v2-duration-long`), then two columns from 860px: **Needs
+  attention** (overdue tasks with the warning icon and "N days late", then
+  quiet Projects with the folder icon and "Quiet for 14 days") and **Coming
+  up** (one group per day headed "Today", "Tomorrow" or the weekday with the
+  short date; events show their time or "All day", tasks "Due"). Each is a
+  caption with its count over one 16px `bg-layer-01` card of list rows. Last,
+  **This week** holds one card behind a segmented control (Done, Threads,
+  Pages, each with its count); switching fades the new list in. Kinds differ by
+  icon, never colour, and threads and pages name their Project from 560px.
 - **Background tasks** (`background-tasks-tab.tsx`, the side panel section that
   was Agents): one list of the thread's subagent runs and shell commands, including the
   long-running ones an agent starts in a terminal tab (`terminal_start`). On

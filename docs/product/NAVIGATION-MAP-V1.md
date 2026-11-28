@@ -151,7 +151,7 @@ The titlebar is window chrome only: the sidebar toggle, back and forward
 | `/projects`, `/calendar`, `/command` | That page | That item |
 | `/command?thread=<id>` | Command Centre with that thread open | Command Centre |
 | `/routines` | Routines (linked from the Command Centre) | None |
-| `/review` | Weekly review: done this week, overdue, next 7 days, quiet Projects, threads and pages this week | Weekly review |
+| `/review` | Weekly review: a numbers card (done, overdue, next 7 days, threads and pages touched), Needs attention (overdue tasks and quiet Projects) beside Coming up (by day), and This week (Done / Threads / Pages) | Weekly review |
 | `/projects?inbox=1` | The Inbox: captured notes with Make task, Add to Project, Hand to agent and Done | Projects |
 | `/projects?daily=1` | Opens today's note (`Daily/YYYY-MM-DD.md`), creating it from `Templates/Daily.md` or the built-in daily template | Projects |
 | `/activity` | Redirects to `/command` | Command Centre |
