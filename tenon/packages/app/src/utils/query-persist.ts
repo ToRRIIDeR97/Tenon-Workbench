@@ -15,24 +15,69 @@ export const PERSISTED_QUERY_ROOTS = [
 
 type DehydratedQuery = ReturnType<typeof dehydrate>["queries"][number]
 
-export function persistQueryClient(client: QueryClient, store: DurableStore = defaultStore()) {
+export const PERSIST_DELAY_MS = 1_000
+
+export function persistQueryClient(
+  client: QueryClient,
+  store: DurableStore = defaultStore(),
+  delay = PERSIST_DELAY_MS,
+) {
   const restored = restore(client, store)
   const cache = client.getQueryCache()
+  const windows = new Map<string, { timer: ReturnType<typeof setTimeout>; dirty: boolean }>()
   const refetchRestored = (query: Query) => {
     if (!restored.has(query.queryHash) || query.isDisabled() || query.getObserversCount() === 0) return
     restored.delete(query.queryHash)
     void query.fetch().catch(() => undefined)
   }
-  return cache.subscribe((event) => {
+  const save = (hash: string) => {
+    const dehydrated = dehydrate(client, {
+      shouldDehydrateQuery: (query) => query.queryHash === hash && query.state.status === "success",
+    }).queries[0]
+    if (dehydrated) store.set(hash, forStorage(dehydrated))
+  }
+  const close = (hash: string) => {
+    const open = windows.get(hash)
+    windows.delete(hash)
+    if (open?.dirty) write(hash)
+  }
+  const write = (hash: string) => {
+    save(hash)
+    windows.set(hash, { timer: setTimeout(() => close(hash), delay), dirty: false })
+  }
+  const forget = (hash: string) => {
+    clearTimeout(windows.get(hash)?.timer)
+    windows.delete(hash)
+  }
+  const flush = () =>
+    [...windows].forEach(([hash, open]) => {
+      forget(hash)
+      if (open.dirty) save(hash)
+    })
+  const flushWhenHidden = () => {
+    if (document.visibilityState === "hidden") flush()
+  }
+  const unsubscribe = cache.subscribe((event) => {
     if (!persisted(event.query.queryKey)) return
     if (event.type === "observerAdded" || event.type === "observerOptionsUpdated") return refetchRestored(event.query)
-    if (event.type === "removed") return store.delete(event.query.queryHash)
+    if (event.type === "removed") {
+      forget(event.query.queryHash)
+      return store.delete(event.query.queryHash)
+    }
     if (event.type !== "updated" || event.action.type !== "success") return
-    const dehydrated = dehydrate(client, {
-      shouldDehydrateQuery: (query) => query.queryHash === event.query.queryHash && query.state.status === "success",
-    }).queries[0]
-    if (dehydrated) store.set(event.query.queryHash, forStorage(dehydrated))
+    const open = windows.get(event.query.queryHash)
+    if (open) open.dirty = true
+    else write(event.query.queryHash)
   })
+  const page = typeof window === "undefined" ? undefined : window
+  page?.addEventListener("pagehide", flush)
+  page?.document.addEventListener("visibilitychange", flushWhenHidden)
+  return () => {
+    unsubscribe()
+    page?.removeEventListener("pagehide", flush)
+    page?.document.removeEventListener("visibilitychange", flushWhenHidden)
+    flush()
+  }
 }
 
 function restore(client: QueryClient, store: DurableStore) {

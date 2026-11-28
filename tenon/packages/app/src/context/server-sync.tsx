@@ -46,7 +46,11 @@ import { useGlobal } from "./global"
 import { ServerConnection, useServer } from "./server"
 import { retry } from "@tenon/core/util/retry"
 import type { ServerScope } from "@/utils/server-scope"
-import { createHomeSessionIndexCache } from "./global-sync/home-session-index"
+import {
+  createHomeSessionIndexCache,
+  homeSessionIndexRefresh,
+  type HomeSessionEvent,
+} from "./global-sync/home-session-index"
 import { persisted } from "@/utils/persist"
 import type { ServerApi } from "@/utils/server"
 import { servesLegacyRoutes } from "@/utils/server-protocol"
@@ -602,6 +606,16 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
     })
   }
 
+  let homeEvents: HomeSessionEvent[] = []
+  const flushHomeEvents = () => {
+    const events = homeEvents
+    homeEvents = []
+    homeSessions.applyAll(events)
+  }
+  const queueHomeEvent = (event: HomeSessionEvent) => {
+    if (homeEvents.push(event) === 1) queueMicrotask(flushHomeEvents)
+  }
+
   const unsub = serverSDK.event.listen((e) => {
     const directory = e.name
     const key = directoryKey(directory)
@@ -612,12 +626,16 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
     if (event.current) {
       session.applyV2(event.current)
       const touched = conversationTime(event.current)
-      if (touched) homeSessions.touch(touched.sessionID, touched.time)
+      if (touched) {
+        flushHomeEvents()
+        homeSessions.touch(touched.sessionID, touched.time)
+      }
     }
     session.apply(event)
     if (event.type === "session.created" || event.type === "session.updated" || event.type === "session.deleted") {
-      homeSessions.apply(event)
+      queueHomeEvent(event)
     }
+    if (homeEvents.length > 0 && homeSessionIndexRefresh(event.type, true).refetch) flushHomeEvents()
     homeSessions.refresh(event.type)
     if (eventType === "integration.connection.updated") void refreshProviders()
 

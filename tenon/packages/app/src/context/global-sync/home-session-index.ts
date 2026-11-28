@@ -51,10 +51,17 @@ export async function loadHomeSessionIndex(list: HomeSessionList, eventSequence 
 }
 
 export function appendHomeSessionEvent(current: HomeSessionEvents | undefined, event: HomeSessionEvent) {
-  const sequence = (current?.sequence ?? 0) + 1
+  return appendHomeSessionEvents(current, [event])
+}
+
+export function appendHomeSessionEvents(
+  current: HomeSessionEvents | undefined,
+  events: ReadonlyArray<HomeSessionEvent>,
+): HomeSessionEvents {
+  const start = current?.sequence ?? 0
   return {
-    sequence,
-    entries: [...(current?.entries ?? []), { sequence, event }],
+    sequence: start + events.length,
+    entries: [...(current?.entries ?? []), ...events.map((event, index) => ({ sequence: start + index + 1, event }))],
   }
 }
 
@@ -65,18 +72,17 @@ export function trimHomeSessionEvents(current: HomeSessionEvents | undefined, se
   }
 }
 
+const pendingEvents = (index: HomeSessionIndex, events: HomeSessionEvents | undefined) =>
+  (events?.entries ?? []).filter((entry) => entry.sequence > index.eventSequence).map((entry) => entry.event)
+
 export function homeSessionIndexSessions(index: HomeSessionIndex | undefined, events: HomeSessionEvents | undefined) {
   if (!index) return []
-  return (events?.entries ?? [])
-    .filter((entry) => entry.sequence > index.eventSequence)
-    .reduce((sessions, entry) => applyHomeSessionEvent(sessions, entry.event), index.sessions)
+  return applyHomeSessionEvents(index.sessions, pendingEvents(index, events))
 }
 
 export function homeSessionIndexParents(index: HomeSessionIndex | undefined, events: HomeSessionEvents | undefined) {
   if (!index) return {}
-  return (events?.entries ?? [])
-    .filter((entry) => entry.sequence > index.eventSequence)
-    .reduce((parents, entry) => applyHomeParentEvent(parents, entry.event), index.parents ?? {})
+  return applyHomeParentEvents(index.parents ?? {}, pendingEvents(index, events))
 }
 
 export function homeSessionIndexRefresh(event: Event["type"], connected: boolean) {
@@ -127,8 +133,11 @@ export function createHomeSessionIndexCache(queryClient: QueryClient, server: st
       return homeSessionIndexParents(index, events)
     },
     apply(event: HomeSessionEvent) {
-      if (!queryClient.getQueryState(indexKey)) return
-      const next = appendHomeSessionEvent(queryClient.getQueryData<HomeSessionEvents>(eventsKey), event)
+      this.applyAll([event])
+    },
+    applyAll(events: ReadonlyArray<HomeSessionEvent>) {
+      if (events.length === 0 || !queryClient.getQueryState(indexKey)) return
+      const next = appendHomeSessionEvents(queryClient.getQueryData<HomeSessionEvents>(eventsKey), events)
       if (queryClient.isFetching({ queryKey: indexKey, exact: true }) > 0) {
         queryClient.setQueryData(eventsKey, next)
         return
@@ -182,10 +191,40 @@ export function retainHomeSessions(sessions: Session[], limit: number, now: numb
   return [...grouped.values()].flatMap((items) => trimSessions(items, { limit, permission: {}, now }))
 }
 
+const removesHomeSession = (event: HomeSessionEvent) =>
+  event.type === "session.deleted" ||
+  !!event.properties.info.parentID ||
+  typeof event.properties.info.time.archived === "number"
+
+export function applyHomeSessionEvents(sessions: Session[], events: ReadonlyArray<HomeSessionEvent>) {
+  if (events.length <= 1) return events.reduce(applyHomeSessionEvent, sessions)
+  const position = new Map(sessions.map((session, index) => [session.id, index] as const))
+  const next: Array<Session | undefined> = [...sessions]
+  const changed = events.reduce((changed, event) => {
+    const info = event.properties.info
+    const index = position.get(info.id)
+    if (removesHomeSession(event)) {
+      if (index === undefined) return changed
+      next[index] = undefined
+      position.delete(info.id)
+      return true
+    }
+    if (event.type !== "session.created" && event.type !== "session.updated") return changed
+    if (index === undefined) {
+      position.set(info.id, next.length)
+      next.push(info)
+      return true
+    }
+    next[index] = info
+    return true
+  }, false)
+  return changed ? next.filter((session): session is Session => session !== undefined) : sessions
+}
+
 export function applyHomeSessionEvent(sessions: Session[], event: HomeSessionEvent) {
   const info = event.properties.info
   const index = sessions.findIndex((session) => session.id === info.id)
-  if (event.type === "session.deleted" || info.parentID || typeof info.time.archived === "number") {
+  if (removesHomeSession(event)) {
     if (index === -1) return sessions
     return sessions.toSpliced(index, 1)
   }
@@ -194,13 +233,17 @@ export function applyHomeSessionEvent(sessions: Session[], event: HomeSessionEve
   return sessions.with(index, info)
 }
 
-function applyHomeParentEvent(parents: HomeSessionParents, event: HomeSessionEvent) {
-  const info = event.properties.info
-  const parentID =
-    event.type === "session.deleted" || typeof info.time.archived === "number" ? undefined : info.parentID
-  if (parents[info.id] === parentID) return parents
-  if (parentID) return { ...parents, [info.id]: parentID }
-  return Object.fromEntries(Object.entries(parents).filter(([id]) => id !== info.id))
+function applyHomeParentEvents(parents: HomeSessionParents, events: ReadonlyArray<HomeSessionEvent>) {
+  return events.reduce((current, event) => {
+    const info = event.properties.info
+    const parentID =
+      event.type === "session.deleted" || typeof info.time.archived === "number" ? undefined : info.parentID
+    if (current[info.id] === parentID) return current
+    const next = current === parents ? { ...parents } : current
+    if (parentID) next[info.id] = parentID
+    else delete next[info.id]
+    return next
+  }, parents)
 }
 
 function toLegacySummary(session: SessionV2Info): Session {

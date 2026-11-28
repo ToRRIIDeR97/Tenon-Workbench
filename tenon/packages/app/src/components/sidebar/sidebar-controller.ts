@@ -73,6 +73,7 @@ import { sessionTitle } from "@/utils/session-title"
 import { dismissToast, showToast } from "@/utils/toast"
 import { createUndoQueue } from "@/utils/undo-action"
 import { createVisibleInterval } from "@/utils/visible-interval"
+import { useQueryValue } from "@/utils/query-value"
 import { folderName, NEW_FOLDER_CHECK_MS, newFolderPrompts } from "@/components/sidebar/new-folders"
 import { downloadSessionExport, fetchSessionExport, sessionExportFilename } from "@/utils/session-export"
 
@@ -299,18 +300,18 @@ export function createSidebarController() {
   )
 
   const homeSessions = () => serverSync().homeSessions
-  const sessionEvents = useQuery(() => ({
+  const sessionEvents = useQueryValue(() => ({
     queryKey: homeSessions().eventsKey,
     queryFn: async (): Promise<HomeSessionEvents> => ({ sequence: 0, entries: [] }),
     initialData: { sequence: 0, entries: [] } satisfies HomeSessionEvents,
     enabled: false,
   }))
-  const sessionIndex = useQuery(() =>
+  const sessionIndex = useQueryValue(() =>
     homeSessionIndexQueryOptions(homeSessions(), (input, options) =>
       serverSDK().client.v2.session.list(input, options),
     ),
   )
-  const indexSessions = createMemo(() => homeSessions().sessions(sessionIndex.data, sessionEvents.data))
+  const indexSessions = createMemo(() => homeSessions().sessions(sessionIndex().data, sessionEvents().data))
   const [indexStore, setIndexStore] = createStore({ sessions: [] as Session[] })
   createComputed(() =>
     setIndexStore(
@@ -360,7 +361,7 @@ export function createSidebarController() {
     const data = serverSync().session.data
     return threadState(data.session_status[session.id], needsYou(data, session.id))
   }
-  const childLinks = createMemo(() => homeSessions().parents(sessionIndex.data, sessionEvents.data))
+  const childLinks = createMemo(() => homeSessions().parents(sessionIndex().data, sessionEvents().data))
   const linkedThreads = createMemo(() => {
     const data = serverSync().session.data
     return linkedStates([...Object.keys(data.session_status), ...Object.keys(data.permission)], childLinks(), (id) =>
