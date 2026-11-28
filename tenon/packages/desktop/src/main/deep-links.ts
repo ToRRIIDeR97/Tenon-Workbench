@@ -36,7 +36,11 @@ function isLocalDirectory(directory: string, isDirectory: (directory: string) =>
 }
 
 function rebuild(host: string, params: Record<string, string>) {
-  return `${DEEP_LINK_SCHEME}://${host}?${new URLSearchParams(params).toString()}`
+  return deepLinkUrl(DEEP_LINK_SCHEME, host, params)
+}
+
+export function deepLinkUrl(scheme: string, host: string, params: Record<string, string>) {
+  return `${scheme}://${host}?${new URLSearchParams(params).toString()}`
 }
 
 export function createDeepLinkQueue() {

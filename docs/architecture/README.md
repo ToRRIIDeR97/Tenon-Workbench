@@ -1989,9 +1989,13 @@ separate from upstream OpenCode Desktop's `ai.opencode.desktop[.dev|.beta]`.
 The ID sets Electron `userData` (electron-store files and `XDG_STATE_HOME`),
 the Windows AppUserModelId and NSIS install GUID, and the Linux executable,
 desktop file and metainfo ID. Package names are `tenon-workbench[-beta|-dev]`
-and the deep-link scheme is `tenon://`. The main process validates each deep
+and the deep-link scheme is the channel's own (`tenon://` for the daily build,
+`tenon-dev://` for dev, `tenon-beta://` for beta; `scripts/channel.ts`). The main
+process registers and accepts only its channel's scheme, validates each deep
 link (`desktop/src/main/deep-links.ts`) and asks the user to confirm the folder
-before the renderer receives it. On the dev channel only,
+before the renderer receives it, rebuilt on that scheme; the renderer
+(`app/src/pages/layout/deep-links.ts`) accepts the `open-project` and
+`new-session` hosts on any of the three Tenon schemes. On the dev channel only,
 `desktop/src/main/user-data-migration.ts` copies the old
 `ai.opencode.desktop.dev` `userData` once before `app.setPath("userData")`,
 skipping caches, logs and lock files; beta and prod start fresh because their

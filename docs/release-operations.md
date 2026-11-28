@@ -107,7 +107,8 @@ user opens it through Gatekeeper on another Mac.
 The product display name is Tenon Workbench (renamed from Second Brain OS on
 2026-10-15). The application IDs are
 `io.github.torriider97.tenonworkbench[.dev|.beta]` and the URL scheme is
-`tenon:`; see [Desktop identity change](#desktop-identity-change).
+`tenon:` for the daily build (`tenon-dev:` and `tenon-beta:` for the other
+channels; see [Dev and daily builds](#dev-and-daily-builds)); see [Desktop identity change](#desktop-identity-change).
 Core data paths moved to `tenon-workbench` folders; see
 [Storage migration](#storage-migration-opencode--tenon-workbench).
 
@@ -180,7 +181,7 @@ their own:
 | App ID (prod, beta, dev) | `ai.opencode.desktop`, `.beta`, `.dev` | `io.github.torriider97.tenonworkbench`, `.beta`, `.dev` |
 | Package name (deb, rpm, `extraMetadata.name`) | `opencode*` (rpm), `@tenon/desktop` | `tenon-workbench`, `tenon-workbench-beta`, `tenon-workbench-dev` |
 | Windows install folder | `%LOCALAPPDATA%/Programs/@opencode-aidesktop` | derived from `tenon-workbench*` |
-| Deep-link scheme | `opencode://` | `tenon://` (same `open-project` and `new-session` hosts) |
+| Deep-link scheme | `opencode://` | `tenon://`, `tenon-dev://` on dev, `tenon-beta://` on beta (same `open-project` and `new-session` hosts) |
 
 The app ID sets Electron `userData` (`%APPDATA%/<appId>` on Windows,
 `~/Library/Application Support/<appId>` on macOS, `~/.config/<appId>` on
@@ -348,7 +349,7 @@ up again.
 `desktop/src/main/index.ts`, `server.ts` and `sidecar-supervisor.ts`:
 
 - A second launch takes the single-instance lock right after setting
-  `userData`, hands its `tenon://` links to the running app, and quits before
+  `userData`, hands its channel's deep links (`tenon://`, `tenon-dev://`) to the running app, and quits before
   the `userData` copy, logging and the crash reporter.
 - Windows open as soon as Electron is ready and show a splash until the local
   server passes its health check, or the 30 s health wait ends. The server
