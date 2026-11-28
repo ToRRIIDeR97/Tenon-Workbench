@@ -107,6 +107,7 @@ describe("LocationServiceMap", () => {
           expect(blockedState.tools.map((tool) => tool.name).sort()).toEqual([
             "application_context",
             "apply_patch",
+            "ask_orchestrator",
             "bash",
             "cancel_task",
             "delegate_task",
@@ -132,6 +133,7 @@ describe("LocationServiceMap", () => {
           expect(allowedState.tools.map((tool) => tool.name).sort()).toEqual([
             "application_context",
             "apply_patch",
+            "ask_orchestrator",
             "bash",
             "cancel_task",
             "delegate_task",

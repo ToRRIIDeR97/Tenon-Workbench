@@ -187,6 +187,8 @@ None of the frozen assertions changed. Tests outside the frozen set whose contra
   channel (AC-16, AC-18).
 - `core/test/harness-delegation.test.ts`: `ask_orchestrator` is in the tool list and the fake handler gains `ask`
   (AC-22).
+- `core/test/location-layer.test.ts`: a Location's tool list now includes `ask_orchestrator` (AC-22), in both
+  the blocked and the allowed case.
 - The workflow reviewer's `MAY.read` wording changed so the frozen AC-21 check ("never edits files" only for the
   reviewer) holds while the reviewer stays read-only.
 - AC-28 is a new criterion added after the freeze at the user's request. Its tests

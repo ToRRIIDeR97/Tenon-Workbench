@@ -1965,6 +1965,8 @@ managed in Settings › Servers › Phone access.
 | `POST` | `/second-brain/projects` | denied |
 | `POST` | `/second-brain/projects/workspace` | denied |
 | `POST` | `/second-brain/projects/scan` | denied |
+| `POST` | `/second-brain/projects/adopt` | denied |
+| `POST` | `/second-brain/projects/ignore` | denied |
 | `POST` | `/second-brain/projects/link` | denied |
 | `POST` | `/second-brain/projects/unlink` | denied |
 | `GET` | `/second-brain/project` | denied |
@@ -1972,6 +1974,9 @@ managed in Settings › Servers › Phone access.
 | `GET` | `/second-brain/project/cover` | denied |
 | `PUT` | `/second-brain/project/cover` | denied |
 | `DELETE` | `/second-brain/project/cover` | denied |
+| `GET` | `/second-brain/project/icon` | denied |
+| `PUT` | `/second-brain/project/icon` | denied |
+| `DELETE` | `/second-brain/project/icon` | denied |
 | `DELETE` | `/second-brain/vault/page` | denied |
 | `POST` | `/second-brain/vault/migrate` | denied |
 | `POST` | `/second-brain/writes/:undo/undo` | denied |
