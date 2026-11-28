@@ -901,11 +901,14 @@ refetch on mount, focus or reconnect unless a query asks for it), and directory
 stores are disposed only when more than `MAX_DIR_STORES` exist, least recently
 used first and never a pinned one (`context/global-sync/eviction.ts`); idle
 time alone disposes nothing. Pages that load with a resource (Projects
-timeline, log and conflicts, Command Centre vault, hub actions, Routines,
-Usage, Home usage, GitHub tasks) use `createCachedResource`
+timeline, log and conflicts, Command Centre vault and threads, hub actions,
+Routines, Usage, Home usage, GitHub tasks) use `createCachedResource`
 (`utils/page-cache.ts`): the first visit fetches, a revisit shows the last
-value at once and revalidates behind it, `mutate` writes through, and a
-revalidation that lands after the source changed never overwrites the new key.
+value at once and revalidates behind it, `mutate` writes through, a
+revalidation that lands after the source changed never overwrites the new key,
+and a failed revalidation keeps the last value (the Command Centre thread list
+throws when its own folder can't be listed, so a failure never replaces the
+list with an empty one).
 The in-memory cache keeps the 300 most recently used entries.
 
 Auto-compact runs in the renderer. `components/auto-compact-watcher.tsx`
