@@ -314,7 +314,7 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 new ServiceUnavailableError({
                   message:
                     "Nothing to compact yet, or the thread is running. Wait for the turn to finish and try again.",
-                  service: `session.${error.operation}`,
+                  service: `session.${error.operation}.busy`,
                 }),
               ),
             ),

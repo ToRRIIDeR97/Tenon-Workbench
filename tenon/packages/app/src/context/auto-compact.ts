@@ -108,19 +108,31 @@ export function stepUsage(step: Ended): AutoCompactUsage {
 
 type SessionState = {
   target?: { harness: string; model?: string }
-  phase: "ready" | "compacting" | "settled"
+  phase: "ready" | "compacting" | "due" | "settled"
+  retries: number
+  timer?: ReturnType<typeof setTimeout>
+}
+
+export const AUTO_COMPACT_RETRY_MS = 3_000
+export const AUTO_COMPACT_MAX_RETRIES = 5
+export const COMPACT_BUSY_SERVICE = "session.compact.busy"
+
+export class CompactBusyError extends Error {
+  override readonly name = "CompactBusyError"
 }
 
 export function createAutoCompactTracker(input: {
   limitFor: (harness: string, model: string | undefined) => AutoCompactLimit | undefined
   compact: (sessionID: string) => Promise<void>
   onError?: (sessionID: string, error: unknown) => void
+  claim?: (sessionID: string) => boolean
+  retryMs?: number
 }) {
   const sessions = new Map<string, SessionState>()
   const state = (sessionID: string) => {
     const current = sessions.get(sessionID)
     if (current) return current
-    const created: SessionState = { phase: "ready" }
+    const created: SessionState = { phase: "ready", retries: 0 }
     sessions.set(sessionID, created)
     return created
   }
@@ -139,14 +151,51 @@ export function createAutoCompactTracker(input: {
     if (!session?.target || session.phase !== "ready") return
     const limit = input.limitFor(session.target.harness, session.target.model)
     if (!autoCompactDue(limit, stepUsage(properties))) return
-    session.phase = "compacting"
-    const settle = () => {
+    session.retries = 0
+    attempt(sessionID, session)
+  }
+
+  const attempt = (sessionID: string, session: SessionState) => {
+    clearTimeout(session.timer)
+    if (input.claim && !input.claim(sessionID)) {
       session.phase = "settled"
+      return
     }
-    compactNow(sessionID).then(settle, (error: unknown) => {
-      settle()
-      input.onError?.(sessionID, error)
-    })
+    session.phase = "compacting"
+    compactNow(sessionID).then(
+      () => {
+        session.phase = "settled"
+      },
+      (error: unknown) => {
+        if (error instanceof CompactBusyError) return wait(sessionID, session)
+        session.phase = "settled"
+        input.onError?.(sessionID, error)
+      },
+    )
+  }
+
+  const wait = (sessionID: string, session: SessionState) => {
+    if (session.retries >= AUTO_COMPACT_MAX_RETRIES) {
+      session.phase = "settled"
+      return
+    }
+    session.retries += 1
+    session.phase = "due"
+    session.timer = setTimeout(() => {
+      if (sessions.get(sessionID) === session && session.phase === "due") attempt(sessionID, session)
+    }, input.retryMs ?? AUTO_COMPACT_RETRY_MS)
+  }
+
+  const idle = (sessionID: string | undefined) => {
+    const session = sessionID ? sessions.get(sessionID) : undefined
+    if (sessionID && session?.phase === "due") attempt(sessionID, session)
+  }
+
+  const compactedElsewhere = (sessionID: string | undefined) => {
+    const session = sessionID ? sessions.get(sessionID) : undefined
+    if (!session || session.phase !== "due") return
+    clearTimeout(session.timer)
+    session.phase = "settled"
   }
 
   const compactNow = (sessionID: string) => {
@@ -159,10 +208,37 @@ export function createAutoCompactTracker(input: {
 
   return {
     observe(event: StepEvent) {
-      const properties = (event.properties ?? {}) as Started & Ended
+      const properties = (event.properties ?? {}) as Started & Ended & { status?: { type?: string } }
       if (event.type === "session.next.step.started") return started(properties)
       if (event.type === "session.next.step.ended") return ended(properties)
-      if (event.type === "session.deleted" && properties.sessionID) sessions.delete(properties.sessionID)
+      if (event.type === "session.idle") return idle(properties.sessionID)
+      if (event.type === "session.status" && properties.status?.type === "idle") return idle(properties.sessionID)
+      if (event.type === "session.next.compaction.started") return compactedElsewhere(properties.sessionID)
+      if (event.type !== "session.deleted" || !properties.sessionID) return
+      clearTimeout(sessions.get(properties.sessionID)?.timer)
+      sessions.delete(properties.sessionID)
     },
+  }
+}
+
+export const AUTO_COMPACT_CLAIM_MS = 120_000
+
+type ClaimStorage = Pick<Storage, "getItem" | "setItem">
+
+export function claimAutoCompact(storage: ClaimStorage | undefined, owner: string, sessionID: string, now: number) {
+  if (!storage) return true
+  const key = `tenon.auto-compact.${sessionID}`
+  const read = () => {
+    const raw = storage.getItem(key)
+    const held = raw ? (JSON.parse(raw) as { owner?: string; at?: number }) : undefined
+    return held && typeof held.owner === "string" && typeof held.at === "number" ? held : undefined
+  }
+  try {
+    const held = read()
+    if (held && held.owner !== owner && now - (held.at ?? 0) < AUTO_COMPACT_CLAIM_MS) return false
+    storage.setItem(key, JSON.stringify({ owner, at: now }))
+    return read()?.owner === owner
+  } catch {
+    return true
   }
 }

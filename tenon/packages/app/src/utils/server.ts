@@ -1,3 +1,4 @@
+import { COMPACT_BUSY_SERVICE, CompactBusyError } from "@/context/auto-compact"
 import { createOpencodeClient } from "@opencode-ai/sdk/v2/client"
 import {
   OpenCode,
@@ -644,8 +645,10 @@ export async function compactHarnessForServer(
     },
   )
   if (response.ok) return
-  const body = (await response.json().catch(() => undefined)) as { message?: string } | undefined
-  throw new Error(body?.message ?? `Compaction failed (${response.status}).`)
+  const body = (await response.json().catch(() => undefined)) as { message?: string; service?: string } | undefined
+  const message = body?.message ?? `Compaction failed (${response.status}).`
+  if (body?.service === COMPACT_BUSY_SERVICE) throw new CompactBusyError(message)
+  throw new Error(message)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

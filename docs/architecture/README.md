@@ -916,7 +916,16 @@ the Default agent) and model (`harnessModel.id`, else `providerID/modelID`); a
 following `session.next.step.ended` that isn't a tool call and whose usage
 (`contextUsed`, else the token sum, against `contextWindow`) reaches the limit
 calls `POST /api/session/:id/compact` once, and not again until a step starts
-after it settled. The limit comes from Settings
+after it settled. The step ends while the session is still running, so the
+server often refuses with `ServiceUnavailableError` and service
+`session.compact.busy` (running or already compacting); the client turns that
+into `CompactBusyError`, which is not an error: the session stays armed and is
+compacted again on its `session.idle` (or a `session.status` of idle), or on a
+3-second timer, at most five more times, and a `session.next.compaction.started`
+seen meanwhile ends the wait. With several windows open, each watcher first
+claims the session in `localStorage` (`tenon.auto-compact.<sessionID>`, owner
+and time, valid two minutes, `claimAutoCompact`); a window that loses the claim
+leaves the compaction to the winner. The limit comes from Settings
 (`harnesses.autoCompact[harnessID] = { default?, models? }`, a model's value
 wins over the harness value): a share of the window (`80%`), a token count
 (`150k`), `off`, or nothing, which leaves the harness to its own behaviour. A

@@ -1,5 +1,5 @@
 import { onCleanup } from "solid-js"
-import { createAutoCompactTracker, effectiveAutoCompactLimit } from "@/context/auto-compact"
+import { claimAutoCompact, createAutoCompactTracker, effectiveAutoCompactLimit } from "@/context/auto-compact"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
@@ -12,7 +12,10 @@ export function AutoCompactWatcher() {
   const platform = usePlatform()
   const serverSDK = useServerSDK()
   const settings = useSettings()
+  const owner = crypto.randomUUID()
   const tracker = createAutoCompactTracker({
+    claim: (sessionID) =>
+      claimAutoCompact(typeof localStorage === "undefined" ? undefined : localStorage, owner, sessionID, Date.now()),
     limitFor: (harness, model) => effectiveAutoCompactLimit(settings.harnesses.autoCompact(harness), model)?.limit,
     compact: (sessionID) =>
       compactHarnessForServer({ server: serverSDK().server.http, fetch: platform.fetch }, sessionID),
