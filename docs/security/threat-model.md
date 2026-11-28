@@ -39,6 +39,11 @@ Workspace Projects add three file surfaces:
   workspace's folders for its `AGENTS.md`. A card's `location.path` must stay
   inside the workspace (relative) or be one of those checked linked folders
   (absolute) before threads run there; otherwise threads use the card folder.
+- `POST /second-brain/projects/adopt` and `/ignore` take workspace-relative
+  folder names and act only on folders the server itself lists as pending (or,
+  for adopt, already ignored); anything else fails with `not_pending` and
+  nothing is written. Ignore writes only `ignoredFolders` in the workspace's
+  `.tenon/workspace.json`, and a manifest without that field still reads.
 - `POST /second-brain/projects/link` is the one Second Brain route that takes
   an absolute renderer path. The server requires an existing directory that
   neither contains nor sits inside the workspace and is not, and does not
@@ -81,7 +86,9 @@ a PNG, JPEG, GIF or WebP data URL whose bytes start with that format's
 signature, at most 6 MB decoded (SVG is refused, so no script can ride in). The
 server picks the file name (`cover.<ext>` in the Project's managed folder);
 the renderer never names a path, and a hand-edited card whose `cover` names
-anything else is ignored.
+anything else is ignored. The Project picture (`/second-brain/project/icon`,
+`icon.<ext>`) follows the same rules. Image frames are three numbers checked by
+schema (x and y in 0–100, zoom 1–4); an invalid frame is rejected.
 
 Markdown front matter in notes, Project cards, skills and agent configs is
 parsed through `Frontmatter.parse` (`tenon/packages/core/src/frontmatter.ts`),
@@ -670,6 +677,13 @@ Agents can start work in another harness through the delegation endpoint
   model output like the final reply.
 - `message_task` lets only the Run that started a task steer it, and only
   while the task is running in this server process.
+- `ask_orchestrator` reaches only the Run that started the calling task: the
+  handler finds the task by the calling thread's own session, never by a task
+  id the model supplies. The question text is the delegate's model
+  output and reaches the orchestrator as untrusted tool output or a `[Tenon]`
+  notice; the answer is whatever the orchestrator sends with `message_task`.
+  The wait is bounded by `wait_seconds` and the question is cleared when it
+  times out or the task ends.
 - On start, Tenon wakes a thread whose next queued input is one of its own
   `[Tenon]` notices (tasks interrupted when it last closed). The match is on
   queued input text, which a user could also type; that only starts the turn the

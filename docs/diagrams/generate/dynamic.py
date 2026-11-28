@@ -237,7 +237,7 @@ def seq_delegation():
     s.msg(W, V, 646, "child reply · approvals reach caller's composer", reply=True)
     s.frag(40, 670, 1030, 110, "alt", "[child finishes within wait_seconds]", dividers=[(728, "[still running]")])
     s.msg(T, C, 712, "completed | failed: final reply text", reply=True)
-    s.msg(T, C, 762, "running + task_id; later task_result / cancel_task", reply=True)
+    s.msg(T, C, 762, "running + task_id; later task_result / cancel_task; ask_orchestrator ↔ message_task", reply=True)
     s.msg(H, H, 820, "runtime closes → token revoked")
     s.save(f"{OUT}/sequence-delegation.svg")
 
