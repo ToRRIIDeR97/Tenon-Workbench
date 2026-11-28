@@ -15,9 +15,16 @@ const fixture = () => {
     get: (id: string) =>
       Effect.succeed(id === parent.id ? parent : { ...parent, id, title: "Child", parentID: parent.id }),
     create: (input: { parentID: string; title?: string }) =>
-      Effect.succeed({ ...parent, id: `ses_child_${++created}`, title: input.title ?? "Child", parentID: input.parentID }),
+      Effect.succeed({
+        ...parent,
+        id: `ses_child_${++created}`,
+        title: input.title ?? "Child",
+        parentID: input.parentID,
+      }),
     prompt: (input: { sessionID: string; prompt: { text: string }; delivery?: string }) =>
-      Effect.sync(() => void prompts.push({ sessionID: input.sessionID, text: input.prompt.text, delivery: input.delivery })),
+      Effect.sync(
+        () => void prompts.push({ sessionID: input.sessionID, text: input.prompt.text, delivery: input.delivery }),
+      ),
     resume: () => Effect.never,
     interrupt: () => Effect.void,
     messages: () => Effect.succeed([]),
@@ -41,9 +48,11 @@ const within = <A>(layer: Layer.Layer<never>, body: () => Promise<A>) =>
   Effect.runPromise(Effect.scoped(Layer.build(layer).pipe(Effect.andThen(Effect.promise(body)))))
 
 const delegate = () =>
-  HarnessDelegation.invoke("delegate_task", { agent: "codex", task: "Build it", wait_seconds: 0 }, parent.id) as Promise<
-    HarnessDelegation.TaskResult
-  >
+  HarnessDelegation.invoke(
+    "delegate_task",
+    { agent: "codex", task: "Build it", wait_seconds: 0 },
+    parent.id,
+  ) as Promise<HarnessDelegation.TaskResult>
 
 describe("AC-22 the tool", () => {
   test("ask_orchestrator takes a question and an optional wait", () => {
@@ -59,7 +68,11 @@ describe("AC-23 a delegate asks its orchestrator", () => {
     const { prompts, layer } = fixture()
     await within(layer, async () => {
       const task = await delegate()
-      const asked = HarnessDelegation.invoke("ask_orchestrator", { question: "Postgres or SQLite?", wait_seconds: 30 }, task.taskID)
+      const asked = HarnessDelegation.invoke(
+        "ask_orchestrator",
+        { question: "Postgres or SQLite?", wait_seconds: 30 },
+        task.taskID,
+      )
       await new Promise((resolve) => setTimeout(resolve, 10))
       const notice = prompts.find((item) => item.sessionID === parent.id && item.text.includes("Postgres or SQLite?"))
       expect(notice?.text).toStartWith("[Tenon] ")
@@ -77,7 +90,11 @@ describe("AC-23 a delegate asks its orchestrator", () => {
       const task = await delegate()
       const waiting = HarnessDelegation.invoke("task_result", { task_id: task.taskID, wait_seconds: 30 }, parent.id)
       await new Promise((resolve) => setTimeout(resolve, 10))
-      const asked = HarnessDelegation.invoke("ask_orchestrator", { question: "Which port?", wait_seconds: 30 }, task.taskID)
+      const asked = HarnessDelegation.invoke(
+        "ask_orchestrator",
+        { question: "Which port?", wait_seconds: 30 },
+        task.taskID,
+      )
       expect(await waiting).toMatchObject({ taskID: task.taskID, status: "running", question: "Which port?" })
       expect(prompts.some((item) => item.sessionID === parent.id && item.text.includes("Which port?"))).toBe(false)
       await HarnessDelegation.invoke("message_task", { task_id: task.taskID, text: "4096" }, parent.id)
@@ -89,9 +106,17 @@ describe("AC-23 a delegate asks its orchestrator", () => {
     const { prompts, layer } = fixture()
     await within(layer, async () => {
       const task = await delegate()
-      const result = await HarnessDelegation.invoke("ask_orchestrator", { question: "Anyone?", wait_seconds: 1 }, task.taskID)
+      const result = await HarnessDelegation.invoke(
+        "ask_orchestrator",
+        { question: "Anyone?", wait_seconds: 1 },
+        task.taskID,
+      )
       expect(result).toMatchObject({ answered: false })
-      const reply = await HarnessDelegation.invoke("message_task", { task_id: task.taskID, text: "Carry on" }, parent.id)
+      const reply = await HarnessDelegation.invoke(
+        "message_task",
+        { task_id: task.taskID, text: "Carry on" },
+        parent.id,
+      )
       expect(reply).not.toHaveProperty("answered")
       expect(prompts.some((item) => item.sessionID === task.taskID && item.text.includes("Carry on"))).toBe(true)
     })

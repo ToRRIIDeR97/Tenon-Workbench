@@ -10,5 +10,10 @@ export function newFolderPrompts(workspace: string, pending: ReadonlyArray<strin
 }
 
 export function folderName(folder: string) {
-  return folder.split(/[\\/]+/).filter(Boolean).at(-1) ?? folder
+  return (
+    folder
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .at(-1) ?? folder
+  )
 }

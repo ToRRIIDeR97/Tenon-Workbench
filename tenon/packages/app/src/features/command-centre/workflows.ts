@@ -79,7 +79,8 @@ export function validateWorkflow(workflow: Workflow): WorkflowProblem[] {
 }
 
 const MAY: Record<RoleMay, string> = {
-  direct: "starts and steers the other roles, and may also edit files itself when a step is quicker to do than to hand off",
+  direct:
+    "starts and steers the other roles, and may also edit files itself when a step is quicker to do than to hand off",
   edit: "may edit files and run commands inside the Project",
   read: "may read files and run tests, and leaves every file unchanged",
 }

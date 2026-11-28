@@ -10,7 +10,11 @@ test("AC-9 a revalidation that lands after the source changed doesn't overwrite 
   const gates = new Map<string, PromiseWithResolvers<void>>()
   const seeded = createRoot((dispose) => ({
     dispose,
-    resource: createCachedResource("usage", () => "old", async () => "old v1"),
+    resource: createCachedResource(
+      "usage",
+      () => "old",
+      async () => "old v1",
+    ),
   }))
   await tick()
   seeded.dispose()
@@ -43,15 +47,23 @@ test("AC-9 a revalidation that lands after the source changed doesn't overwrite 
 test("AC-9 a failed revalidation keeps the cached value", async () => {
   const seeded = createRoot((dispose) => ({
     dispose,
-    resource: createCachedResource("hub", () => "w", async () => ["action"]),
+    resource: createCachedResource(
+      "hub",
+      () => "w",
+      async () => ["action"],
+    ),
   }))
   await tick()
   seeded.dispose()
   const again = createRoot((dispose) => ({
     dispose,
-    resource: createCachedResource("hub", () => "w", async (): Promise<string[]> => {
-      throw new Error("offline")
-    }),
+    resource: createCachedResource(
+      "hub",
+      () => "w",
+      async (): Promise<string[]> => {
+        throw new Error("offline")
+      },
+    ),
   }))
   await tick()
   expect(again.resource[0]()).toEqual(["action"])
@@ -62,7 +74,11 @@ test("AC-9 a disabled source fetches nothing", async () => {
   let calls = 0
   const owned = createRoot((dispose) => ({
     dispose,
-    resource: createCachedResource("none", () => undefined as string | undefined, async () => ++calls),
+    resource: createCachedResource(
+      "none",
+      () => undefined as string | undefined,
+      async () => ++calls,
+    ),
   }))
   await tick()
   expect(calls).toBe(0)
@@ -74,20 +90,32 @@ test("AC-9 the cache is bounded and drops the least recently used entry", async 
   for (let index = 0; index <= PAGE_CACHE_LIMIT; index += 1) {
     const owned = createRoot((dispose) => ({
       dispose,
-      resource: createCachedResource("bulk", () => index, async (value) => value),
+      resource: createCachedResource(
+        "bulk",
+        () => index,
+        async (value) => value,
+      ),
     }))
     await tick(0)
     owned.dispose()
   }
   const first = createRoot((dispose) => ({
     dispose,
-    resource: createCachedResource("bulk", () => 0, () => new Promise<number>(() => {})),
+    resource: createCachedResource(
+      "bulk",
+      () => 0,
+      () => new Promise<number>(() => {}),
+    ),
   }))
   expect(first.resource[0].loading).toBe(true)
   first.dispose()
   const last = createRoot((dispose) => ({
     dispose,
-    resource: createCachedResource("bulk", () => PAGE_CACHE_LIMIT, () => new Promise<number>(() => {})),
+    resource: createCachedResource(
+      "bulk",
+      () => PAGE_CACHE_LIMIT,
+      () => new Promise<number>(() => {}),
+    ),
   }))
   expect(last.resource[0]()).toBe(PAGE_CACHE_LIMIT)
   last.dispose()

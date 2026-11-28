@@ -3,7 +3,12 @@ import type { Configuration } from "electron-builder"
 import { detectDesktopNativeLocale } from "@tenon/app/i18n/desktop-native"
 
 const channels = [
-  { channel: "dev", appId: "io.github.torriider97.tenonworkbench.dev", name: "tenon-workbench-dev", scheme: "tenon-dev" },
+  {
+    channel: "dev",
+    appId: "io.github.torriider97.tenonworkbench.dev",
+    name: "tenon-workbench-dev",
+    scheme: "tenon-dev",
+  },
   {
     channel: "beta",
     appId: "io.github.torriider97.tenonworkbench.beta",

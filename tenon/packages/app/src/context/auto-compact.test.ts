@@ -23,7 +23,8 @@ describe("AC-1 parse and format", () => {
   })
 
   test("rejects values outside the ranges", () => {
-    for (const text of ["abc", "0%", "100%", "120%", "500", "-5k", "80%%", "k"]) expect(parseAutoCompactLimit(text)).toBeNull()
+    for (const text of ["abc", "0%", "100%", "120%", "500", "-5k", "80%%", "k"])
+      expect(parseAutoCompactLimit(text)).toBeNull()
   })
 
   test("formats each limit and round-trips", () => {

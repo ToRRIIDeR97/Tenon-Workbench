@@ -35,7 +35,15 @@ describe("AC-17 package steps", () => {
       ["bun", "run", "build"],
       ["bun", "run", "package", "--", "--win", "--publish", "never"],
     ])
-    expect(packageSteps("dev", "darwin").commands[1]).toEqual(["bun", "run", "package", "--", "--mac", "--publish", "never"])
+    expect(packageSteps("dev", "darwin").commands[1]).toEqual([
+      "bun",
+      "run",
+      "package",
+      "--",
+      "--mac",
+      "--publish",
+      "never",
+    ])
     expect(packageSteps("dev", "linux").commands[1]).toContain("--linux")
   })
 

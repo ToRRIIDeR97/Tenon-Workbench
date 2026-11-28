@@ -161,8 +161,10 @@ ${path}`
   const project = createMemo(() => projects().find((item) => item.id === projectId()))
 
   const projectKey = () => (directory() && projectId() ? ([directory(), projectId()] as const) : undefined)
-  const [timeline, timelineActions] = createCachedResource(`projects.timeline:${server.key}`, projectKey, ([target, id]) =>
-    readTimeline(client(target), id),
+  const [timeline, timelineActions] = createCachedResource(
+    `projects.timeline:${server.key}`,
+    projectKey,
+    ([target, id]) => readTimeline(client(target), id),
   )
   const [log, logActions] = createCachedResource(`projects.log:${server.key}`, projectKey, ([target, id]) =>
     readProjectLog(client(target), id),

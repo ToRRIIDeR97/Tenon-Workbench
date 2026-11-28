@@ -37,6 +37,11 @@ describe("AC-25 frames", () => {
 
   test("imageRect matches object-fit cover, then the zoom around the focal point", () => {
     expect(imageRect(DEFAULT_FRAME, box, natural)).toEqual({ left: 0, top: -50, width: 400, height: 200 })
-    expect(imageRect({ x: 50, y: 50, zoom: 2 }, box, natural)).toEqual({ left: -200, top: -150, width: 800, height: 400 })
+    expect(imageRect({ x: 50, y: 50, zoom: 2 }, box, natural)).toEqual({
+      left: -200,
+      top: -150,
+      width: 800,
+      height: 400,
+    })
   })
 })

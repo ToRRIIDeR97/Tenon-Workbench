@@ -6,7 +6,10 @@ import { channelIdentity, parseChannel } from "./channel"
 
 const desktop = path.resolve(import.meta.dir, "..")
 const read = (file: string) => readFileSync(path.join(desktop, file), "utf8")
-const hash = (file: string) => createHash("sha256").update(readFileSync(path.join(desktop, file))).digest("hex")
+const hash = (file: string) =>
+  createHash("sha256")
+    .update(readFileSync(path.join(desktop, file)))
+    .digest("hex")
 
 test("AC-16 an unknown or missing channel is dev, and beta keeps its own identity", () => {
   expect(parseChannel(undefined)).toBe("dev")

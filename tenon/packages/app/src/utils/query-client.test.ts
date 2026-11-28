@@ -25,9 +25,6 @@ describe("AC-8 directory stores", () => {
 
   test("over the cap, least recently used first, never a pinned one", () => {
     expect(pickDirectoriesToEvict({ stores: ["a", "b", "c"], state, pins: new Set(), max: 2 })).toEqual(["a"])
-    expect(pickDirectoriesToEvict({ stores: ["a", "b", "c"], state, pins: new Set(["a"]), max: 1 })).toEqual([
-      "b",
-      "c",
-    ])
+    expect(pickDirectoriesToEvict({ stores: ["a", "b", "c"], state, pins: new Set(["a"]), max: 1 })).toEqual(["b", "c"])
   })
 })

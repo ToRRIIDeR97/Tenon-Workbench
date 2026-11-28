@@ -33,7 +33,11 @@ describe("AC-9 createCachedResource", () => {
   test("mutate writes through to the cache", async () => {
     const one = createRoot((dispose) => ({
       dispose,
-      resource: createCachedResource("timeline", () => "p1", async () => "loaded"),
+      resource: createCachedResource(
+        "timeline",
+        () => "p1",
+        async () => "loaded",
+      ),
     }))
     await tick()
     one.resource[1].mutate("edited")
@@ -49,7 +53,11 @@ describe("AC-9 createCachedResource", () => {
     let calls = 0
     const owned = createRoot((dispose) => ({
       dispose,
-      resource: createCachedResource("routines", () => "w", async () => ++calls),
+      resource: createCachedResource(
+        "routines",
+        () => "w",
+        async () => ++calls,
+      ),
     }))
     await tick()
     expect(owned.resource[0]()).toBe(1)

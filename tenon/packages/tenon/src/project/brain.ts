@@ -473,9 +473,7 @@ const scanWith = Effect.fnUntraced(function* (adopt: ReadonlySet<string> | "all"
   const known = new Set(
     projects.flatMap((project) => (project.location?.path ? [folderKey(root, project.location.path)] : [])),
   )
-  const adopting = local.filter(
-    (folder) => !manifest.exists || adopt === "all" || adopt.has(folderKey(root, folder)),
-  )
+  const adopting = local.filter((folder) => !manifest.exists || adopt === "all" || adopt.has(folderKey(root, folder)))
   const created = yield* Effect.forEach([...adopting, ...linked], (folder) =>
     Effect.gen(function* () {
       if (known.has(folderKey(root, folder))) return false

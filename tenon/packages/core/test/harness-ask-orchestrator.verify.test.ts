@@ -46,21 +46,29 @@ const within = (layer: Layer.Layer<never>, body: () => Promise<void>) =>
   Effect.runPromise(Effect.scoped(Layer.build(layer).pipe(Effect.andThen(Effect.promise(body)))))
 
 const start = () =>
-  HarnessDelegation.invoke("delegate_task", { agent: "claude", task: "Refactor", wait_seconds: 0 }, lead.id) as Promise<
-    HarnessDelegation.TaskResult
-  >
+  HarnessDelegation.invoke(
+    "delegate_task",
+    { agent: "claude", task: "Refactor", wait_seconds: 0 },
+    lead.id,
+  ) as Promise<HarnessDelegation.TaskResult>
 
 test("AC-23 the notice tells the orchestrator how to answer, and only the owner can answer", async () => {
   const { prompts, layer } = build(false)
   await within(layer, async () => {
     const task = await start()
-    const asked = HarnessDelegation.invoke("ask_orchestrator", { question: "Keep the old API?", wait_seconds: 30 }, task.taskID)
+    const asked = HarnessDelegation.invoke(
+      "ask_orchestrator",
+      { question: "Keep the old API?", wait_seconds: 30 },
+      task.taskID,
+    )
     await new Promise((resolve) => setTimeout(resolve, 10))
     const notice = prompts.find((item) => item.sessionID === lead.id && item.text.includes("Keep the old API?"))
     expect(notice?.text).toContain("message_task")
-    const refused = await HarnessDelegation.invoke("message_task", { task_id: task.taskID, text: "no" }, stranger.id).catch(
-      (cause: Error) => cause,
-    )
+    const refused = await HarnessDelegation.invoke(
+      "message_task",
+      { task_id: task.taskID, text: "no" },
+      stranger.id,
+    ).catch((cause: Error) => cause)
     expect(refused).toBeInstanceOf(Error)
     await HarnessDelegation.invoke("message_task", { task_id: task.taskID, text: "Yes, keep it" }, lead.id)
     expect(await asked).toMatchObject({ answered: true, answer: "Yes, keep it" })
