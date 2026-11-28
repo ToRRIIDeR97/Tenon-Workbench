@@ -46,6 +46,7 @@ export type DictationPlatform = {
   start(options?: { language?: string }): Promise<{ error?: DictationFailure }>
   stop(): Promise<{ text?: string; error?: DictationFailure }>
   cancel(): Promise<void>
+  warm?(): Promise<void>
   onLevel(cb: (rms: number) => void): () => void
   onPartial?(cb: (text: string) => void): () => void
   transcribe?(samples: Float32Array): Promise<{ text?: string; error?: DictationFailure }>

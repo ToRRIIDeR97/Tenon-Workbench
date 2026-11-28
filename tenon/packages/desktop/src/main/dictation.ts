@@ -52,7 +52,6 @@ const RESTART_WINDOW = 10 * 60_000
 const MAX_RECORDING = 30 * 60_000
 const TRANSCRIBE_TIMEOUT = 2 * 60_000
 const TRANSCRIBE_TIMEOUT_FACTOR = 10
-const IDLE_TIMEOUT = 10 * 60_000
 
 export function createDictation(input: {
   command: string
@@ -81,14 +80,15 @@ export function createDictation(input: {
   let limitTimer: ReturnType<typeof setTimeout> | undefined
   let idleTimer: ReturnType<typeof setTimeout> | undefined
   let limited: Promise<string> | undefined
+  let opening: Promise<Engine> | undefined
 
   const id = () => String(++nextID)
   const armIdle = () => {
     clearTimeout(idleTimer)
-    if (!engine || status !== "idle") return
+    if (!engine || status !== "idle" || input.idleTimeout === undefined) return
     idleTimer = setTimeout(() => {
       if (engine && status === "idle") discard(engine, false)
-    }, input.idleTimeout ?? IDLE_TIMEOUT)
+    }, input.idleTimeout)
     idleTimer.unref?.()
   }
   const send = (current: Engine, request: Record<string, unknown>) => {
@@ -195,8 +195,7 @@ export function createDictation(input: {
     status = "idle"
   }
 
-  const ensureEngine = async () => {
-    if (engine && !engine.exited) return engine
+  const openEngine = async () => {
     if (crashes.filter((at) => Date.now() - at < RESTART_WINDOW).length >= MAX_RESTARTS)
       throw new DictationError("engine_unavailable", "The dictation engine keeps stopping")
     const current = spawnEngine()
@@ -210,6 +209,15 @@ export function createDictation(input: {
       throw error
     }
     return current
+  }
+
+  const ensureEngine = async () => {
+    if (opening) return opening
+    if (engine && !engine.exited) return engine
+    opening = openEngine().finally(() => {
+      opening = undefined
+    })
+    return opening
   }
 
   const discard = (current: Engine, crash = true) => {
@@ -354,6 +362,11 @@ export function createDictation(input: {
           throw error
         })
         .finally(armIdle)
+    },
+    async warm() {
+      if (status !== "idle" || !input.model?.()) return
+      await ensureEngine()
+      armIdle()
     },
     status: () => status,
     transcribeFile,

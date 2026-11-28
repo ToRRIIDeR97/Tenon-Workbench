@@ -1348,7 +1348,9 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   `dictation-*` IPC handlers with no arguments, a model ID checked against a
   fixed list, or (for `dictation-start`) a spoken-language code that main keeps
   only if it is 2–3 ASCII letters (`dictationLanguageCode`); it can't name a
-  binary, a model path or a URL. Live `partial` transcripts go only to the
+  binary, a model path or a URL. `dictation-warm` only starts the engine and
+  loads the active downloaded model; it never opens the microphone, which still
+  waits for `dictation-start` and its permission check. Live `partial` transcripts go only to the
   window that started the recording, and only while it records; a second
   window's `dictation-start` during a recording is refused before it can take
   over that recording's events. The engine runs as

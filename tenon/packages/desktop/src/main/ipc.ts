@@ -245,6 +245,7 @@ export function registerIpcHandlers(deps: Deps) {
   })
   trustedHandle("dictation-stop", () => deps.dictation.stop())
   trustedHandle("dictation-cancel", () => deps.dictation.cancel())
+  trustedHandle("dictation-warm", () => deps.dictation.warm())
   trustedHandle("dictation-models", () => deps.dictation.models())
   trustedHandle("dictation-set-active", (_event, id: unknown) => deps.dictation.setActive(id))
   trustedHandle("dictation-remove", (_event, id: unknown) => deps.dictation.remove(id))

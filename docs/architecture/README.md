@@ -99,8 +99,14 @@ platform exposes `dictation` (desktop); the web build has no mic.
   that outlasts 2 minutes plus ten times the recording rejects `transcribe_timeout`
   and kills the engine, because the worker holds the session for the whole run.
   `cancel()` during a transcription does the same with `cancelled` and counts no
-  crash. After 10 idle minutes the engine exits to free the model, and the next
-  `start()` respawns and reloads it. If the composer unmounts or moves to another
+  crash. The mic button calls `dictation-warm` when it mounts, and choosing a
+  model in Settings warms too, so the engine starts and loads the active model
+  in the background before the first press; `warm()` does nothing without a
+  downloaded model. The loaded engine then stays resident for the life of the
+  app, so every dictation starts at once (memory cost: the model stays loaded).
+  A `start()` that arrives while the engine is still starting or loading waits
+  for that same startup instead of spawning a second engine. Only a caller that
+  passes `idleTimeout` gets the old idle exit. If the composer unmounts or moves to another
   thread mid-dictation, the transcript goes to a toast with a Copy action instead
   of the focused element.
 - **Service and IPC.** `dictation-service.ts` resolves the binary

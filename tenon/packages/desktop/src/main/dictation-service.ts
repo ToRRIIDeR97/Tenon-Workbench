@@ -57,6 +57,15 @@ export function createDictationService() {
   }
 
   const service = {
+    async warm() {
+      await ready
+      if (!existsSync(engine) || !activePath()) return
+      await dictation.warm().catch((error: unknown) =>
+        writeLog("dictation", "warm failed", {
+          code: error instanceof DictationError ? error.code : "unknown",
+        }),
+      )
+    },
     async transcribe(samples: Float32Array): Promise<{ text?: string; error?: DictationFailure }> {
       await ready
       if (!existsSync(engine)) return { error: { code: "engine_unavailable" } }
@@ -134,6 +143,7 @@ export function createDictationService() {
           code: error instanceof DictationError ? error.code : "unknown",
         }),
       )
+      void service.warm()
     },
     download(id: unknown, onProgress: (progress: DictationDownloadProgress) => void) {
       if (!isModelID(id)) return Promise.reject(new Error("Unknown dictation model"))
