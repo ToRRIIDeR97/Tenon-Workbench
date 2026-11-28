@@ -76,6 +76,22 @@ describe("HarnessAskUser", () => {
     }),
   )
 
+  it.live("withdraws the question when the caller gives up on it, answering as declined", () =>
+    Effect.gen(function* () {
+      const questions = yield* QuestionV2.Service
+      const withdrawn = yield* rejected()
+      const ask = (yield* HarnessAskUser.make(questions, sessionID)).ask
+      const controller = new AbortController()
+      const pending = ask([pick], 5, controller.signal)
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)))
+      const [request] = yield* questions.list()
+      controller.abort()
+      expect(yield* Effect.promise(() => pending)).toEqual({ type: "declined" })
+      expect(withdrawn).toEqual([request.id])
+      expect(yield* questions.list()).toEqual([])
+    }),
+  )
+
   it.live("keeps an unanswered question open and reuses it on a repeated call", () =>
     Effect.gen(function* () {
       const questions = yield* QuestionV2.Service

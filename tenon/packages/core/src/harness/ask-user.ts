@@ -18,7 +18,11 @@ export type Outcome =
   | { readonly type: "declined" }
   | { readonly type: "open" }
 
-export type Ask = (questions: ReadonlyArray<QuestionV2.Prompt>, waitSeconds: number) => Promise<Outcome>
+export type Ask = (
+  questions: ReadonlyArray<QuestionV2.Prompt>,
+  waitSeconds: number,
+  signal?: AbortSignal,
+) => Promise<Outcome>
 
 export interface Asker {
   readonly ask: Ask
@@ -64,7 +68,7 @@ export const make = Effect.fn("HarnessAskUser.make")(function* (
     return open
   }
 
-  const ask: Ask = async (prompts, waitSeconds) => {
+  const ask: Ask = async (prompts, waitSeconds, signal) => {
     const key = JSON.stringify(prompts)
     const current = state.open
     const open = current?.key === key ? current : start(key, prompts)
@@ -72,6 +76,12 @@ export const make = Effect.fn("HarnessAskUser.make")(function* (
       state.open = open
       await run(withdraw(current))
     }
+    const abandon = () => {
+      if (state.open === open) state.open = undefined
+      void run(withdraw(open))
+    }
+    if (signal?.aborted) abandon()
+    signal?.addEventListener("abort", abandon, { once: true })
     const outcome = await settleWithin(open.outcome, waitSeconds)
     if (outcome.type !== "open" && state.open === open) state.open = undefined
     return outcome

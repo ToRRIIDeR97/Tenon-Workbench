@@ -97,6 +97,10 @@ the user's own OAuth client, seals the refresh token and the sync key with
   `userData` no longer collides with upstream OpenCode Desktop. On the dev
   channel, `desktop/src/main/user-data-migration.ts` copies the old
   `ai.opencode.desktop.dev` `userData` once before startup sets the path.
+- `cua-driver mcp` runs as a child process of the server, started on the first
+  computer use call in a Project with it on. Installers ship the pinned driver
+  under `resources/cua-driver/` (`TENON_CUA_DRIVER_PATH`); a `cua-driver` on
+  `PATH` wins.
 - `tenon-dictation` runs as a child process of the main process, spawned on the
   first dictation and packaged under `resources/dictation/`. Speech models are
   downloaded from Hugging Face by the main process into

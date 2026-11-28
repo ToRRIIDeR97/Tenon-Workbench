@@ -112,8 +112,8 @@ export function ProjectComputerUse(props: { folder: string | undefined }) {
           </Show>
           <Show when={computerUseNotice(current()) === "permissions"}>
             <p class="type-meta text-v2-text-text-muted">{language.t("secondBrain.computerUse.permissions")}</p>
-            <code class="select-all rounded-[10px] bg-v2-background-bg-base px-2.5 py-1.5 font-mono text-[11px] text-v2-text-text-base">
-              cua-driver permissions grant
+            <code class="select-all break-all rounded-[10px] bg-v2-background-bg-base px-2.5 py-1.5 font-mono text-[11px] text-v2-text-text-base">
+              {current().grantCommand ?? "cua-driver permissions grant"}
             </code>
           </Show>
           <div class="flex flex-col">

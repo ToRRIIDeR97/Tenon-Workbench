@@ -4119,6 +4119,7 @@ export type ComputerUseGetOutput = {
     readonly installed: boolean
     readonly permissions: "granted" | "missing" | "unknown"
     readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null
+    readonly grantCommand?: string | null
     readonly platform: string
     readonly stopped?: number | "Infinity" | "-Infinity" | "NaN" | null
   }
@@ -4142,6 +4143,7 @@ export type ComputerUseSetOutput = {
     readonly installed: boolean
     readonly permissions: "granted" | "missing" | "unknown"
     readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null
+    readonly grantCommand?: string | null
     readonly platform: string
     readonly stopped?: number | "Infinity" | "-Infinity" | "NaN" | null
   }

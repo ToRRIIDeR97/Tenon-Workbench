@@ -429,7 +429,15 @@ Use `[font-weight:N]` when a weight must differ from the role.
   display (a 2px edge with a soft inner glow that breathes; steady under
   reduced motion) and lets every click through; the Stop pill sits above it
   at the bottom of the screen. Both go a few quiet seconds after the last
-  action.
+  action. The first click or keystroke in a thread asks on the pill itself: it
+  grows (`.45s`, emphasized decelerate) from the 316px pill into a 460px card
+  with 24px corners, the dock's own shape: the question ("Let Gemini click and
+  type on your desktop?"), the first action in a mono well, a muted note, and
+  Don't allow, Just this once (outline) and Allow for this thread (blue). The
+  glow stops breathing and dims to 55% while it waits. An answer, on the pill
+  or in the thread, folds it back into the pill. Chosen in the
+  [computer use workshop](https://claude.ai/artifact/PhXtWCXZPE9SWbTWf2DFra)
+  (variant B).
 - **Command Centre workflows** (`workflows-view.tsx`): the editor reads as
   text, not a form. The workflow's name (15px semibold) and description
   (12px muted) edit in place with no field border (hover overlay, focus ring).

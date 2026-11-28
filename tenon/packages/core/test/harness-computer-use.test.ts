@@ -47,6 +47,32 @@ describe("AC-21 the per-Project switch", () => {
   })
 })
 
+describe("AC-21 finding the driver Tenon ships", () => {
+  test("the user's own install on PATH comes first", () => {
+    const own = "C:\\Users\\a\\.cua-driver\\bin\\cua-driver.exe"
+    expect(HarnessComputerUse.findDriver(path.join(root, "bundled.exe"), () => own)).toBe(own)
+  })
+
+  test("without one, the driver bundled with Tenon is used", async () => {
+    const bundled = path.join(root, "cua-driver", "cua-driver.exe")
+    await fs.mkdir(path.dirname(bundled), { recursive: true })
+    await fs.writeFile(bundled, "")
+    expect(HarnessComputerUse.findDriver(bundled, () => null)).toBe(bundled)
+  })
+
+  test("a build without the bundled driver reports it missing", () => {
+    expect(HarnessComputerUse.findDriver(path.join(root, "absent", "cua-driver.exe"), () => null)).toBeUndefined()
+    expect(HarnessComputerUse.findDriver(undefined, () => null)).toBeUndefined()
+  })
+
+  test("the macOS grant command names the driver that is actually used", async () => {
+    const bundled =
+      "/Applications/Tenon Workbench.app/Contents/Resources/cua-driver/CuaDriver.app/Contents/MacOS/cua-driver"
+    const state = await HarnessComputerUse.status({ driver: bundled, platform: "darwin", run: async () => "" })
+    expect(state.grantCommand).toBe(`"${bundled}" permissions grant`)
+  })
+})
+
 describe("AC-21 the driver's state, as the Project page shows it", () => {
   test("not installed", async () => {
     expect(await HarnessComputerUse.status({ driver: undefined, platform: "darwin", run: async () => "" })).toEqual({
@@ -61,7 +87,12 @@ describe("AC-21 the driver's state, as the Project page shows it", () => {
       platform: "darwin",
       run: async () => "Accessibility: granted\nScreen Recording: granted\n",
     })
-    expect(granted).toEqual({ installed: true, permissions: "granted", grants: { accessibility: true, screen: true } })
+    expect(granted).toEqual({
+      installed: true,
+      permissions: "granted",
+      grants: { accessibility: true, screen: true },
+      grantCommand: '"cua-driver" permissions grant',
+    })
     const missing = await HarnessComputerUse.status({
       driver: "cua-driver",
       platform: "darwin",

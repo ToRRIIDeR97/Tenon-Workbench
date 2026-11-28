@@ -52,7 +52,7 @@ export const layer = Layer.effectDiscard(
                 ],
                 execute: (input, context) =>
                   Effect.gen(function* () {
-                    const ask = (question: string) =>
+                    const ask = (question: string, signal: AbortSignal) =>
                       Effect.runPromise(
                         permission
                           .assert({
@@ -68,6 +68,7 @@ export const layer = Layer.effectDiscard(
                             Effect.as("once" as const),
                             Effect.catch(() => Effect.succeed("deny" as const)),
                           ),
+                        { signal },
                       )
                     const result = yield* Effect.promise(() =>
                       HarnessComputerProxy.shared.call(
