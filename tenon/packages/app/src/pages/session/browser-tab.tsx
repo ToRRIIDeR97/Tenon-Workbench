@@ -50,7 +50,13 @@ export function SessionBrowserTab() {
   const place = () => {
     if (!browser || !stageEl) return
     const rect = stageEl.getBoundingClientRect()
-    const hidden = annotate.active || covered() || stage() !== "page" || rect.width < 2 || rect.height < 2
+    const hidden =
+      annotate.active ||
+      covered() ||
+      !!stageEl.closest("[inert]") ||
+      stage() !== "page" ||
+      rect.width < 2 ||
+      rect.height < 2
     void browser.show(hidden ? undefined : { x: rect.left, y: rect.top, width: rect.width, height: rect.height })
   }
 
