@@ -1,16 +1,28 @@
 import type { UsageSummary, UsageTokens } from "@/features/second-brain/client"
 
-export type UsageRange = "week" | "month" | "all"
+export type UsageRange = "today" | "week" | "month" | "all" | "custom"
 
-export const USAGE_RANGES: ReadonlyArray<UsageRange> = ["week", "month", "all"]
+export const USAGE_RANGES: ReadonlyArray<UsageRange> = ["today", "week", "month", "all", "custom"]
 
 const DAY = 24 * 60 * 60 * 1000
 
-export function rangeSince(range: UsageRange, now: number) {
+const PAST_DAYS: Record<Exclude<UsageRange, "all" | "custom">, number> = { today: 0, week: 6, month: 29 }
+
+export function rangeSince(range: Exclude<UsageRange, "custom">, now: number) {
   if (range === "all") return 0
   const start = new Date(now)
   start.setHours(0, 0, 0, 0)
-  return start.getTime() - (range === "week" ? 6 : 29) * DAY
+  return start.getTime() - PAST_DAYS[range] * DAY
+}
+
+export type UsageDays = { from: string; to: string }
+
+export function usageWindow(range: UsageRange, days: UsageDays, now: number) {
+  if (range !== "custom") return { since: rangeSince(range, now), until: undefined, end: now }
+  const ordered = days.from <= days.to ? days : { from: days.to, to: days.from }
+  const next = dayDate(ordered.to)
+  next.setDate(next.getDate() + 1)
+  return { since: dayDate(ordered.from).getTime(), until: next.getTime(), end: Math.min(now, next.getTime() - 1) }
 }
 
 export const tokenKinds = ["input", "output", "reasoning", "cacheWrite", "cacheRead"] as const
@@ -52,7 +64,7 @@ export function dayDate(day: string) {
   return new Date(year, month - 1, date)
 }
 
-export type DayBar = { day: string; fresh: number; cached: number; total: number }
+export type DayBar = { day: string; last: string; fresh: number; cached: number; total: number }
 
 export function fillDays(days: UsageSummary["days"], since: number, now: number): DayBar[] {
   const known = new Map(days.map((item) => [item.day, item]))
@@ -66,6 +78,7 @@ export function fillDays(days: UsageSummary["days"], since: number, now: number)
     const item = known.get(key)
     out.push({
       day: key,
+      last: key,
       fresh: item?.fresh ?? 0,
       cached: item?.cached ?? 0,
       total: (item?.fresh ?? 0) + (item?.cached ?? 0),
@@ -84,6 +97,7 @@ export function bucketDays(bars: ReadonlyArray<DayBar>, limit: number): DayBar[]
     const group = bars.slice(index, index + size)
     out.push({
       day: group[0].day,
+      last: group[group.length - 1].day,
       fresh: group.reduce((sum, bar) => sum + bar.fresh, 0),
       cached: group.reduce((sum, bar) => sum + bar.cached, 0),
       total: group.reduce((sum, bar) => sum + bar.total, 0),

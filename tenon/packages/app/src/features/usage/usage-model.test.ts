@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { bucketDays, composition, fillDays, folderName, formatTokens, rangeSince } from "./usage-model"
+import { bucketDays, composition, fillDays, folderName, formatTokens, rangeSince, usageWindow } from "./usage-model"
+import { usageSearch } from "@/features/second-brain/client"
 
 describe("usage model", () => {
   test("ranges start at local midnight and include today", () => {
@@ -8,6 +9,30 @@ describe("usage model", () => {
     expect(new Date(rangeSince("week", now))).toEqual(new Date(2026, 10, 19))
     expect(new Date(rangeSince("month", now))).toEqual(new Date(2026, 9, 27))
     expect(rangeSince("all", now)).toBe(0)
+    expect(new Date(rangeSince("today", now))).toEqual(new Date(2026, 10, 25))
+  })
+
+  test("a custom range covers whole local days in either order and stops at now", () => {
+    const now = new Date(2026, 10, 25, 15, 30).getTime()
+    const days = usageWindow("custom", { from: "2026-11-24", to: "2026-11-20" }, now)
+    expect(new Date(days.since)).toEqual(new Date(2026, 10, 20))
+    expect(new Date(days.until!)).toEqual(new Date(2026, 10, 25))
+    expect(days.end).toBe(new Date(2026, 10, 25).getTime() - 1)
+    const single = usageWindow("custom", { from: "2026-11-25", to: "2026-11-25" }, now)
+    expect(single.end).toBe(now)
+    expect(fillDays([], single.since, single.end).map((bar) => bar.day)).toEqual(["2026-11-25"])
+    expect(usageWindow("week", { from: "", to: "" }, now)).toEqual({
+      since: rangeSince("week", now),
+      until: undefined,
+      end: now,
+    })
+  })
+
+  test("sends only the filters that are set", () => {
+    expect(usageSearch({ since: 10.7, offset: -60, sort: "tokens" })).toBe("since=10&offset=-60")
+    expect(usageSearch({ since: 0, until: 99, offset: 0, harness: "claude-code", model: "a b", sort: "cost" })).toBe(
+      "since=0&offset=0&until=99&harness=claude-code&model=a+b&sort=cost",
+    )
   })
 
   test("fills missing days with zeros so the chart keeps its scale", () => {
@@ -16,7 +41,13 @@ describe("usage model", () => {
     expect(bars).toHaveLength(7)
     expect(bars[0].day).toBe("2026-11-19")
     expect(bars.at(-1)?.day).toBe("2026-11-25")
-    expect(bars.find((bar) => bar.day === "2026-11-24")).toEqual({ day: "2026-11-24", fresh: 3, cached: 7, total: 10 })
+    expect(bars.find((bar) => bar.day === "2026-11-24")).toEqual({
+      day: "2026-11-24",
+      last: "2026-11-24",
+      fresh: 3,
+      cached: 7,
+      total: 10,
+    })
   })
 
   test("all time starts at the first day with usage", () => {
@@ -33,10 +64,18 @@ describe("usage model", () => {
   })
 
   test("groups long ranges into at most the requested bars without losing tokens", () => {
-    const bars = Array.from({ length: 95 }, (_, index) => ({ day: `d${index}`, fresh: 1, cached: 2, total: 3 }))
+    const bars = Array.from({ length: 95 }, (_, index) => ({
+      day: `d${index}`,
+      last: `d${index}`,
+      fresh: 1,
+      cached: 2,
+      total: 3,
+    }))
     const grouped = bucketDays(bars, 40)
     expect(grouped.length).toBeLessThanOrEqual(40)
     expect(grouped.reduce((sum, bar) => sum + bar.total, 0)).toBe(285)
+    expect(grouped[0].day).toBe("d0")
+    expect(grouped[0].last).toBe(`d${Math.ceil(95 / 40) - 1}`)
   })
 
   test("composition shares add up to one", () => {

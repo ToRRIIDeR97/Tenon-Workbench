@@ -4,8 +4,10 @@ import { Icon } from "@tenon/ui/v2/icon"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
 import { createEffect, createMemo, For, Match, on, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
+import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
 import type { SidebarController } from "@/components/sidebar/sidebar-controller"
 import { useLanguage } from "@/context/language"
+import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
 import { isCommandThread } from "@/features/command-centre/command-centre"
@@ -78,9 +80,11 @@ export function MissionBoard(props: {
 }) {
   const language = useLanguage()
   const serverSDK = useServerSDK()
+  const platform = usePlatform()
   const workflows = useWorkflows()
   const runByThread = createMemo(() => new Map(workflows.runs().map((run) => [run.sessionID, run] as const)))
   let root: HTMLElement | undefined
+  let steerInput: HTMLInputElement | undefined
   const [state, setState] = createStore({
     view: "state" as "state" | "project",
     steer: undefined as string | undefined,
@@ -272,15 +276,18 @@ export function MissionBoard(props: {
             </div>
             <Show when={state.steer === thread().id}>
               <form
-                class="px-3.5 pb-3"
+                class="flex items-center gap-1 px-3.5 pb-3"
                 onSubmit={(event) => {
                   event.preventDefault()
                   steer(thread())
                 }}
               >
                 <input
-                  ref={(element) => queueMicrotask(() => element.focus())}
-                  class="h-9 w-full min-w-0 rounded-full bg-v2-background-bg-base px-3 text-[13px] text-v2-text-text-base outline-none [box-shadow:inset_0_0_0_1px_var(--v2-border-border-base)] focus:[box-shadow:inset_0_0_0_2px_var(--v2-border-border-focus)]"
+                  ref={(element) => {
+                    steerInput = element
+                    queueMicrotask(() => element.focus())
+                  }}
+                  class="h-9 w-full min-w-0 flex-1 rounded-full bg-v2-background-bg-base px-3 text-[13px] text-v2-text-text-base outline-none [box-shadow:inset_0_0_0_1px_var(--v2-border-border-base)] focus:[box-shadow:inset_0_0_0_2px_var(--v2-border-border-focus)]"
                   value={state.text}
                   disabled={state.busy}
                   aria-label={language.t("secondBrain.commandCentre.board.steerLabel", { title: thread().title })}
@@ -290,6 +297,11 @@ export function MissionBoard(props: {
                     if (event.key === "Escape") toggleSteer(thread().id)
                   }}
                 />
+                <Show when={platform.dictation}>
+                  {(dictation) => (
+                    <PromptDictationButton dictation={dictation()} restoreFocus={() => steerInput?.focus()} />
+                  )}
+                </Show>
               </form>
             </Show>
             <Show when={state.failed === thread().id}>

@@ -8,6 +8,7 @@ import { ViewSwitch } from "@tenon/ui/v2/view-switch"
 import { createEffect, createMemo, createResource, For, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { HarnessIcon } from "@/components/harness-icon"
+import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
 import { useBrainProjects, type SidebarController } from "@/components/sidebar/sidebar-controller"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
@@ -910,6 +911,7 @@ export function CommandHub(props: {
     </div>
   )
 
+  let dockInput: HTMLInputElement | undefined
   const Dock = () => (
     <div class="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex flex-col items-center gap-2 px-3">
       <Presence when={state.sheet} class="pointer-events-auto w-full max-w-[560px]">
@@ -980,6 +982,7 @@ export function CommandHub(props: {
         }}
       >
         <input
+          ref={(element) => (dockInput = element)}
           class="min-w-0 flex-1 bg-transparent text-[15px] text-v2-text-text-base outline-none placeholder:text-[13px] placeholder:text-v2-text-text-muted"
           value={state.text}
           aria-label={language.t("secondBrain.commandCentre.hub.ask")}
@@ -992,6 +995,9 @@ export function CommandHub(props: {
           onInput={(event) => setState("text", event.currentTarget.value)}
           onKeyDown={(event) => event.key === "Escape" && setState("sheet", false)}
         />
+        <Show when={platform.dictation}>
+          {(dictation) => <PromptDictationButton dictation={dictation()} restoreFocus={() => dockInput?.focus()} />}
+        </Show>
         <IconButtonV2
           type="submit"
           variant="ghost"

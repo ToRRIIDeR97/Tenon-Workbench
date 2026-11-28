@@ -4,7 +4,7 @@ import { Database } from "@tenon/core/database/database"
 import { Global } from "@tenon/core/global"
 import { HarnessSubagentTrace } from "@tenon/core/harness/subagent-trace"
 import { MessageTable, SessionMessageTable, SessionTable } from "@tenon/core/session/sql"
-import { and, eq, gte, sql } from "drizzle-orm"
+import { and, eq, gte, lt, sql } from "drizzle-orm"
 import { Cause, Effect, Schema } from "effect"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -60,6 +60,12 @@ export const Thread = Schema.Struct({
 })
 export type Thread = typeof Thread.Type
 
+export const Option = Schema.Struct({ harness: Schema.String, models: Schema.Array(Schema.String) })
+
+export const SORTS = ["tokens", "cost", "recent"] as const
+export const Sort = Schema.Literals(SORTS)
+export type Sort = typeof Sort.Type
+
 export const Summary = Schema.Struct({
   since: Schema.Number,
   totals: Tokens,
@@ -68,8 +74,11 @@ export const Summary = Schema.Struct({
   days: Schema.Array(Day),
   harnesses: Schema.Array(HarnessTotal),
   heaviest: Schema.Array(Thread),
+  available: Schema.Array(Option),
 })
 export type Summary = typeof Summary.Type
+
+export type Filter = { harness?: string; model?: string }
 
 export type TracedSource = "opencode-session" | "claude-transcript"
 
@@ -178,12 +187,37 @@ type ThreadAcc = {
 
 const heaviest = (counts: Map<string, number>) => [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
 
+const SORT_KEY: Record<Sort, (thread: Thread) => number> = {
+  tokens: (thread) => thread.total,
+  cost: (thread) => thread.cost,
+  recent: (thread) => thread.at,
+}
+
+export function availableOptions(rows: ReadonlyArray<Row>) {
+  const found = new Map<string, Set<string>>()
+  rows.forEach((row) => {
+    const models = found.get(row.harness) ?? found.set(row.harness, new Set()).get(row.harness)!
+    if (row.model) models.add(row.model)
+  })
+  return [...found]
+    .map(([harness, models]) => ({ harness, models: [...models].sort() }))
+    .sort((a, b) => a.harness.localeCompare(b.harness))
+}
+
+export function filterRows(rows: ReadonlyArray<Row>, filter: Filter) {
+  return rows.filter(
+    (row) => (!filter.harness || row.harness === filter.harness) && (!filter.model || row.model === filter.model),
+  )
+}
+
 export function summarize(input: {
   rows: ReadonlyArray<Row>
   sessions: ReadonlyArray<SessionRow>
   since: number
   offsetMinutes: number
   limit?: number
+  sort?: Sort
+  available?: ReadonlyArray<typeof Option.Type>
 }): Summary {
   const sessions = new Map(input.sessions.map((session) => [session.id, session]))
   const rootOf = (id: string) => {
@@ -314,7 +348,7 @@ export function summarize(input: {
       }
     })
     .filter((thread) => thread.total > 0)
-    .sort((a, b) => b.total - a.total)
+    .sort((a, b) => SORT_KEY[input.sort ?? "tokens"](b) - SORT_KEY[input.sort ?? "tokens"](a) || b.total - a.total)
 
   return {
     since: input.since,
@@ -334,6 +368,7 @@ export function summarize(input: {
       .filter((item) => item.total > 0 || item.unreported > 0)
       .sort((a, b) => b.total - a.total),
     heaviest: heaviestThreads.slice(0, input.limit ?? THREAD_LIMIT),
+    available: input.available ?? availableOptions(input.rows),
   }
 }
 
@@ -358,6 +393,9 @@ const subagentColumn = sql<string | null>`(
 
 export const read = Effect.fn("TokenUsage.read")(function* (input: {
   since: number
+  until?: number
+  filter?: Filter
+  sort?: Sort
   offsetMinutes: number
   trace?: Trace
   cacheFile?: string
@@ -374,7 +412,13 @@ export const read = Effect.fn("TokenUsage.read")(function* (input: {
       subagents: subagentColumn,
     })
     .from(SessionMessageTable)
-    .where(and(eq(SessionMessageTable.type, "assistant"), gte(SessionMessageTable.time_created, input.since)))
+    .where(
+      and(
+        eq(SessionMessageTable.type, "assistant"),
+        gte(SessionMessageTable.time_created, input.since),
+        input.until === undefined ? undefined : lt(SessionMessageTable.time_created, input.until),
+      ),
+    )
     .all()
   const legacy = yield* db
     .select({
@@ -386,7 +430,11 @@ export const read = Effect.fn("TokenUsage.read")(function* (input: {
     })
     .from(MessageTable)
     .where(
-      and(sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`, gte(MessageTable.time_created, input.since)),
+      and(
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        gte(MessageTable.time_created, input.since),
+        input.until === undefined ? undefined : lt(MessageTable.time_created, input.until),
+      ),
     )
     .all()
   const sessions = yield* db
@@ -398,7 +446,7 @@ export const read = Effect.fn("TokenUsage.read")(function* (input: {
     })
     .from(SessionTable)
     .all()
-  const rows: Row[] = [
+  const all: Row[] = [
     ...current.map((row) => ({
       session: row.session,
       at: row.at,
@@ -418,6 +466,7 @@ export const read = Effect.fn("TokenUsage.read")(function* (input: {
       subagents: [],
     })),
   ]
+  const rows = filterRows(all, input.filter ?? {})
   const directories = new Map(sessions.map((session) => [session.id, session.directory]))
   const traced = input.trace
     ? yield* traceUnreported({
@@ -437,6 +486,8 @@ export const read = Effect.fn("TokenUsage.read")(function* (input: {
     })),
     since: input.since,
     offsetMinutes: input.offsetMinutes,
+    sort: input.sort,
+    available: availableOptions(all),
   })
 })
 
