@@ -5,6 +5,7 @@ import {
   claimAutoCompact,
   CompactBusyError,
   createAutoCompactTracker,
+  releaseAutoCompact,
 } from "./auto-compact"
 
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -123,5 +124,46 @@ describe("AC-4 a busy session is not an error", () => {
     }
     expect(claimAutoCompact(broken, "one", "ses_e", 0)).toBe(true)
     expect(claimAutoCompact(undefined, "one", "ses_e", 0)).toBe(true)
+  })
+
+  test("a settled compaction releases its claim and only the owner's claim is removed", async () => {
+    const storage = new Map<string, string>()
+    const shared = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    }
+    const tracker = createAutoCompactTracker({
+      limitFor: () => ({ percent: 80 }),
+      claim: (sessionID) => claimAutoCompact(shared, "one", sessionID, 1_000),
+      release: (sessionID) => releaseAutoCompact(shared, "one", sessionID),
+      compact: async () => undefined,
+    })
+    tracker.observe(started("ses_f"))
+    tracker.observe(due("ses_f"))
+    expect(storage.size).toBe(1)
+    await tick()
+    expect(storage.size).toBe(0)
+    claimAutoCompact(shared, "two", "ses_g", 0)
+    releaseAutoCompact(shared, "one", "ses_g")
+    expect(storage.size).toBe(1)
+  })
+
+  test("dispose stops pending retries", async () => {
+    let calls = 0
+    const tracker = createAutoCompactTracker({
+      limitFor: () => ({ percent: 80 }),
+      retryMs: 1,
+      compact: async () => {
+        calls += 1
+        throw new CompactBusyError("busy")
+      },
+    })
+    tracker.observe(started("ses_h"))
+    tracker.observe(due("ses_h"))
+    await tick()
+    tracker.dispose()
+    await tick(60)
+    expect(calls).toBe(1)
   })
 })

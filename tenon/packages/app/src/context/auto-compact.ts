@@ -126,6 +126,7 @@ export function createAutoCompactTracker(input: {
   compact: (sessionID: string) => Promise<void>
   onError?: (sessionID: string, error: unknown) => void
   claim?: (sessionID: string) => boolean
+  release?: (sessionID: string) => void
   retryMs?: number
 }) {
   const sessions = new Map<string, SessionState>()
@@ -163,22 +164,22 @@ export function createAutoCompactTracker(input: {
     }
     session.phase = "compacting"
     compactNow(sessionID).then(
-      () => {
-        session.phase = "settled"
-      },
+      () => settle(sessionID, session),
       (error: unknown) => {
         if (error instanceof CompactBusyError) return wait(sessionID, session)
-        session.phase = "settled"
+        settle(sessionID, session)
         input.onError?.(sessionID, error)
       },
     )
   }
 
+  const settle = (sessionID: string, session: SessionState) => {
+    session.phase = "settled"
+    input.release?.(sessionID)
+  }
+
   const wait = (sessionID: string, session: SessionState) => {
-    if (session.retries >= AUTO_COMPACT_MAX_RETRIES) {
-      session.phase = "settled"
-      return
-    }
+    if (session.retries >= AUTO_COMPACT_MAX_RETRIES) return settle(sessionID, session)
     session.retries += 1
     session.phase = "due"
     session.timer = setTimeout(() => {
@@ -193,9 +194,9 @@ export function createAutoCompactTracker(input: {
 
   const compactedElsewhere = (sessionID: string | undefined) => {
     const session = sessionID ? sessions.get(sessionID) : undefined
-    if (!session || session.phase !== "due") return
+    if (!sessionID || !session || session.phase !== "due") return
     clearTimeout(session.timer)
-    session.phase = "settled"
+    settle(sessionID, session)
   }
 
   const compactNow = (sessionID: string) => {
@@ -217,6 +218,10 @@ export function createAutoCompactTracker(input: {
       if (event.type !== "session.deleted" || !properties.sessionID) return
       clearTimeout(sessions.get(properties.sessionID)?.timer)
       sessions.delete(properties.sessionID)
+    },
+    dispose() {
+      for (const session of sessions.values()) clearTimeout(session.timer)
+      sessions.clear()
     },
   }
 }
@@ -240,5 +245,19 @@ export function claimAutoCompact(storage: ClaimStorage | undefined, owner: strin
     return read()?.owner === owner
   } catch {
     return true
+  }
+}
+
+export function releaseAutoCompact(
+  storage: Pick<Storage, "getItem" | "removeItem"> | undefined,
+  owner: string,
+  sessionID: string,
+) {
+  const key = `tenon.auto-compact.${sessionID}`
+  try {
+    const raw = storage?.getItem(key)
+    if (raw && (JSON.parse(raw) as { owner?: string }).owner === owner) storage?.removeItem(key)
+  } catch {
+    return
   }
 }

@@ -8,7 +8,8 @@ const channels: Channel[] = ["dev", "beta", "prod"]
 test("AC-18 the renderer opens links the main process rebuilt, for every channel", () => {
   for (const channel of channels) {
     const scheme = channelIdentity(channel).scheme
-    expect(parseDeepLink(deepLinkUrl(scheme, "open-project", { directory: "C:\work\repo" }))).toBe("C:\work\repo")
+    const windows = String.raw`C:\work\repo`
+    expect(parseDeepLink(deepLinkUrl(scheme, "open-project", { directory: windows }))).toBe(windows)
     expect(
       parseNewSessionDeepLink(deepLinkUrl(scheme, "new-session", { directory: "/work/repo", prompt: "hi" })),
     ).toEqual({ directory: "/work/repo", prompt: "hi" })
