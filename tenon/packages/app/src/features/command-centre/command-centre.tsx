@@ -8,7 +8,9 @@ import { createEffect, createMemo, createResource, on, onCleanup } from "solid-j
 import { createStore } from "solid-js/store"
 import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
+import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
+import { createCachedResource } from "@/utils/page-cache"
 import { useServerSync } from "@/context/server-sync"
 import { useSettings } from "@/context/settings"
 import {
@@ -141,6 +143,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
   init: () => {
     const layout = useLayout()
     const platform = usePlatform()
+    const server = useServer()
     const serverSDK = useServerSDK()
     const serverSync = useServerSync()
     const settings = useSettings()
@@ -151,7 +154,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       fetch: platform.fetch,
       target: { directory },
     })
-    const [vault] = createResource(workspace, (directory) =>
+    const [vault] = createCachedResource(`command-centre.vault:${server.key}`, workspace, (directory) =>
       readVault({ ...client(directory), target: { directory, header: true } }).catch(() => undefined),
     )
     const directory = createMemo(() => {
