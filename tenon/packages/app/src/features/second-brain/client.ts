@@ -76,9 +76,14 @@ export type ProjectRecord = {
   tags: ReadonlyArray<string>
   location?: { workspaceId?: string; displayPath: string; path?: string } | null
   cover?: string | null
+  icon?: string | null
+  coverFrame?: ImageFrame | null
+  iconFrame?: ImageFrame | null
   createdAt: string
   updatedAt: string
 }
+export type ImageFrame = { x: number; y: number; zoom: number }
+export type ProjectImageKind = "cover" | "icon"
 export type ProjectCreate = {
   name: string
   outcome: string
@@ -98,6 +103,8 @@ export type ProjectUpdate = Partial<
     | "nextMilestone"
     | "blocker"
     | "tags"
+    | "coverFrame"
+    | "iconFrame"
     | "location"
   >
 > & { expectedUpdatedAt?: string }
@@ -190,24 +197,50 @@ export const updateProject = (client: Client, id: string, input: ProjectUpdate) 
     body: JSON.stringify(input),
   })
 
-export const readProjectCover = (client: Client, id: string) =>
-  request<{ dataUrl: string | null }>(client, `/second-brain/project/cover?id=${encodeURIComponent(id)}`)
+const imagePath = (kind: ProjectImageKind, id: string) => `/second-brain/project/${kind}?id=${encodeURIComponent(id)}`
 
-export const writeProjectCover = (client: Client, id: string, dataUrl: string) =>
-  request<ProjectRecord>(client, `/second-brain/project/cover?id=${encodeURIComponent(id)}`, {
+export const readProjectImage = (client: Client, kind: ProjectImageKind, id: string) =>
+  request<{ dataUrl: string | null }>(client, imagePath(kind, id))
+
+export const writeProjectImage = (
+  client: Client,
+  kind: ProjectImageKind,
+  id: string,
+  dataUrl: string,
+  frame?: ImageFrame,
+) =>
+  request<ProjectRecord>(client, imagePath(kind, id), {
     method: "PUT",
-    body: JSON.stringify({ dataUrl }),
+    body: JSON.stringify(frame ? { dataUrl, frame } : { dataUrl }),
   })
 
-export const removeProjectCover = (client: Client, id: string) =>
-  request<ProjectRecord>(client, `/second-brain/project/cover?id=${encodeURIComponent(id)}`, { method: "DELETE" })
+export const removeProjectImage = (client: Client, kind: ProjectImageKind, id: string) =>
+  request<ProjectRecord>(client, imagePath(kind, id), { method: "DELETE" })
+
+export const readProjectCover = (client: Client, id: string) => readProjectImage(client, "cover", id)
+
+export const writeProjectCover = (client: Client, id: string, dataUrl: string, frame?: ImageFrame) =>
+  writeProjectImage(client, "cover", id, dataUrl, frame)
+
+export const removeProjectCover = (client: Client, id: string) => removeProjectImage(client, "cover", id)
 
 export const listProjectThreads = (client: Client) => request<ProjectThreads[]>(client, "/second-brain/project-threads")
 
-export type ScanResult = { folders: number; created: number; missing: ReadonlyArray<string> }
+export type ScanResult = {
+  folders: number
+  created: number
+  missing: ReadonlyArray<string>
+  pending: ReadonlyArray<string>
+}
 
 export const scanProjects = (client: Client) =>
   request<ScanResult>(client, "/second-brain/projects/scan", { method: "POST" })
+
+export const adoptProjectFolders = (client: Client, folders: ReadonlyArray<string>) =>
+  request<ScanResult>(client, "/second-brain/projects/adopt", { method: "POST", body: JSON.stringify({ folders }) })
+
+export const ignoreProjectFolders = (client: Client, folders: ReadonlyArray<string>) =>
+  request<ScanResult>(client, "/second-brain/projects/ignore", { method: "POST", body: JSON.stringify({ folders }) })
 
 export const linkProjectFolder = (client: Client, folder: string) =>
   request<ScanResult>(client, "/second-brain/projects/link", { method: "POST", body: JSON.stringify({ folder }) })

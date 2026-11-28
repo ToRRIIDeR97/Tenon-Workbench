@@ -150,6 +150,22 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       ).pipe(failure("scanProjects"))
     })
 
+    const adoptProjectFolders = Effect.fn("SecondBrain.adoptProjectFolders")(function* (ctx: {
+      payload: BrainProject.FoldersInput
+    }) {
+      return yield* serialized(
+        filesystem(BrainProject.adopt(ctx.payload).pipe(Effect.provideService(Global.Service, Global.make()))),
+      ).pipe(failure("adoptProjectFolders"))
+    })
+
+    const ignoreProjectFolders = Effect.fn("SecondBrain.ignoreProjectFolders")(function* (ctx: {
+      payload: BrainProject.FoldersInput
+    }) {
+      return yield* serialized(
+        filesystem(BrainProject.ignore(ctx.payload).pipe(Effect.provideService(Global.Service, Global.make()))),
+      ).pipe(failure("ignoreProjectFolders"))
+    })
+
     const linkProjectFolder = Effect.fn("SecondBrain.linkProjectFolder")(function* (ctx: {
       payload: BrainProject.LinkInput
     }) {
@@ -205,6 +221,25 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
     }) {
       return yield* serialized(filesystem(BrainProject.writeCover(ctx.query.id, ctx.payload))).pipe(
         failure("writeProjectCover", ctx.query.id),
+      )
+    })
+
+    const readProjectIcon = Effect.fn("SecondBrain.readProjectIcon")(function* (ctx: { query: { id: string } }) {
+      return yield* filesystem(BrainProject.readIcon(ctx.query.id)).pipe(failure("readProjectIcon", ctx.query.id))
+    })
+
+    const writeProjectIcon = Effect.fn("SecondBrain.writeProjectIcon")(function* (ctx: {
+      query: { id: string }
+      payload: BrainProject.CoverInput
+    }) {
+      return yield* serialized(filesystem(BrainProject.writeIcon(ctx.query.id, ctx.payload))).pipe(
+        failure("writeProjectIcon", ctx.query.id),
+      )
+    })
+
+    const removeProjectIcon = Effect.fn("SecondBrain.removeProjectIcon")(function* (ctx: { query: { id: string } }) {
+      return yield* serialized(filesystem(BrainProject.removeIcon(ctx.query.id))).pipe(
+        failure("removeProjectIcon", ctx.query.id),
       )
     })
 
@@ -407,6 +442,8 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       .handle("listProjectThreads", listProjectThreads)
       .handle("ensureWorkspaceProject", ensureWorkspaceProject)
       .handle("scanProjects", scanProjects)
+      .handle("adoptProjectFolders", adoptProjectFolders)
+      .handle("ignoreProjectFolders", ignoreProjectFolders)
       .handle("linkProjectFolder", linkProjectFolder)
       .handle("unlinkProjectFolder", unlinkProjectFolder)
       .handle("readInstructions", readInstructions)
@@ -417,6 +454,9 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       .handle("readProjectCover", readProjectCover)
       .handle("writeProjectCover", writeProjectCover)
       .handle("removeProjectCover", removeProjectCover)
+      .handle("readProjectIcon", readProjectIcon)
+      .handle("writeProjectIcon", writeProjectIcon)
+      .handle("removeProjectIcon", removeProjectIcon)
   }),
 ).pipe(Layer.provide(locationServiceMapLayer))
 

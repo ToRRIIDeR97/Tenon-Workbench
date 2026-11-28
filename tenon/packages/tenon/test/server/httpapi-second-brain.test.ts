@@ -132,7 +132,7 @@ describe("second brain project folders HttpApi", () => {
       const scanned = yield* request("/second-brain/projects/scan", { method: "POST", headers }).pipe(
         Effect.flatMap(json<BrainProject.ScanResult>),
       )
-      expect(scanned).toEqual({ folders: 1, created: 1, missing: [] })
+      expect(scanned).toEqual({ folders: 1, created: 1, missing: [], pending: [] })
       const threads = yield* request("/second-brain/project-threads", { headers }).pipe(
         Effect.flatMap(json<BrainProject.ThreadSummary[]>),
       )
