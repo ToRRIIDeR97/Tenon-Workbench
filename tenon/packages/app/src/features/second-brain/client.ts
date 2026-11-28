@@ -217,13 +217,6 @@ export const writeProjectImage = (
 export const removeProjectImage = (client: Client, kind: ProjectImageKind, id: string) =>
   request<ProjectRecord>(client, imagePath(kind, id), { method: "DELETE" })
 
-export const readProjectCover = (client: Client, id: string) => readProjectImage(client, "cover", id)
-
-export const writeProjectCover = (client: Client, id: string, dataUrl: string, frame?: ImageFrame) =>
-  writeProjectImage(client, "cover", id, dataUrl, frame)
-
-export const removeProjectCover = (client: Client, id: string) => removeProjectImage(client, "cover", id)
-
 export const listProjectThreads = (client: Client) => request<ProjectThreads[]>(client, "/second-brain/project-threads")
 
 export type ScanResult = {

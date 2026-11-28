@@ -16,6 +16,8 @@ import {
 import { createStore, reconcile } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { getRelativeTime } from "@/utils/time"
+import type { ImageFrame } from "./client"
+import { frameStyle } from "./image-frame"
 import type {
   MilestoneRoad as Road,
   ProjectNumbers as Numbers,
@@ -28,6 +30,7 @@ export function ProjectCover(props: {
   bleed?: boolean
   class?: string
   image?: string
+  frame?: ImageFrame | null
   morph?: string
   children?: JSX.Element
 }) {
@@ -52,6 +55,7 @@ export function ProjectCover(props: {
             src={image()}
             draggable={false}
             class="absolute inset-0 size-full object-cover animate-enter"
+            style={frameStyle(props.frame)}
           />
         )}
       </Show>
@@ -96,14 +100,32 @@ function CoverPattern(props: { id: string }) {
   )
 }
 
-export function ProjectTile(props: { name: string }) {
+export function ProjectTile(props: { name: string; image?: string; frame?: ImageFrame | null }) {
   return (
     <span
       aria-hidden="true"
+      data-project-tile={props.image ? "image" : "letter"}
       class="relative flex size-16 items-center justify-center rounded-[18px] bg-v2-background-bg-accent-container type-display text-v2-text-text-on-accent-container shadow-[0_0_0_4px_var(--v2-background-bg-base)]"
     >
-      <Show when={Array.from(props.name.trim())[0]} fallback={<Icon name="folder" size="large" />}>
-        {(letter) => letter().toUpperCase()}
+      <Show
+        when={props.image}
+        fallback={
+          <Show when={Array.from(props.name.trim())[0]} fallback={<Icon name="folder" size="large" />}>
+            {(letter) => letter().toUpperCase()}
+          </Show>
+        }
+      >
+        {(image) => (
+          <span class="absolute inset-0 overflow-hidden rounded-[18px]">
+            <img
+              alt=""
+              src={image()}
+              draggable={false}
+              class="absolute inset-0 size-full object-cover animate-enter"
+              style={frameStyle(props.frame)}
+            />
+          </span>
+        )}
       </Show>
     </span>
   )

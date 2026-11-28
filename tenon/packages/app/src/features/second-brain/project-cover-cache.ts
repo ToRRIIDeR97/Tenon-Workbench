@@ -2,13 +2,22 @@ import { createResource, createSignal } from "solid-js"
 import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { prefersReducedMotion } from "@tenon/ui/v2/motion"
-import { readProjectCover, type ProjectRecord } from "./client"
+import { readProjectImage, type ProjectImageKind, type ProjectRecord } from "./client"
 
 const COVER_CACHE_LIMIT = 24
 const covers = new Map<string, Promise<string | undefined>>()
 
 export function coverKey(directory: string, project: Pick<ProjectRecord, "id" | "cover">) {
   return project.cover && directory ? `${directory}\n${project.id}\n${project.cover}` : undefined
+}
+
+export function imageKey(
+  kind: ProjectImageKind,
+  directory: string,
+  project: Pick<ProjectRecord, "id" | "cover" | "icon">,
+) {
+  if (kind === "cover") return coverKey(directory, project)
+  return project.icon && directory ? `${directory}\n${project.id}\nicon\n${project.icon}` : undefined
 }
 
 export function cachedCover(key: string, load: () => Promise<string | undefined>) {
@@ -39,22 +48,31 @@ function remember(key: string, value: Promise<string | undefined>) {
 }
 
 export function useProjectCoverImage(directory: () => string, project: () => ProjectRecord) {
+  return useProjectImage("cover", directory, project)
+}
+
+export function useProjectIconImage(directory: () => string, project: () => ProjectRecord) {
+  return useProjectImage("icon", directory, project)
+}
+
+function useProjectImage(kind: ProjectImageKind, directory: () => string, project: () => ProjectRecord) {
   const platform = usePlatform()
   const serverSDK = useServerSDK()
   const [image, actions] = createResource(
-    () => coverKey(directory(), project()),
+    () => imageKey(kind, directory(), project()),
     (key) =>
       cachedCover(key, () =>
-        readProjectCover(
+        readProjectImage(
           { server: serverSDK().server, fetch: platform.fetch, target: { directory: directory() } },
+          kind,
           project().id,
         ).then((result) => result.dataUrl ?? undefined),
       ),
   )
   return {
-    image: () => (coverKey(directory(), project()) ? image.latest : undefined),
+    image: () => (imageKey(kind, directory(), project()) ? image.latest : undefined),
     saved: (record: ProjectRecord, dataUrl: string) => {
-      storeCover(coverKey(directory(), record), dataUrl)
+      storeCover(imageKey(kind, directory(), record), dataUrl)
       actions.mutate(dataUrl)
     },
     removed: () => actions.mutate(undefined),

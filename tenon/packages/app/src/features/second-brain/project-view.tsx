@@ -11,8 +11,18 @@ import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { showToast } from "@/utils/toast"
 import { coverDataUrl } from "./project-cover-image"
-import { coverMorphing, PROJECT_COVER_MORPH, useProjectCoverImage } from "./project-cover-cache"
-import type { LogEntry, ProjectRecord, Timeline, TimelineItem, VaultPageInfo } from "./client"
+import { coverMorphing, PROJECT_COVER_MORPH, useProjectCoverImage, useProjectIconImage } from "./project-cover-cache"
+import type {
+  ImageFrame,
+  LogEntry,
+  ProjectImageKind,
+  ProjectRecord,
+  Timeline,
+  TimelineItem,
+  VaultPageInfo,
+} from "./client"
+import { clampFrame, DEFAULT_FRAME } from "./image-frame"
+import { ProjectImageEditor } from "./project-image-editor"
 import { milestoneGroups, timelineCounts, timelineLayout } from "./notes-timeline"
 import { DateChip, KindSwitch } from "./project-controls"
 import { createProjectTasks, ProjectTaskRow } from "./project-tasks"
@@ -78,78 +88,204 @@ export function ProjectView(props: {
     () => props.directory,
     () => props.project,
   )
+  const icon = useProjectIconImage(
+    () => props.directory,
+    () => props.project,
+  )
+  const images = { cover, icon }
   const morph = () => (coverMorphing() === props.project.id ? PROJECT_COVER_MORPH : undefined)
-  const coverFailed = () => showToast({ variant: "error", title: language.t("secondBrain.project.cover.failed") })
-  const chooseCover = async (file: File) => {
+  const [edit, setEdit] = createStore({
+    kind: undefined as ProjectImageKind | undefined,
+    src: "",
+    frame: DEFAULT_FRAME as ImageFrame,
+    pending: undefined as string | undefined,
+    busy: false,
+    saved: undefined as ProjectRecord | undefined,
+  })
+  const record = () =>
+    edit.saved && edit.saved.id === props.project.id && edit.saved.updatedAt > props.project.updatedAt
+      ? edit.saved
+      : props.project
+  const savedFrame = (kind: ProjectImageKind) => (kind === "cover" ? record().coverFrame : record().iconFrame)
+  const shownFrame = (kind: ProjectImageKind) => (edit.kind === kind ? edit.frame : savedFrame(kind))
+  const shownImage = (kind: ProjectImageKind) => (edit.kind === kind ? edit.src : images[kind].image())
+  const imageFailed = (kind: ProjectImageKind) =>
+    showToast({
+      variant: "error",
+      title: language.t(kind === "cover" ? "secondBrain.project.cover.failed" : "secondBrain.project.picture.failed"),
+    })
+  const chooseImage = async (kind: ProjectImageKind, file: File) => {
     setCoverState("busy", true)
     const dataUrl = await coverDataUrl(file).catch(() => undefined)
-    const saved = dataUrl ? await card.cover.write(props.project, dataUrl).catch(() => undefined) : undefined
     setCoverState("busy", false)
-    if (!saved || !dataUrl) return coverFailed()
-    cover.saved(saved, dataUrl)
+    if (!dataUrl) return imageFailed(kind)
+    setEdit({ kind, src: dataUrl, pending: dataUrl, frame: DEFAULT_FRAME })
   }
-  const removeCover = async () => {
+  const reframe = (kind: ProjectImageKind) => {
+    const src = images[kind].image()
+    if (src) setEdit({ kind, src, pending: undefined, frame: clampFrame(savedFrame(kind)) })
+  }
+  const closeEditor = () => setEdit({ kind: undefined, src: "", pending: undefined, busy: false })
+  const saveImage = async () => {
+    const kind = edit.kind
+    if (!kind) return
+    setEdit("busy", true)
+    const frame = clampFrame(edit.frame)
+    const pending = edit.pending
+    const saved = await (
+      pending
+        ? kind === "cover"
+          ? card.cover.write(record(), pending, frame)
+          : card.icon.write(record(), pending, frame)
+        : card.update(record(), kind === "cover" ? { coverFrame: frame } : { iconFrame: frame })
+    ).catch(() => undefined)
+    if (!saved) {
+      setEdit("busy", false)
+      return imageFailed(kind)
+    }
+    if (pending) images[kind].saved(saved, pending)
+    setEdit("saved", saved)
+    closeEditor()
+  }
+  const removeImage = async (kind: ProjectImageKind) => {
     setCoverState("busy", true)
-    const removed = await card.cover.remove(props.project).catch(() => undefined)
+    const removed = await (kind === "cover" ? card.cover.remove(record()) : card.icon.remove(record())).catch(
+      () => undefined,
+    )
     setCoverState("busy", false)
-    if (!removed) return coverFailed()
-    cover.removed()
+    if (!removed) return imageFailed(kind)
+    setEdit("saved", removed)
+    images[kind].removed()
   }
+  const editor = (kind: ProjectImageKind) => (
+    <ProjectImageEditor
+      shape={kind === "cover" ? "banner" : "square"}
+      title={language.t("secondBrain.project.picture.title")}
+      src={edit.src}
+      frame={edit.frame}
+      busy={edit.busy}
+      onFrame={(frame) => setEdit("frame", frame)}
+      onCancel={closeEditor}
+      onSave={() => void saveImage()}
+    />
+  )
   let coverInput: HTMLInputElement | undefined
+  let iconInput: HTMLInputElement | undefined
   const coverControls = () => (
-    <div class="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-      <Show when={props.onBack} fallback={<span />}>
-        {(back) => (
-          <TooltipV2 value={language.t("secondBrain.projects.back")}>
-            <IconButtonV2
-              type="button"
-              variant="neutral"
-              data-project-back
-              class="!bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
-              aria-label={language.t("secondBrain.projects.back")}
-              icon={<Icon name="arrow-left" />}
-              onClick={() => back()()}
-            />
-          </TooltipV2>
-        )}
-      </Show>
-      <MenuV2 gutter={4} modal={false} placement="bottom-end">
+    <Show when={edit.kind !== "cover"} fallback={editor("cover")}>
+      <div class="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 animate-enter">
+        <Show when={props.onBack} fallback={<span />}>
+          {(back) => (
+            <TooltipV2 value={language.t("secondBrain.projects.back")}>
+              <IconButtonV2
+                type="button"
+                variant="neutral"
+                data-project-back
+                class="!bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
+                aria-label={language.t("secondBrain.projects.back")}
+                icon={<Icon name="arrow-left" />}
+                onClick={() => back()()}
+              />
+            </TooltipV2>
+          )}
+        </Show>
+        <MenuV2 gutter={4} modal={false} placement="bottom-end">
+          <MenuV2.Trigger
+            as={ButtonV2}
+            size="small"
+            variant="neutral"
+            icon="photo"
+            data-project-cover-menu
+            disabled={coverState.busy}
+            class="!bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
+          >
+            {coverState.busy ? language.t("secondBrain.saving") : language.t("secondBrain.project.cover.menu")}
+          </MenuV2.Trigger>
+          <MenuV2.Portal>
+            <MenuV2.Content>
+              <MenuV2.Item onSelect={() => coverInput?.click()}>
+                {language.t(record().cover ? "secondBrain.project.cover.change" : "secondBrain.project.cover.add")}
+              </MenuV2.Item>
+              <Show when={record().cover && cover.image()}>
+                <MenuV2.Item onSelect={() => reframe("cover")}>
+                  {language.t("secondBrain.project.image.reposition")}
+                </MenuV2.Item>
+              </Show>
+              <Show when={record().cover}>
+                <MenuV2.Item onSelect={() => void removeImage("cover")}>
+                  {language.t("secondBrain.project.cover.remove")}
+                </MenuV2.Item>
+              </Show>
+            </MenuV2.Content>
+          </MenuV2.Portal>
+        </MenuV2>
+        <input
+          ref={coverInput}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          class="hidden"
+          data-project-cover-input
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ""
+            if (file) void chooseImage("cover", file)
+          }}
+        />
+      </div>
+    </Show>
+  )
+  const pictureControl = () => (
+    <div class="relative w-fit self-start">
+      <MenuV2 gutter={6} modal={false} placement="bottom-start">
         <MenuV2.Trigger
-          as={ButtonV2}
-          size="small"
-          variant="neutral"
-          icon="photo"
-          data-project-cover-menu
-          disabled={coverState.busy}
-          class="!bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
+          as="button"
+          type="button"
+          data-project-picture-menu
+          disabled={coverState.busy || !!edit.kind}
+          aria-label={language.t("secondBrain.project.picture.menu")}
+          class="group relative block rounded-[18px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
         >
-          {coverState.busy ? language.t("secondBrain.saving") : language.t("secondBrain.project.cover.menu")}
+          <ProjectTile name={props.project.name} image={shownImage("icon")} frame={shownFrame("icon")} />
+          <Show when={!edit.kind}>
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[18px] bg-v2-overlay-simple-overlay-scrim text-v2-text-text-base opacity-0 transition-opacity duration-short ease-standard group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+            >
+              <Icon name="photo" />
+            </span>
+          </Show>
         </MenuV2.Trigger>
         <MenuV2.Portal>
           <MenuV2.Content>
-            <MenuV2.Item onSelect={() => coverInput?.click()}>
-              {language.t(props.project.cover ? "secondBrain.project.cover.change" : "secondBrain.project.cover.add")}
+            <MenuV2.Item onSelect={() => iconInput?.click()}>
+              {language.t(record().icon ? "secondBrain.project.picture.change" : "secondBrain.project.picture.add")}
             </MenuV2.Item>
-            <Show when={props.project.cover}>
-              <MenuV2.Item onSelect={() => void removeCover()}>
-                {language.t("secondBrain.project.cover.remove")}
+            <Show when={record().icon && icon.image()}>
+              <MenuV2.Item onSelect={() => reframe("icon")}>
+                {language.t("secondBrain.project.image.reposition")}
+              </MenuV2.Item>
+            </Show>
+            <Show when={record().icon}>
+              <MenuV2.Item onSelect={() => void removeImage("icon")}>
+                {language.t("secondBrain.project.picture.remove")}
               </MenuV2.Item>
             </Show>
           </MenuV2.Content>
         </MenuV2.Portal>
       </MenuV2>
       <input
-        ref={coverInput}
+        ref={iconInput}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif"
         class="hidden"
-        data-project-cover-input
+        data-project-picture-input
         onChange={(event) => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ""
-          if (file) void chooseCover(file)
+          if (file) void chooseImage("icon", file)
         }}
       />
+      <Show when={edit.kind === "icon"}>{editor("icon")}</Show>
     </div>
   )
   const [state, setState] = createStore({
@@ -249,16 +385,27 @@ export function ProjectView(props: {
 
   return (
     <div data-project-page={props.project.id} class="@container w-full">
-      <ProjectCover bleed class="hidden @min-[1400px]:block" image={cover.image()} morph={morph()}>
+      <ProjectCover
+        bleed
+        class="hidden @min-[1400px]:block"
+        image={shownImage("cover")}
+        frame={shownFrame("cover")}
+        morph={morph()}
+      >
         {coverControls()}
       </ProjectCover>
       <div class="mx-auto grid w-full max-w-[1340px] grid-cols-1 gap-x-10 gap-y-8 px-6 pb-12 pt-6 sm:px-10 @min-[960px]:grid-cols-[120px_minmax(0,1100px)] @min-[960px]:justify-center @min-[1400px]:max-w-[1680px] @min-[1400px]:grid-cols-1 @min-[1400px]:px-14">
         <div class="flex min-w-0 flex-col gap-8 @min-[960px]:col-start-2 @min-[1400px]:col-start-1">
-          <ProjectCover class="@min-[1400px]:hidden" image={cover.image()} morph={morph()}>
+          <ProjectCover
+            class="@min-[1400px]:hidden"
+            image={shownImage("cover")}
+            frame={shownFrame("cover")}
+            morph={morph()}
+          >
             {coverControls()}
           </ProjectCover>
           <header class="-mt-[68px] flex flex-col gap-2 px-1 animate-enter @min-[1400px]:-mt-[60px]">
-            <ProjectTile name={props.project.name} />
+            {pictureControl()}
             <div class="mt-1 flex flex-wrap items-center gap-3">
               <h1 class="min-w-0 break-words type-page-title text-v2-text-text-base">{props.project.name}</h1>
               <ProjectStatusChip status={props.project.status} />
