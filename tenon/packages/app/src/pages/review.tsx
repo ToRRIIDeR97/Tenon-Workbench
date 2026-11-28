@@ -1,6 +1,9 @@
 import { useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
-import { createMemo, createResource, For, Show, type JSX } from "solid-js"
+import { Icon, type IconProps } from "@tenon/ui/v2/icon"
+import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
+import { createMemo, createResource, For, Match, Show, Switch, type JSX } from "solid-js"
+import { createStore } from "solid-js/store"
 import { PageEmpty, PageFrame, PageHeader, pageDashboardColumnClass } from "@/components/page"
 import { listRowClass } from "@/components/surface-classes"
 import { useBrainProjects } from "@/components/sidebar/sidebar-controller"
@@ -10,12 +13,16 @@ import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { listVaultPages, readCalendar } from "@/features/second-brain/client"
-import { weeklyReview, type ReviewThread } from "@/features/second-brain/weekly-review"
+import { CountUp } from "@/features/second-brain/project-home"
+import { weeklyReview, type ReviewThread, type UpcomingItem } from "@/features/second-brain/weekly-review"
 import { localDate } from "@/features/second-brain/templates"
 import { normalizeSessionInfo } from "@/utils/session"
 import { sessionHref } from "@/utils/session-route"
 
 const THREAD_LIMIT = 200
+const DAY = 24 * 60 * 60 * 1000
+
+type WeekTab = "done" | "threads" | "pages"
 
 function folderOwner(directory: string, folders: ReadonlyArray<{ id: string; folder: string }>) {
   const fold = (value: string) => value.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase()
@@ -86,28 +93,65 @@ export default function ReviewPage() {
       day: "numeric",
     })
 
-  const section = (title: string, count: number, empty: string, body: () => JSX.Element) => (
-    <section class="flex flex-col gap-2" aria-label={title}>
-      <h2 class="flex items-baseline gap-2 type-label text-v2-text-text-base">
-        {title}
+  const today = () => localDate(new Date())
+  const wholeDays = (from: string, to: string) =>
+    Math.round((Date.parse(`${to}T12:00:00`) - Date.parse(`${from}T12:00:00`)) / DAY)
+  const dayLabel = (date: string) => {
+    const offset = wholeDays(today(), date)
+    if (offset === 0) return language.t("secondBrain.review.today")
+    if (offset === 1) return language.t("secondBrain.review.tomorrow")
+    return new Date(`${date}T12:00:00`).toLocaleDateString(language.intl(), { weekday: "long" })
+  }
+  const upcomingTime = (item: UpcomingItem) => {
+    if (item.kind === "task") return language.t("secondBrain.review.due")
+    return item.time ?? language.t("secondBrain.review.allDay")
+  }
+  const openTask = (id: string) => navigate(`/calendar?task=${encodeURIComponent(id)}`)
+  const openUpcoming = (item: UpcomingItem) =>
+    navigate(
+      item.kind === "event"
+        ? `/calendar?event=${encodeURIComponent(item.id)}&date=${item.date}`
+        : `/calendar?task=${encodeURIComponent(item.id)}`,
+    )
+  const [view, setView] = createStore({ tab: "done" as WeekTab })
+
+  const caption = (title: string, count?: number) => (
+    <h2 class="flex items-baseline gap-2 type-label text-v2-text-text-base">
+      {title}
+      <Show when={count !== undefined}>
         <span class="type-meta tabular-nums text-v2-text-text-muted">{count}</span>
-      </h2>
-      <Show when={count > 0} fallback={<p class="type-meta text-v2-text-text-muted">{empty}</p>}>
-        {body()}
       </Show>
-    </section>
+    </h2>
   )
-  const row = (title: string, detail: string | undefined, onClick: () => void) => (
+  const card = (children: JSX.Element) => (
+    <div class="rounded-[16px] bg-v2-background-bg-layer-01 p-1.5 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]">
+      {children}
+    </div>
+  )
+  const empty = (text: string) => <p class="px-3 py-2 type-meta text-v2-text-text-muted">{text}</p>
+  const row = (input: {
+    icon: IconProps["name"]
+    title: string
+    note?: string
+    detail?: string
+    onClick: () => void
+  }) => (
     <li>
-      <button type="button" class={listRowClass} onClick={onClick}>
-        <span class="min-w-0 flex-1 truncate">{title}</span>
-        <Show when={detail}>
-          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{detail}</span>
+      <button type="button" class={listRowClass} onClick={input.onClick}>
+        <Icon name={input.icon} class="shrink-0 text-v2-icon-icon-muted" />
+        <span class="min-w-0 flex-1 truncate">{input.title}</span>
+        <Show when={input.note}>
+          <span class="hidden shrink-0 truncate type-meta text-v2-text-text-muted @min-[560px]:inline">
+            {input.note}
+          </span>
+        </Show>
+        <Show when={input.detail}>
+          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{input.detail}</span>
         </Show>
       </button>
     </li>
   )
-  const list = (children: JSX.Element) => <ul class="-mx-3 m-0 flex list-none flex-col gap-0.5 p-0">{children}</ul>
+  const list = (children: JSX.Element) => <ul class="m-0 flex list-none flex-col gap-0.5 p-0">{children}</ul>
 
   return (
     <PageFrame labelledBy="review-title" class="@container">
@@ -121,7 +165,7 @@ export default function ReviewPage() {
           </ButtonV2>
         }
       />
-      <div class={`${pageDashboardColumnClass} flex flex-col gap-8 pb-10`}>
+      <div class={`${pageDashboardColumnClass} flex flex-col gap-6 pb-10`}>
         <Show
           when={!data.error}
           fallback={
@@ -148,116 +192,237 @@ export default function ReviewPage() {
               </Show>
             }
           >
-            {(value) => (
-              <div class="grid grid-cols-1 gap-8 @min-[860px]:grid-cols-2">
-                {section(
-                  language.t("secondBrain.review.completed"),
-                  value().completed.length,
-                  language.t("secondBrain.review.completed.empty"),
-                  () =>
-                    list(
-                      <For each={value().completed}>
-                        {(task) =>
-                          row(
-                            task.title,
-                            task.completedAt ? day(localDate(new Date(task.completedAt))) : undefined,
-                            () => navigate(`/calendar?task=${encodeURIComponent(task.id)}`),
-                          )
-                        }
-                      </For>,
-                    ),
-                )}
-                {section(
-                  language.t("secondBrain.review.overdue"),
-                  value().overdue.length,
-                  language.t("secondBrain.review.overdue.empty"),
-                  () =>
-                    list(
-                      <For each={value().overdue}>
-                        {(task) =>
-                          row(task.title, task.dueDate ? day(task.dueDate) : undefined, () =>
-                            navigate(`/calendar?task=${encodeURIComponent(task.id)}`),
-                          )
-                        }
-                      </For>,
-                    ),
-                )}
-                {section(
-                  language.t("secondBrain.review.upcoming"),
-                  value().upcoming.length,
-                  language.t("secondBrain.review.upcoming.empty"),
-                  () =>
-                    list(
-                      <For each={value().upcoming}>
-                        {(item) =>
-                          row(item.title, `${day(item.date)}${item.time ? ` ${item.time}` : ""}`, () =>
-                            navigate(
-                              item.kind === "event"
-                                ? `/calendar?event=${encodeURIComponent(item.id)}&date=${item.date}`
-                                : `/calendar?task=${encodeURIComponent(item.id)}`,
-                            ),
-                          )
-                        }
-                      </For>,
-                    ),
-                )}
-                {section(
-                  language.t("secondBrain.review.stalled"),
-                  value().stalled.length,
-                  language.t("secondBrain.review.stalled.empty"),
-                  () =>
-                    list(
-                      <For each={value().stalled}>
-                        {(project) =>
-                          row(project.name, undefined, () =>
-                            navigate(`/projects?project=${encodeURIComponent(project.id)}`),
-                          )
-                        }
-                      </For>,
-                    ),
-                )}
-                {section(
-                  language.t("secondBrain.review.threads"),
-                  value().threads.reduce((total, group) => total + group.threads.length, 0),
-                  language.t("secondBrain.review.threads.empty"),
-                  () => (
-                    <div class="flex flex-col gap-4">
-                      <For each={value().threads}>
-                        {(group) => (
-                          <div class="flex flex-col gap-1">
-                            <h3 class="type-meta text-v2-text-text-muted">{projectName(group.projectId)}</h3>
-                            {list(
-                              <For each={group.threads}>
-                                {(thread) =>
-                                  row(thread.title, day(localDate(new Date(thread.updated))), () =>
-                                    navigate(sessionHref(server.key, thread.id)),
-                                  )
+            {(value) => {
+              const threadTotal = () => value().threads.reduce((total, group) => total + group.threads.length, 0)
+              const attention = () => value().overdue.length + value().stalled.length
+              const days = () =>
+                value().upcoming.reduce<Array<{ date: string; items: UpcomingItem[] }>>((groups, item) => {
+                  const last = groups.at(-1)
+                  if (last?.date === item.date) last.items.push(item)
+                  else groups.push({ date: item.date, items: [item] })
+                  return groups
+                }, [])
+              const numbers = () => [
+                { key: "done", value: value().completed.length, label: language.t("secondBrain.review.numbers.done") },
+                { key: "overdue", value: value().overdue.length, label: language.t("secondBrain.review.overdue") },
+                {
+                  key: "upcoming",
+                  value: value().upcoming.length,
+                  label: language.t("secondBrain.review.numbers.upcoming"),
+                },
+                {
+                  key: "touched",
+                  value: threadTotal() + value().pages.length,
+                  label: language.t("secondBrain.review.numbers.touched"),
+                },
+              ]
+              return (
+                <>
+                  <dl
+                    data-review-numbers
+                    aria-label={language.t("secondBrain.review.numbers.label")}
+                    class="m-0 grid grid-cols-2 rounded-[16px] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)] animate-enter @min-[560px]:grid-cols-4"
+                  >
+                    <For each={numbers()}>
+                      {(cell, index) => (
+                        <div
+                          data-review-number={cell.key}
+                          classList={{
+                            "flex min-w-0 flex-col-reverse gap-0.5 border-v2-border-border-muted px-4 py-3": true,
+                            "border-l": index() % 2 === 1,
+                            "border-t @min-[560px]:border-t-0": index() >= 2,
+                            "@min-[560px]:border-l": index() === 2,
+                          }}
+                        >
+                          <dt class="truncate type-caption text-v2-text-text-muted">{cell.label}</dt>
+                          <dd class="m-0 type-display tabular-nums text-v2-text-text-base">
+                            <CountUp value={cell.value} />
+                          </dd>
+                        </div>
+                      )}
+                    </For>
+                  </dl>
+                  <div class="grid grid-cols-1 gap-6 @min-[860px]:grid-cols-2">
+                    <section
+                      class="flex flex-col gap-2 animate-enter"
+                      aria-label={language.t("secondBrain.review.attention")}
+                      data-review-section="attention"
+                    >
+                      {caption(language.t("secondBrain.review.attention"), attention())}
+                      {card(
+                        <Show when={attention() > 0} fallback={empty(language.t("secondBrain.review.attention.empty"))}>
+                          {list(
+                            <>
+                              <For each={value().overdue}>
+                                {(task) =>
+                                  row({
+                                    icon: "warning",
+                                    title: task.title,
+                                    detail: language.plural(
+                                      "secondBrain.review.late",
+                                      wholeDays(task.dueDate!, today()),
+                                    ),
+                                    onClick: () => openTask(task.id),
+                                  })
                                 }
-                              </For>,
-                            )}
+                              </For>
+                              <For each={value().stalled}>
+                                {(project) =>
+                                  row({
+                                    icon: "folder",
+                                    title: project.name,
+                                    detail: language.t("secondBrain.review.quiet"),
+                                    onClick: () => navigate(`/projects?project=${encodeURIComponent(project.id)}`),
+                                  })
+                                }
+                              </For>
+                            </>,
+                          )}
+                        </Show>,
+                      )}
+                    </section>
+                    <section
+                      class="flex flex-col gap-2 animate-enter"
+                      aria-label={language.t("secondBrain.review.comingUp")}
+                      data-review-section="coming-up"
+                    >
+                      {caption(language.t("secondBrain.review.comingUp"), value().upcoming.length)}
+                      {card(
+                        <Show
+                          when={days().length > 0}
+                          fallback={empty(language.t("secondBrain.review.upcoming.empty"))}
+                        >
+                          <div class="flex flex-col">
+                            <For each={days()}>
+                              {(group) => (
+                                <div class="flex flex-col gap-0.5" data-review-day={group.date}>
+                                  <h3 class="flex items-baseline gap-2 px-3 pb-0.5 pt-2.5 type-meta">
+                                    <span class="text-v2-text-text-base">{dayLabel(group.date)}</span>
+                                    <span class="tabular-nums text-v2-text-text-muted">{day(group.date)}</span>
+                                  </h3>
+                                  {list(
+                                    <For each={group.items}>
+                                      {(item) =>
+                                        row({
+                                          icon: item.kind === "event" ? "calendar" : "task",
+                                          title: item.title,
+                                          detail: upcomingTime(item),
+                                          onClick: () => openUpcoming(item),
+                                        })
+                                      }
+                                    </For>,
+                                  )}
+                                </div>
+                              )}
+                            </For>
                           </div>
-                        )}
-                      </For>
+                        </Show>,
+                      )}
+                    </section>
+                  </div>
+                  <section
+                    class="flex flex-col gap-2 animate-enter"
+                    aria-label={language.t("secondBrain.review.week")}
+                    data-review-section="week"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      {caption(language.t("secondBrain.review.week"))}
+                      <SegmentedControlV2
+                        aria-label={language.t("secondBrain.review.week")}
+                        value={view.tab}
+                        onChange={(tab) => tab && setView("tab", tab === "threads" || tab === "pages" ? tab : "done")}
+                      >
+                        <SegmentedControlItemV2 value="done" data-review-tab="done">
+                          {language.t("secondBrain.review.tab.done")}
+                          <span class="ml-1.5 tabular-nums">{value().completed.length}</span>
+                        </SegmentedControlItemV2>
+                        <SegmentedControlItemV2 value="threads" data-review-tab="threads">
+                          {language.t("secondBrain.review.tab.threads")}
+                          <span class="ml-1.5 tabular-nums">{threadTotal()}</span>
+                        </SegmentedControlItemV2>
+                        <SegmentedControlItemV2 value="pages" data-review-tab="pages">
+                          {language.t("secondBrain.review.tab.pages")}
+                          <span class="ml-1.5 tabular-nums">{value().pages.length}</span>
+                        </SegmentedControlItemV2>
+                      </SegmentedControlV2>
                     </div>
-                  ),
-                )}
-                {section(
-                  language.t("secondBrain.review.pages"),
-                  value().pages.length,
-                  language.t("secondBrain.review.pages.empty"),
-                  () =>
-                    list(
-                      <For each={value().pages}>
-                        {(page) =>
-                          row(page.title, day(localDate(new Date(page.updatedAt))), () =>
-                            navigate(`/projects?page=${encodeURIComponent(page.path)}`),
-                          )
-                        }
-                      </For>,
-                    ),
-                )}
-              </div>
-            )}
+                    {card(
+                      <Switch>
+                        <Match when={view.tab === "done"}>
+                          <div class="animate-enter" data-review-pane="done">
+                            <Show
+                              when={value().completed.length > 0}
+                              fallback={empty(language.t("secondBrain.review.completed.empty"))}
+                            >
+                              {list(
+                                <For each={value().completed}>
+                                  {(task) =>
+                                    row({
+                                      icon: "check",
+                                      title: task.title,
+                                      detail: task.completedAt ? day(localDate(new Date(task.completedAt))) : undefined,
+                                      onClick: () => openTask(task.id),
+                                    })
+                                  }
+                                </For>,
+                              )}
+                            </Show>
+                          </div>
+                        </Match>
+                        <Match when={view.tab === "threads"}>
+                          <div class="animate-enter" data-review-pane="threads">
+                            <Show
+                              when={threadTotal() > 0}
+                              fallback={empty(language.t("secondBrain.review.threads.empty"))}
+                            >
+                              {list(
+                                <For each={value().threads}>
+                                  {(group) => (
+                                    <For each={group.threads}>
+                                      {(thread) =>
+                                        row({
+                                          icon: "speech-bubble",
+                                          title: thread.title,
+                                          note: projectName(group.projectId),
+                                          detail: day(localDate(new Date(thread.updated))),
+                                          onClick: () => navigate(sessionHref(server.key, thread.id)),
+                                        })
+                                      }
+                                    </For>
+                                  )}
+                                </For>,
+                              )}
+                            </Show>
+                          </div>
+                        </Match>
+                        <Match when={view.tab === "pages"}>
+                          <div class="animate-enter" data-review-pane="pages">
+                            <Show
+                              when={value().pages.length > 0}
+                              fallback={empty(language.t("secondBrain.review.pages.empty"))}
+                            >
+                              {list(
+                                <For each={value().pages}>
+                                  {(page) =>
+                                    row({
+                                      icon: "document",
+                                      title: page.title,
+                                      note: page.projectId ? projectName(page.projectId) : undefined,
+                                      detail: day(localDate(new Date(page.updatedAt))),
+                                      onClick: () => navigate(`/projects?page=${encodeURIComponent(page.path)}`),
+                                    })
+                                  }
+                                </For>,
+                              )}
+                            </Show>
+                          </div>
+                        </Match>
+                      </Switch>,
+                    )}
+                  </section>
+                </>
+              )
+            }}
           </Show>
         </Show>
       </div>

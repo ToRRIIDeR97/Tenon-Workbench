@@ -281,6 +281,17 @@ Use `[font-weight:N]` when a weight must differ from the role.
   section starts collapsed to "Connectors · N on" with a chevron; open, it
   lists each server on or off and ends with Manage MCP servers. The choice is
   remembered.
+- **Weekly review** (`pages/review.tsx`): a numbers card like the Project
+  page's (tasks done, overdue, in the next 7 days, threads and pages touched;
+  counts rise over `--v2-duration-long`), then two columns from 860px: **Needs
+  attention** (overdue tasks with the warning icon and "N days late", then
+  quiet Projects with the folder icon and "Quiet for 14 days") and **Coming
+  up** (one group per day headed "Today", "Tomorrow" or the weekday with the
+  short date; events show their time or "All day", tasks "Due"). Each is a
+  caption with its count over one 16px `bg-layer-01` card of list rows. Last,
+  **This week** holds one card behind a segmented control (Done, Threads,
+  Pages, each with its count); switching fades the new list in. Kinds differ by
+  icon, never colour, and threads and pages name their Project from 560px.
 - **Background tasks** (`background-tasks-tab.tsx`, the side panel section that
   was Agents): one list of the thread's subagent runs and shell commands, including the
   long-running ones an agent starts in a terminal tab (`terminal_start`). On

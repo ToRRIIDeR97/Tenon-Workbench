@@ -278,7 +278,7 @@ function RoadTrack(props: { road: Road; dateLabel: (value: string) => string }) 
   )
 }
 
-function CountUp(props: { value: number }) {
+export function CountUp(props: { value: number }) {
   const [shown, setShown] = createSignal(0)
   let frame = 0
   createEffect(

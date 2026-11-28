@@ -53,6 +53,7 @@ type PluralKey =
   | "secondBrain.commandCentre.hub.working"
   | "secondBrain.commandCentre.hub.needsCount"
   | "secondBrain.agentWrites.doneForYou"
+  | "secondBrain.review.late"
   | "secondBrain.turnSteps.failed"
   | "secondBrain.turnSteps.declined"
   | "secondBrain.turnSteps.laneSteps"
