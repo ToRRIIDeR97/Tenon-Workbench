@@ -423,7 +423,12 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
             Effect.gen(function* () {
               const child = yield* owned(sessionID, taskID)
               const entry = running.get(child.id)
-              if (entry) entry.cancelled = true
+              if (entry) {
+                entry.cancelled = true
+                const question = entry.question
+                entry.question = undefined
+                question?.answer("")
+              }
               yield* sessions.interrupt(child.id)
               return yield* settle(child, 10)
             }),

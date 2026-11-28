@@ -223,7 +223,7 @@ export type ScanResult = {
   folders: number
   created: number
   missing: ReadonlyArray<string>
-  pending: ReadonlyArray<string>
+  pending?: ReadonlyArray<string>
 }
 
 export const scanProjects = (client: Client) =>

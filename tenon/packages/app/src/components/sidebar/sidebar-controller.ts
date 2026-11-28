@@ -227,7 +227,7 @@ export function createSidebarController() {
   const checkFolders = (directory: string) =>
     scanProjects(client(directory)).then(async (result) => {
       if (result.created > 0) await refreshProjects()
-      offerNewFolders(directory, result.pending)
+      offerNewFolders(directory, result.pending ?? [])
     })
   createEffect(() => {
     const directory = brainDirectory()
