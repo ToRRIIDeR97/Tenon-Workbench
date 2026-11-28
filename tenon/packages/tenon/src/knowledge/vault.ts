@@ -291,7 +291,14 @@ export const listPages = Effect.fn("KnowledgeVault.listPages")(function* (
       ),
     (file) =>
       listedPage(vault, file, byFolder, query !== "").pipe(
-        Effect.map((page) => (!query || page.text?.includes(query) ? page.info : undefined)),
+        Effect.map((page) =>
+          !query ||
+          page.info.title.toLowerCase().includes(query) ||
+          page.info.path.toLowerCase().includes(query) ||
+          page.lower?.includes(query)
+            ? page.info
+            : undefined,
+        ),
         Effect.catch((error) =>
           Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
             Effect.as(undefined),
@@ -469,12 +476,32 @@ const everyPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyM
   return pages.filter((page) => page !== undefined)
 })
 
+const everyCachedPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyMap<string, string>) {
+  const fs = yield* FSUtil.Service
+  const byFolder = projectFolderIndex(projects)
+  const files = yield* fs.glob("**/*.md", { cwd: vault.directory, absolute: false, include: "file", dot: false })
+  const pages = yield* Effect.forEach(
+    files.map((file) => file.replaceAll("\\", "/")).filter((file) => isListedPage(file, byFolder)),
+    (file) =>
+      listedPage(vault, file, byFolder, true).pipe(
+        Effect.map((page) => ({ info: page.info, body: page.body ?? "", lower: page.lower ?? "" })),
+        Effect.catch((error) =>
+          Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
+            Effect.as(undefined),
+          ),
+        ),
+      ),
+    { concurrency: 8 },
+  )
+  return pages.filter((page) => page !== undefined)
+})
+
 export const backlinks = Effect.fn("KnowledgeVault.backlinks")(function* (vault: Vault, input: string) {
   const relative = yield* pagePath(input)
   const projects = yield* projectFolders(vault)
   const target = yield* readPageFile(vault, relative, projects)
   const keys = WikiLinks.pageKeys(target.info)
-  const pages = yield* everyPage(vault, projects)
+  const pages = yield* everyCachedPage(vault, projects)
   return pages
     .filter((page) => page.info.path !== relative)
     .flatMap((page): Backlink[] => {
@@ -501,11 +528,11 @@ export const searchPages = Effect.fn("KnowledgeVault.searchPages")(function* (
   const needle = query.trim().toLowerCase()
   if (!needle) return [] as PageSearchHit[]
   const projects = yield* projectFolders(vault)
-  const pages = yield* everyPage(vault, projects)
+  const pages = yield* everyCachedPage(vault, projects)
   return pages
     .flatMap((page): Array<PageSearchHit & { rank: number; updatedAt: string }> => {
       const inTitle = page.info.title.toLowerCase().indexOf(needle)
-      const inBody = page.body.toLowerCase().indexOf(needle)
+      const inBody = page.lower.indexOf(needle)
       if (inTitle < 0 && inBody < 0) return []
       return [
         {
@@ -1121,21 +1148,28 @@ const readPageFile = Effect.fnUntraced(function* (
   return { ...page, bytes }
 })
 
-const pageCache = new Map<string, { relative: string; mtime: number; size: number; info: PageInfo; text?: string }>()
+const pageCache = new Map<
+  string,
+  { relative: string; mtime: number; size: number; info: PageInfo; body?: string; lower?: string }
+>()
 const pageCacheLimit = 5_000
 const pageTextLimit = 32 * 1024 * 1024
 let pageTextSize = 0
 
 function forgetPage(canonical: string) {
-  pageTextSize -= pageCache.get(canonical)?.text?.length ?? 0
+  pageTextSize -= cachedTextSize(pageCache.get(canonical))
   pageCache.delete(canonical)
+}
+
+function cachedTextSize(entry: { body?: string; lower?: string } | undefined) {
+  return (entry?.body?.length ?? 0) + (entry?.lower?.length ?? 0)
 }
 
 const listedPage = Effect.fnUntraced(function* (
   vault: Vault,
   relative: string,
   byFolder: ReadonlyMap<string, string>,
-  search: boolean,
+  withBody: boolean,
 ) {
   const fs = yield* FSUtil.Service
   const target = yield* resolveInside(vault, relative)
@@ -1152,7 +1186,7 @@ const listedPage = Effect.fnUntraced(function* (
     cached.relative === relative &&
     cached.mtime === mtime &&
     cached.size === size &&
-    (!search || cached.text !== undefined)
+    (!withBody || cached.body !== undefined)
       ? cached
       : yield* Effect.gen(function* () {
           if (stat === undefined) return yield* new NotFoundError({ path: relative })
@@ -1171,17 +1205,21 @@ const listedPage = Effect.fnUntraced(function* (
             mtime,
             size,
             info: page.info,
-            text: search ? [page.info.title, page.info.path, page.body].join("\n").toLowerCase() : undefined,
+            ...(withBody ? { body: page.body, lower: page.body.toLowerCase() } : {}),
           }
         })
   forgetPage(target.canonical)
   pageCache.set(target.canonical, entry)
-  pageTextSize += entry.text?.length ?? 0
+  pageTextSize += cachedTextSize(entry)
   for (const key of pageCache.keys()) {
     if (key === target.canonical || (pageCache.size <= pageCacheLimit && pageTextSize <= pageTextLimit)) break
     forgetPage(key)
   }
-  return { info: { ...entry.info, projectId: projectOfFolder(relative, byFolder) }, text: entry.text }
+  return {
+    info: { ...entry.info, projectId: projectOfFolder(relative, byFolder) },
+    body: entry.body,
+    lower: entry.lower,
+  }
 })
 
 function decode(relative: string, raw: string, byFolder: ReadonlyMap<string, string>): PageFile {

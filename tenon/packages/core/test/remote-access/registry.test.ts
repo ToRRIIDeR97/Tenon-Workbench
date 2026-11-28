@@ -230,3 +230,39 @@ describe("stream tickets and the pairing limit", () => {
     expect(limit.take("10.0.0.2")).toBe(true)
   })
 })
+
+describe("device file cache", () => {
+  test("repeated sign-ins read the file only when it changes on disk", async () => {
+    await using tmp = await scratch()
+    const registry = RemoteAccess.registry({ file: tmp.file })
+    const paired = await registry.pair({ code: registry.pairingCode().code, name: "Phone" })
+    const reads = { count: 0 }
+    const original = fs.readFile
+    const spied = ((...args: Parameters<typeof fs.readFile>) => {
+      if (args[0] === tmp.file) reads.count += 1
+      return original(...args)
+    }) as typeof fs.readFile
+    fs.readFile = spied
+    try {
+      for (const _ of [1, 2, 3]) expect((await registry.authenticate(paired.token))?.id).toBe(paired.id)
+      expect(reads.count).toBe(0)
+      await fs.utimes(tmp.file, new Date(), new Date(Date.now() + 5_000))
+      expect((await registry.authenticate(paired.token))?.id).toBe(paired.id)
+      expect(reads.count).toBe(1)
+    } finally {
+      fs.readFile = original
+    }
+  })
+
+  test("a device file changed or removed outside Tenon takes effect at once", async () => {
+    await using tmp = await scratch()
+    const registry = RemoteAccess.registry({ file: tmp.file })
+    const paired = await registry.pair({ code: registry.pairingCode().code, name: "Phone" })
+    expect((await registry.authenticate(paired.token))?.id).toBe(paired.id)
+    await fs.writeFile(tmp.file, JSON.stringify({ version: 1, devices: [] }))
+    expect(await registry.authenticate(paired.token)).toBeUndefined()
+    expect(await registry.devices()).toEqual([])
+    await fs.rm(tmp.file)
+    expect(await registry.devices()).toEqual([])
+  })
+})
