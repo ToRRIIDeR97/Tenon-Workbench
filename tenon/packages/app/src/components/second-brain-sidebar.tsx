@@ -424,9 +424,6 @@ function WorkspaceHeader(props: { ctrl: SidebarController }) {
                     {language.t("secondBrain.projects.new")}
                   </MenuV2.Item>
                   <MenuV2.Item onSelect={addProject}>{language.t("secondBrain.sidebar.addProject")}</MenuV2.Item>
-                  <MenuV2.Item onSelect={props.ctrl.scanFolders}>
-                    {language.t("secondBrain.sidebar.scanProjects")}
-                  </MenuV2.Item>
                   <MenuV2.Separator />
                   <MenuV2.Item onSelect={() => navigate("/projects/overview")}>
                     {language.t("secondBrain.projects.overview.title")}
@@ -455,17 +452,6 @@ function WorkspaceHeader(props: { ctrl: SidebarController }) {
               icon={<Icon name="folder-add-left" size="small" />}
               aria-label={language.t("secondBrain.sidebar.addProject")}
               onClick={addProject}
-            />
-          </TooltipV2>
-          <TooltipV2 placement="bottom" class="flex" value={language.t("secondBrain.sidebar.scanProjects")}>
-            <IconButtonV2
-              type="button"
-              variant="ghost-muted"
-              size="large"
-              class="!h-[30px] !w-8 !rounded-none border-l border-v2-border-border-muted focus-visible:!outline-offset-[-2px]"
-              icon={<Icon name="refresh" size="small" />}
-              aria-label={language.t("secondBrain.sidebar.scanProjects")}
-              onClick={props.ctrl.scanFolders}
             />
           </TooltipV2>
         </div>

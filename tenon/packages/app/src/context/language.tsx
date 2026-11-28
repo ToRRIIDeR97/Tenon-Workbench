@@ -32,6 +32,9 @@ type Dictionary = i18n.Flatten<RawDictionary>
 type PluralKey =
   | UiI18nPluralKey
   | "session.question.pending"
+  | "harness.settings.autoCompact.models.count"
+  | "secondBrain.sidebar.newFolder.title"
+  | "secondBrain.sidebar.newFolder.description"
   | "session.followupDock.summary"
   | "session.revertDock.summary"
   | "secondBrain.calendar.moreOnDate"
@@ -52,7 +55,6 @@ type PluralKey =
   | "secondBrain.agentWrites.doneForYou"
   | "secondBrain.turnSteps.failed"
   | "secondBrain.turnSteps.declined"
-  | "secondBrain.sidebar.scanResultCount"
   | "secondBrain.turnSteps.laneSteps"
   | "secondBrain.vault.moved"
   | "secondBrain.projects.detail.pages"

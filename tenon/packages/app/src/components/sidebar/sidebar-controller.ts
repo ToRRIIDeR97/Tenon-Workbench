@@ -23,6 +23,8 @@ import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
 import {
+  adoptProjectFolders,
+  ignoreProjectFolders,
   linkProjectFolder,
   listProjectThreads,
   scanProjects,
@@ -70,6 +72,8 @@ import { normalizeSessionInfo } from "@/utils/session"
 import { sessionTitle } from "@/utils/session-title"
 import { dismissToast, showToast } from "@/utils/toast"
 import { createUndoQueue } from "@/utils/undo-action"
+import { createVisibleInterval } from "@/utils/visible-interval"
+import { folderName, NEW_FOLDER_CHECK_MS, newFolderPrompts } from "@/components/sidebar/new-folders"
 import { downloadSessionExport, fetchSessionExport, sessionExportFilename } from "@/utils/session-export"
 
 export type SidebarProjectItem = {
@@ -200,39 +204,46 @@ export function createSidebarController() {
     folderQueries[workspaces().findIndex((workspace) => workspace.worktree === directory)]?.data
 
   const scanned = new Set<string>()
-  const scan = (directory: string) =>
+  const offered = new Set<string>()
+  const offerNewFolders = (directory: string, pending: ReadonlyArray<string>) => {
+    const fresh = newFolderPrompts(`${server.key}:${directory}`, pending, offered)
+    if (fresh.length === 0) return
+    const answer = (send: typeof adoptProjectFolders) => () =>
+      void send(client(directory), fresh)
+        .then(() => refreshProjects())
+        .catch(requestFailed)
+    showToast({
+      title: language.plural("secondBrain.sidebar.newFolder.title", fresh.length, { count: fresh.length }),
+      description: language.plural("secondBrain.sidebar.newFolder.description", fresh.length, {
+        names: fresh.map(folderName).join(", "),
+      }),
+      persistent: true,
+      actions: [
+        { label: language.t("secondBrain.sidebar.newFolder.add"), onClick: answer(adoptProjectFolders) },
+        { label: language.t("secondBrain.sidebar.newFolder.ignore"), onClick: answer(ignoreProjectFolders) },
+      ],
+    })
+  }
+  const checkFolders = (directory: string) =>
     scanProjects(client(directory)).then(async (result) => {
-      await refreshProjects()
-      return result
+      if (result.created > 0) await refreshProjects()
+      offerNewFolders(directory, result.pending)
     })
   createEffect(() => {
     const directory = brainDirectory()
     const key = `${server.key}:${directory}`
     if (!directory || scanned.has(key) || folderMissing(directory) !== false) return
     scanned.add(key)
-    void scanProjects(client(directory))
-      .then((result) => (result.created > 0 ? refreshProjects() : undefined))
-      .catch((cause: unknown) => {
-        scanned.delete(key)
-        requestFailed(cause)
-      })
+    void checkFolders(directory).catch((cause: unknown) => {
+      scanned.delete(key)
+      requestFailed(cause)
+    })
   })
-
-  const scanFolders = () => {
+  createVisibleInterval(() => {
     const directory = brainDirectory()
-    if (!directory) return
-    void scan(directory)
-      .then((result) =>
-        showToast({
-          title: language.t("secondBrain.sidebar.scanDone"),
-          description: language.plural("secondBrain.sidebar.scanResultCount", result.folders, {
-            count: result.folders.toLocaleString(language.intl()),
-            created: result.created,
-          }),
-        }),
-      )
-      .catch(requestFailed)
-  }
+    if (!directory || !scanned.has(`${server.key}:${directory}`) || folderMissing(directory) !== false) return
+    void checkFolders(directory).catch(() => undefined)
+  }, NEW_FOLDER_CHECK_MS)
 
   const addProject = async (folder: string) => {
     const directory = brainDirectory()
@@ -897,7 +908,6 @@ export function createSidebarController() {
     folderMissing,
     locateWorkspace,
     removeWorkspace,
-    scanFolders,
     addProject,
     isLinked,
     removeProject,
