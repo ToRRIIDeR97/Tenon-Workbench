@@ -50,7 +50,7 @@ Two builds install side by side, each with its own identity
 | Settings and threads | `%APPDATA%/…tenonworkbench.dev`, `tenon-dev.db` | `%APPDATA%/…tenonworkbench`, `tenon.db` |
 | Deep links | `tenon-dev://` | `tenon://` |
 | Installer | `dist/dev/tenon-workbench-dev-<os>-<arch>.<ext>` | `dist/prod/tenon-workbench-<os>-<arch>.<ext>` |
-| Icon | `icons/dev` (dark tile) | `icons/prod` (blue tile) |
+| Icon | `icons/dev`: dark tile (`#1c1d22`) with the blue mark | `icons/prod`: blue tile (`#3b5cf6`) with the white mark |
 
 Rebuild the dev build as often as you like; it never touches the daily build's
 settings, threads or installer. Build the daily one when a set of changes is
