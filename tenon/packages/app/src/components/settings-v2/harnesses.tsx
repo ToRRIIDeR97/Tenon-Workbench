@@ -18,6 +18,8 @@ import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
 import { DEFAULT_COLD_MINUTES, modelProvider, useSettings, withVisibleModels } from "@/context/settings"
+import { useModels } from "@/context/models"
+import { type AutoCompactLimit, formatAutoCompactLimit, parseAutoCompactLimit } from "@/context/auto-compact"
 import { harnessSettingsChanged } from "@/components/prompt-input/harness-controller"
 import { createActionLocks, harnessUpgrades } from "@/components/harness-upgrades"
 import { HarnessUsageWindows, cachedUsage, fullestWindow, rememberUsage } from "@/components/harness-usage"
@@ -482,6 +484,9 @@ const HarnessDetails: Component<{
           </div>
         )}
       </Show>
+      <Show when={props.entry.enabled}>
+        <HarnessAutoCompact entry={props.entry} models={props.instance?.models ?? []} host={host()} />
+      </Show>
       <Show when={props.entry.enabled && !host()}>
         <HarnessModels entry={props.entry} models={props.instance?.models ?? []} />
       </Show>
@@ -507,6 +512,130 @@ const HarnessDetails: Component<{
 }
 
 const OWN_MODEL = "own"
+
+const HarnessAutoCompact: Component<{
+  entry: Harness.SettingsEntry
+  models: ReadonlyArray<Harness.Model>
+  host: boolean
+}> = (props) => {
+  const language = useLanguage()
+  const settings = useSettings()
+  const catalog = useModels()
+  const [state, setState] = createStore({ open: false })
+  const setting = () => settings.harnesses.autoCompact(props.entry.id)
+  const models = createMemo(() => {
+    if (props.host)
+      return catalog
+        .list()
+        .filter((model) => catalog.visible({ providerID: model.provider.id, modelID: model.id }))
+        .map((model) => ({ id: `${model.provider.id}/${model.id}`, name: model.name }))
+    return withVisibleModels(
+      { id: props.entry.id, models: props.models },
+      settings.harnesses.hiddenModels(props.entry.id),
+      settings.harnesses.hiddenProviders(props.entry.id),
+    ).models.map((model) => ({ id: model.id, name: model.name }))
+  })
+  const setCount = () => Object.keys(setting()?.models ?? {}).length
+  return (
+    <div class="settings-v2-section" data-component="harness-auto-compact">
+      <h4 class="settings-v2-section-title">{language.t("harness.settings.autoCompact")}</h4>
+      <SettingsListV2>
+        <AutoCompactRow
+          title={language.t("harness.settings.autoCompact.default")}
+          description={language.t("harness.settings.autoCompact.default.description")}
+          placeholder={language.t("harness.settings.autoCompact.harness")}
+          action="harness-auto-compact-default"
+          value={setting()?.default}
+          onSave={(limit) => settings.harnesses.setAutoCompact(props.entry.id, undefined, limit)}
+        />
+        <Show when={models().length > 0}>
+          <button
+            type="button"
+            class="settings-v2-fold-trigger"
+            data-action="harness-auto-compact-models"
+            aria-expanded={state.open}
+            onClick={() => setState("open", !state.open)}
+          >
+            <span data-slot="settings-v2-row-copy">
+              <span data-slot="settings-v2-row-title">{language.t("harness.settings.autoCompact.models")}</span>
+              <span data-slot="settings-v2-row-description">
+                {setCount() > 0
+                  ? language.plural("harness.settings.autoCompact.models.count", setCount(), { count: setCount() })
+                  : language.t("harness.settings.autoCompact.models.description")}
+              </span>
+            </span>
+            <Icon name="chevron-down" class="settings-v2-fold-chevron" />
+          </button>
+          <Reveal open={state.open}>
+            <For each={models()}>
+              {(model, index) => (
+                <div class="settings-v2-fold-row" style={{ "--fold-index": index() }}>
+                  <AutoCompactRow
+                    title={model.name}
+                    placeholder={language.t("harness.settings.autoCompact.inherit")}
+                    action="harness-auto-compact-model"
+                    value={setting()?.models?.[model.id]}
+                    onSave={(limit) => settings.harnesses.setAutoCompact(props.entry.id, model.id, limit)}
+                  />
+                </div>
+              )}
+            </For>
+          </Reveal>
+        </Show>
+      </SettingsListV2>
+    </div>
+  )
+}
+
+const AutoCompactRow: Component<{
+  title: string
+  description?: string
+  placeholder: string
+  action: string
+  value: AutoCompactLimit | undefined
+  onSave: (limit: AutoCompactLimit | undefined) => void
+}> = (props) => {
+  const language = useLanguage()
+  const [state, setState] = createStore({ draft: formatAutoCompactLimit(props.value), invalid: false })
+  const commit = (text: string) => {
+    const limit = parseAutoCompactLimit(text)
+    if (limit === null) return setState("invalid", true)
+    setState({ invalid: false, draft: formatAutoCompactLimit(limit) })
+    props.onSave(limit)
+  }
+  return (
+    <SettingsRowV2
+      title={props.title}
+      description={
+        state.invalid ? (
+          <span role="alert" class="text-v2-text-text-critical">
+            {language.t("harness.settings.autoCompact.invalid")}
+          </span>
+        ) : (
+          props.description
+        )
+      }
+    >
+      <input
+        type="text"
+        data-action={props.action}
+        class={limitClass}
+        aria-label={props.title}
+        aria-invalid={state.invalid || undefined}
+        placeholder={props.placeholder}
+        value={state.draft}
+        onInput={(event) => setState("draft", event.currentTarget.value)}
+        onChange={(event) => commit(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur()
+        }}
+      />
+    </SettingsRowV2>
+  )
+}
+
+const limitClass =
+  "h-8 w-28 rounded-full bg-v2-background-bg-layer-01 px-3 text-right text-[13px] font-[450] leading-5 text-v2-text-text-base shadow-[inset_0_0_0_1px_var(--v2-border-border-base)] outline-none transition-shadow duration-short ease-standard placeholder:text-v2-text-text-muted hover:shadow-[inset_0_0_0_1px_var(--v2-border-border-strong)] focus:shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)]"
 
 const numberClass =
   "h-8 w-20 rounded-full bg-v2-background-bg-layer-01 px-3 text-right text-[13px] font-[450] leading-5 text-v2-text-text-base shadow-[inset_0_0_0_1px_var(--v2-border-border-base)] outline-none transition-shadow duration-short ease-standard hover:shadow-[inset_0_0_0_1px_var(--v2-border-border-strong)] focus:shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)]"

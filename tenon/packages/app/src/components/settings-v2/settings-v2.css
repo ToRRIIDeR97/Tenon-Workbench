@@ -1180,3 +1180,66 @@
 [data-component="settings-v2-row"][data-enabled="false"] [data-slot="settings-v2-row-copy"] * {
   color: var(--v2-text-text-disabled);
 }
+
+.settings-v2-fold-trigger {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 12px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--v2-text-text-base);
+  text-align: start;
+}
+
+.settings-v2-fold-trigger:focus-visible {
+  outline: 2px solid var(--v2-border-border-focus);
+  outline-offset: -2px;
+}
+
+.settings-v2-fold-chevron {
+  flex-shrink: 0;
+  color: var(--v2-icon-icon-muted);
+  transition: transform var(--v2-duration-medium) var(--v2-ease-standard);
+}
+
+.settings-v2-fold-trigger[aria-expanded="true"] .settings-v2-fold-chevron {
+  transform: rotate(180deg);
+}
+
+[data-component="settings-v2-list"] > [data-component="reveal-v2"]:hover {
+  background-color: transparent;
+}
+
+.settings-v2-fold-row + .settings-v2-fold-row {
+  border-top: 1px solid var(--v2-border-border-muted);
+}
+
+@media (hover: hover) {
+  .settings-v2-fold-row:hover {
+    background-color: var(--v2-overlay-simple-overlay-hover);
+  }
+}
+
+[data-component="reveal-v2"][data-phase="opening"] .settings-v2-fold-row {
+  animation: settings-v2-fold-row var(--v2-duration-medium) var(--v2-ease-emphasized-decelerate) both;
+  animation-delay: calc(min(var(--fold-index, 0), 12) * 40ms);
+}
+
+@keyframes settings-v2-fold-row {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-v2-fold-chevron {
+    transition: none;
+  }
+
+  [data-component="reveal-v2"][data-phase="opening"] .settings-v2-fold-row {
+    animation: none;
+  }
+}
