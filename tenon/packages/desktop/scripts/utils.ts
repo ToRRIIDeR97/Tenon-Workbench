@@ -4,16 +4,15 @@ import { existsSync } from "node:fs"
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { parseChannel } from "./channel"
 import { archiveFolder, archiveName, archiveURL, PLATFORM, VERSION } from "../../core/src/ripgrep/release"
 
 const CLI_VERSION = "0.0.0-next-16350"
 
-export type Channel = "dev" | "beta" | "prod"
+export type { Channel } from "./channel"
 
-export function resolveChannel(): Channel {
-  const raw = Bun.env.TENON_CHANNEL
-  if (raw === "dev" || raw === "beta" || raw === "prod") return raw
-  return "dev"
+export function resolveChannel() {
+  return parseChannel(Bun.env.TENON_CHANNEL)
 }
 
 export const CLI_BINARIES: Array<{ rustTarget: string; package: string; os: string; cpu: string }> = [

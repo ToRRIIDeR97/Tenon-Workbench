@@ -38,8 +38,33 @@ the development channel, packages the Windows app, writes SHA-256 checksums,
 and retains the installer and checksum file as workflow artifacts for 14 days.
 It does not publish a GitHub release or configure an update feed.
 
-Locally on Windows, `bun run desktop:build` builds and packages the app with
-publishing disabled. Output is under `tenon/packages/desktop/dist/`.
+## Dev and daily builds
+
+Two builds install side by side, each with its own identity
+(`tenon/packages/desktop/scripts/channel.ts`):
+
+| | Dev build | Daily build |
+| --- | --- | --- |
+| Command (repository root) | `bun run desktop:build:dev` (also `desktop:build`) | `bun run desktop:build:prod` |
+| Name, app ID | Tenon Workbench Dev, `io.github.torriider97.tenonworkbench.dev` | Tenon Workbench, `io.github.torriider97.tenonworkbench` |
+| Settings and threads | `%APPDATA%/…tenonworkbench.dev`, `tenon-dev.db` | `%APPDATA%/…tenonworkbench`, `tenon.db` |
+| Deep links | `tenon-dev://` | `tenon://` |
+| Installer | `dist/dev/tenon-workbench-dev-<os>-<arch>.<ext>` | `dist/prod/tenon-workbench-<os>-<arch>.<ext>` |
+| Icon | `icons/dev` (dark tile) | `icons/prod` (blue tile) |
+
+Rebuild the dev build as often as you like; it never touches the daily build's
+settings, threads or installer. Build the daily one when a set of changes is
+ready to live with. Both commands run `scripts/package.ts`, which sets
+`TENON_CHANNEL`, builds and packages for the current system with publishing
+off (`--win` on Windows, `--mac` on macOS, `--linux` otherwise). On macOS the
+output goes to `~/Library/Caches/tenon-workbench/dist/<channel>/` (see below).
+Set `CARGO_TARGET_DIR` to the dictation engine's build folder first when it
+isn't the default `tenon/packages/dictation/target`, or the installer has no
+dictation (see [Dictation engine](#dictation-engine-rust)).
+
+Locally on Windows, `bun run desktop:build:dev` or `desktop:build:prod` builds
+and packages the app with publishing disabled. Output is under
+`tenon/packages/desktop/dist/<channel>/`.
 The packaged app starts its local server in the user's home folder and, on
 Windows, reads the current PATH from the registry at launch, so harness CLIs
 installed since sign-in are found without signing out.
@@ -65,10 +90,11 @@ The local server comes from `tenon/packages/tenon/script/build-node.ts`
 (entry `src/node.ts`). The fork doesn't build or ship its own `opencode` CLI
 binary, and the desktop app has no "Install CLI" action.
 
-Locally on macOS, run `bun run build` and then
-`bun run --cwd tenon/packages/desktop package:mac --publish never`
-(add `--dir` for just the `.app`). Local macOS output goes to
-`~/Library/Caches/tenon-workbench/dist/`, not `dist/`: iCloud and other File
+Locally on macOS, run `bun run desktop:build:dev` or `desktop:build:prod`
+(or `bun run build` and then
+`bun run --cwd tenon/packages/desktop package:mac --publish never`; add
+`--dir` for just the `.app`). Local macOS output goes to
+`~/Library/Caches/tenon-workbench/dist/<channel>/`, not `dist/`: iCloud and other File
 Provider syncs keep adding Finder metadata to bundle folders under
 `~/Documents`, and `codesign` rejects it. When no Developer ID Application
 identity is in the keychain and neither `CSC_LINK` nor `CSC_NAME` is set, the

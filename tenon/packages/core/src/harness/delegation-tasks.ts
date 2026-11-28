@@ -28,6 +28,8 @@ interface Running {
   cancelled: boolean
   finished: boolean
   waiting: number
+  question?: { readonly text: string; readonly answer: (text: string) => void }
+  readonly raised: Set<() => void>
 }
 
 export const layerWith = (options: { readonly checkInMs: number; readonly wakeDelayMs: number }) =>
@@ -144,6 +146,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
                 : {}),
               ...(latest ? { latest } : {}),
             },
+            ...(running.get(child.id)?.question ? { question: running.get(child.id)!.question!.text } : {}),
           } satisfies HarnessDelegation.TaskResult
         })
 
@@ -169,11 +172,15 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
             return yield* finalReply(child, agent)
           }
           const outcome = yield* Effect.promise(() => {
+            if (entry.question) return Promise.resolve(undefined)
             const waited = Promise.withResolvers<undefined>()
             const timer = setTimeout(() => waited.resolve(undefined), waitSeconds * 1_000)
+            const raised = () => waited.resolve(undefined)
             entry.waiting += 1
+            entry.raised.add(raised)
             return Promise.race([entry.done, waited.promise]).finally(() => {
               clearTimeout(timer)
+              entry.raised.delete(raised)
               entry.waiting -= 1
             })
           })
@@ -215,6 +222,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
           cancelled: false,
           finished: false,
           waiting: 0,
+          raised: new Set(),
         }
         running.set(child.id, entry)
         const timer = setInterval(() => void run(checkIn(child, entry)).catch(() => undefined), options.checkInMs)
@@ -262,6 +270,39 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
             location: Location.Ref.make({ directory: AbsolutePath.make(directory) }),
           })
         })
+
+      const ask = (sessionID: string, question: string, waitSeconds: number) =>
+        run(
+          Effect.gen(function* () {
+            const entry = running.get(sessionID)
+            if (!entry || entry.finished || entry.cancelled)
+              return yield* Effect.fail(
+                new Error(
+                  "ask_orchestrator is only for a task another agent delegated to you that is still running. To ask the user, use ask_user.",
+                ),
+              )
+            const reply = Promise.withResolvers<string>()
+            const asked = { text: question, answer: reply.resolve }
+            entry.question = asked
+            if (entry.raised.size > 0) for (const raise of [...entry.raised]) raise()
+            else
+              yield* sessions.prompt({
+                sessionID: entry.parentID,
+                prompt: { text: questionNotice(entry.title, sessionID, question) },
+                delivery: "queue",
+              })
+            const answer = yield* Effect.promise(() => {
+              const timer = setTimeout(() => reply.resolve(""), waitSeconds * 1_000)
+              return reply.promise.finally(() => clearTimeout(timer))
+            })
+            if (entry.question === asked) entry.question = undefined
+            if (answer) return { answered: true as const, answer }
+            return {
+              answered: false as const,
+              note: "No answer yet. Carry on with your best judgement and say in your report what you assumed, or ask again to keep waiting.",
+            }
+          }),
+        )
 
       const handler: HarnessDelegation.Handler = {
         listAgents: (sessionID) =>
@@ -394,6 +435,12 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
               const entry = running.get(child.id)
               if (!entry || entry.finished)
                 return yield* Effect.fail(new Error(`Task ${taskID} is not running; start a new task instead.`))
+              const question = entry.question
+              if (question) {
+                entry.question = undefined
+                question.answer(text)
+                return { taskID: child.id, sent: true as const, answered: true as const }
+              }
               yield* sessions.prompt({
                 sessionID: child.id,
                 prompt: { text: `Message from the agent that delegated this task:\n\n${text}` },
@@ -402,6 +449,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
               return { taskID: child.id, sent: true as const }
             }),
           ),
+        ask,
       }
 
       yield* Effect.sleep(options.wakeDelayMs).pipe(
@@ -449,6 +497,8 @@ export function framedTask(from: string, task: string) {
     "- Skip lead-agent workflow steps from instruction files (project setup, feature mapping, planning documents,",
     "  architecture diagrams, documentation upkeep) unless the brief asks for them.",
     "- Still follow the instruction files' rules on code style, safety, git, and the checks to run for the files you change.",
+    "- If you are stuck or need a decision the brief doesn't settle, ask the agent that delegated this task with",
+    "  ask_orchestrator instead of guessing.",
     "",
     task,
   ].join("\n")
@@ -467,6 +517,8 @@ export function leadBrief(goal: string) {
     "  each finishes. Read the report with task_result, check the work against the goal, then start the next step.",
     "- When delegates need separate git worktrees, put them in .worktrees/<name> inside this folder and keep",
     "  .worktrees/ in .gitignore.",
+    "- If a delegate asks you a question (a [Tenon] notice, or task_result shows question), answer it with message_task.",
+    "- If you are stuck on the goal itself, ask the Command Centre with ask_orchestrator instead of guessing.",
     "- Ask the user only for a decision that is theirs: scope, direction, spending money, anything public or hard to undo.",
     "- Finish with a complete report: what is done and verified, what is left, and any decision the user needs to make.",
     "",
@@ -503,6 +555,16 @@ function finishedNotice(title: string, result: HarnessDelegation.TaskResult, clo
   return [
     `${task} has ${result.status === "completed" ? "finished" : "failed"}.`,
     "Read its report with task_result, then carry on with the plan: start the next step yourself, and ask the user only for a decision that is theirs to make.",
+  ].join("\n")
+}
+
+function questionNotice(title: string, taskID: string, question: string) {
+  return [
+    `${NOTICE_PREFIX}Your delegated task "${title}" (task_id ${taskID}) asks:`,
+    "",
+    question,
+    "",
+    `It is waiting for your answer: reply with message_task (task_id ${taskID}). If it is the user's decision, ask the user and pass the answer on.`,
   ].join("\n")
 }
 

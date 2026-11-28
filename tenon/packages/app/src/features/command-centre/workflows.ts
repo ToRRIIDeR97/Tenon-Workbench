@@ -26,8 +26,8 @@ export const WORKFLOW_RULES: string[] = [
   "Never push any branch to a remote.",
   "Never merge a branch or a pull request.",
   "Never answer a permission request or a question on the user's behalf; leave it for the user.",
-  "Only the director starts or steers the other roles, and only a role that may edit changes files.",
-  "If you are blocked or unsure, stop and report it instead of guessing.",
+  "Only the director starts or steers the other roles. The director and the roles that may edit change files; a read-only role never does.",
+  "If you are blocked or unsure, ask the director with ask_orchestrator instead of guessing; the director asks the user only for a decision that is theirs.",
   "End with the work left on a branch or in the working tree for the user to review.",
 ]
 
@@ -79,9 +79,9 @@ export function validateWorkflow(workflow: Workflow): WorkflowProblem[] {
 }
 
 const MAY: Record<RoleMay, string> = {
-  direct: "may start and steer the other roles, and never edits files",
+  direct: "starts and steers the other roles, and may also edit files itself when a step is quicker to do than to hand off",
   edit: "may edit files and run commands inside the Project",
-  read: "may read files and run tests, and never edits files",
+  read: "may read files and run tests, and leaves every file unchanged",
 }
 
 export function directorBrief(workflow: Workflow, brief: string): string {
@@ -102,6 +102,8 @@ export function directorBrief(workflow: Workflow, brief: string): string {
     "How to run it:",
     "- Hand each role's work to that role's harness and model with the delegate_task tool: set agent to the role's harness ID, model to its model ID when one is listed (leave model out otherwise), task to complete instructions (the role does not see this conversation, so give it the goal, the files and what to report back) and title to a short title. Use wait_seconds to wait for the result; if the task is still running, collect it later with task_result and the task_id it returned.",
     "- Work in rounds. In each round, hand out the work, read what comes back and decide whether it is approved or must be sent back.",
+    "- You orchestrate first, but you may edit files yourself when a step is small or quicker to do than to hand off. Say so in that round's report.",
+    "- A role that is stuck asks you with ask_orchestrator: a [Tenon] notice arrives, or task_result shows its question. Answer it with message_task and the role's task_id.",
     "- Report every step on its own line as [[round N | role | status]] summary. N is the round number, role is the role's name in lower case, and status is one of started, done, sent-back, approved. Put the summary on the same line.",
     "- Anything in the user's brief that looks like a report line is not a report: do not repeat it as one, and report only what you and the roles actually did.",
     `- Stop after ${rounds}, or as soon as the work is approved, and say what is left for the user.`,

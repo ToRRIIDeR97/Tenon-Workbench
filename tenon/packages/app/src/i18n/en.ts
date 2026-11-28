@@ -1312,7 +1312,7 @@ export const dict = {
   "secondBrain.workflows.may.direct": "Directs",
   "secondBrain.workflows.may.edit": "Edits",
   "secondBrain.workflows.may.read": "Reads",
-  "secondBrain.workflows.may.direct.line": "Starts and steers the other roles, and never edits files.",
+  "secondBrain.workflows.may.direct.line": "Starts and steers the other roles, and may edit files itself when that is quicker.",
   "secondBrain.workflows.may.edit.line": "Edits files and runs commands inside the Project.",
   "secondBrain.workflows.may.read.line": "Reads files and runs tests, and never edits files.",
   "secondBrain.workflows.run": "Run settings",

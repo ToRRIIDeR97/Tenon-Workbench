@@ -17,6 +17,7 @@ import contextMenu from "electron-context-menu"
 import type { ServerReadyData } from "../preload/types"
 import { checkAppExists, resolveAppPath } from "./apps"
 import { CHANNEL, DEEP_LINK_SCHEME } from "./constants"
+import { channelIdentity } from "../../scripts/channel"
 import { createDeepLinkQueue, parseDeepLink, type DeepLink } from "./deep-links"
 import { redactURL } from "./external-url"
 import { registerIpcHandlers, sendDeepLinks, sendMenuCommand } from "./ipc"
@@ -71,16 +72,6 @@ import { nativeT, setNativeTranslations } from "./native-translations"
 
 const modulesLoadedAt = Date.now()
 
-const APP_NAMES: Record<string, string> = {
-  dev: "Tenon Workbench Dev",
-  beta: "Tenon Workbench Beta",
-  prod: "Tenon Workbench",
-}
-const APP_IDS: Record<string, string> = {
-  dev: "io.github.torriider97.tenonworkbench.dev",
-  beta: "io.github.torriider97.tenonworkbench.beta",
-  prod: "io.github.torriider97.tenonworkbench",
-}
 const LEGACY_DEV_APP_ID = "ai.opencode.desktop.dev"
 const TEST_ONBOARDING = process.env.TENON_TEST_ONBOARDING === "1"
 const SIDECAR_V2_REQUESTED = process.env.TENON_SIDECAR_V2 === "1"
@@ -234,7 +225,8 @@ const main = Effect.gen(function* () {
   process.env.TENON_DISABLE_EMBEDDED_WEB_UI = "true"
 
   const channel = app.isPackaged ? CHANNEL : "dev"
-  const appId = app.isPackaged ? APP_IDS[channel] : `${APP_IDS.dev}.local`
+  const identity = channelIdentity(channel)
+  const appId = app.isPackaged ? identity.appId : `${identity.appId}.local`
   const onboardingTestRoot = ((): string | undefined => {
     if (!TEST_ONBOARDING) return
 
@@ -251,7 +243,7 @@ const main = Effect.gen(function* () {
     return root
   })()
   const userData = onboardingTestRoot ? join(onboardingTestRoot, "desktop") : join(app.getPath("appData"), appId)
-  app.setName(APP_NAMES[channel])
+  app.setName(identity.productName)
   app.setAppUserModelId(appId)
   app.setPath("userData", userData)
   if (onboardingTestRoot) app.setPath("sessionData", join(onboardingTestRoot, "session"))

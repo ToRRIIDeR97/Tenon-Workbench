@@ -3,9 +3,14 @@ import type { Configuration } from "electron-builder"
 import { detectDesktopNativeLocale } from "@tenon/app/i18n/desktop-native"
 
 const channels = [
-  { channel: "dev", appId: "io.github.torriider97.tenonworkbench.dev", name: "tenon-workbench-dev" },
-  { channel: "beta", appId: "io.github.torriider97.tenonworkbench.beta", name: "tenon-workbench-beta" },
-  { channel: "prod", appId: "io.github.torriider97.tenonworkbench", name: "tenon-workbench" },
+  { channel: "dev", appId: "io.github.torriider97.tenonworkbench.dev", name: "tenon-workbench-dev", scheme: "tenon-dev" },
+  {
+    channel: "beta",
+    appId: "io.github.torriider97.tenonworkbench.beta",
+    name: "tenon-workbench-beta",
+    scheme: "tenon-beta",
+  },
+  { channel: "prod", appId: "io.github.torriider97.tenonworkbench", name: "tenon-workbench", scheme: "tenon" },
 ] as const
 
 for (const channel of channels) {
@@ -30,7 +35,7 @@ for (const channel of channels) {
     expect(config.extraMetadata?.name).toBe(channel.name)
     expect(config.deb?.packageName).toBe(channel.name)
     expect(config.rpm?.packageName).toBe(channel.name)
-    expect(config.protocols).toEqual(expect.objectContaining({ schemes: ["tenon"] }))
+    expect(config.protocols).toEqual(expect.objectContaining({ schemes: [channel.scheme] }))
     expect(JSON.stringify(config)).not.toContain("ai.opencode.desktop")
     expect(config.files).toContain("!out/**/*.map")
     expect(config.files).toContain("!**/node_modules/**/*.map")

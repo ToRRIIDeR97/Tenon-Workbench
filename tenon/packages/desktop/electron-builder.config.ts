@@ -7,6 +7,8 @@ import { promisify } from "node:util"
 
 import type { Configuration } from "electron-builder"
 
+import { channelIdentity, parseChannel } from "./scripts/channel"
+
 const execFileAsync = promisify(execFile)
 const packageDir = path.dirname(fileURLToPath(import.meta.url))
 const rootDir = path.resolve(packageDir, "../..")
@@ -26,10 +28,13 @@ const hasMacIdentity = (() => {
   }
 })()
 
+const channel = parseChannel(process.env.TENON_CHANNEL)
+const identity = channelIdentity(channel)
+
 const outputDir =
   process.platform === "darwin" && process.env.GITHUB_ACTIONS !== "true"
-    ? path.join(os.homedir(), "Library", "Caches", "tenon-workbench", "dist")
-    : "dist"
+    ? path.join(os.homedir(), "Library", "Caches", "tenon-workbench", identity.outputDir)
+    : identity.outputDir
 
 async function signWindows(configuration: { path: string }) {
   if (process.platform !== "win32") return
@@ -55,23 +60,6 @@ const ripgrepResources = existsSync(path.join(packageDir, "resources", "ripgrep"
   ? [{ from: "resources/ripgrep", to: "ripgrep", filter: ["rg", "rg.exe"] }]
   : (console.warn("ripgrep not found in resources/ripgrep; the package will download it on first search"), [])
 
-const channel = (() => {
-  const raw = process.env.TENON_CHANNEL
-  if (raw === "dev" || raw === "beta" || raw === "prod") return raw
-  return "dev"
-})()
-
-const APP_IDS = {
-  dev: "io.github.torriider97.tenonworkbench.dev",
-  beta: "io.github.torriider97.tenonworkbench.beta",
-  prod: "io.github.torriider97.tenonworkbench",
-} as const
-
-const PACKAGE_NAMES = {
-  dev: "tenon-workbench-dev",
-  beta: "tenon-workbench-beta",
-  prod: "tenon-workbench",
-} as const
 
 const CHROMIUM_LOCALES = [
   ..."am ar bg bn ca cs da de el en-GB en-US es es-419 et fa fi fr hi hr hu id it ja ko lt lv ms nb nl pl".split(" "),
@@ -79,14 +67,14 @@ const CHROMIUM_LOCALES = [
 ]
 
 const getBase = (appId: string): Configuration => ({
-  artifactName: "tenon-workbench-${os}-${arch}.${ext}",
+  artifactName: identity.artifactName,
   publish: null,
   directories: {
     output: outputDir,
     buildResources: "resources",
   },
   extraMetadata: {
-    name: PACKAGE_NAMES[channel],
+    name: identity.packageName,
     desktopName: `${appId}.desktop`,
   },
   electronLanguages: CHROMIUM_LOCALES,
@@ -138,8 +126,8 @@ const getBase = (appId: string): Configuration => ({
     sign: true,
   },
   protocols: {
-    name: "Tenon Workbench",
-    schemes: ["tenon"],
+    name: identity.productName,
+    schemes: [identity.scheme],
   },
   win: {
     icon: `resources/icons/icon.ico`,
@@ -168,40 +156,15 @@ const getBase = (appId: string): Configuration => ({
   },
 })
 
-function getConfig() {
-  const appId = APP_IDS[channel]
-  const base = getBase(appId)
-
-  switch (channel) {
-    case "dev": {
-      return {
-        ...base,
-        appId,
-        productName: "Tenon Workbench Dev",
-        deb: { packageName: PACKAGE_NAMES.dev, fpm: [metainfoFpm(appId)] },
-        rpm: { packageName: PACKAGE_NAMES.dev, fpm: [metainfoFpm(appId)] },
-      }
-    }
-    case "beta": {
-      return {
-        ...base,
-        appId,
-        productName: "Tenon Workbench Beta",
-        protocols: { name: "Tenon Workbench Beta", schemes: ["tenon"] },
-        deb: { packageName: PACKAGE_NAMES.beta, fpm: [metainfoFpm(appId)] },
-        rpm: { packageName: PACKAGE_NAMES.beta, fpm: [metainfoFpm(appId)] },
-      }
-    }
-    case "prod": {
-      return {
-        ...base,
-        appId,
-        productName: "Tenon Workbench",
-        protocols: { name: "Tenon Workbench", schemes: ["tenon"] },
-        deb: { packageName: PACKAGE_NAMES.prod, fpm: [metainfoFpm(appId)] },
-        rpm: { packageName: PACKAGE_NAMES.prod, fpm: [metainfoFpm(appId)] },
-      }
-    }
+function getConfig(): Configuration {
+  const base = getBase(identity.appId)
+  const fpm = [metainfoFpm(identity.appId)]
+  return {
+    ...base,
+    appId: identity.appId,
+    productName: identity.productName,
+    deb: { packageName: identity.packageName, fpm },
+    rpm: { packageName: identity.packageName, fpm },
   }
 }
 
