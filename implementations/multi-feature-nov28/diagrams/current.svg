@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="Inter, Segoe UI, sans-serif" font-size="12">
+  <title>Current system for the six requests</title>
+  <rect width="960" height="560" fill="#ffffff"/>
+  <text x="20" y="28" font-size="16" font-weight="600" fill="#1d2433">Current (base 09c0a066)</text>
+  <g stroke="#c9cfdb" fill="#f5f6f9">
+    <rect x="20" y="48" width="290" height="150" rx="14"/>
+    <rect x="335" y="48" width="290" height="150" rx="14"/>
+    <rect x="650" y="48" width="290" height="150" rx="14"/>
+    <rect x="20" y="220" width="290" height="150" rx="14"/>
+    <rect x="335" y="220" width="290" height="150" rx="14"/>
+    <rect x="650" y="220" width="290" height="150" rx="14"/>
+  </g>
+  <g fill="#1d2433" font-weight="600">
+    <text x="36" y="72">1 Compaction</text>
+    <text x="351" y="72">2 Page data</text>
+    <text x="666" y="72">3 Workspace folders</text>
+    <text x="36" y="244">4 Desktop builds</text>
+    <text x="351" y="244">5 Agents</text>
+    <text x="666" y="244">6 Project images</text>
+  </g>
+  <g fill="#4a5468">
+    <text x="36" y="96">Default agent: core compactIfNeeded at the</text>
+    <text x="36" y="112">window edge only (runner/llm.ts)</text>
+    <text x="36" y="132">Harness threads: only /compact</text>
+    <text x="36" y="148">(use-session-commands → POST /compact)</text>
+    <text x="36" y="168">settings.harnesses.compaction = cold model</text>
+    <text x="36" y="184" fill="#b42318">No threshold, no per-model value</text>
+
+    <text x="351" y="96">QueryClient defaults: gcTime 5 min</text>
+    <text x="351" y="112">child-store eviction: idle 20 min (DIR_IDLE_TTL)</text>
+    <text x="351" y="132">Pages: createResource per mount</text>
+    <text x="351" y="148">(Projects, Command Centre, hub, Routines, Usage)</text>
+    <text x="351" y="168">One-off caches: lastRoutines, lastSummary</text>
+    <text x="351" y="184" fill="#b42318">Data dropped by time or by remount</text>
+
+    <text x="666" y="96">Sidebar: Add project + refresh (scanFolders)</text>
+    <text x="666" y="112">Load: scan once per workspace</text>
+    <text x="666" y="132">brain.ts scan: new projects/&lt;folder&gt;</text>
+    <text x="666" y="148">→ card created silently</text>
+    <text x="666" y="184" fill="#b42318">No prompt, no ignore list</text>
+
+    <text x="36" y="268">electron-builder: dev/beta/prod identities</text>
+    <text x="36" y="284">desktop:build never sets TENON_CHANNEL → dev</text>
+    <text x="36" y="304">Same artifact name, dist/, icon, tenon://</text>
+    <text x="36" y="356" fill="#b42318">No daily-driver command</text>
+
+    <text x="351" y="268">Command Centre AGENTS.md: everything,</text>
+    <text x="351" y="284">incl. Project tasks and timelines</text>
+    <text x="351" y="304">Workflow director: never edits files</text>
+    <text x="351" y="324">Delegates: no channel up to their parent</text>
+    <text x="351" y="356" fill="#b42318">"To-do list" is ambiguous</text>
+
+    <text x="666" y="268">Cover menu → coverDataUrl → PUT cover</text>
+    <text x="666" y="284">ProjectCover object-cover at 3 aspects</text>
+    <text x="666" y="304">ProjectTile: first letter only</text>
+    <text x="666" y="356" fill="#b42318">No framing, no picture</text>
+  </g>
+  <g fill="#4a5468">
+    <text x="20" y="400" font-weight="600" fill="#1d2433">Shared paths</text>
+    <text x="20" y="420">Renderer (app) ⇄ local server (tenon + core) over HTTP and the event stream; agents reach Tenon tools over the delegation MCP endpoint.</text>
+    <text x="20" y="440">Events: session.next.step.started { harnessInstanceID, harnessModel, model } and step.ended { tokens, contextWindow, contextUsed }.</text>
+    <text x="20" y="460">Project card: .tenon/projects/&lt;id&gt;/project.md with cover.&lt;ext&gt; beside it; workspace manifest .tenon/workspace.json { linkedFolders }.</text>
+  </g>
+</svg>
