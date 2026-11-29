@@ -1,10 +1,9 @@
-import { expect, test } from "@playwright/test"
+﻿import { expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
 import { fixture } from "../smoke/session-timeline.fixture"
 import { mockTenonServer } from "../utils/mock-server"
 
 const brain = fixture.directory
-// The workspace's own thread group is labelled with the workspace's name.
 const brainLabel = fixture.project.name
 const repo = "C:/OpenCode/Repo"
 const scratch = `${brain}/development/scratch`

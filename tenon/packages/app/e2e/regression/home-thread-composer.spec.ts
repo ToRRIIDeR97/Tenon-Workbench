@@ -1,8 +1,7 @@
-import { expect, test } from "@playwright/test"
+﻿import { expect, test } from "@playwright/test"
 import { brain, openApp } from "../acceptance/open-app"
 import { fixture } from "../smoke/session-timeline.fixture"
 
-// The workspace's own thread group is labelled with the workspace's name.
 const brainLabel = fixture.project.name
 
 test.use({ viewport: { width: 1360, height: 860 } })
@@ -27,8 +26,8 @@ test("Home shows the thread composer while the harness list is still being check
     await page.goto("/")
     await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeAttached()
     await expect(composer(page)).toBeVisible()
-    await expect(page.getByText("Checking harnesses…", { exact: true }).filter({ visible: true })).toHaveCount(0)
-    await expect(composer(page).locator('[data-action="prompt-model-pill"]')).not.toContainText("Checking harnesses…")
+    await expect(page.getByText("Checking harnessesâ€¦", { exact: true }).filter({ visible: true })).toHaveCount(0)
+    await expect(composer(page).locator('[data-action="prompt-model-pill"]')).not.toContainText("Checking harnessesâ€¦")
     await editor(page).click()
     await page.keyboard.type("A draft while harnesses load")
     await expect(editor(page)).toContainText("A draft while harnesses load")
@@ -67,9 +66,7 @@ test("picking a Project from Home opens a new thread there with the text", async
   await expect(composer(page)).toBeVisible()
   await editor(page).click()
   await page.keyboard.type("Carry this over")
-  await composer(page)
-    .getByRole("button", { name: new RegExp(brainLabel) })
-    .click()
+  await composer(page).getByRole("button", { name: brainLabel }).click()
   await page.getByRole("menuitemradio", { name: /Release notes project/ }).click()
   await expect(page).toHaveURL(/\/new-thread\?project=proj_release&draftId=/)
   await expect(composer(page)).toContainText("Carry this over")

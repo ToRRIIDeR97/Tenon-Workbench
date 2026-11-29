@@ -20,6 +20,7 @@ import { createNewSessionDraftController } from "@/pages/new-session/new-session
 import { Greeting } from "@/pages/new-session/greeting"
 import { DirectoryDataProvider } from "@/pages/directory-layout"
 import { displayName } from "@/pages/layout/helpers"
+import { pathKey } from "@/utils/path-key"
 
 export function HomeComposer(props: { directory: string }) {
   const server = useServer()
@@ -62,6 +63,8 @@ function HomeComposerBody(props: { directory: string }) {
   const server = useServer()
   const serverSync = useServerSync()
   const layout = useLayout()
+  const workspaceName = (directory: string) =>
+    layout.projects.list().find((item) => pathKey(item.worktree) === pathKey(directory))?.name
   const prompt = usePrompt()
   const draft = createNewSessionDraftController({ worktree: () => "main", resetWorktree: () => {} })
 
@@ -95,10 +98,7 @@ function HomeComposerBody(props: { directory: string }) {
       available: [
         {
           worktree: props.directory,
-          name: displayName({
-            worktree: props.directory,
-            name: layout.projects.list().find((item) => item.worktree === props.directory)?.name,
-          }),
+          name: displayName({ worktree: props.directory, name: workspaceName(props.directory) }),
         },
         ...projects().map((entry) => ({
           worktree: entry.threadDirectory,

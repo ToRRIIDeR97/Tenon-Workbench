@@ -745,9 +745,16 @@ function InboxCards(props: { ctrl: SidebarController; threads: ThreadNode<Sessio
         {(node) => {
           const enter = fresh(node.session.id)
           const state = () => props.ctrl.subtreeState(node)
-          const folder = () =>
-            projectForDirectory(props.ctrl.projects(), node.session.directory)?.name ??
-            displayName({ worktree: node.session.directory })
+          const folder = () => {
+            const brain = props.ctrl.brainDirectory()
+            return (
+              projectForDirectory(props.ctrl.projects(), node.session.directory)?.name ??
+              displayName({
+                worktree: brain ?? node.session.directory,
+                name: brain ? props.ctrl.workspaceName(brain) : undefined,
+              })
+            )
+          }
           return (
             <button
               type="button"

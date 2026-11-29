@@ -1,9 +1,8 @@
-import { test } from "@playwright/test"
+﻿import { test } from "@playwright/test"
 import { fixture, pageMessages } from "../smoke/session-timeline.fixture"
 import { mockTenonServer } from "../utils/mock-server"
 import { expectAppVisible } from "../utils/waits"
 
-// The workspace's own thread group is labelled with the workspace's name.
 const brainLabel = fixture.project.name
 
 test("shows loaded sessions before the directory path request resolves", async ({ page }) => {

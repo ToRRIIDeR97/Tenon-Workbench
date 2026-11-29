@@ -1,8 +1,7 @@
-import { expect, test, type Page } from "@playwright/test"
+﻿import { expect, test, type Page } from "@playwright/test"
 import { brain, openApp } from "../acceptance/open-app"
 import { fixture } from "../smoke/session-timeline.fixture"
 
-// The workspace's own thread group is labelled with the workspace's name.
 const brainLabel = fixture.project.name
 
 const thread = {

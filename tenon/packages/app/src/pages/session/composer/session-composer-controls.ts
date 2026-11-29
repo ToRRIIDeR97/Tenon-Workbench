@@ -94,7 +94,7 @@ export function createPromptProjectControls() {
         worktree: brain,
         name: displayName({
           worktree: brain,
-          name: layout.projects.list().find((item) => item.worktree === brain)?.name,
+          name: layout.projects.list().find((item) => pathKey(item.worktree) === pathKey(brain))?.name,
         }),
       },
       ...entries

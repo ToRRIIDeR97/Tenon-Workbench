@@ -1,9 +1,8 @@
-import { expect, test, type Page } from "@playwright/test"
+﻿import { expect, test, type Page } from "@playwright/test"
 import { base64Encode } from "@tenon/core/util/encode"
 import { brain, openApp } from "./open-app"
 import { fixture } from "../smoke/session-timeline.fixture"
 
-// The workspace's own thread group is labelled with the workspace's name.
 const brainLabel = fixture.project.name
 
 const PHONE = { width: 390, height: 844 }
