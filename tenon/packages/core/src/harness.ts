@@ -58,6 +58,7 @@ import { HarnessComputerUse } from "./harness/computer-use"
 import { HarnessRegistry } from "./harness/registry"
 import { HarnessSetup } from "./harness/setup"
 import { HarnessPids } from "./harness/pids"
+import { HarnessConsole } from "./harness/console"
 import { HarnessUpdate } from "./harness/update"
 import { ThreadReference } from "./session/thread-reference"
 import { HarnessUsage } from "./harness/usage"
@@ -275,6 +276,7 @@ const layer = Layer.effect(
     }))
     const cachedProbe = (instance: InstanceConfig, probe: Probe) => probeCached(instanceKey(instance), instance, probe)
     yield* HarnessPids.configure(path.join(global.state, "harness-ledger"))
+    yield* HarnessConsole.configure(path.join(global.state, "harness-console"))
     yield* HarnessPids.reapLedger.pipe(
       Effect.tap((ended) =>
         ended.length ? Effect.logWarning("ended leftover harness processes", { ended }) : Effect.void,
