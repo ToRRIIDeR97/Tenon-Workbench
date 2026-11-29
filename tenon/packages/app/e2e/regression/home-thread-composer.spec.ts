@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test"
 import { brain, openApp } from "../acceptance/open-app"
+import { fixture } from "../smoke/session-timeline.fixture"
+
+// The workspace's own thread group is labelled with the workspace's name.
+const brainLabel = fixture.project.name
 
 test.use({ viewport: { width: 1360, height: 860 } })
 
@@ -64,7 +68,7 @@ test("picking a Project from Home opens a new thread there with the text", async
   await editor(page).click()
   await page.keyboard.type("Carry this over")
   await composer(page)
-    .getByRole("button", { name: /General/ })
+    .getByRole("button", { name: new RegExp(brainLabel) })
     .click()
   await page.getByRole("menuitemradio", { name: /Release notes project/ }).click()
   await expect(page).toHaveURL(/\/new-thread\?project=proj_release&draftId=/)

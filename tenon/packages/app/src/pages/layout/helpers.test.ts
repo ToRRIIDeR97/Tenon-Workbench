@@ -142,6 +142,14 @@ describe("layout workspace helpers", () => {
     expect(displayName({ worktree: "/" })).toBe("/")
   })
 
+  // The sidebar's workspace group is named after the workspace itself, so both separators must resolve.
+  test("names a workspace folder on Windows and macOS", () => {
+    expect(displayName({ worktree: "C:\\Users\\sense\\Documents\\GitHub\\Tenon-Workbench" })).toBe("Tenon-Workbench")
+    expect(displayName({ worktree: "/home/sense/GitHub/Tenon-Workbench" })).toBe("Tenon-Workbench")
+    expect(displayName({ worktree: "C:\\repo\\", name: "Saved name" })).toBe("Saved name")
+    expect(displayName({ worktree: "C:\\" })).toBe("C:")
+  })
+
   test("scopes home project selection by server", () => {
     expect(
       toggleHomeProjectSelection(undefined, serverKey("https://debian.example"), "/home/luke/repos/amazon"),

@@ -1524,7 +1524,6 @@ export const dict = {
   "secondBrain.sidebar.workspaceThreadActions": "General actions",
   "secondBrain.sidebar.noArchivedThreads": "No archived threads",
   "secondBrain.sidebar.unarchive": "Unarchive",
-  "secondBrain.sidebar.workspaceThreads": "General",
   "secondBrain.newThread.welcome": "Welcome back, {{name}}",
   "secondBrain.newThread.prompt.1": "What should we build today?",
   "secondBrain.newThread.prompt.2": "What are we shipping next?",

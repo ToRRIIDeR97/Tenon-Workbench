@@ -4,6 +4,7 @@ import { Icon } from "@tenon/ui/v2/icon"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
 import { createEffect, createMemo, For, Match, on, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
+import { displayName } from "@/pages/layout/helpers"
 import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
 import type { SidebarController } from "@/components/sidebar/sidebar-controller"
 import { useLanguage } from "@/context/language"
@@ -31,7 +32,10 @@ export function createMissionThreads(ctrl: SidebarController) {
   return createMemo<MissionThread[]>(() => {
     const data = serverSync().session.data
     const value = ctrl.groups()
-    const general = language.t("secondBrain.sidebar.workspaceThreads")
+    const brain = ctrl.brainDirectory()
+    const workspaceLabel = brain
+      ? displayName({ worktree: brain, name: ctrl.workspaceName(brain) })
+      : language.t("secondBrain.commandCentre.threads.untitled")
     const roots = [
       ...value.projects.flatMap((group) =>
         group.threads.map((node) => ({
@@ -40,7 +44,7 @@ export function createMissionThreads(ctrl: SidebarController) {
           projectID: group.project.id as string | undefined,
         })),
       ),
-      ...value.workspace.map((node) => ({ node, project: general, projectID: undefined as string | undefined })),
+      ...value.workspace.map((node) => ({ node, project: workspaceLabel, projectID: undefined as string | undefined })),
     ]
     return roots.flatMap((root): MissionThread[] => {
       const session = root.node.session

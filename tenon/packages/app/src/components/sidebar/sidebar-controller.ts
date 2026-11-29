@@ -180,6 +180,7 @@ export function createSidebarController() {
   })
 
   const workspaces = () => layout.projects.list()
+  const workspaceName = (directory: string) => workspaces().find((workspace) => workspace.worktree === directory)?.name
   const selectWorkspace = (directory: string) => layout.home.setSelection({ server: server.key, directory })
 
   const [switcher, setSwitcher] = createStore({ open: false })
@@ -904,6 +905,7 @@ export function createSidebarController() {
     location,
     brainDirectory,
     workspaces,
+    workspaceName,
     selectWorkspace,
     setSwitcherOpen: (open: boolean) => setSwitcher("open", open),
     folderMissing,

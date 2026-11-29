@@ -3,6 +3,9 @@ import { base64Encode } from "@tenon/core/util/encode"
 import { brain, openApp } from "./open-app"
 import { fixture } from "../smoke/session-timeline.fixture"
 
+// The workspace's own thread group is labelled with the workspace's name.
+const brainLabel = fixture.project.name
+
 const PHONE = { width: 390, height: 844 }
 const thread = {
   id: "ses_phone",
@@ -113,7 +116,7 @@ test.describe("phone width", () => {
     await expect(list).toBeVisible()
     const box = (await list.boundingBox())!
     expect(box.width).toBeGreaterThanOrEqual(PHONE.width - 16)
-    await list.getByRole("button", { name: "General", exact: true }).click()
+    await list.getByRole("button", { name: brainLabel, exact: true }).click()
     const row = page.locator('[data-sidebar-thread="ses_phone"]').first()
     await expect(row).toBeVisible()
     await row.click()

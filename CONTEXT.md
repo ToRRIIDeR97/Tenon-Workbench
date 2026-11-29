@@ -30,9 +30,10 @@ _Avoid_: Project, Workspace
 
 **Workspace**:
 A folder opened in the app and chosen in the sidebar's workspace dropdown.
-Its `projects` folder and linked folders are its Projects; threads elsewhere
-in the folder show under **General**. Workspaces never share threads in the
-sidebar. Its root `AGENTS.md` is the default for Projects without their own.
+Its `projects` folder and linked folders are its Projects; its remaining
+threads sit under a group named for the workspace folder itself. Workspaces
+never share threads in the sidebar. Its root `AGENTS.md` is the default for
+Projects without their own.
 In code it is an OpenCode project (a folder or repository) and the Brain
 directory of the Second Brain routes.
 _Avoid_: Project

@@ -8,7 +8,7 @@ import { useProjectThreads } from "@/components/sidebar/sidebar-controller"
 import { CommentsProvider } from "@/context/comments"
 import { useDrafts } from "@/context/drafts"
 import { FileProvider } from "@/context/file"
-import { useLanguage } from "@/context/language"
+import { useLayout } from "@/context/layout"
 import { ModelsProvider } from "@/context/models"
 import { PromptProvider, usePrompt } from "@/context/prompt"
 import { SDKProvider } from "@/context/sdk"
@@ -19,6 +19,7 @@ import type { Harness } from "@tenon/schema/harness"
 import { createNewSessionDraftController } from "@/pages/new-session/new-session-draft-controller"
 import { Greeting } from "@/pages/new-session/greeting"
 import { DirectoryDataProvider } from "@/pages/directory-layout"
+import { displayName } from "@/pages/layout/helpers"
 
 export function HomeComposer(props: { directory: string }) {
   const server = useServer()
@@ -55,12 +56,12 @@ function HomeComposerPlaceholder() {
 }
 
 function HomeComposerBody(props: { directory: string }) {
-  const language = useLanguage()
   const settings = useSettings()
   const drafts = useDrafts()
   const navigate = useNavigate()
   const server = useServer()
   const serverSync = useServerSync()
+  const layout = useLayout()
   const prompt = usePrompt()
   const draft = createNewSessionDraftController({ worktree: () => "main", resetWorktree: () => {} })
 
@@ -92,7 +93,13 @@ function HomeComposerBody(props: { directory: string }) {
   const picker = createPromptProjectController({
     controls: () => ({
       available: [
-        { worktree: props.directory, name: language.t("secondBrain.sidebar.workspaceThreads") },
+        {
+          worktree: props.directory,
+          name: displayName({
+            worktree: props.directory,
+            name: layout.projects.list().find((item) => item.worktree === props.directory)?.name,
+          }),
+        },
         ...projects().map((entry) => ({
           worktree: entry.threadDirectory,
           name: entry.project.name,

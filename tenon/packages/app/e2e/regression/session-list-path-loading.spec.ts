@@ -3,6 +3,9 @@ import { fixture, pageMessages } from "../smoke/session-timeline.fixture"
 import { mockTenonServer } from "../utils/mock-server"
 import { expectAppVisible } from "../utils/waits"
 
+// The workspace's own thread group is labelled with the workspace's name.
+const brainLabel = fixture.project.name
+
 test("shows loaded sessions before the directory path request resolves", async ({ page }) => {
   await mockTenonServer(page, {
     sessions: fixture.sessions,
@@ -35,7 +38,7 @@ test("shows loaded sessions before the directory path request resolves", async (
   await page.goto("/")
   try {
     const brain = page.locator('[data-component="second-brain-sidebar"] [data-sidebar-group="__brain__"]')
-    await brain.getByRole("button", { name: "General", exact: true }).click()
+    await brain.getByRole("button", { name: brainLabel, exact: true }).click()
     await expectAppVisible(brain.getByText(fixture.expected.sourceTitle, { exact: true }))
   } finally {
     releasePath()

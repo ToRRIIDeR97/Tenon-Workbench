@@ -42,6 +42,7 @@ import { DialogArchivedThreads } from "@/components/sidebar/dialog-archived-thre
 import { DialogInstructions } from "@/components/sidebar/dialog-instructions"
 import { DialogAddProject, DialogRemoveProject } from "@/components/sidebar/dialog-project-folder"
 import { useServer } from "@/context/server"
+import { displayName } from "@/pages/layout/helpers"
 import { useCommandCentre } from "@/features/command-centre/command-centre"
 import { sessionFromPath } from "@/features/agent-writes/store"
 import { usePlatform } from "@/context/platform"
@@ -130,6 +131,11 @@ export function SecondBrainSidebar() {
   onMount(() => window.addEventListener("keydown", closeOnEscape))
   onCleanup(() => window.removeEventListener("keydown", closeOnEscape))
   const fromRoutines = () => new URLSearchParams(ctrl.location.search).get("from") === "routines"
+  const workspaceLabel = () => {
+    const directory = ctrl.brainDirectory()
+    if (!directory) return language.t("secondBrain.sidebar.workspace")
+    return displayName({ worktree: directory, name: ctrl.workspaceName(directory) })
+  }
   const centre = useCommandCentre()
   const inCommandThread = () => {
     const id = sessionFromPath(path())
@@ -274,7 +280,7 @@ export function SecondBrainSidebar() {
                     <ThreadGroup
                       ctrl={ctrl}
                       id={BRAIN_GROUP}
-                      label={language.t("secondBrain.sidebar.workspaceThreads")}
+                      label={workspaceLabel()}
                       threads={ctrl.groups().workspace}
                       onNewThread={ctrl.newBrainThread}
                       archivedDirectory={ctrl.brainDirectory()}
@@ -367,10 +373,7 @@ function WorkspaceHeader(props: { ctrl: SidebarController }) {
     const directory = props.ctrl.brainDirectory()
     return directory && props.ctrl.folderMissing(directory) !== true ? directory : undefined
   }
-  const name = (directory: string) => {
-    const item = props.ctrl.workspaces().find((workspace) => workspace.worktree === directory)
-    return item?.name || directory.split(/[\\/]/).filter(Boolean).pop() || directory
-  }
+  const name = (directory: string) => displayName({ worktree: directory, name: props.ctrl.workspaceName(directory) })
   return (
     <div class="flex h-10 w-full shrink-0 items-center gap-1 pt-1.5">
       <MenuV2 gutter={4} modal={false} placement="bottom-start" onOpenChange={props.ctrl.setSwitcherOpen}>
@@ -744,7 +747,7 @@ function InboxCards(props: { ctrl: SidebarController; threads: ThreadNode<Sessio
           const state = () => props.ctrl.subtreeState(node)
           const folder = () =>
             projectForDirectory(props.ctrl.projects(), node.session.directory)?.name ??
-            language.t("secondBrain.sidebar.workspaceThreads")
+            displayName({ worktree: node.session.directory })
           return (
             <button
               type="button"
