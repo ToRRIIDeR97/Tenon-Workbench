@@ -492,6 +492,22 @@ allows `/usr/bin/security` (it does for entries Claude Code writes).
   (this one, a second app or a test run) are never touched. The folder was
   renamed from `harness-pids` so builds with the earlier reaper, which ended
   any other server's entries, can't see the live ledger.
+- **No stray console windows (Windows).** Harnesses start with a hidden,
+  windowless console. Several vendor CLIs (Command Code's background commands,
+  Gemini CLI's sandbox proxy, Cline's daemon) start children with
+  `detached: true`, which on Windows means no console at all, so the shell's
+  next console program (`powershell`, `npm`) opens its own visible window,
+  outside Tenon. At start the server writes
+  `<state>/harness-console/keep-children-in-console.cjs`
+  (`core/src/harness/console.ts`) and puts `--require "<that file>"` ahead of
+  any configured `NODE_OPTIONS` in every harness environment. The preload only
+  turns `detached: true` into `false` on `child_process.spawn` and `execFile`,
+  so those children share the hidden console; on Windows a child outlives its
+  parent either way, so background commands keep running. It reaches Node
+  programs the agent starts too (dev servers, tests), which then never get a
+  console window either. Native harness binaries ignore it. The file lives in
+  the user's own state folder and is rewritten on every start. macOS and Linux
+  get no preload.
 - **Sign-in restarts.** When a setup read sees a harness change from signed
   out to signed in or API key, its open runtimes are closed and its cached
   checks cleared, so the next message starts a process with the new login.
@@ -598,7 +614,9 @@ folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), provider routing (`*_BASE_URL`,
 Bedrock and Vertex switches, `AWS_PROFILE`/`AWS_REGION`,
 `GOOGLE_APPLICATION_CREDENTIALS` as a path), `SHELL`, `SSH_AUTH_SOCK`,
 `EDITOR`/`VISUAL`; `core/src/harness/env.ts`) plus the
-`env` set in user configuration for that harness. The user name is not a
+`env` set in user configuration for that harness, and on Windows a
+`NODE_OPTIONS` preload that keeps detached children in the hidden console
+(see "No stray console windows" above). The user name is not a
 secret; CLIs that keep their sign-in in the OS keychain need it to find it
 (Claude Code on macOS reports itself signed out without `USER`). API keys and
 tokens from the app's environment (`*_API_KEY`, `*_TOKEN`,

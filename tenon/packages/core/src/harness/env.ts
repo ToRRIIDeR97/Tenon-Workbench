@@ -1,5 +1,7 @@
 export * as HarnessEnv from "./env"
 
+import { HarnessConsole } from "./console"
+
 const allowlist = [
   "PATH",
   "HOME",
@@ -69,6 +71,7 @@ const allowlist = [
 export function harnessEnvironment(
   configEnv: Readonly<Record<string, string | undefined>> = {},
   source: Readonly<Record<string, string | undefined>> = process.env,
+  preloadFile?: string,
 ): Record<string, string> {
   const env: Record<string, string> = {}
   for (const name of allowlist) {
@@ -84,5 +87,7 @@ export function harnessEnvironment(
       .filter(Boolean)
     env.NO_PROXY = env.no_proxy = [...new Set(hosts)].join(",")
   }
+  const nodeOptions = HarnessConsole.nodeOptions(env.NODE_OPTIONS, preloadFile)
+  if (nodeOptions) env.NODE_OPTIONS = nodeOptions
   return env
 }
