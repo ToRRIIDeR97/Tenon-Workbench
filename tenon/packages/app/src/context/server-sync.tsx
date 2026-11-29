@@ -788,9 +788,10 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
     updateConfig: updateConfigMutation.mutateAsync,
     /** Reads the global config again, after a route other than `updateConfig` rewrote the file. */
     reloadConfig: () => queryClient.refetchQueries({ queryKey: [serverSDK.scope, "config"] }),
-    /** Re-reads every folder's skills, so a skill added on disk reaches the "/" menu and Settings at once. */
+    /** Re-reads the folders whose skills are on screen, so a skill added on disk reaches the "/" menu and Settings. */
     refreshSkills: () =>
       queryClient.refetchQueries({
+        type: "active",
         predicate: (query) => query.queryKey[0] === serverSDK.scope && query.queryKey[2] === "skills",
       }),
     project: projectApi,

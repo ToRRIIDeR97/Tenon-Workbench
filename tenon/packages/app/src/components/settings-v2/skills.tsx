@@ -82,8 +82,9 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
     void setSkillEnabled(server(), dir, name, enabled, harness)
       .then((result) => {
         setSaved((current) => ({ ...current, [key]: result.enabled }))
-        // A renamed SKILL.md moves its path, and a shared file changes other harnesses' rows too.
-        if (harness) void serverSync().refreshSkills()
+        // A switched-off Tenon skill must leave the "/" menu, and a renamed SKILL.md moves its path while a shared
+        // file changes other harnesses' rows. Either way the shared query is what both pages read.
+        void serverSync().refreshSkills()
       })
       .catch((error: unknown) =>
         showToast({
@@ -118,7 +119,9 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
               {language.t("secondBrain.skills.noLocation")}
             </div>
           </Match>
-          <Match when={catalog.error}>
+          {/* The query is shared, so a failed refetch from the "/" menu must not replace a list that is still
+              usable; the error page is only for a first load that never succeeded. */}
+          <Match when={catalog.error && !catalog.data}>
             <PageEmpty
               error
               title={language.t("secondBrain.state.error.title")}
