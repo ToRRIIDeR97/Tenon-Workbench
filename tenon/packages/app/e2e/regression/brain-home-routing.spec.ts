@@ -1,9 +1,10 @@
-import { expect, test } from "@playwright/test"
+﻿import { expect, test } from "@playwright/test"
 import type { Page } from "@playwright/test"
 import { fixture } from "../smoke/session-timeline.fixture"
 import { mockTenonServer } from "../utils/mock-server"
 
 const brain = fixture.directory
+const brainLabel = fixture.project.name
 const repo = "C:/OpenCode/Repo"
 const scratch = `${brain}/development/scratch`
 const outside = "C:/Temp/outside"
@@ -129,7 +130,7 @@ test("groups threads by Project and the workspace, hides other workspaces, and s
   await expect(projectGroup.getByText("Brain thread", { exact: true })).toHaveCount(0)
 
   const brainGroup = sidebar(page).locator('[data-sidebar-group="__brain__"]')
-  await brainGroup.getByRole("button", { name: "General", exact: true }).click()
+  await brainGroup.getByRole("button", { name: brainLabel, exact: true }).click()
   await expect(brainGroup.getByText("Brain thread", { exact: true })).toBeVisible()
   await expect(brainGroup.getByText("Scratch thread", { exact: true })).toBeVisible()
   await expect(sidebar(page).getByText("Outside thread", { exact: true })).toHaveCount(0)
@@ -183,7 +184,7 @@ test("threads created or archived elsewhere update the sidebar live", async ({ p
   await page.goto("/")
 
   const otherGroup = sidebar(page).locator('[data-sidebar-group="__brain__"]')
-  await otherGroup.getByRole("button", { name: "General", exact: true }).click()
+  await otherGroup.getByRole("button", { name: brainLabel, exact: true }).click()
   await expect(otherGroup.getByText("Scratch thread", { exact: true })).toBeVisible()
 
   const created = thread("ses_live", scratch, "Live thread", 1_700_000_003_000)

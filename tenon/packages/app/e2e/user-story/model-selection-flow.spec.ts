@@ -4,6 +4,8 @@ import { expectAppVisible } from "../utils/waits"
 import { openFolderFromWorkspaceMenu } from "../utils/sidebar"
 
 const directory = "C:/OpenCode/NewProject"
+// A folder opened without a saved workspace name is labelled with its own name.
+const directoryLabel = "NewProject"
 
 test("opens a project from the sidebar, connects OpenCode Go, and selects its model in a new thread", async ({
   page,
@@ -78,7 +80,7 @@ test("opens a project from the sidebar, connects OpenCode Go, and selects its mo
 
   const brain = page.locator('[data-sidebar-group="__brain__"]')
   await expect(brain).toBeVisible()
-  await brain.getByRole("button", { name: "General", exact: true }).click()
+  await brain.getByRole("button", { name: directoryLabel, exact: true }).click()
   await brain.getByRole("button", { name: "New thread", exact: true }).click()
   const composer = page.locator('[data-component="prompt-input-v2"]')
   await expectAppVisible(composer)

@@ -34,7 +34,7 @@ flowchart LR
     Project --> NewThread[New thread draft]
     Project --> Thread[Root thread]
     Thread --> Child[Child threads, shown while their lineage is open]
-    Workspace --> General[General group]
+    Workspace --> General[Workspace threads, named for the workspace folder]
     Workspace --> Menu[Switch, open folder, scan, link, instructions]
     Menu --> Projects
     Menu --> Overview[All projects: every Project's notes and milestones]

@@ -141,16 +141,19 @@ afterEach(async () => {
 })
 
 describe("Command Centre thread tools", () => {
-  it.instance("threads_overview lists the root threads of every Project and the General group", () =>
+  it.instance("threads_overview lists the root threads of every Project and the workspace's own threads", () =>
     Effect.gen(function* () {
-      const { project, command, alpha, general, call } = yield* setup
+      const { test, project, command, alpha, general, call } = yield* setup
       const result = yield* call("threads_overview", {})
       expect(result.isError).toBe(false)
       const threads = (result.value as Overview).threads
       expect(threads.map((thread) => thread.id).toSorted()).toEqual([alpha.id, general.id].toSorted())
       const byID = new Map(threads.map((thread) => [thread.id as string, thread]))
       expect(byID.get(alpha.id)).toMatchObject({ title: "Alpha sync", project: "Alpha", projectId: project.id })
-      expect(byID.get(general.id)).toMatchObject({ title: "General notes", project: "General" })
+      expect(byID.get(general.id)).toMatchObject({
+        title: "General notes",
+        project: path.basename(test.directory),
+      })
       expect(byID.get(alpha.id)?.state).toBe("idle")
       expect(threads.map((thread) => thread.id)).not.toContain(command.id)
 

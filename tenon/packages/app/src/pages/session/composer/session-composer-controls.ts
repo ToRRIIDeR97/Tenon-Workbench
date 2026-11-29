@@ -10,6 +10,7 @@ import { useGlobal } from "@/context/global"
 import { useLayout } from "@/context/layout"
 import { useLocal, type ModelSelection } from "@/context/local"
 import type { QueryOptionsApi } from "@/context/server-sync"
+import { displayName } from "@/pages/layout/helpers"
 import { useServerSDK } from "@/context/server-sdk"
 import { serverName, ServerConnection, useServer } from "@/context/server"
 import { useSDK } from "@/context/sdk"
@@ -89,7 +90,13 @@ export function createPromptProjectControls() {
         projectThreadsQueryKey(server.key, brain),
       ) ?? []
     return [
-      { worktree: brain, name: language.t("secondBrain.sidebar.workspaceThreads") },
+      {
+        worktree: brain,
+        name: displayName({
+          worktree: brain,
+          name: layout.projects.list().find((item) => pathKey(item.worktree) === pathKey(brain))?.name,
+        }),
+      },
       ...entries
         .filter((entry) => entry.project.status === "active")
         .map((entry) => ({

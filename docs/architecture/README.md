@@ -1607,8 +1607,8 @@ assistant that spans workspaces, with its own threads, memory and routines.
   `websearch` and `edit` (`core/src/plugin/agent.ts`, `tenon/src/agent/agent.ts`),
   and the Command Centre card says when the latest thread is waiting on an approval or a question.
 - **Thread tools and the action log.** `threads_overview` lists the root
-  threads of every Project in the workspace (and its General group) with state
-  `needs_you`, `running` or `idle` (pending permissions and questions and running
+  threads of every Project in the workspace (and the workspace's own threads,
+  named for its folder) with state `needs_you`, `running` or `idle` (pending permissions and questions and running
   state are read per thread folder through `InstanceStore.provide`);
   `thread_read` returns a thread's latest messages as capped text;
   `thread_message` sends a steering message (a harness thread through

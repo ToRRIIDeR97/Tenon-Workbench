@@ -1,6 +1,8 @@
-import { expect, test, type Page } from "@playwright/test"
+﻿import { expect, test, type Page } from "@playwright/test"
 import { brain, openApp } from "../acceptance/open-app"
 import { fixture } from "../smoke/session-timeline.fixture"
+
+const brainLabel = fixture.project.name
 
 const thread = {
   id: "ses_gap",
@@ -37,7 +39,7 @@ async function openThreadMenu(page: Page) {
   })
   await page.goto("/")
   const group = page.locator('[data-component="second-brain-sidebar"]')
-  await group.getByRole("button", { name: "General", exact: true }).click()
+  await group.getByRole("button", { name: brainLabel, exact: true }).click()
   const row = group.locator('[data-sidebar-thread="ses_gap"]')
   await expect(row.getByText("Gap thread", { exact: true })).toBeVisible()
   await row.hover()
@@ -56,7 +58,7 @@ test("F-114 dragging a thread row onto the composer adds a reference to that thr
   await openApp(page, { sessions: [thread] })
   await page.goto("/")
   const sidebar = page.locator('[data-component="second-brain-sidebar"]')
-  await sidebar.getByRole("button", { name: "General", exact: true }).click()
+  await sidebar.getByRole("button", { name: brainLabel, exact: true }).click()
   const row = sidebar.locator('[data-sidebar-thread="ses_gap"]').first()
   await expect(row.getByText("Gap thread", { exact: true })).toBeVisible()
   const editor = page.locator('main [data-component="prompt-input"]').first()
