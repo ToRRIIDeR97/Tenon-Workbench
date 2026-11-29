@@ -3058,6 +3058,18 @@ The app's vendored client predates these endpoints, so `listSkillCatalog` and
 `setSkillEnabled` (`app/src/utils/server.ts`) call them directly with the same
 location query and auth as other calls.
 
+Settings → Skills and the composer's `/` menu read one query,
+`loadSkillsQuery` (`app/src/context/global-sync/bootstrap.ts`), keyed
+`[scope, directory, "skills"]`. It fetches the catalog and `GET /api/skill`'s
+instructions together, so the two places cannot drift and a switch or a refresh
+updates both. `refreshSkills` on the server-sync context refetches every active
+skills query for the scope; Settings' Refresh button and its skill switches call
+it, and the composer refetches its own query when the `/` popover opens.
+`SkillV2.all()` re-reads each folder source on every call, so a `SKILL.md` added
+or edited on disk appears in the next `/` menu, Settings refresh and agent turn
+without restarting the server; URL sources stay cached because pulling one
+re-downloads its files.
+
 The composer uses the same catalog for skill chips. Typing `/` at the start of
 a prompt lists commands and skills; a `/` after other text lists skills only
 (`session-ui/src/v2/components/prompt-input/machine.ts`). The list is Tenon's

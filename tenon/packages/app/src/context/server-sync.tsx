@@ -25,6 +25,7 @@ import {
   loadProjectsQuery,
   loadProvidersQuery,
   loadReferencesQuery,
+  loadSkillsQuery,
 } from "./global-sync/bootstrap"
 import { createChildStoreManager } from "./global-sync/child-store"
 import { applyDirectoryEvent, applyGlobalEvent } from "./global-sync/event-reducer"
@@ -228,6 +229,7 @@ function makeQueryOptionsApi(
   sdkFor: (dir: PathKey) => OpencodeClient,
   protocol: Promise<"v1" | "v2">,
   legacyRoutes: Promise<boolean>,
+  server: () => { server: ServerConnection.HttpBase; fetch?: typeof globalThis.fetch },
 ) {
   return {
     globalConfig: () => loadGlobalConfigQuery(scope, serverSDK(), legacyRoutes),
@@ -239,6 +241,7 @@ function makeQueryOptionsApi(
     agents: (directory: PathKey) => loadAgentsQuery(scope, directory, serverAPI.agent, sdkFor(directory), protocol),
     references: (directory: PathKey) =>
       loadReferencesQuery(scope, directory, serverAPI.reference, sdkFor(directory), protocol),
+    skills: (directory: PathKey) => loadSkillsQuery(scope, directory, server()),
     mcp: (directory: PathKey) => loadMcpQuery(scope, directory, serverAPI.mcp, sdkFor(directory), protocol),
     mcpResources: (directory: PathKey) =>
       loadMcpResourcesQuery(scope, directory, serverAPI.mcp, sdkFor(directory), protocol),
@@ -282,6 +285,7 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
     sdkFor,
     serverSDK.protocol,
     legacyRoutes,
+    () => ({ server: serverSDK.server.http, fetch: platform.fetch }),
   )
 
   const [configQuery, providerQuery, pathQuery] = useQueries(() => ({
@@ -787,6 +791,12 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
     refreshProviders,
     updateConfig: updateConfigMutation.mutateAsync,
     reloadConfig: () => queryClient.refetchQueries({ queryKey: [serverSDK.scope, "config"] }),
+    /** Re-reads the folders whose skills are on screen, so a skill added on disk reaches the "/" menu and Settings. */
+    refreshSkills: () =>
+      queryClient.refetchQueries({
+        type: "active",
+        predicate: (query) => query.queryKey[0] === serverSDK.scope && query.queryKey[2] === "skills",
+      }),
     project: projectApi,
     session,
     homeSessions,

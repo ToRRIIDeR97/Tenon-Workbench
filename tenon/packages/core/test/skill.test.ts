@@ -90,6 +90,36 @@ describe("SkillV2", () => {
     ),
   )
 
+  it.live("sees a skill added to a folder after the folder was first read", () =>
+    Effect.acquireRelease(
+      Effect.promise(() => tmpdir()),
+      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+    ).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          const folder = path.join(tmp.path, "skills")
+          yield* Effect.promise(async () => {
+            await fs.mkdir(path.join(folder, "first"), { recursive: true })
+            await write(folder, "first", "Before")
+          })
+
+          const skill = yield* SkillV2.Service
+          yield* skill.transform((editor) => editor.source({ type: "directory", path: AbsolutePath.make(folder) }))
+          expect((yield* skill.list()).map((item) => item.name)).toEqual(["first"])
+
+          yield* Effect.promise(async () => {
+            await fs.mkdir(path.join(folder, "second"), { recursive: true })
+            await write(folder, "second", "Added later")
+          })
+
+          // Settings → Skills and the "/" menu both read this, so a skill dropped into the folder must appear
+          // without restarting the server.
+          expect((yield* skill.list()).map((item) => item.name)).toEqual(["first", "second"])
+        }),
+      ),
+    ),
+  )
+
   it.live("loads URL sources and filters skills for agents", () =>
     Effect.acquireRelease(
       Effect.promise(() => tmpdir()),

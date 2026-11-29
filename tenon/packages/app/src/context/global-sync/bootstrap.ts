@@ -45,7 +45,8 @@ import { NormalizedProviderListResponse } from "@tenon/session-ui/context"
 import { ScopedKey, type ServerScope } from "@/utils/server-scope"
 import { normalizeSessionInfo } from "@/utils/session"
 import type { ServerProtocol } from "@/utils/server-protocol"
-import type { ServerApi } from "@/utils/server"
+import { listSkillCatalog, listSkills, type ServerApi } from "@/utils/server"
+import type { ServerConnection } from "@/context/server"
 
 type GlobalStore = {
   ready: boolean
@@ -304,6 +305,22 @@ export const loadPathQuery = (
       if (!(await legacyRoutes)) return { state: "", config: "", worktree: "", directory: directory ?? "", home: "" }
       return retry(() => sdk.path.get({ directory: directory ?? undefined }).then((result) => result.data!))
     },
+  })
+
+export const loadSkillsQuery = (
+  scope: ServerScope,
+  directory: string,
+  input: { server: ServerConnection.HttpBase; fetch?: typeof globalThis.fetch },
+) =>
+  queryOptions({
+    queryKey: [scope, directory, "skills"] as const,
+    // One request for both: the catalog lists what the "/" menu offers, and the skills carry the instructions a
+    // chosen chip sends. Settings reads the same key, so a refresh or a switch updates both places at once.
+    queryFn: () =>
+      retry(async () => {
+        const [catalog, skills] = await Promise.all([listSkillCatalog(input, directory), listSkills(input, directory)])
+        return { catalog, skills }
+      }),
   })
 
 export const loadReferencesQuery = (
