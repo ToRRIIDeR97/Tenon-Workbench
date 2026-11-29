@@ -7,6 +7,7 @@ const data = await fs.mkdtemp(path.join(os.tmpdir(), "tenon-core-test-data-"))
 afterAll(() => fs.rm(data, { recursive: true, force: true }).catch(() => undefined))
 
 process.env.XDG_DATA_HOME = data
+process.env.XDG_STATE_HOME = path.join(data, "state")
 process.env.TENON_DB = ":memory:"
 process.env.TENON_MODELS_PATH = path.join(import.meta.dir, "plugin", "fixtures", "models-dev.json")
 process.env.TENON_DISABLE_MODELS_FETCH = "true"
