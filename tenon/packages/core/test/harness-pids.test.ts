@@ -14,6 +14,16 @@ test("a recorded command matches by name on both platforms", () => {
   expect(HarnessPids.runsCommand("", "/opt/opencode", "linux")).toBe(false)
 })
 
+test("leaves the harnesses of a server that is still running", () => {
+  const entries = [
+    { pid: 21, command: "commandcode", owner: 100 },
+    { pid: 22, command: "opencode", owner: 200 },
+    { pid: 23, command: "codex", owner: 300 },
+    { pid: 24, command: "claude" },
+  ]
+  expect(HarnessPids.orphans(entries, 100, (pid) => pid === 200).map((entry) => entry.pid)).toEqual([23, 24])
+})
+
 test("reaps only the recorded processes that still run their command", async () => {
   const killed: number[] = []
   const entries = [

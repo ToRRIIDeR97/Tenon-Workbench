@@ -51,7 +51,7 @@ export const reapLedger = Effect.promise(async () => {
   if (!directory || reaped) return []
   reaped = true
   const names = await fs.readdir(directory).catch(() => [] as string[])
-  const entries = (
+  const found = (
     await Promise.all(
       names
         .filter((name) => name.endsWith(".json"))
@@ -62,9 +62,8 @@ export const reapLedger = Effect.promise(async () => {
             .catch(() => undefined),
         ),
     )
-  )
-    .filter((entry): entry is Entry => !!entry && Number.isInteger(entry.pid) && typeof entry.command === "string")
-    .filter((entry) => entry.owner !== process.pid)
+  ).filter((entry): entry is Entry => !!entry && Number.isInteger(entry.pid) && typeof entry.command === "string")
+  const entries = orphans(found, process.pid, alive)
   const windows = process.platform === "win32"
   const ended = await reap(entries, windows ? commandOfWindows : commandOf, windows ? killTree : killGroup)
   await Promise.all(
@@ -72,6 +71,19 @@ export const reapLedger = Effect.promise(async () => {
   )
   return ended
 })
+
+export function orphans(entries: ReadonlyArray<Entry>, self: number, alive: (pid: number) => boolean) {
+  return entries.filter((entry) => entry.owner !== self && !(entry.owner !== undefined && alive(entry.owner)))
+}
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
 
 export function runsCommand(line: string, command: string, platform: NodeJS.Platform = process.platform) {
   const name = (platform === "win32" ? path.win32 : path.posix).basename(command).toLowerCase()
