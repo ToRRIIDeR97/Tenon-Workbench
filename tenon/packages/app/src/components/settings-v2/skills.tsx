@@ -3,17 +3,8 @@ import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { Switch as ToggleSwitch } from "@tenon/ui/v2/switch-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
-import {
-  type Accessor,
-  type Component,
-  For,
-  Match,
-  Show,
-  Switch,
-  createMemo,
-  createResource,
-  createSignal,
-} from "solid-js"
+import { type Accessor, type Component, For, Match, Show, Switch, createMemo, createSignal } from "solid-js"
+import { createQuery } from "@tanstack/solid-query"
 import { createStore } from "solid-js/store"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
 import { PageEmpty } from "@/components/page"
@@ -23,7 +14,8 @@ import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
-import { listSkillCatalog, setSkillEnabled } from "@/utils/server"
+import { setSkillEnabled } from "@/utils/server"
+import { pathKey } from "@/utils/path-key"
 import { showToast } from "@/utils/toast"
 import { SettingsListV2 } from "./parts/list"
 import {
@@ -61,20 +53,26 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
       undefined,
   )
   const server = () => ({ server: serverSdk().server.http, fetch: platform.fetch })
-  const [catalog, { refetch }] = createResource(directory, (dir) => listSkillCatalog(server(), dir).then(skillSections))
+  // The same query the "/" menu reads, so a skill added on disk, a refresh here, or a switch made in either place
+  // updates both at once.
+  const catalog = createQuery(() => ({
+    ...serverSync().queryOptions.skills(pathKey(directory() ?? "")),
+    enabled: !!directory(),
+  }))
+  const sections = createMemo(() => (catalog.data ? skillSections(catalog.data.catalog) : undefined))
+  const reload = () => {
+    setSaved({})
+    void serverSync().refreshSkills()
+  }
   // One switch at a time per skill, so a slow save can't be overtaken by a second click.
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set())
   // Saved switches apply on top of the loaded catalog, so rows (and keyboard focus) stay in place.
   const [saved, setSaved] = createSignal<Readonly<Record<string, boolean>>>({})
   const [filter, setFilter] = createStore({ query: "", section: "all" })
-  const shown = createMemo(() => filterSections(catalog.latest ?? [], filter.query, filter.section))
-  const others = createMemo(() => alsoIn(catalog.latest ?? []))
-  const total = createMemo(() => (catalog.latest ?? []).reduce((sum, section) => sum + section.skills.length, 0))
-  const reload = () => {
-    setSaved({})
-    void refetch()
-  }
-  const shared = createMemo(() => sharedWith(catalog.latest ?? []))
+  const shown = createMemo(() => filterSections(sections() ?? [], filter.query, filter.section))
+  const others = createMemo(() => alsoIn(sections() ?? []))
+  const total = createMemo(() => (sections() ?? []).reduce((sum, section) => sum + section.skills.length, 0))
+  const shared = createMemo(() => sharedWith(sections() ?? []))
   const toggle = (section: SkillSection, name: string, enabled: boolean) => {
     const dir = directory()
     const key = skillKey(section.id, name)
@@ -85,7 +83,7 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
       .then((result) => {
         setSaved((current) => ({ ...current, [key]: result.enabled }))
         // A renamed SKILL.md moves its path, and a shared file changes other harnesses' rows too.
-        if (harness) void refetch()
+        if (harness) void serverSync().refreshSkills()
       })
       .catch((error: unknown) =>
         showToast({
@@ -105,7 +103,7 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
           size="normal"
           variant="ghost"
           icon="reset"
-          disabled={!directory() || catalog.loading}
+          disabled={!directory() || catalog.isFetching}
           onClick={reload}
         >
           {language.t("secondBrain.skills.refresh")}
@@ -133,10 +131,10 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
               {language.t("secondBrain.state.error.body")}
             </PageEmpty>
           </Match>
-          <Match when={catalog.loading && !catalog.latest}>
+          <Match when={catalog.isPending}>
             <PageEmpty loading title={language.t("secondBrain.skills.loading")} />
           </Match>
-          <Match when={catalog.latest}>
+          <Match when={sections()}>
             {(sections) => (
               <div class="flex flex-col gap-6">
                 <div class="flex flex-col gap-3">

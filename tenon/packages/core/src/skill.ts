@@ -109,15 +109,16 @@ const layer = Layer.effect(
       return skills
     })
 
-    // QUESTION(Dax): Should local skill sources invalidate on filesystem watch
-    // events, following the reload policy chosen for other context sources?
+    // Folder sources are re-read on every call: a skill added or edited on disk shows up in the next "/" menu,
+    // Settings refresh and agent turn without restarting the server. Only URL sources are cached, since pulling
+    // one re-downloads its files and a failed pull must not retry on every lookup.
     const cache = new Map<string, Info[]>()
     const all = Effect.fn("SkillV2.all")(function* () {
       const skills = new Map<string, Info>()
       for (const source of state.get().sources) {
         const key = Source.key(source)
-        const loaded = cache.get(key) ?? (yield* load(source))
-        cache.set(key, loaded)
+        const loaded = source.type === "url" ? (cache.get(key) ?? (yield* load(source))) : yield* load(source)
+        if (source.type === "url") cache.set(key, loaded)
         for (const skill of loaded) skills.set(skill.name, skill)
       }
       return Array.from(skills.values())

@@ -3,8 +3,6 @@ import { SKILL_REFERENCE_MIME, pickerSkills, skillReferenceURI } from "@/utils/s
 import { rememberingHarness } from "@/components/prompt-input/harness-choice"
 import { subagentCounts, threadSubagents } from "@/components/session/subagent-list"
 import { PermissionModePill } from "@/components/prompt-input/permission-mode-pill"
-import { listSkillCatalog, listSkills } from "@/utils/server"
-import { useServerSDK } from "@/context/server-sdk"
 import type { Skill } from "@tenon/schema/skill"
 import { sessionTitle } from "@/utils/session-title"
 import { useDialog } from "@tenon/ui/context/dialog"
@@ -16,7 +14,9 @@ import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
 import { MenuV2 } from "@tenon/ui/v2/menu-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import type { ReferenceInfo } from "@opencode-ai/sdk/v2/client"
-import { createEffect, createMemo, createResource, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js"
+import { createEffect, createMemo, createResource, For, on, onCleanup, Show, type JSX } from "solid-js"
+import { useQuery } from "@tanstack/solid-query"
+import { pathKey } from "@/utils/path-key"
 import { ModelSelectorPopoverV2 } from "@/components/dialog-select-model"
 import { DialogSelectModelUnpaidV2 } from "@/components/dialog-select-model-unpaid-v2"
 import { PromptModelPill } from "@/components/prompt-input/model-pill"
@@ -41,6 +41,7 @@ import { usePlatform } from "@/context/platform"
 import { useSDK } from "@/context/sdk"
 import { useSettings } from "@/context/settings"
 import { useSync } from "@/context/sync"
+import { useServerSync } from "@/context/server-sync"
 import { createSessionTabs } from "@/pages/session/helpers"
 import { showToast } from "@/utils/toast"
 import { PromptInputV2, type PromptInputV2Suggestion } from "@tenon/session-ui/v2/prompt-input"
@@ -201,6 +202,7 @@ export function PromptInputV2Composer(props: PromptInputV2ComposerProps) {
 export function usePromptInputV2Controller(props: PromptInputV2ControllerProps): PromptInputV2ComposerController {
   const sdk = useSDK()
   const sync = useSync()
+  const serverSync = useServerSync()
   const files = useFile()
   const layout = useLayout()
   const comments = useComments()
@@ -209,7 +211,6 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
   const permission = usePermission()
   const language = useLanguage()
   const platform = usePlatform()
-  const serverSdk = useServerSDK()
   const settings = useSettings()
   const prompt = props.state ?? usePrompt()
   let editor: HTMLDivElement | undefined
@@ -235,18 +236,24 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
   })
   const info = createMemo(() => (props.controls.session.id ? sync().session.get(props.controls.session.id) : undefined))
   // Tenon's switched-on skills, then the active harness's own. Only Tenon skills carry their instructions.
-  const [skillData, setSkillData] = createSignal<[Skill.Catalog, Skill.Info[]]>()
+  // This is the same query Settings → Skills reads, so a refresh there, a switch, or a skill added on disk is
+  // seen here too instead of a list frozen when the composer mounted.
+  const skillsQuery = useQuery(() => ({
+    ...serverSync().queryOptions.skills(pathKey(sdk().directory)),
+    placeholderData: (previous) => previous,
+  }))
+  // Opening the "/" menu re-reads the folders: a skill added since the last look shows up without a restart.
+  const refreshSkills = () => void skillsQuery.refetch()
+  const skillData = createMemo<[Skill.Catalog, Skill.Info[]] | undefined>(() => {
+    const data = skillsQuery.data
+    return data && [data.catalog, [...data.skills]]
+  })
+  // The inline "/" popover opens either by typing a slash or from the composer menu; either way the list is fresh.
   createEffect(
     on(
-      () => sdk().directory,
-      (directory) => {
-        const server = { server: serverSdk().server.http, fetch: platform.fetch }
-        void Promise.all([listSkillCatalog(server, directory), listSkills(server, directory)])
-          .then((data) => {
-            if (sdk().directory === directory) setSkillData([data[0], [...data[1]]])
-          })
-          .catch(() => setSkillData(undefined))
-      },
+      () => interaction[0].popover.type,
+      (type) => type === "command-inline" && refreshSkills(),
+      { defer: true },
     ),
   )
   const skills = createMemo(() => {
