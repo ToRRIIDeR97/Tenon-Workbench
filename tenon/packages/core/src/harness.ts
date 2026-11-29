@@ -274,7 +274,7 @@ const layer = Layer.effect(
       scope: shared.scope,
     }))
     const cachedProbe = (instance: InstanceConfig, probe: Probe) => probeCached(instanceKey(instance), instance, probe)
-    yield* HarnessPids.configure(path.join(global.state, "harness-pids"))
+    yield* HarnessPids.configure(path.join(global.state, "harness-ledger"))
     yield* HarnessPids.reapLedger.pipe(
       Effect.tap((ended) =>
         ended.length ? Effect.logWarning("ended leftover harness processes", { ended }) : Effect.void,

@@ -482,14 +482,16 @@ allows `/usr/bin/security` (it does for entries Claude Code writes).
   untrusted model output, like the live ACP stream; it gives the agent no new
   ability, and the wait ends at the one-hour background limit.
 - **Leftover processes.** Each harness's PID, command and owning server PID are
-  written to `<state>/harness-pids/<pid>.json` and removed when it closes
+  written to `<state>/harness-ledger/<pid>.json` and removed when it closes
   (`core/src/harness/pids.ts`). At the first location start of a server run,
   entries from earlier runs are read; a PID still running its recorded command
   (checked with `ps` on macOS and Linux, with PowerShell's `Get-CimInstance` on
   Windows) is ended — its process group with `SIGTERM`, or its whole tree with
   `taskkill /T` on Windows, so the agent's own server and the shells and dev
-  servers it started go with it. Entries owned by the running server are never
-  touched.
+  servers it started go with it. Entries whose owning server is still alive
+  (this one, a second app or a test run) are never touched. The folder was
+  renamed from `harness-pids` so builds with the earlier reaper, which ended
+  any other server's entries, can't see the live ledger.
 - **Sign-in restarts.** When a setup read sees a harness change from signed
   out to signed in or API key, its open runtimes are closed and its cached
   checks cleared, so the next message starts a process with the new login.
