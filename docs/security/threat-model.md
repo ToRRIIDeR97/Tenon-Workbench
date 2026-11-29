@@ -39,6 +39,11 @@ Workspace Projects add three file surfaces:
   workspace's folders for its `AGENTS.md`. A card's `location.path` must stay
   inside the workspace (relative) or be one of those checked linked folders
   (absolute) before threads run there; otherwise threads use the card folder.
+- `POST /second-brain/projects/adopt` and `/ignore` take workspace-relative
+  folder names and act only on folders the server itself lists as pending (or,
+  for adopt, already ignored); anything else fails with `not_pending` and
+  nothing is written. Ignore writes only `ignoredFolders` in the workspace's
+  `.tenon/workspace.json`, and a manifest without that field still reads.
 - `POST /second-brain/projects/link` is the one Second Brain route that takes
   an absolute renderer path. The server requires an existing directory that
   neither contains nor sits inside the workspace and is not, and does not
@@ -76,6 +81,15 @@ select it) and start an unsent draft (a `new-session` prompt is placed in the co
 never sent). It never runs `git init`; only a folder the user picks in the
 folder dialog is initialized when empty.
 
+Project cover images (`PUT /second-brain/project/cover`) are accepted only as
+a PNG, JPEG, GIF or WebP data URL whose bytes start with that format's
+signature, at most 6 MB decoded (SVG is refused, so no script can ride in). The
+server picks the file name (`cover.<ext>` in the Project's managed folder);
+the renderer never names a path, and a hand-edited card whose `cover` names
+anything else is ignored. The Project picture (`/second-brain/project/icon`,
+`icon.<ext>`) follows the same rules. Image frames are three numbers checked by
+schema (x and y in 0–100, zoom 1–4); an invalid frame is rejected.
+
 Markdown front matter in notes, Project cards, skills and agent configs is
 parsed through `Frontmatter.parse` (`tenon/packages/core/src/frontmatter.ts`),
 which refuses gray-matter's `---js` engine (it would `eval` the block) and any
@@ -93,6 +107,20 @@ renderer keeps the last calendar snapshot per workspace in its own localStorage
 (`tenon.calendar-cache:<directory>`, `calendar-cache.ts`) so a launch paints at
 once; it holds event and task titles, is never sent anywhere, and is rebuilt
 from the server on the next read.
+
+The renderer also keeps the last loaded page data and the shell's lists in
+`localStorage` so a launch paints at once (`tenon.page-cache`,
+`tenon.query-cache`; `utils/durable-cache.ts`). They hold workspace data at
+rest on this machine: Project names and outcomes, Project timelines and logs,
+page titles, thread titles and directories, hub actions, routines, usage
+figures and GitHub issue titles. They hold no tokens, keys or credentials
+(requests carry those, responses don't), no note bodies and no thread
+transcripts. Only allowlisted queries and successful responses are saved. Each
+cache is capped (entries and about 3 MB), entries unused for 30 days are
+dropped, a format change discards old data, and keys are scoped per server.
+They live in the channel's own `userData` profile, so the dev and daily builds
+don't share them, and clearing the app's data removes them; nothing reads them
+except the renderer that wrote them.
 
 Workspace notes, projects, calendar files, session data, provider tokens, and
 agent tool permissions are sensitive. Treat note contents, provider responses,
@@ -216,6 +244,10 @@ RunAsNode.
 - **Credential checks.** `ServerAuth.authorized` compares the username and
   password in constant time. `httpapi-route-auth-coverage.test.ts` sends an
   unauthenticated request to every declared HttpApi operation and expects 401.
+  A paired device's `Authorization: Bearer` token is checked against the
+  device registry and held to the companion scope, password or not; `POST
+  /remote/pair` is the one route without a credential (see
+  [Remote access](#remote-access)).
 - **Workspace proxy.** Requests forwarded to a remote workspace lose their
   `authorization` and `cookie` headers and the `auth_token` query parameter.
   Only the target's configured headers supply credentials.
@@ -349,8 +381,17 @@ The setup dialog ([ADR-013](../adr/ADR-013-built-in-harness-setup.md),
 - **API keys.**
   - Codex keys go straight to Codex.
   - Claude Code and OpenCode keys are stored in plain text in
-    `harness-credentials.json` (`0600`, atomic write) in the data folder, like
-    provider keys in `auth.json`.
+    `harness-credentials.json` (atomic write) in the data folder, like
+    provider keys in `auth.json`. The file is private on both platforms: mode
+    `0600` on macOS and Linux; on Windows, before any key is written, the
+    temporary file's access list is cut to the signed-in account alone. The
+    account's SID comes from `%SystemRoot%\System32\whoami.exe /user /fo csv
+    /nh` (not from environment variables, which a process can change), then
+    `%SystemRoot%\System32\icacls.exe <file> /inheritance:r /grant:r *<SID>:F`
+    runs with its arguments as an array, no shell. If either fails, the
+    temporary file is removed and the save fails with `write-failed`, so a key
+    is never left in a file other accounts can read (`writeAtomic` in
+    `core/src/harness/setup.ts`).
   - Claude Code also gets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` with a stored
     key, so the commands it runs don't inherit the key. OpenCode has no such
     switch; its commands can still read a stored key.
@@ -441,14 +482,16 @@ allows `/usr/bin/security` (it does for entries Claude Code writes).
   untrusted model output, like the live ACP stream; it gives the agent no new
   ability, and the wait ends at the one-hour background limit.
 - **Leftover processes.** Each harness's PID, command and owning server PID are
-  written to `<state>/harness-pids/<pid>.json` and removed when it closes
+  written to `<state>/harness-ledger/<pid>.json` and removed when it closes
   (`core/src/harness/pids.ts`). At the first location start of a server run,
   entries from earlier runs are read; a PID still running its recorded command
   (checked with `ps` on macOS and Linux, with PowerShell's `Get-CimInstance` on
   Windows) is ended — its process group with `SIGTERM`, or its whole tree with
   `taskkill /T` on Windows, so the agent's own server and the shells and dev
-  servers it started go with it. Entries owned by the running server are never
-  touched.
+  servers it started go with it. Entries whose owning server is still alive
+  (this one, a second app or a test run) are never touched. The folder was
+  renamed from `harness-pids` so builds with the earlier reaper, which ended
+  any other server's entries, can't see the live ledger.
 - **Sign-in restarts.** When a setup read sees a harness change from signed
   out to signed in or API key, its open runtimes are closed and its cached
   checks cleared, so the next message starts a process with the new login.
@@ -636,6 +679,13 @@ Agents can start work in another harness through the delegation endpoint
   model output like the final reply.
 - `message_task` lets only the Run that started a task steer it, and only
   while the task is running in this server process.
+- `ask_orchestrator` reaches only the Run that started the calling task: the
+  handler finds the task by the calling thread's own session, never by a task
+  id the model supplies. The question text is the delegate's model
+  output and reaches the orchestrator as untrusted tool output or a `[Tenon]`
+  notice; the answer is whatever the orchestrator sends with `message_task`.
+  The wait is bounded by `wait_seconds` and the question is cleared when it
+  times out or the task ends.
 - On start, Tenon wakes a thread whose next queued input is one of its own
   `[Tenon]` notices (tasks interrupted when it last closed). The match is on
   queued input text, which a user could also type; that only starts the turn the
@@ -693,9 +743,24 @@ keys anywhere. Controls:
   and clears every grant. The pill is a sandboxed data: page with a CSP that
   allows no loads; Stop reaches the server over the existing token-guarded
   loopback bridge (`computer_watch`).
-- The driver is the user's own install (found with `which`); Tenon runs no
-  installer. On macOS its Accessibility and Screen Recording grants are its
-  own (`com.trycua.driver`), not Tenon's.
+- Asked where the user is looking: the first click or keystroke is asked in
+  the thread and on the pill at once, and the first answer wins; the other is
+  withdrawn (the thread question is withdrawn, the built-in agent's permission
+  request is interrupted). The pill sets its words with `textContent`, never
+  markup, and reports an answer only through its page title, which the main
+  process accepts only as `answer:thread|once|deny` for the question it is
+  showing. Answers wait for the next `computer_watch` for at most a minute and
+  Stop drops them. The pill window can't take focus, so keyboard users answer
+  in the thread.
+- The driver is a `cua-driver` on `PATH` (the user's own install) or, failing
+  that, the copy shipped in the installer (`TENON_CUA_DRIVER_PATH`). The shipped
+  copy is a pinned trycua release checked against its SHA-256 at build time
+  (`desktop/scripts/cua-driver-release.ts`); Tenon runs no installer script. The
+  Windows executables keep trycua's Authenticode signature; on macOS
+  `CuaDriver.app` keeps trycua's signature (`signIgnore`), so its Accessibility
+  and Screen Recording grants stay its own (`com.trycua.driver`), not Tenon's.
+  Shipping it doesn't turn computer use on: the per-Project switch still gates
+  every call.
 - Codex and Claude Code never receive it; they bring their own.
 - Gaps: a thread granted "for this thread" can then act without asking until
   Stop or the server restarts; screen reads never ask, so an enabled Project's
@@ -1164,6 +1229,28 @@ is an assistant whose threads span workspaces.
   scheduler runs only in a listening server. Pages can be turned off with
   `enabled: false`.
 
+## Token usage
+
+`GET /second-brain/usage` (see [architecture](../architecture/README.md#token-usage))
+reads every thread in the profile database, across workspaces, with read-only
+queries. It returns counts, reported cost, thread titles and folders, and
+each subagent's name and short description. It never returns prompts, message
+text or tool output: the subagent query selects only `agent`, `description`
+and `usage` from each `acp_subagent` input, and a test checks a prompt does not
+reach the response. The route sits behind the same authorization middleware
+as the other second-brain routes, so only the local app reaches it.
+
+To fill in subagents that reported no usage, the server reads two local
+stores the harnesses own, read-only. It runs the configured OpenCode command
+as `opencode api GET /api/session/<id>` (the same lookup the ACP driver
+already makes), and it reads Claude Code's subagent transcript files under
+`CLAUDE_CONFIG_DIR` or `~/.claude/projects`. IDs come only from the stored
+tool result and must match `ses_[A-Za-z0-9_-]{1,128}` or `a[0-9a-f]{8,40}`, so
+they cannot name another path or command argument. From a transcript only the
+`usage` numbers are kept; message text is never returned or cached. The cache
+file `<Tenon data>/subagent-usage.json` holds token counts keyed by those IDs.
+Claude Code marks the `agentId` as internal, so the page never shows it.
+
 ## Email accounts
 
 Mail lives in the desktop main process (`desktop/src/main/mail/`; see
@@ -1278,7 +1365,9 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   `dictation-*` IPC handlers with no arguments, a model ID checked against a
   fixed list, or (for `dictation-start`) a spoken-language code that main keeps
   only if it is 2–3 ASCII letters (`dictationLanguageCode`); it can't name a
-  binary, a model path or a URL. Live `partial` transcripts go only to the
+  binary, a model path or a URL. `dictation-warm` only starts the engine and
+  loads the active downloaded model; it never opens the microphone, which still
+  waits for `dictation-start` and its permission check. Live `partial` transcripts go only to the
   window that started the recording, and only while it records; a second
   window's `dictation-start` during a recording is refused before it can take
   over that recording's events. The engine runs as
@@ -1337,6 +1426,13 @@ workspace, and those files become instructions for every harness.
 - **Writes.** Files are written through a flushed temporary sibling and
   renamed over the target. One queue serializes the background check and every
   action, and saves are compare-and-swap on the file's revision.
+- **Shared state with the standalone app.** When the Harness Sync app is
+  installed, Tenon reads and writes that app's `state.json` and `backups/`
+  under its fixed data folder (`app.harnesssync.desktop` in the per-user
+  application data folder). It is the same format with no secrets in it. The
+  path is fixed, never taken from the renderer or the sync file. To see
+  whether the app is running, Tenon starts `tasklist` or `pgrep` with fixed
+  arguments, a 5 second timeout and no shell.
 - **No secrets, no content in logs.** The sync file holds instructions and
   skill text only, no credentials. Nothing logs preset or skill content.
 - **Windows and macOS.** Paths are built with `path.win32` or `path.posix`
@@ -1348,6 +1444,637 @@ workspace, and those files become instructions for every harness.
   file, and the file is not signed, so a person with write access to the Drive
   folder is trusted like the owner. Instruction files have no backup. Sync runs
   only while Tenon is open.
+
+## Thread sync
+
+The thread sync engine (`core/src/thread-sync/`, see
+[architecture](../architecture/README.md#thread-sync)) copies a thread's event
+log, which holds prompts, replies, tool calls and file paths, to a store: a
+local folder, or a folder the person can see in their own Google Drive
+(personal use, one Google account, their own computers). The store is
+outside Tenon's trust boundary; only computers holding the sync key are
+trusted. The server's sync manager calls the engine through
+`/api/thread-sync`, behind the server's existing authorization; the desktop
+main process signs in to Google Drive and keeps the key (Settings › Sync).
+
+- **What is encrypted.** Every object the engine writes is sealed with
+  AES-256-GCM (WebCrypto) under the sync key with a fresh random nonce: event
+  segments, and the manifest with the owner's machine ID and name, the
+  thread's title, directory and project worktree, and the segment list.
+  Nothing readable about the thread is stored; tests search every stored
+  byte for the prompt text, title, directory, machine ID and machine name.
+- **What a reader of the store still learns.** Store names are
+  `threads/<sessionID>/manifest` and
+  `threads/<sessionID>/segment-<first>-<last>-<sha256>`; in Google Drive the
+  file names are those parts joined (`Tenon sync - threads - <sessionID> -
+  manifest`) and the private `appProperties` repeat them with the parent
+  file ID, a random writer ID and the content's SHA-256. So anyone who can
+  list the store sees session IDs (which embed a creation time), how many
+  events each push carried, file sizes, creation times, the number of
+  threads and pushes, and which threads change together. Neither names nor
+  properties hold a title, a path, prompt text or a computer name. A push
+  whose manifest write failed without a definite refusal leaves its sealed
+  segment behind, so the count can include such unlisted segments.
+- **Who can see and do what in Google Drive.** The token's scope is
+  `https://www.googleapis.com/auth/drive.file`: Tenon sees only the files and
+  folders it made, never the rest of the person's Drive, and other apps
+  cannot read Tenon's `appProperties`.
+  - *Google* stores the folder, so it sees what any reader sees (above) plus
+    the account, the times and the client IP addresses of every request. It
+    never sees the key, so it cannot read a thread.
+  - *The person* sees the "Tenon Workbench Threads" folder and its files in
+    the Drive web page and apps, and can rename, move, download, edit,
+    replace, trash, delete or share them. Renaming or moving changes
+    nothing (Tenon finds its files by their private properties wherever they
+    are in My Drive). Editing or replacing a file's content makes it
+    `unreadable`: the store checks the SHA-256 it recorded, and the engine's
+    authenticated decryption checks again, so changed content is never
+    trusted. Trashing or deleting a file is like deleting it from the store:
+    a missing segment makes that thread `unreadable`, a missing manifest
+    makes it `not_found`; trashing the whole folder makes every thread
+    `not_found` until the next push writes a new folder. Restoring from the
+    bin brings the files back. Files the person adds to the folder are not
+    Tenon's and are invisible to it.
+  - *Anyone the folder or a file is shared with* sees the names, sizes and
+    times and can download the ciphertext, which they cannot open without
+    the key. With edit access they can also trash, move or replace the
+    content of files. Replaced content, even an older genuine ciphertext,
+    fails the recorded SHA-256 and is `unreadable`; writing a new version
+    with the right properties needs Tenon's OAuth client and the person's
+    token, because `appProperties` are private to it. So they can break or
+    hide threads, not read, forge or roll them back. Sharing the folder is
+    never needed and the app should say so.
+  - *A holder of the Drive token* acts as Tenon: they can list, read
+    ciphertext, delete every version, and write versions, so they can roll a
+    thread back by writing an older genuine manifest as the new winner (see
+    Integrity) or make it unreadable. They cannot read or forge content
+    without the key. The token lives only in memory in the server for one
+    call; the desktop keeps the refresh token sealed with `safeStorage` and the
+    access token (about an hour) in memory.
+- **Integrity.** Authenticated encryption plus additional data bind each
+  segment to its session ID and to the hash of the segment before it, and the
+  manifest to its session ID, and the manifest lists every segment's hash. A
+  changed, truncated, reordered or moved object fails as `unreadable`, so
+  someone who can write to the store without the key cannot forge or splice
+  history. They can still delete objects, and they can put back an older
+  genuine manifest. That rolls the stored thread back: it can hand the lock
+  back to a previous owner and let two computers continue from the same
+  point. The engine reports that later as `diverged` (a computer that is
+  ahead of the stored copy applies nothing and keeps its owner), and each
+  computer keeps its own copy of the thread. Replayed events still go
+  through `EventV2.replay` and the projectors, which decode them with the
+  event schemas.
+- **Ownership is cooperative, not a security control.** Every holder of the
+  key can take a thread over. Conditional writes (`ifGeneration` on every
+  engine `put`) stop two honest computers from interleaving history; they
+  do not stop a key holder. Google Drive has no write precondition, so
+  `driveStore` emulates one: immutable versions linked by parent IDs, a
+  deterministic winner (the first-created child at each step from the
+  first-created root) and a read-back after every write
+  ([architecture](../architecture/README.md#google-drive-store)). It is exact
+  only if a Drive listing made after a create shows every earlier version;
+  Drive does not promise that. If a listing is stale, two computers writing
+  the same thread within seconds can both be told they succeeded. Nothing is
+  forged or silently merged: the engine sees history that differs and
+  reports `diverged`, and each computer keeps its own copy. A local log that differs from the stored one is
+  refused as `diverged` before anything local changes. Stored events this
+  version cannot apply (an unknown type, data that fails its schema, a
+  replay that fails partway) are refused as `unsupported`: they are checked
+  before replay, and the replay runs in one transaction, so a pull leaves
+  no event, project row or owner change behind.
+- **Where the key lives.** The engine only receives the key as bytes. The
+  desktop main process keeps it, base64url, sealed with Electron `safeStorage`
+  (DPAPI on Windows, the macOS Keychain) in the `tenon.thread-sync` store in
+  the user data folder, beside the sealed client secret and refresh token and
+  the plain client ID; without `safeStorage` (or with Linux's `basic_text`)
+  nothing is saved and sync cannot start. Settings › Sync shows the recovery
+  phrase once, when the key is made, and takes a phrase from another computer;
+  no IPC call, status or log returns the key or phrase afterwards (a test
+  searches the store and the status for the key in hex, base64, base64url and
+  the phrase). Anyone who can run code as the user can ask `safeStorage` to
+  unseal it, as with any credential the user's account holds. It is never
+  stored in Google Drive, in `tenon.db`, in logs or in the renderer's storage.
+  The server never stores the
+  key or the Google Drive token: the manager asks the desktop main process
+  for them on each operation over the loopback bridge (`POST /sync_key`,
+  `POST /sync_token`, bearer `TENON_BROWSER_TOKEN`, bound to `127.0.0.1`) and
+  holds them only in memory for that call. Both bridge calls are outside the
+  agent tool list (`HarnessBrowserTools.TOOLS`), so an agent's browser-tool
+  proxy refuses them, and `ChildEnv` strips the bridge URL and token from
+  every child process. Without the bridge the server has no key and sync
+  stays `not_ready`.
+- **Settings file.** `thread-sync.json` in the Tenon config folder (mode
+  `0600` on macOS; the user profile's permissions on Windows) holds whether
+  sync is on, the Google Drive folder's name if one was chosen, this
+  computer's machine ID and name, and the folder chosen for each continued
+  thread (session ID and absolute path). It never holds the key, the phrase
+  or a token; a test reads the file for the key in hex and base64 and the
+  phrase. Anyone who can read the user's config folder learns those folder
+  paths. A file written before Drive may still hold a bucket name until the
+  next save drops it.
+- **Routes and the folder choice.** `PUT /api/thread-sync` and
+  `POST …/continue` change only that file and, for "Continue here", the local
+  session row's folder and project; nothing about the folder is written to
+  the event log or the store. `continueHere` accepts only an absolute path in
+  this system's form. The routes are owner routes; the phone companion
+  scope (P6a) must deny them.
+- **Losing the key.** There is no recovery: the stored copies cannot be
+  opened, and a new key starts a new store (old manifests then fail as
+  `unreadable`). The local threads on each computer are unaffected. A leaked
+  key exposes every stored thread; rotating it means removing the stored
+  copies and pushing again under a new key.
+- **Google Drive access.** `driveStore` sends the bearer token from its
+  `token()` callback only to the configured endpoint (by default
+  `https://www.googleapis.com`, HTTPS) and never logs it; the endpoint is a
+  parameter for tests and must stay HTTPS in the app. It never asks for more
+  than `drive.file`, never uses `appDataFolder`, and never changes a file it
+  made: every write is a new file, so a bug cannot overwrite the person's
+  other files. 401 is `unauthorized`; a 403 other than a rate limit or a full
+  Drive is `unauthorized`. Every computer must use the same OAuth client; one
+  signed in through another client sees none of the files. The client is the
+  user's own Google "Desktop app" client, entered in Settings › Sync: Tenon
+  ships no client ID for Drive and borrows none (AGENTS.md). Its secret is
+  sealed like the refresh token, although Google documents that a desktop
+  client's secret is not treated as confidential; PKCE and the loopback
+  redirect protect the code exchange. The sign-in asks only for `drive.file`
+  and refuses a grant without it.
+- **Test endpoints.** An unpackaged build reads
+  `TENON_THREAD_SYNC_OAUTH_ENDPOINT` and `TENON_THREAD_SYNC_DRIVE_ENDPOINT` so
+  local fakes can stand in for Google; both must be plain HTTP on a loopback
+  address. A packaged build ignores the first and sets the second empty for
+  the server, and the server's `bridgeCredentials` ignores any value that is
+  not a loopback address, so neither can send a token anywhere but Google or
+  this computer.
+- **Folder store.** Names are validated before any file access (parts of
+  `A-Z a-z 0-9 . _ -`, never `.` or `..`, no `\` or `:`), so no name can
+  leave the folder. Files get the user's default permissions on Windows and
+  macOS; a folder that another program syncs (OneDrive, Dropbox) carries the
+  same metadata exposure as the Drive store.
+- **Known gaps.** Files that events only point to (the tool-output store,
+  image blobs) are not synced, so they are not exposed but also not
+  available on the other computer. Once sync is on, every thread that goes
+  idle and is not owned by another computer is pushed, not only threads the
+  person picked. `driveStore` is verified against two local fakes of the
+  Drive v3 API; the live API has not been exercised (no credentials exist
+  yet), and the freshness of Drive listings is an assumption.
+
+## Remote access
+
+A phone can be paired with this computer and then talk to its server with its
+own revocable token, limited to a companion scope that the server enforces
+(`core/src/remote-access.ts`, `core/src/remote-access/`, see
+[architecture](../architecture/README.md#remote-access)). The server itself
+still listens on loopback only and the bind guard still refuses a wider
+address without `TENON_SERVER_PASSWORD`. Phones reach it through a second
+listener in the desktop app, off by default (below), and are paired and
+managed in Settings › Servers › Phone access.
+
+![Pairing sequence: the owner makes a code, the phone trades it for a token, then uses the token in a header and a ticket for event streams](../diagrams/remote-pairing.svg)
+
+- **Device registry.** `remote-devices.json` in the server's data folder
+  (`Global.Path.data`, beside `tenon.db`). Per device it holds a random ID
+  (`dev_` and 16 hex characters), the name given at pairing (1 to 64
+  characters after trimming), the SHA-256 of its token in hex, and when it was
+  paired and last seen. It never holds a token or a pairing code. It is
+  written to a temporary file in the same folder and renamed over the old
+  one. A file that cannot be parsed, or parses to the wrong shape, is renamed
+  to `remote-devices.json.broken-<milliseconds>` and the registry starts
+  empty, so every phone must pair again. Last seen is written at most once a
+  minute per device. Every device request checks the file with `stat` and
+  reads it again whenever its inode, size or modification time changed, so a
+  revocation made through any registry on the same file, or by editing or
+  deleting the file, applies at once.
+- **File protection.** On macOS and Linux the temporary file is created with
+  mode `0600` and the rename keeps it; the data folder itself is `0700`. On
+  Windows the mode is ignored, so after writing the temporary file the
+  registry runs `%SystemRoot%\System32\icacls.exe <file> /inheritance:r
+  /grant:r <DOMAIN>\<user>:F` through `execFile` with an argument array (no
+  shell, no `PATH` lookup). The access list then names only the current user:
+  `SYSTEM` and `Administrators` lose their inherited entries, although an
+  administrator can still take ownership. If `icacls` fails the write still
+  goes ahead and the file keeps the access list inherited from the profile
+  folder (the user, `SYSTEM` and `Administrators`). The file holds hashes,
+  not tokens, so reading it does not let anyone sign in.
+- **Tokens.** 32 bytes from `node:crypto` `randomBytes`, base64url encoded
+  (43 characters), returned once by `POST /remote/pair`. `authenticate`
+  hashes the presented token and compares it with every stored hash using
+  `timingSafeEqual`, without stopping at the first match. Tokens travel only
+  in `Authorization: Bearer`. A token in a query string is never read as a
+  device token: `auth_token` is only ever decoded as the Basic password
+  credential, and `ticket` only as a terminal or stream ticket, so either
+  answers 401.
+- **Pairing codes.** The owner asks for a code with
+  `POST /api/remote/pairing-code` (password required). A code is eight
+  characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no `0`, `O`, `1` or
+  `I`), each from one `randomBytes` byte modulo 32, which is unbiased. It is
+  held in memory only, is good for five minutes up to and including its last
+  millisecond, and pairs once. A new code cancels the previous one. Matching
+  ignores case, spaces and hyphens and compares in constant time. The fifth
+  wrong attempt cancels the code and `pair` answers `locked` until a new code
+  is made; with no code it answers `bad_code`, and past its time `expired`.
+  An attacker therefore gets five guesses at one of 32^8 (about 1.1 x 10^12)
+  codes per code the owner makes.
+- **The pairing route.** `POST /remote/pair` is the one route that needs no
+  credential. Body `{ code, name }`; it answers `{ id, name, token }` once.
+  A refused code is 403 with `code` `bad_code`, `expired` or `locked`; a bad
+  name is 400 `invalid_name`; more than ten attempts in a minute from one
+  client address is 429. Behind the embedded web handler the client address
+  is unknown, so all such callers share one budget.
+- **Owner-only routes.** `POST /api/remote/pairing-code`,
+  `GET /api/remote/devices` and `DELETE /api/remote/devices/:id` are in the
+  denied list, so a device token can never call them (403); only the
+  password can. Revoking a device makes its next request 401.
+- **Enforcement.** The authorization middleware of both route sets (the
+  instance routes and `/api`, plus the router middleware in front of `/doc`
+  and the web UI) handles `Authorization: Bearer` before anything else, with
+  or without a server password. An unknown, revoked or empty token is 401
+  with `WWW-Authenticate: Bearer`. For a known device the method and the raw
+  request path, as received and before the router normalises it, must pass
+  `RemoteAccess.allows`, and the route the router matched must be an allowed
+  route; otherwise the answer is 403 and no handler runs. The router matches
+  letter case and doubled slashes loosely (`/SESSION` and `//session` reach
+  `/session`), which is why the raw path is checked as well. The password,
+  `auth_token` and terminal tickets behave exactly as before.
+- **Event streams.** A browser's `EventSource` cannot set a header, so a
+  device asks `POST /api/remote/stream-ticket` (with its token) for a ticket:
+  32 random bytes kept in memory, bound to the device, good for one minute
+  and one use. It is accepted only as `?ticket=` on `GET /api/event`,
+  `GET /event`, `GET /global/event` and `GET /api/session/:sessionID/event`,
+  and only while the device is still paired. Terminal sockets are outside the
+  scope, so a device can never get a terminal ticket. Any streamed answer a
+  device opened, by header or ticket, checks the registry every five seconds
+  and ends within about five seconds of the device being revoked.
+- **Scope rules.** `RemoteAccess.allows` is default deny: the method
+  (any letter case) and the path must match a row of the table below, and the
+  most specific matching row decides, so a literal segment beats a parameter
+  (`/api/session/active` and `/api/permission/saved` are decided by their own
+  rows). The query string is ignored and one trailing slash is tolerated.
+  Literal segments must match exactly, including letter case. A parameter
+  must look like `[A-Za-z0-9_~-][A-Za-z0-9._~-]*`, so an empty segment (a
+  doubled slash), `.`, `..`, percent encoding and backslashes never match. A
+  path without a leading slash, including a full URL, is denied.
+  `tenon/test/server/remote-access-scope.test.ts` reflects every HttpApi the
+  server builds and fails when a route is in neither list or in both, so a
+  new route must be classified before it ships; every `/api/thread-sync`
+  route (thread sync settings, push, pull, continue and remove) is denied. `core/test/remote-access/scope.test.ts` fails
+  when this table differs from the data.
+- **What a stolen phone can do until it is revoked.** Read every thread, its
+  messages and the event streams (which carry prompts, replies, tool output
+  and the file paths in them); start a thread, prompt, steer, interrupt and
+  answer permission requests and questions. Because it can prompt and approve
+  permission requests, an unlocked phone can have an agent do whatever an
+  agent can do in a Project folder, including running commands through the
+  agent's tools: the scope stops direct terminal, file, configuration and
+  credential access, not what an agent does when asked. It can also read and
+  write vault pages, timelines and logs (not delete a page), read and write
+  the calendar, and read the Command Centre, project threads and usage. It
+  cannot open terminals, read or write files outside the vault routes, change
+  settings, credentials or sign-ins, install or upgrade anything, pair other
+  devices or manage devices. An allowed instance request that names a remote
+  workspace is forwarded there with that workspace's configured credentials,
+  as the owner's would be, so the same reach extends to its threads. The
+  owner revokes it with `DELETE /api/remote/devices/:id`.
+- **The second listener** (`desktop/src/main/remote-access/`). Off by default;
+  while off nothing but the loopback server listens. The owner turns it on in
+  Settings › Servers › Phone access and picks one of this computer's
+  non-internal addresses (never `0.0.0.0`, `::`, loopback or link-local IPv6)
+  and a port from 1024 to 65535 (default 47100); the choice is kept in the
+  `tenon.remote-access` desktop store and re-applied at start only if the
+  address still exists. It is a reverse proxy in Electron main to the
+  loopback server and forwards only device requests: a non-empty
+  `Authorization: Bearer` with no `auth_token` query, `POST /remote/pair`, or a
+  `GET` with a `ticket` query. Anything else, including any `Basic`
+  credential and the password in `auth_token`, is 401 without reaching the
+  server, so the owner's password is useless on the network. Socket upgrades
+  (terminal sockets) are 403. The method, raw path and query are forwarded as
+  received, so the server's raw-path checks and the companion scope apply
+  unchanged; hop-by-hop headers are dropped and no `X-Forwarded-*` header is
+  added (the server's pairing limiter therefore sees every phone as one
+  loopback caller, sharing the ten-a-minute budget). Preflights and responses
+  for the Capacitor origins (`capacitor://localhost`, `https://localhost`,
+  `http://localhost`) carry CORS headers for that origin; no other origin gets
+  any, and the server's own CORS headers are not passed on. The page warns that
+  the link is plain HTTP for a home network or VPN, that a paired phone can
+  read and steer every thread, and that Windows Defender Firewall (Windows) or
+  the application firewall (macOS) may ask to let Tenon accept connections;
+  allowing it only on private networks is the safe answer. Pairing codes
+  appear in the page as text and as a QR code of
+  `tenon://pair?server=<url>&code=<code>`; anyone who can see the screen
+  within the five minutes can pair, as with typing the code.
+- **The phone app** (`tenon/packages/mobile`). The device token is kept in
+  the phone's secure storage: on Android an AES-GCM key in the Android Keystore
+  seals it in the app's private preferences (a backup or a rooted phone gets
+  only ciphertext without that key); on iOS a Keychain item available after
+  first unlock on this device only (written, never run). The app sends it only
+  to the origin it paired with, never with `/remote/pair`, and drops any
+  `auth_token` query. Sign out deletes the token on the phone; it stays valid
+  on the computer until revoked there, so the page says to revoke too. The
+  Android app is served from `http://localhost` and allows cleartext traffic
+  because the link is plain HTTP; the listener drops that `Origin` before
+  forwarding (the server accepts only its own renderer's origin) and answers
+  CORS for it itself, which is safe because device requests carry a bearer
+  token, not a cookie. The first connection reads the folders of the
+  computer's recent threads to seed the phone's workspace list; it stores them
+  in the web view's local storage, so the phone holds those paths.
+- **Transport.** The link is plain HTTP on a network the user trusts (a
+  local network or a VPN) until a later phase adds a relay. Anyone who can
+  watch that network can read the token, the tickets and every thread the
+  phone reads, and can replay the token until it is revoked.
+
+### Companion scope table
+
+| Method | Path | Device |
+| --- | --- | --- |
+| `GET` | `/api/health` | allowed |
+| `GET` | `/global/health` | allowed |
+| `GET` | `/api/event` | allowed |
+| `GET` | `/event` | allowed |
+| `GET` | `/global/event` | allowed |
+| `GET` | `/api/session/:sessionID/event` | allowed |
+| `POST` | `/api/remote/stream-ticket` | allowed |
+| `GET` | `/api/session` | allowed |
+| `POST` | `/api/session` | allowed |
+| `GET` | `/api/session/active` | allowed |
+| `GET` | `/api/session/:sessionID` | allowed |
+| `GET` | `/api/session/:sessionID/history` | allowed |
+| `GET` | `/api/session/:sessionID/message` | allowed |
+| `GET` | `/api/session/:sessionID/message/:messageID` | allowed |
+| `POST` | `/api/session/:sessionID/prompt` | allowed |
+| `POST` | `/api/session/:sessionID/interrupt` | allowed |
+| `POST` | `/api/session/:sessionID/wait` | allowed |
+| `GET` | `/api/session/:sessionID/queued` | allowed |
+| `DELETE` | `/api/session/:sessionID/queued/:messageID` | allowed |
+| `POST` | `/api/session/:sessionID/queued/:messageID/steer` | allowed |
+| `GET` | `/api/permission/request` | allowed |
+| `GET` | `/api/session/:sessionID/permission` | allowed |
+| `GET` | `/api/session/:sessionID/permission/:requestID` | allowed |
+| `POST` | `/api/session/:sessionID/permission/:requestID/reply` | allowed |
+| `GET` | `/api/question/request` | allowed |
+| `GET` | `/api/session/:sessionID/question` | allowed |
+| `POST` | `/api/session/:sessionID/question/:requestID/reply` | allowed |
+| `POST` | `/api/session/:sessionID/question/:requestID/reject` | allowed |
+| `GET` | `/api/model` | allowed |
+| `GET` | `/api/harness` | allowed |
+| `GET` | `/api/harness/usage` | allowed |
+| `GET` | `/session` | allowed |
+| `POST` | `/session` | allowed |
+| `GET` | `/session/status` | allowed |
+| `GET` | `/session/:sessionID` | allowed |
+| `GET` | `/session/:sessionID/children` | allowed |
+| `GET` | `/session/:sessionID/todo` | allowed |
+| `GET` | `/session/:sessionID/message` | allowed |
+| `GET` | `/session/:sessionID/message/:messageID` | allowed |
+| `POST` | `/session/:sessionID/message` | allowed |
+| `POST` | `/session/:sessionID/prompt_async` | allowed |
+| `POST` | `/session/:sessionID/abort` | allowed |
+| `POST` | `/session/:sessionID/permissions/:permissionID` | allowed |
+| `GET` | `/permission` | allowed |
+| `POST` | `/permission/:requestID/reply` | allowed |
+| `GET` | `/question` | allowed |
+| `POST` | `/question/:requestID/reply` | allowed |
+| `POST` | `/question/:requestID/reject` | allowed |
+| `GET` | `/second-brain/vault` | allowed |
+| `GET` | `/second-brain/vault/pages` | allowed |
+| `GET` | `/second-brain/vault/page` | allowed |
+| `PUT` | `/second-brain/vault/page` | allowed |
+| `GET` | `/second-brain/vault/page/history` | allowed |
+| `POST` | `/second-brain/vault/page/move` | allowed |
+| `GET` | `/second-brain/vault/backlinks` | allowed |
+| `GET` | `/second-brain/search` | allowed |
+| `GET` | `/second-brain/vault/timeline` | allowed |
+| `PUT` | `/second-brain/vault/timeline` | allowed |
+| `GET` | `/second-brain/vault/log` | allowed |
+| `POST` | `/second-brain/vault/log` | allowed |
+| `GET` | `/second-brain/vault/conflicts` | allowed |
+| `GET` | `/second-brain/calendar` | allowed |
+| `PUT` | `/second-brain/calendar` | allowed |
+| `POST` | `/command-centre/directory` | allowed |
+| `GET` | `/command-centre/folders` | allowed |
+| `GET` | `/command-centre/memory` | allowed |
+| `GET` | `/command-centre/actions` | allowed |
+| `GET` | `/second-brain/routines` | allowed |
+| `GET` | `/second-brain/project-threads` | allowed |
+| `GET` | `/second-brain/usage` | allowed |
+| `POST` | `/remote/pair` | denied |
+| `POST` | `/api/remote/pairing-code` | denied |
+| `GET` | `/api/remote/devices` | denied |
+| `DELETE` | `/api/remote/devices/:id` | denied |
+| `GET` | `/api/thread-sync` | denied |
+| `PUT` | `/api/thread-sync` | denied |
+| `GET` | `/api/thread-sync/threads` | denied |
+| `POST` | `/api/thread-sync/threads/:sessionID/push` | denied |
+| `POST` | `/api/thread-sync/threads/:sessionID/pull` | denied |
+| `POST` | `/api/thread-sync/threads/:sessionID/continue` | denied |
+| `DELETE` | `/api/thread-sync/threads/:sessionID` | denied |
+| `GET` | `/api/pty` | denied |
+| `POST` | `/api/pty` | denied |
+| `GET` | `/api/pty/:ptyID` | denied |
+| `PUT` | `/api/pty/:ptyID` | denied |
+| `DELETE` | `/api/pty/:ptyID` | denied |
+| `POST` | `/api/pty/:ptyID/connect-token` | denied |
+| `GET` | `/api/pty/:ptyID/connect` | denied |
+| `GET` | `/pty/shells` | denied |
+| `GET` | `/pty` | denied |
+| `POST` | `/pty` | denied |
+| `GET` | `/pty/:ptyID` | denied |
+| `PUT` | `/pty/:ptyID` | denied |
+| `DELETE` | `/pty/:ptyID` | denied |
+| `POST` | `/pty/:ptyID/connect-token` | denied |
+| `GET` | `/pty/:ptyID/connect` | denied |
+| `POST` | `/session/:sessionID/shell` | denied |
+| `POST` | `/session/:sessionID/command` | denied |
+| `GET` | `/api/command` | denied |
+| `DELETE` | `/session/:sessionID` | denied |
+| `PATCH` | `/session/:sessionID` | denied |
+| `POST` | `/session/:sessionID/fork` | denied |
+| `POST` | `/session/:sessionID/init` | denied |
+| `POST` | `/session/:sessionID/share` | denied |
+| `DELETE` | `/session/:sessionID/share` | denied |
+| `POST` | `/session/:sessionID/summarize` | denied |
+| `POST` | `/session/:sessionID/revert` | denied |
+| `POST` | `/session/:sessionID/unrevert` | denied |
+| `GET` | `/session/:sessionID/diff` | denied |
+| `DELETE` | `/session/:sessionID/message/:messageID` | denied |
+| `DELETE` | `/session/:sessionID/message/:messageID/part/:partID` | denied |
+| `PATCH` | `/session/:sessionID/message/:messageID/part/:partID` | denied |
+| `POST` | `/api/session/:sessionID/fork` | denied |
+| `GET` | `/api/session/:sessionID/diff` | denied |
+| `POST` | `/api/session/:sessionID/agent` | denied |
+| `POST` | `/api/session/:sessionID/model` | denied |
+| `POST` | `/api/session/:sessionID/harness` | denied |
+| `POST` | `/api/session/:sessionID/compact` | denied |
+| `POST` | `/api/session/:sessionID/revert/stage` | denied |
+| `POST` | `/api/session/:sessionID/revert/clear` | denied |
+| `POST` | `/api/session/:sessionID/revert/commit` | denied |
+| `GET` | `/api/session/:sessionID/context` | denied |
+| `POST` | `/api/session/:sessionID/permission` | denied |
+| `GET` | `/api/permission/saved` | denied |
+| `DELETE` | `/api/permission/saved/:id` | denied |
+| `GET` | `/find` | denied |
+| `GET` | `/find/file` | denied |
+| `GET` | `/find/symbol` | denied |
+| `GET` | `/file` | denied |
+| `GET` | `/file/content` | denied |
+| `PUT` | `/file/content` | denied |
+| `POST` | `/file/revert` | denied |
+| `GET` | `/file/status` | denied |
+| `GET` | `/api/fs/read/*` | denied |
+| `GET` | `/api/fs/list` | denied |
+| `GET` | `/api/fs/find` | denied |
+| `GET` | `/api/reference` | denied |
+| `GET` | `/config` | denied |
+| `PATCH` | `/config` | denied |
+| `GET` | `/config/providers` | denied |
+| `GET` | `/config/trust` | denied |
+| `POST` | `/config/trust` | denied |
+| `GET` | `/global/config` | denied |
+| `PATCH` | `/global/config` | denied |
+| `DELETE` | `/global/config/mcp/:name` | denied |
+| `POST` | `/global/config/mcp/:name/edit` | denied |
+| `GET` | `/global/config/mcp/:name/names` | denied |
+| `PUT` | `/auth/:providerID` | denied |
+| `DELETE` | `/auth/:providerID` | denied |
+| `PATCH` | `/api/credential/:credentialID` | denied |
+| `DELETE` | `/api/credential/:credentialID` | denied |
+| `GET` | `/api/integration` | denied |
+| `GET` | `/api/integration/:integrationID` | denied |
+| `POST` | `/api/integration/:integrationID/connect/key` | denied |
+| `POST` | `/api/integration/:integrationID/connect/oauth` | denied |
+| `GET` | `/api/integration/attempt/:attemptID` | denied |
+| `POST` | `/api/integration/attempt/:attemptID/complete` | denied |
+| `DELETE` | `/api/integration/attempt/:attemptID` | denied |
+| `GET` | `/provider` | denied |
+| `GET` | `/provider/auth` | denied |
+| `POST` | `/provider/:providerID/oauth/authorize` | denied |
+| `POST` | `/provider/:providerID/oauth/callback` | denied |
+| `GET` | `/api/provider` | denied |
+| `GET` | `/api/provider/:providerID` | denied |
+| `GET` | `/mcp` | denied |
+| `GET` | `/mcp/tools` | denied |
+| `POST` | `/mcp` | denied |
+| `POST` | `/mcp/:name/auth` | denied |
+| `POST` | `/mcp/:name/auth/callback` | denied |
+| `POST` | `/mcp/:name/auth/authenticate` | denied |
+| `DELETE` | `/mcp/:name/auth` | denied |
+| `POST` | `/mcp/:name/connect` | denied |
+| `POST` | `/mcp/:name/disconnect` | denied |
+| `GET` | `/api/harness/settings` | denied |
+| `GET` | `/api/harness/title-agent` | denied |
+| `PUT` | `/api/harness/title-agent` | denied |
+| `POST` | `/api/harness/discover` | denied |
+| `GET` | `/api/harness/assistant-directory` | denied |
+| `POST` | `/api/harness/verify` | denied |
+| `POST` | `/api/harness/registry` | denied |
+| `PATCH` | `/api/harness/registry/:id` | denied |
+| `DELETE` | `/api/harness/registry/:id` | denied |
+| `POST` | `/api/harness/refresh` | denied |
+| `GET` | `/api/harness/updates` | denied |
+| `POST` | `/api/harness/upgrade/:id` | denied |
+| `GET` | `/api/harness/setup` | denied |
+| `POST` | `/api/harness/setup/:id/install` | denied |
+| `POST` | `/api/harness/setup/:id/sign-in` | denied |
+| `PUT` | `/api/harness/setup/:id/api-key` | denied |
+| `DELETE` | `/api/harness/setup/:id/api-key` | denied |
+| `GET` | `/api/computer-use` | denied |
+| `POST` | `/api/computer-use` | denied |
+| `GET` | `/api/agent` | denied |
+| `GET` | `/api/location` | denied |
+| `GET` | `/api/skill` | denied |
+| `GET` | `/api/skill/catalog` | denied |
+| `POST` | `/api/skill/enabled` | denied |
+| `POST` | `/api/github/work` | denied |
+| `GET` | `/second-brain/instructions` | denied |
+| `PUT` | `/second-brain/instructions` | denied |
+| `DELETE` | `/second-brain/instructions` | denied |
+| `GET` | `/second-brain/projects` | denied |
+| `POST` | `/second-brain/projects` | denied |
+| `POST` | `/second-brain/projects/workspace` | denied |
+| `POST` | `/second-brain/projects/scan` | denied |
+| `POST` | `/second-brain/projects/adopt` | denied |
+| `POST` | `/second-brain/projects/ignore` | denied |
+| `POST` | `/second-brain/projects/link` | denied |
+| `POST` | `/second-brain/projects/unlink` | denied |
+| `GET` | `/second-brain/project` | denied |
+| `PATCH` | `/second-brain/project` | denied |
+| `GET` | `/second-brain/project/cover` | denied |
+| `PUT` | `/second-brain/project/cover` | denied |
+| `DELETE` | `/second-brain/project/cover` | denied |
+| `GET` | `/second-brain/project/icon` | denied |
+| `PUT` | `/second-brain/project/icon` | denied |
+| `DELETE` | `/second-brain/project/icon` | denied |
+| `DELETE` | `/second-brain/vault/page` | denied |
+| `POST` | `/second-brain/vault/migrate` | denied |
+| `POST` | `/second-brain/writes/:undo/undo` | denied |
+| `POST` | `/second-brain/routines/:id/run` | denied |
+| `POST` | `/second-brain/routines/:id/approve` | denied |
+| `POST` | `/command-centre/memory/compact` | denied |
+| `POST` | `/instance/dispose` | denied |
+| `POST` | `/global/dispose` | denied |
+| `POST` | `/global/upgrade` | denied |
+| `POST` | `/log` | denied |
+| `GET` | `/path` | denied |
+| `GET` | `/vcs` | denied |
+| `GET` | `/vcs/status` | denied |
+| `GET` | `/vcs/diff` | denied |
+| `GET` | `/vcs/diff/raw` | denied |
+| `POST` | `/vcs/apply` | denied |
+| `GET` | `/vcs/branches` | denied |
+| `POST` | `/vcs/branch` | denied |
+| `POST` | `/vcs/commit` | denied |
+| `POST` | `/vcs/push` | denied |
+| `POST` | `/vcs/pr` | denied |
+| `GET` | `/command` | denied |
+| `GET` | `/agent` | denied |
+| `GET` | `/skill` | denied |
+| `GET` | `/lsp` | denied |
+| `GET` | `/formatter` | denied |
+| `GET` | `/project` | denied |
+| `GET` | `/project/current` | denied |
+| `POST` | `/project/git/init` | denied |
+| `PATCH` | `/project/:projectID` | denied |
+| `GET` | `/project/:projectID/directories` | denied |
+| `POST` | `/experimental/project/:projectID/copy` | denied |
+| `DELETE` | `/experimental/project/:projectID/copy` | denied |
+| `POST` | `/experimental/project/:projectID/copy/refresh` | denied |
+| `POST` | `/experimental/project/:projectID/copy/generate-name` | denied |
+| `POST` | `/experimental/control-plane/move-session` | denied |
+| `GET` | `/experimental/capabilities` | denied |
+| `GET` | `/experimental/console` | denied |
+| `GET` | `/experimental/console/orgs` | denied |
+| `POST` | `/experimental/console/switch` | denied |
+| `GET` | `/experimental/tool` | denied |
+| `GET` | `/experimental/tool/ids` | denied |
+| `GET` | `/experimental/worktree` | denied |
+| `POST` | `/experimental/worktree` | denied |
+| `DELETE` | `/experimental/worktree` | denied |
+| `POST` | `/experimental/worktree/reset` | denied |
+| `GET` | `/experimental/session` | denied |
+| `POST` | `/experimental/session/:sessionID/background` | denied |
+| `GET` | `/experimental/resource` | denied |
+| `GET` | `/experimental/workspace/adapter` | denied |
+| `GET` | `/experimental/workspace` | denied |
+| `POST` | `/experimental/workspace` | denied |
+| `POST` | `/experimental/workspace/sync-list` | denied |
+| `GET` | `/experimental/workspace/status` | denied |
+| `DELETE` | `/experimental/workspace/:id` | denied |
+| `POST` | `/experimental/workspace/warp` | denied |
+| `POST` | `/sync/start` | denied |
+| `POST` | `/sync/replay` | denied |
+| `POST` | `/sync/steal` | denied |
+| `POST` | `/sync/history` | denied |
+| `POST` | `/tui/append-prompt` | denied |
+| `POST` | `/tui/open-help` | denied |
+| `POST` | `/tui/open-sessions` | denied |
+| `POST` | `/tui/open-themes` | denied |
+| `POST` | `/tui/open-models` | denied |
+| `POST` | `/tui/submit-prompt` | denied |
+| `POST` | `/tui/clear-prompt` | denied |
+| `POST` | `/tui/execute-command` | denied |
+| `POST` | `/tui/show-toast` | denied |
+| `POST` | `/tui/publish` | denied |
+| `POST` | `/tui/select-session` | denied |
+| `GET` | `/tui/control/next` | denied |
+| `POST` | `/tui/control/response` | denied |
 
 ## Agent-authored SVG in chat
 
@@ -1542,6 +2269,26 @@ and it never creates, deletes or resets a branch. Git refuses a switch that
 would overwrite local changes; that first stderr line goes back as the error
 message and shows in a toast. It doesn't run outside git.
 
+## Commit, push and pull requests from the review panel
+
+The review panel's Commit… dialog calls three routes on the request's folder,
+behind the managed server's usual auth; the phone companion is denied all three.
+
+- `POST /vcs/commit` stages every change (`git add -A`) and commits with the
+  message passed on stdin (`git commit -F -`), so the message can't become an
+  option. A new branch name must pass `VcsPublish.validBranchName` (git's ref
+  rules, no leading `-`) before `git switch -c`. It never amends, resets or
+  force-pushes, and it runs the repository's own commit hooks.
+- `POST /vcs/push` pushes only the current branch to `origin` with `-u`, with
+  `GIT_TERMINAL_PROMPT=0` so a missing credential fails instead of waiting for a
+  prompt the user can't see. Credentials come from the user's own git setup.
+- `POST /vcs/pr` runs the GitHub CLI found on PATH with an argument array
+  (`execFile`, no shell; title and body are single arguments), the base checked
+  like a branch name, `GH_PROMPT_DISABLED=1` and a two-minute timeout. Tenon
+  stores no GitHub token; `gh` uses the user's own sign-in.
+- The dialog suggests a new branch when the folder is on its default branch, so
+  a commit doesn't land on `main` by accident, but the user can clear it.
+
 ## Workbench panel tools
 
 - **`tenon-file://`.** The renderer names a folder and a relative path; main
@@ -1642,6 +2389,48 @@ arbitrary workspace file's text.
   run or a terminal in any folder). A possible hardening, not done: accept
   writes only for folders the app has open (a Project, workspace or open
   thread's folder) rather than any folder the request names.
+
+## Turn undo: the file revert route
+
+Undo turn (`app/src/pages/session/turn-undo*.ts*`) sends the turn's recorded
+file patches to `POST /file/revert` (`httpapi/handlers/file.ts`,
+`tenon/src/file/revert.ts`), the one route that can remove or recreate a file.
+
+- Same caller and folder rules as the file write route above; denied to the
+  phone companion.
+- Each path is resolved against the folder and must stay inside it, and its
+  real path and the real path of its nearest existing ancestor must stay inside
+  the folder's real path, so a symlink or junction anywhere above it can't lead
+  it out, even when missing folders would be created. A path outside answers
+  `failed` for that file and touches nothing.
+- Turn diffs are relative to the repository root; the app rebases them onto the
+  thread's folder and lists files outside that folder as not undoable instead
+  of sending them.
+- A modified file is written only through `writeIfUnchanged` with the bytes the
+  patch was reversed against; a file changed since in the patched lines is left
+  as it is (`changed`). An added file is removed only when its text still equals
+  what the turn wrote; a deleted file is recreated only when it is still gone.
+  Binary and invalid UTF-8 files are `failed`.
+- At most 500 files per request. What a credential holder could do is bounded by
+  the patch it sends: it could write any text it composes as a "pre-image", so
+  the route adds create and remove to what the write route already allows that
+  caller. The same hardening applies (accept only folders the app has open).
+
+## Search, settings backup and capture
+
+- `GET /second-brain/search` reads thread text across every folder's threads,
+  not only the request's, as the session list already does; it returns titles,
+  folders and short snippets (the match and about 60 characters each side) of user and assistant text, never tool
+  output, reasoning or archived threads. The phone companion may call it, like
+  the session list.
+- A settings export holds no secrets: MCP `environment`, `headers` and `oauth`
+  values are replaced by `""`; provider keys and account tokens aren't part of
+  the settings store. An import never runs anything: MCP servers from a file
+  arrive switched off, because a local server entry is a command a harness
+  would start.
+- Reminders, the Inbox view and the weekly review run in the renderer over data
+  the app already reads; reminders keep only item ids and dates in
+  `localStorage`.
 
 ## Checks
 
@@ -1885,6 +2674,11 @@ fix lands.
   keeps cmd metacharacters out of that command line.
 - Draft IPC accepts only string keys and values and caps one attachment blob
   at 64 MiB (`draft-store.ts`).
+- The attachment picker authorizes reads only for the files it plans to read
+  (one selection shares a 20 MiB budget, `planAttachments`). A file past the
+  budget comes back as name, path and size only and is never read by the
+  app; the composer sends that path to the agent as text, and the agent's own
+  permissions decide whether it may open it.
 - Renderer store IPC (`store-get`/`store-set`/`store-delete`) takes only
   non-empty string keys other than `__proto__`, `constructor` and `prototype`,
   and string values (`assertStoreKey` in `store-name.ts`). The stores behind it

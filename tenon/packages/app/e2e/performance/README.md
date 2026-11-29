@@ -20,6 +20,7 @@ The suite contains:
 - first-navigation paint when opening a thread from the sidebar or a task card
 - cached session repaint and mutation tracing
 - streaming timeline throughput, RAF-gap, long-task, geometry, and remount diagnostics
+- cold start with a 2,000-thread history, and the same start receiving a 3,000-event burst like the backlog after a reconnect or a long idle (`startup/cold-start-benchmark.spec.ts`: long tasks until the page has been quiet for 2 s; `COLD_START_SESSIONS` and `COLD_START_EVENT_BURST` change the sizes)
 
 All benchmarks import the shared `benchmark` fixture. Pages created through Playwright's `page` fixture automatically capture main-frame navigation history and emit a Chrome trace when `TENON_PERFORMANCE_TRACE_DIR` is set. Benchmarks that need isolated browser contexts use `withBenchmarkPage`, which owns the context and the same diagnostics lifecycle.
 

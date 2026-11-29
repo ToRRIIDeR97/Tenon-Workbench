@@ -130,6 +130,132 @@ export type SkillToggleWriteError = {
 export const isSkillToggleWriteError = (value: unknown): value is SkillToggleWriteError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "SkillToggleWriteError"
 
+export type ThreadSyncInvalidError = {
+  readonly _tag: "ThreadSyncInvalidError"
+  readonly code:
+    | "invalid_key"
+    | "invalid_segment"
+    | "unreadable"
+    | "invalid_name"
+    | "conflict"
+    | "unauthorized"
+    | "unavailable"
+    | "not_found"
+    | "not_owner"
+    | "diverged"
+    | "foreign_path"
+    | "unsupported"
+    | "not_ready"
+  readonly message: string
+}
+export const isThreadSyncInvalidError = (value: unknown): value is ThreadSyncInvalidError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ThreadSyncInvalidError"
+
+export type ThreadSyncNotFoundError = {
+  readonly _tag: "ThreadSyncNotFoundError"
+  readonly code:
+    | "invalid_key"
+    | "invalid_segment"
+    | "unreadable"
+    | "invalid_name"
+    | "conflict"
+    | "unauthorized"
+    | "unavailable"
+    | "not_found"
+    | "not_owner"
+    | "diverged"
+    | "foreign_path"
+    | "unsupported"
+    | "not_ready"
+  readonly message: string
+}
+export const isThreadSyncNotFoundError = (value: unknown): value is ThreadSyncNotFoundError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ThreadSyncNotFoundError"
+
+export type ThreadSyncConflictError = {
+  readonly _tag: "ThreadSyncConflictError"
+  readonly code:
+    | "invalid_key"
+    | "invalid_segment"
+    | "unreadable"
+    | "invalid_name"
+    | "conflict"
+    | "unauthorized"
+    | "unavailable"
+    | "not_found"
+    | "not_owner"
+    | "diverged"
+    | "foreign_path"
+    | "unsupported"
+    | "not_ready"
+  readonly message: string
+}
+export const isThreadSyncConflictError = (value: unknown): value is ThreadSyncConflictError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ThreadSyncConflictError"
+
+export type ThreadSyncNotReadyError = {
+  readonly _tag: "ThreadSyncNotReadyError"
+  readonly code:
+    | "invalid_key"
+    | "invalid_segment"
+    | "unreadable"
+    | "invalid_name"
+    | "conflict"
+    | "unauthorized"
+    | "unavailable"
+    | "not_found"
+    | "not_owner"
+    | "diverged"
+    | "foreign_path"
+    | "unsupported"
+    | "not_ready"
+  readonly message: string
+}
+export const isThreadSyncNotReadyError = (value: unknown): value is ThreadSyncNotReadyError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ThreadSyncNotReadyError"
+
+export type ThreadSyncUnprocessableError = {
+  readonly _tag: "ThreadSyncUnprocessableError"
+  readonly code:
+    | "invalid_key"
+    | "invalid_segment"
+    | "unreadable"
+    | "invalid_name"
+    | "conflict"
+    | "unauthorized"
+    | "unavailable"
+    | "not_found"
+    | "not_owner"
+    | "diverged"
+    | "foreign_path"
+    | "unsupported"
+    | "not_ready"
+  readonly message: string
+}
+export const isThreadSyncUnprocessableError = (value: unknown): value is ThreadSyncUnprocessableError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ThreadSyncUnprocessableError"
+
+export type ThreadSyncStoreError = {
+  readonly _tag: "ThreadSyncStoreError"
+  readonly code:
+    | "invalid_key"
+    | "invalid_segment"
+    | "unreadable"
+    | "invalid_name"
+    | "conflict"
+    | "unauthorized"
+    | "unavailable"
+    | "not_found"
+    | "not_owner"
+    | "diverged"
+    | "foreign_path"
+    | "unsupported"
+    | "not_ready"
+  readonly message: string
+}
+export const isThreadSyncStoreError = (value: unknown): value is ThreadSyncStoreError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ThreadSyncStoreError"
+
 export type PtyNotFoundError = { readonly _tag: "PtyNotFoundError"; readonly ptyID: string; readonly message: string }
 export const isPtyNotFoundError = (value: unknown): value is PtyNotFoundError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "PtyNotFoundError"
@@ -148,6 +274,10 @@ export type ProjectCopyError = {
 }
 export const isProjectCopyError = (value: unknown): value is ProjectCopyError =>
   typeof value === "object" && value !== null && "name" in value && value["name"] === "ProjectCopyError"
+
+export type ForbiddenError = { readonly _tag: "ForbiddenError"; readonly message: string }
+export const isForbiddenError = (value: unknown): value is ForbiddenError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "ForbiddenError"
 
 export type HealthGetOutput = { readonly healthy: true }
 
@@ -3989,6 +4119,7 @@ export type ComputerUseGetOutput = {
     readonly installed: boolean
     readonly permissions: "granted" | "missing" | "unknown"
     readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null
+    readonly grantCommand?: string | null
     readonly platform: string
     readonly stopped?: number | "Infinity" | "-Infinity" | "NaN" | null
   }
@@ -4012,10 +4143,78 @@ export type ComputerUseSetOutput = {
     readonly installed: boolean
     readonly permissions: "granted" | "missing" | "unknown"
     readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null
+    readonly grantCommand?: string | null
     readonly platform: string
     readonly stopped?: number | "Infinity" | "-Infinity" | "NaN" | null
   }
 }
+
+export type ThreadSyncStatusOutput = {
+  readonly ready: boolean
+  readonly enabled: boolean
+  readonly driveFolder: string
+  readonly machine: { readonly id: string; readonly name: string }
+  readonly missing: ReadonlyArray<"key" | "store">
+  readonly lastError: string | null
+}
+
+export type ThreadSyncConfigureInput = {
+  readonly enabled?: {
+    readonly enabled?: boolean | undefined
+    readonly driveFolder?: string | undefined
+    readonly machineName?: string | undefined
+  }["enabled"]
+  readonly driveFolder?: {
+    readonly enabled?: boolean | undefined
+    readonly driveFolder?: string | undefined
+    readonly machineName?: string | undefined
+  }["driveFolder"]
+  readonly machineName?: {
+    readonly enabled?: boolean | undefined
+    readonly driveFolder?: string | undefined
+    readonly machineName?: string | undefined
+  }["machineName"]
+}
+
+export type ThreadSyncConfigureOutput = {
+  readonly ready: boolean
+  readonly enabled: boolean
+  readonly driveFolder: string
+  readonly machine: { readonly id: string; readonly name: string }
+  readonly missing: ReadonlyArray<"key" | "store">
+  readonly lastError: string | null
+}
+
+export type ThreadSyncThreadsOutput = ReadonlyArray<{
+  readonly sessionID: string
+  readonly title: string
+  readonly directory: string
+  readonly head: number
+  readonly updatedAt: number
+  readonly owner: { readonly id: string; readonly name: string }
+  readonly mine: boolean
+  readonly local: "absent" | "behind" | "current" | "ahead" | "diverged"
+  readonly folder: string | null
+}>
+
+export type ThreadSyncPushInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type ThreadSyncPushOutput = { readonly uploaded: number; readonly head: number }
+
+export type ThreadSyncPullInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type ThreadSyncPullOutput = { readonly applied: number; readonly head: number }
+
+export type ThreadSyncContinueInput = {
+  readonly sessionID: { readonly sessionID: string }["sessionID"]
+  readonly directory: { readonly directory: string }["directory"]
+}
+
+export type ThreadSyncContinueOutput = { readonly applied: number; readonly head: number }
+
+export type ThreadSyncRemoveInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+
+export type ThreadSyncRemoveOutput = void
 
 export type EventsSubscribeOutput = TenonEventEncoded
 
@@ -4288,3 +4487,20 @@ export type ProjectCopiesRefreshInput = {
 }
 
 export type ProjectCopiesRefreshOutput = void
+
+export type RemotePairingCodeOutput = { readonly code: string; readonly expiresAt: number }
+
+export type RemoteDevicesOutput = {
+  readonly devices: ReadonlyArray<{
+    readonly id: string
+    readonly name: string
+    readonly createdAt: number
+    readonly lastSeenAt: number | null
+  }>
+}
+
+export type RemoteRevokeInput = { readonly id: { readonly id: string }["id"] }
+
+export type RemoteRevokeOutput = { readonly removed: boolean }
+
+export type RemoteStreamTicketOutput = { readonly ticket: string; readonly expiresAt: number }

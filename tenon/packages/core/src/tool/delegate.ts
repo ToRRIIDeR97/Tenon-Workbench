@@ -20,7 +20,6 @@ const task = {
   wait_seconds: wait,
 }
 
-// The in-process loop gets the same tools that external harnesses reach over MCP.
 const inputs = {
   list_agents: Schema.Struct({}),
   delegate_task: Schema.Struct(task),
@@ -47,6 +46,10 @@ const inputs = {
     task_id: Schema.String,
     text: Schema.String.annotate({ description: "What the agent should change or know." }),
   }),
+  ask_orchestrator: Schema.Struct({
+    question: Schema.String.annotate({ description: "The question, with the context needed to answer it." }),
+    wait_seconds: wait,
+  }),
 }
 
 const Output = Schema.Struct({ output: Schema.String })
@@ -68,11 +71,9 @@ const layer = Layer.effectDiscard(
               toModelOutput: ({ output }) => [{ type: "text", text: output.output }],
               execute: (input, context) =>
                 Effect.gen(function* () {
-                  // Listing is free; starting or stopping another agent's work is asked like any other tool.
-                  if (tool.name !== "list_agents" && tool.name !== "task_result")
+                  if (!["list_agents", "task_result", "ask_orchestrator"].includes(tool.name))
                     yield* permission.assert({
                       action: "delegate",
-                      // A task placed in a Project names it, so the approval says where the work will run.
                       resources: [
                         ("agent" in input ? input.agent : undefined) ?? "*",
                         ...("project_id" in input && input.project_id ? [`project:${input.project_id}`] : []),

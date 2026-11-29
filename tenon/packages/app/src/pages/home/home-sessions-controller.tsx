@@ -1,7 +1,8 @@
 import type { Session } from "@opencode-ai/sdk/v2/client"
 import { preloadMarkdown } from "@tenon/session-ui/markdown-cache"
 import { useDialog } from "@tenon/ui/context/dialog"
-import { useQuery } from "@tanstack/solid-query"
+import { useQueryClient } from "@tanstack/solid-query"
+import { useQueryValue } from "@/utils/query-value"
 import { previousLocalDay, sameLocalDay } from "@/utils/date"
 import { type Accessor, createEffect, createMemo, createRoot, type JSX, startTransition } from "solid-js"
 import { produce } from "solid-js/store"
@@ -10,6 +11,7 @@ import {
   homeSessionIndexQueryOptions,
   retainHomeSessions,
   type HomeSessionEvents,
+  type HomeSessionIndex,
 } from "@/context/global-sync/home-session-index"
 import type { LocalProject } from "@/context/layout"
 import { useLanguage } from "@/context/language"
@@ -17,6 +19,7 @@ import { ServerConnection } from "@/context/server"
 import { compareSessionTime, displayName, errorMessage, projectForSession } from "@/pages/layout/helpers"
 import { useSessionTabAvatarState } from "@/pages/layout/project-avatar-state"
 import { pathKey } from "@/utils/path-key"
+import { cachedQueryData } from "@/utils/query-data"
 import { showToast } from "@/utils/toast"
 import { sessionHref } from "@/utils/session-route"
 import { useNavigate } from "@solidjs/router"
@@ -53,13 +56,13 @@ export function createHomeSessionsController(home: HomeController) {
     () => new Map(home.project.list().flatMap((project) => (project.id ? [[project.id, project] as const] : []))),
   )
   const homeSessions = () => home.server.focusedSync().homeSessions
-  const sessionEventLoad = useQuery(() => ({
+  const sessionEventLoad = useQueryValue(() => ({
     queryKey: homeSessions().eventsKey,
     queryFn: async (): Promise<HomeSessionEvents> => ({ sequence: 0, entries: [] }),
     initialData: { sequence: 0, entries: [] } satisfies HomeSessionEvents,
     enabled: false,
   }))
-  const sessionLoad = useQuery(() => {
+  const sessionLoad = useQueryValue(() => {
     const ctx = home.server.focusedContext()
     return {
       ...homeSessionIndexQueryOptions(homeSessions(), (input, options) =>
@@ -68,8 +71,13 @@ export function createHomeSessionsController(home: HomeController) {
       enabled: !!ctx,
     }
   })
-  // Most session events leave this list as the same array; the memo stops them before the group and sort.
-  const homeIndexSessions = createMemo(() => homeSessions().sessions(sessionLoad.data, sessionEventLoad.data))
+  const queryClient = useQueryClient()
+  const homeIndexSessions = createMemo(() =>
+    homeSessions().sessions(
+      cachedQueryData<HomeSessionIndex>(queryClient, sessionLoad(), homeSessions().indexKey),
+      cachedQueryData<HomeSessionEvents>(queryClient, sessionEventLoad(), homeSessions().eventsKey),
+    ),
+  )
   const indexedSessions = createMemo(() => retainHomeSessions(homeIndexSessions(), HOME_SESSION_LIMIT, Date.now()))
   const allRecords = createMemo(() =>
     buildHomeSessionRecords({
@@ -152,7 +160,7 @@ export function createHomeSessionsController(home: HomeController) {
     data: {
       records,
       groups,
-      loading: () => sessionLoad.isLoading,
+      loading: () => sessionLoad().isLoading,
       searchRecords: allRecords,
     },
     session: {

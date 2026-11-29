@@ -2,7 +2,7 @@ import { useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
-import { For, Match, Show, Switch, createMemo, createResource } from "solid-js"
+import { For, Match, Show, Switch, createMemo } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
@@ -10,21 +10,15 @@ import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { sessionHref } from "@/utils/session-route"
 import { projectGithubWork } from "@/utils/server"
+import { createCachedResource } from "@/utils/page-cache"
 import { githubTaskRows, type GithubTaskRow, type GithubWork } from "./github-tasks"
 
-/**
- * The linked repository's issues inside the Project's Tasks (#331, variant A): each open issue is a task with the
- * PR that closes it, read with the user's `gh` login. The repository is the folder's `origin` unless the Project
- * names another. Rows open on GitHub; ticking them done happens there (merging the PR closes the issue).
- */
-// The Repository row and the task list read the same choice: a save in one makes the other read again.
 const [repoSaves, setRepoSaves] = createStore<Record<string, number>>({})
 
 export function ProjectGithubTasks(props: {
   projectId: string
   folder: string | undefined
   show: "open" | "all"
-  /** Issue numbers a Tenon task already mirrors (`… (#N)`), left out here. */
   linked?: ReadonlySet<number>
 }) {
   const language = useLanguage()
@@ -32,30 +26,26 @@ export function ProjectGithubTasks(props: {
   const serverSDK = useServerSDK()
   const server = useServer()
   const navigate = useNavigate()
-  const [request, setRequest] = createStore({
-    options: {} as { refresh?: boolean },
-    version: 0,
-  })
-  const [work] = createResource(
-    () =>
-      props.folder
-        ? {
-            folder: props.folder,
-            options: request.options,
-            version: request.version,
-            saved: repoSaves[props.folder] ?? 0,
-          }
-        : undefined,
-    (input): Promise<GithubWork> =>
-      projectGithubWork({ server: serverSDK().server.http, fetch: platform.fetch }, input.folder, input.options).catch(
+  const refresh = { next: false }
+  const [work, workActions] = createCachedResource(
+    `github.work:${server.key}`,
+    () => (props.folder ? { folder: props.folder, saved: repoSaves[props.folder] ?? 0 } : undefined),
+    (input): Promise<GithubWork> => {
+      const options = refresh.next ? { refresh: true } : {}
+      refresh.next = false
+      return projectGithubWork({ server: serverSDK().server.http, fetch: platform.fetch }, input.folder, options).catch(
         (error: unknown) => ({ status: "error", message: error instanceof Error ? error.message : String(error) }),
-      ),
+      )
+    },
   )
   const rows = createMemo(() => {
     const value = work.latest
     return value?.status === "ok" ? githubTaskRows(value, props.show, Date.now(), props.linked) : []
   })
-  const refetch = () => setRequest({ options: { refresh: true }, version: request.version + 1 })
+  const refetch = () => {
+    refresh.next = true
+    void workActions.refetch()
+  }
   const openCount = () => {
     const value = work.latest
     return value?.status === "ok" ? value.issues.filter((issue) => issue.state === "open").length : 0
@@ -139,7 +129,6 @@ function GithubTaskItem(props: { row: GithubTaskRow; open: (url: string) => void
         class="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 py-1.5 text-left outline-none hover:bg-v2-overlay-simple-overlay-hover focus-visible:shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)]"
         onClick={() => props.open(props.row.url)}
       >
-        {/* Read-only like a task's box: GitHub ticks it when the issue closes (a merged PR closes it). */}
         <span
           aria-hidden="true"
           class="flex size-4 shrink-0 items-center justify-center rounded-[5px] shadow-[inset_0_0_0_1.5px_var(--v2-border-border-base)]"
@@ -183,7 +172,6 @@ function GithubTaskItem(props: { row: GithubTaskRow; open: (url: string) => void
           )}
         </Show>
       </button>
-      {/* The thread that produced the PR, so a merged PR leads back to its conversation (#331). */}
       <Show when={props.row.thread}>
         {(thread) => (
           <ButtonV2
@@ -202,17 +190,14 @@ function GithubTaskItem(props: { row: GithubTaskRow; open: (url: string) => void
   )
 }
 
-/**
- * The Project's Repository row (#331): the repository its tasks come from, filled from the folder's origin. A
- * different one is kept for the Project folder on the server; saving it empty goes back to the origin.
- */
 export function ProjectRepository(props: { folder: string | undefined }) {
   const language = useLanguage()
   const platform = usePlatform()
   const serverSDK = useServerSDK()
   const server = () => ({ server: serverSDK().server.http, fetch: platform.fetch })
   const [edit, setEdit] = createStore({ open: false, value: "", busy: false })
-  const [work, { mutate }] = createResource(
+  const [work, { mutate }] = createCachedResource(
+    `github.repository:${serverSDK().server.http.url}`,
     () => props.folder,
     (folder): Promise<GithubWork> =>
       projectGithubWork(server(), folder, {}).catch((error: unknown) => ({

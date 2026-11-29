@@ -1,4 +1,3 @@
-# Regenerate from the repository root: python3 docs/diagrams/generate/structural.py docs/diagrams
 import sys
 from svg import SVG
 
@@ -10,7 +9,6 @@ def component():
             "UML component view: Solid renderer, preload bridge, Electron main, the bundled Tenon server "
             "with HTTP API, Second Brain domains, location services and agent runtime, the dictation engine, plus stores and external services.")
     s.heading("Component view", "UML 2.5.1 component diagram · paths relative to tenon/packages/")
-    # left column
     s.box(20, 70, 250, 160, "Solid renderer", ["app/src", "sidebar: Home, Notes, Calendar,", "Command Centre (+ K3 strip, Routines)",
           "ServerSDK + compat API (v1/v2)", "Second Brain client, drafts"], stereo="component")
     s.box(20, 280, 250, 64, "window.api", ["desktop/src/preload (contextBridge)"], stereo="interface")
@@ -18,7 +16,6 @@ def component():
           "server launcher (server.ts)", "Google Calendar/Tasks service", "mail accounts + loopback endpoint",
           "drafts, dictation, harness-sync/"], stereo="component")
     s.box(20, 590, 200, 60, "userData stores", ["drafts.sqlite, electron-store", "(second-brain.google)"], cls="store")
-    # server container
     s.zone(340, 60, 360, 570, "Tenon server «subsystem» · 127.0.0.1")
     s.box(360, 90, 290, 104, "HTTP API", ["native /api: server + protocol pkgs", "legacy: tenon/src/server",
           "Basic auth, workspace routing", "→ domains and SessionV2"], cls="sub")
@@ -28,18 +25,15 @@ def component():
     s.box(360, 440, 290, 170, "Agent runtime", ["core/src/session: SessionV2,", "SessionInput, SessionRunner",
           "core/src/harness.ts: HarnessRuntime", "drivers: opencode, codex, acp", "core/src/permission.ts: PermissionV2",
           "EventV2 (durable events), Snapshot", "registry.ts, tenon MCP (ask, delegate)"], cls="sub")
-    # stores
     s.box(760, 335, 200, 76, "Workspace files + vault", ["projects/*, .tenon/ (calendar)", "vault: Documents/Tenon/<ws>/"], cls="store")
     s.box(760, 445, 200, 56, "Profile SQLite", ["sessions, events, permissions"], cls="store")
     s.box(760, 515, 200, 44, "Snapshot git repo", [], cls="store")
     s.box(760, 573, 200, 44, "harnesses.json, keys (0600)", [], cls="store")
     s.box(760, 631, 200, 56, "auth.json (XDG data)", ["provider credentials", "data/tenon-workbench"], cls="store")
-    # externals
     s.box(20, 705, 200, 60, "Google APIs", ["Calendar v3, Tasks v1"], cls="ext", stereo=None)
     s.box(340, 705, 150, 60, "Codex app-server", ["child process"], cls="proc")
     s.box(510, 705, 160, 60, "ACP agents", ["opencode acp (PATH),", "registered commands"], cls="proc")
     s.box(690, 705, 190, 60, "LLM provider APIs", ["opencode driver"], cls="ext")
-    # edges
     s.edge([(145, 230), (145, 280)], "invoke / on", at=(190, 258))
     s.edge([(145, 344), (145, 390)], "IPC", at=(170, 370))
     s.edge([(120, 560), (120, 590)])
@@ -56,10 +50,8 @@ def component():
     s.edge([(415, 610), (415, 705)], "JSON-RPC stdio\n+ tenon MCP", at=(415, 668))
     s.edge([(590, 610), (590, 705)], "ACP stdio\n+ tenon MCP", at=(590, 668))
     s.edge([(640, 610), (760, 705)], "HTTPS", at=(722, 690))
-    # dictation engine (child of Electron main) and its model source
     s.box(20, 795, 270, 64, "tenon-dictation", ["packages/dictation (Rust): handy-recorder,", "earshot VAD, transcribe-cpp"], cls="proc")
     s.box(340, 795, 200, 64, "Hugging Face", ["speech models (GGUF),", "SHA-256 checked"], cls="ext")
-    # mail providers (Electron main); drafts only, no send call
     s.box(600, 795, 260, 64, "Mail providers", ["Gmail API, Microsoft Graph, IMAP", "search, read, save drafts (no send)"], cls="ext")
     s.edge([(270, 450), (325, 450), (325, 778), (730, 778), (730, 795)], "OAuth PKCE / IMAP", at=(640, 772))
     s.edge([(20, 545), (10, 545), (10, 827), (20, 827)], "spawn, JSON lines\non stdio", at=(150, 784))
@@ -81,10 +73,11 @@ def harness_sync():
     s.zone(520, 60, 250, 310, "Electron main (desktop/src/main)")
     s.box(535, 90, 220, 264, "harness-sync/", ["service.ts: one queue, 5 s check", "document.ts: sync file v5",
           "apply.ts: instruction files", "skills.ts: copies, backups", "tools.ts: paths on macOS/Windows",
-          "state.ts: last applied hashes", "ipc.ts: harness-sync-* handlers", "harness-sync-service.ts:", "native file dialogs"], cls="sub")
+          "state.ts: last applied hashes", "standalone.ts: follow the app", "ipc.ts: harness-sync-* handlers",
+          "harness-sync-service.ts:", "native file dialogs"], cls="sub")
     s.box(800, 70, 160, 76, "Drive folder", ["harness-sync.json", "+ conflict copies"], cls="store")
     s.box(800, 165, 160, 92, "Harness files", ["CLAUDE.md, AGENTS.md,", "GEMINI.md + skills/", "for six harnesses"], cls="store")
-    s.box(800, 276, 160, 76, "App data", ["userData/harness-sync/", "state.json, backups/"], cls="store")
+    s.box(800, 276, 160, 92, "App data", ["userData/harness-sync/ or", "app.harnesssync.desktop/", "state.json, backups/"], cls="store")
     s.box(800, 390, 160, 60, "Drive for desktop", ["sign-in, transport"], cls="ext")
     s.box(560, 390, 190, 60, "Other computers", ["Tenon or Harness Sync app"], cls="proc")
     s.edge([(255, 122), (300, 180)], "invoke", at=(282, 140))
@@ -149,7 +142,7 @@ def trust():
 def deployment():
     s = SVG(1000, 730, "Deployment view of Tenon Workbench",
             "UML deployment view: the user's machine runs the Electron main, renderer and utility-process server, optional "
-            "harness processes, CLI daemon and dictation engine, with userData, XDG data and workspace artifacts, plus external services.")
+            "harness processes, CLI daemon, dictation engine and bundled Cua Driver, with userData, XDG data and workspace artifacts, plus external services.")
     s.heading("Deployment view", "UML 2.5.1 deployment diagram · unsigned development candidates; auto-update disabled")
     s.zone(20, 70, 740, 645, "«device» user machine")
     s.zone(40, 100, 450, 300, "«executionEnvironment» Electron app")
@@ -174,8 +167,10 @@ def deployment():
     s.box(800, 480, 180, 60, "Package registries", ["npm, Bun, Homebrew, WinGet,", "Scoop, PyPI: harness CLIs"], cls="ext")
     s.box(290, 630, 450, 70, "tenon-dictation (child of the main process)", ["resources/dictation/tenon-dictation[.exe]; JSON lines on stdio",
           "microphone capture and transcription stay on this machine"], cls="proc")
+    s.box(40, 642, 230, 58, "cua-driver (server child)", ["resources/cua-driver/, SHA-256",
+          "MCP on stdio, opt-in per Project"], cls="proc")
     s.box(800, 560, 180, 70, "Hugging Face", ["speech model GGUF files,", "fetched by main, SHA-256"], cls="ext")
-    s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: build-node.ts", "electron-builder,", "publish: null →",
+    s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: node, rg, cua-driver", "electron-builder,", "publish: null →",
           "installer + SHA-256,", "cargo build: dictation"], cls="sub")
     s.edge([(260, 172), (270, 172)])
     s.edge([(160, 216), (160, 240)], "fork", at=(185, 232))
@@ -186,6 +181,7 @@ def deployment():
     s.edge([(740, 150), (765, 150), (765, 195), (800, 195)], "", cls="d")
     s.edge([(800, 285), (790, 285), (790, 415), (160, 415), (160, 386)], "redirect /oauth2/callback", at=(470, 411))
     s.edge([(470, 296), (625, 296), (625, 430)], "file I/O", at=(625, 330))
+    s.edge([(60, 300), (30, 300), (30, 671), (40, 671)])
     s.edge([(470, 280), (770, 280), (770, 510), (800, 510)], "version check, npm/brew", at=(775, 472), lanchor="start")
     s.save(f"{OUT}/deployment.svg")
 

@@ -1,11 +1,28 @@
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
+import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
+import { MenuV2 } from "@tenon/ui/v2/menu-v2"
+import { prefersReducedMotion } from "@tenon/ui/v2/motion"
 import { Icon } from "@tenon/ui/v2/icon"
+import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { RevealShow } from "@tenon/ui/v2/reveal"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
-import { createEffect, createMemo, For, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
-import type { LogEntry, ProjectRecord, Timeline, TimelineItem, VaultPageInfo } from "./client"
+import { showToast } from "@/utils/toast"
+import { coverDataUrl } from "./project-cover-image"
+import { coverMorphing, PROJECT_COVER_MORPH, useProjectCoverImage, useProjectIconImage } from "./project-cover-cache"
+import type {
+  ImageFrame,
+  LogEntry,
+  ProjectImageKind,
+  ProjectRecord,
+  Timeline,
+  TimelineItem,
+  VaultPageInfo,
+} from "./client"
+import { clampFrame, DEFAULT_FRAME } from "./image-frame"
+import { ProjectImageEditor } from "./project-image-editor"
 import { milestoneGroups, timelineCounts, timelineLayout } from "./notes-timeline"
 import { DateChip, KindSwitch } from "./project-controls"
 import { createProjectTasks, ProjectTaskRow } from "./project-tasks"
@@ -13,22 +30,25 @@ import { linkedIssueNumbers } from "./github-tasks"
 import { ProjectGithubTasks, ProjectRepository } from "./project-github-tasks"
 import { ProjectComputerUse } from "./project-computer-use"
 import { ProjectActionsMenu, useProjectCard } from "./project-details"
+import { loadedView, PagesGrid, ProgressCard, type Loaded, type ProjectThread } from "./project-rail"
+import { milestoneRoad, projectNumbers, projectStory } from "./project-home-model"
 import {
-  LogCard,
-  loadedView,
-  PagesCard,
-  ProgressCard,
-  ThreadsCard,
-  type Loaded,
-  type ProjectThread,
-} from "./project-rail"
+  MilestoneRoad,
+  ProjectCover,
+  ProjectNumbers,
+  ProjectStory,
+  ProjectTile,
+  SectionCount,
+  scrollToSection,
+  SectionIndex,
+} from "./project-home"
 
 export type { ProjectThread } from "./project-rail"
 
-export const projectSections = ["tasks", "pages", "threads", "log", "settings"] as const
+export const projectSections = ["tasks", "story", "pages", "threads", "log", "settings"] as const
+const legacySection: Record<"threads" | "log", ProjectSection> = { threads: "story", log: "story" }
 export type ProjectSection = (typeof projectSections)[number]
 
-/** The section an older `?tab=` link means; the tabs became sections of one page. */
 export function sectionFromTab(tab: string | undefined): ProjectSection | undefined {
   const legacy: Record<string, ProjectSection> = {
     timeline: "tasks",
@@ -41,17 +61,9 @@ export function sectionFromTab(tab: string | undefined): ProjectSection | undefi
   return tab ? (legacy[tab] ?? projectSections.find((section) => section === tab)) : undefined
 }
 
-/**
- * A Project as a workspace: a header (title, status, the actions menu and Start work), then tasks on the left,
- * grouped under milestones, and the Project's context on the right (Progress, Pages, Threads, Log). The rail stacks
- * under the tasks below 1100px. Tasks and milestones are the Project's timeline items, saved whole through
- * `onSaveItems`; `settings` (an older link's section) is the Progress card.
- */
 export function ProjectView(props: {
   project: ProjectRecord
-  /** The workspace the Project's card is saved through. */
   directory: string
-  /** After archiving, the page leaves the Project. */
   onArchived: () => void
   timeline: Loaded<Timeline>
   log: Loaded<ReadonlyArray<LogEntry>>
@@ -60,20 +72,222 @@ export function ProjectView(props: {
   onPage: (path: string) => void
   onNewPage: () => void
   creatingPage: boolean
-  /** Why the last New page failed. */
   pageError: string
-  /** Saves the whole item list over the loaded revision; resolves to an error message, or "" when saved. */
   onSaveItems: (items: ReadonlyArray<TimelineItem>) => Promise<string>
   threads: ReadonlyArray<ProjectThread>
   threadHref: (id: string) => string
-  /** Absent when the Project has no folder to run threads in. */
   onNewThread?: () => void
   onStartWork?: () => void
-  /** A section to scroll to on open (from an older link or an agent write's Open). */
+  onBack?: () => void
   section?: ProjectSection
 }) {
   const language = useLanguage()
   const card = useProjectCard(props)
+  const [coverState, setCoverState] = createStore({ busy: false })
+  const cover = useProjectCoverImage(
+    () => props.directory,
+    () => props.project,
+  )
+  const icon = useProjectIconImage(
+    () => props.directory,
+    () => props.project,
+  )
+  const images = { cover, icon }
+  const morph = () => (coverMorphing() === props.project.id ? PROJECT_COVER_MORPH : undefined)
+  const [edit, setEdit] = createStore({
+    kind: undefined as ProjectImageKind | undefined,
+    src: "",
+    frame: DEFAULT_FRAME as ImageFrame,
+    pending: undefined as string | undefined,
+    busy: false,
+    saved: undefined as ProjectRecord | undefined,
+  })
+  const record = () =>
+    edit.saved && edit.saved.id === props.project.id && edit.saved.updatedAt > props.project.updatedAt
+      ? edit.saved
+      : props.project
+  const savedFrame = (kind: ProjectImageKind) => (kind === "cover" ? record().coverFrame : record().iconFrame)
+  const shownFrame = (kind: ProjectImageKind) => (edit.kind === kind ? edit.frame : savedFrame(kind))
+  const shownImage = (kind: ProjectImageKind) => (edit.kind === kind ? edit.src : images[kind].image())
+  const imageFailed = (kind: ProjectImageKind) =>
+    showToast({
+      variant: "error",
+      title: language.t(kind === "cover" ? "secondBrain.project.cover.failed" : "secondBrain.project.picture.failed"),
+    })
+  const chooseImage = async (kind: ProjectImageKind, file: File) => {
+    setCoverState("busy", true)
+    const dataUrl = await coverDataUrl(file).catch(() => undefined)
+    setCoverState("busy", false)
+    if (!dataUrl) return imageFailed(kind)
+    setEdit({ kind, src: dataUrl, pending: dataUrl, frame: DEFAULT_FRAME })
+  }
+  const reframe = (kind: ProjectImageKind) => {
+    const src = images[kind].image()
+    if (src) setEdit({ kind, src, pending: undefined, frame: clampFrame(savedFrame(kind)) })
+  }
+  const closeEditor = () => setEdit({ kind: undefined, src: "", pending: undefined, busy: false })
+  const saveImage = async () => {
+    const kind = edit.kind
+    if (!kind) return
+    setEdit("busy", true)
+    const frame = clampFrame(edit.frame)
+    const pending = edit.pending
+    const saved = await (
+      pending
+        ? kind === "cover"
+          ? card.cover.write(record(), pending, frame)
+          : card.icon.write(record(), pending, frame)
+        : card.update(record(), kind === "cover" ? { coverFrame: frame } : { iconFrame: frame })
+    ).catch(() => undefined)
+    if (!saved) {
+      setEdit("busy", false)
+      return imageFailed(kind)
+    }
+    if (pending) images[kind].saved(saved, pending)
+    setEdit("saved", saved)
+    closeEditor()
+  }
+  const removeImage = async (kind: ProjectImageKind) => {
+    setCoverState("busy", true)
+    const removed = await (kind === "cover" ? card.cover.remove(record()) : card.icon.remove(record())).catch(
+      () => undefined,
+    )
+    setCoverState("busy", false)
+    if (!removed) return imageFailed(kind)
+    setEdit("saved", removed)
+    images[kind].removed()
+  }
+  const editor = (kind: ProjectImageKind) => (
+    <ProjectImageEditor
+      shape={kind === "cover" ? "banner" : "square"}
+      title={language.t("secondBrain.project.picture.title")}
+      src={edit.src}
+      frame={edit.frame}
+      busy={edit.busy}
+      onFrame={(frame) => setEdit("frame", frame)}
+      onCancel={closeEditor}
+      onSave={() => void saveImage()}
+    />
+  )
+  let coverInput: HTMLInputElement | undefined
+  let iconInput: HTMLInputElement | undefined
+  const coverControls = () => (
+    <Show when={edit.kind !== "cover"} fallback={editor("cover")}>
+      <div class="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 animate-enter">
+        <Show when={props.onBack} fallback={<span />}>
+          {(back) => (
+            <TooltipV2 value={language.t("secondBrain.projects.back")}>
+              <IconButtonV2
+                type="button"
+                variant="neutral"
+                data-project-back
+                class="!bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
+                aria-label={language.t("secondBrain.projects.back")}
+                icon={<Icon name="arrow-left" />}
+                onClick={() => back()()}
+              />
+            </TooltipV2>
+          )}
+        </Show>
+        <MenuV2 gutter={4} modal={false} placement="bottom-end">
+          <MenuV2.Trigger
+            as={ButtonV2}
+            size="small"
+            variant="neutral"
+            icon="photo"
+            data-project-cover-menu
+            disabled={coverState.busy}
+            class="!bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
+          >
+            {coverState.busy ? language.t("secondBrain.saving") : language.t("secondBrain.project.cover.menu")}
+          </MenuV2.Trigger>
+          <MenuV2.Portal>
+            <MenuV2.Content>
+              <MenuV2.Item onSelect={() => coverInput?.click()}>
+                {language.t(record().cover ? "secondBrain.project.cover.change" : "secondBrain.project.cover.add")}
+              </MenuV2.Item>
+              <Show when={record().cover && cover.image()}>
+                <MenuV2.Item onSelect={() => reframe("cover")}>
+                  {language.t("secondBrain.project.image.reposition")}
+                </MenuV2.Item>
+              </Show>
+              <Show when={record().cover}>
+                <MenuV2.Item onSelect={() => void removeImage("cover")}>
+                  {language.t("secondBrain.project.cover.remove")}
+                </MenuV2.Item>
+              </Show>
+            </MenuV2.Content>
+          </MenuV2.Portal>
+        </MenuV2>
+        <input
+          ref={coverInput}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          class="hidden"
+          data-project-cover-input
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ""
+            if (file) void chooseImage("cover", file)
+          }}
+        />
+      </div>
+    </Show>
+  )
+  const pictureControl = () => (
+    <div class="relative w-fit self-start">
+      <MenuV2 gutter={6} modal={false} placement="bottom-start">
+        <MenuV2.Trigger
+          as="button"
+          type="button"
+          data-project-picture-menu
+          disabled={coverState.busy || !!edit.kind}
+          aria-label={language.t("secondBrain.project.picture.menu")}
+          class="group relative block rounded-[18px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
+        >
+          <ProjectTile name={props.project.name} image={shownImage("icon")} frame={shownFrame("icon")} />
+          <Show when={!edit.kind}>
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[18px] bg-v2-overlay-simple-overlay-scrim text-v2-text-text-base opacity-0 transition-opacity duration-short ease-standard group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+            >
+              <Icon name="photo" />
+            </span>
+          </Show>
+        </MenuV2.Trigger>
+        <MenuV2.Portal>
+          <MenuV2.Content>
+            <MenuV2.Item onSelect={() => iconInput?.click()}>
+              {language.t(record().icon ? "secondBrain.project.picture.change" : "secondBrain.project.picture.add")}
+            </MenuV2.Item>
+            <Show when={record().icon && icon.image()}>
+              <MenuV2.Item onSelect={() => reframe("icon")}>
+                {language.t("secondBrain.project.image.reposition")}
+              </MenuV2.Item>
+            </Show>
+            <Show when={record().icon}>
+              <MenuV2.Item onSelect={() => void removeImage("icon")}>
+                {language.t("secondBrain.project.picture.remove")}
+              </MenuV2.Item>
+            </Show>
+          </MenuV2.Content>
+        </MenuV2.Portal>
+      </MenuV2>
+      <input
+        ref={iconInput}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        class="hidden"
+        data-project-picture-input
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ""
+          if (file) void chooseImage("icon", file)
+        }}
+      />
+      <Show when={edit.kind === "icon"}>{editor("icon")}</Show>
+    </div>
+  )
   const [state, setState] = createStore({
     show: "open" as "open" | "all",
     draft: { title: "", kind: "task" as TimelineItem["kind"], date: undefined as string | undefined },
@@ -97,11 +311,8 @@ export function ProjectView(props: {
       date: next.start ? shortDate(next.start) : "",
     })
   }
-  // Progress has one source: done of total tasks. The card's stored percent mirrors it, so Home and the Projects
-  // lists (which read only the card) agree; the manual slider is used only while the Project has no tasks.
   createEffect(
     on(
-      // Only this Project's settled timeline: a reload can still hold the previous Project's items.
       () =>
         [
           !props.timeline.loading && props.timeline.value?.projectId === props.project.id
@@ -116,7 +327,6 @@ export function ProjectView(props: {
     ),
   )
   const outcome = () => props.project.outcome.trim()
-  // The Project's folder: absolute for a linked folder, else relative to the workspace.
   const projectFolder = () => {
     const path = props.project.location?.path
     if (!path) return undefined
@@ -124,7 +334,6 @@ export function ProjectView(props: {
   }
 
   const tasks = createProjectTasks({ items, onSaveItems: (next) => props.onSaveItems(next) })
-  // New items join the end of the list, so a task lands under the last milestone.
   const add = async (event: SubmitEvent) => {
     event.preventDefault()
     const title = state.draft.title.trim()
@@ -140,164 +349,317 @@ export function ProjectView(props: {
     if (await tasks.save([...items(), item])) setState("draft", { title: "", date: undefined })
   }
 
-  const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
   createEffect(
     on(
       () => [props.project.id, props.section] as const,
       ([, section]) => {
         if (!section) return
         queueMicrotask(() =>
-          document
-            .getElementById(`project-${section}`)
-            ?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }),
+          scrollToSection(section === "threads" || section === "log" ? legacySection[section] : section),
         )
       },
     ),
   )
 
+  let addInput: HTMLInputElement | undefined
+  const addMilestone = () => {
+    setState("draft", "kind", "milestone")
+    if (!addInput?.isConnected) return
+    addInput.focus({ preventScroll: true })
+    addInput.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" })
+  }
+  const road = createMemo(() => milestoneRoad(items()))
+  const numbers = createMemo(() => projectNumbers(items(), props.threads, props.pages.length))
+  const [now, setNow] = createSignal(Date.now())
+  const tick = setInterval(() => setNow(Date.now()), 60_000)
+  onCleanup(() => clearInterval(tick))
+  const story = createMemo(() => projectStory(props.threads, props.log.value ?? [], now()))
+  const blocker = () => props.project.blocker?.trim()
+  const sections = () => [
+    { id: "tasks", label: language.t("secondBrain.project.tasks") },
+    { id: "story", label: language.t("secondBrain.project.story") },
+    { id: "pages", label: language.t("secondBrain.project.pages") },
+    { id: "settings", label: language.t("secondBrain.project.settings") },
+  ]
+  const sectionHeading = "flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1"
+
   return (
-    <div class="mx-auto flex w-full max-w-[1320px] flex-col gap-6 px-6 pb-12 pt-6 sm:px-10">
-      <header class="flex flex-col gap-1.5">
-        <div class="flex flex-wrap items-center gap-3">
-          <h1 class="min-w-0 break-words type-page-title text-v2-text-text-base">{props.project.name}</h1>
-          <ProjectStatusChip status={props.project.status} />
-          <span class="flex-1" />
-          <ProjectActionsMenu project={props.project} card={card} />
-          <ButtonV2 variant="contrast" disabled={!props.onStartWork} onClick={() => props.onStartWork?.()}>
-            {language.t("secondBrain.projects.startWork")}
-          </ButtonV2>
-        </div>
-        <Show when={outcome() && outcome() !== props.project.name.trim()}>
-          <p class="max-w-3xl type-body text-v2-text-text-muted">{outcome()}</p>
-        </Show>
-      </header>
-
-      <div class="grid grid-cols-1 gap-6 min-[1100px]:grid-cols-[minmax(0,1fr)_300px] min-[1100px]:items-start">
-        <section
-          id="project-tasks"
-          aria-labelledby="project-tasks-title"
-          class="flex min-w-0 scroll-mt-6 flex-col gap-3"
-        >
-          <div class="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 id="project-tasks-title" class="type-section text-v2-text-text-base">
-              {language.t("secondBrain.project.tasks")}
-            </h2>
-            <Show when={props.timeline.value}>
-              <span class="min-w-0 flex-1 truncate type-caption text-v2-text-text-muted">{progress()}</span>
-            </Show>
-            <SegmentedControlV2
-              class="!w-auto ml-auto"
-              aria-label={language.t("secondBrain.project.show")}
-              value={state.show}
-              onChange={(value) => value && setState("show", value === "all" ? "all" : "open")}
-            >
-              <SegmentedControlItemV2 value="open">
-                {language.t("secondBrain.project.show.open")}
-              </SegmentedControlItemV2>
-              <SegmentedControlItemV2 value="all">{language.t("secondBrain.project.show.all")}</SegmentedControlItemV2>
-            </SegmentedControlV2>
-          </div>
-          {loadedView(props.timeline, () => (
-            <div class="flex flex-col divide-y divide-v2-border-border-muted rounded-[16px] bg-v2-background-bg-layer-01 py-1 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]">
-              <form
-                class="flex min-h-12 flex-wrap items-center gap-2 px-4 py-1.5"
-                onSubmit={(event) => void add(event)}
-              >
-                <Icon name="plus" size="small" class="shrink-0 text-v2-icon-icon-muted" />
-                <input
-                  class="h-8 min-w-[180px] flex-1 bg-transparent text-[13px] text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint"
-                  aria-label={language.t("secondBrain.project.addTask")}
-                  placeholder={language.t(
-                    state.draft.kind === "milestone"
-                      ? "secondBrain.project.addMilestoneHint"
-                      : "secondBrain.project.addTaskHint",
-                  )}
-                  maxLength={200}
-                  value={state.draft.title}
-                  onInput={(event) => setState("draft", "title", event.currentTarget.value)}
-                />
-                <DateChip
-                  value={state.draft.date}
-                  label={language.t("secondBrain.project.dueDate")}
-                  onChange={(date) => setState("draft", "date", date)}
-                />
-                <KindSwitch value={state.draft.kind} onChange={(kind) => setState("draft", "kind", kind)} />
-              </form>
-              <For each={groups()}>
-                {(group) => (
-                  <div
-                    role="group"
-                    aria-label={group.milestone?.title ?? language.t("secondBrain.project.tasks")}
-                    data-milestone-group={group.milestone?.id ?? ""}
-                    class="flex flex-col divide-y divide-v2-border-border-muted"
-                  >
-                    <Show when={group.milestone}>
-                      {(milestone) => <ProjectTaskRow tasks={tasks} item={milestone()} group={group} />}
-                    </Show>
-                    <Show when={group.tasks.length > 0}>
-                      <ul class="flex flex-col divide-y divide-v2-border-border-muted">
-                        <For each={group.tasks}>
-                          {(task) => (
-                            <li>
-                              <ProjectTaskRow tasks={tasks} item={task} />
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </Show>
-                  </div>
-                )}
-              </For>
-              {/* The linked repository's issues are tasks too (#331). */}
-              <ProjectGithubTasks
-                projectId={props.project.id}
-                folder={projectFolder()}
-                show={state.show}
-                linked={linkedIssueNumbers(items().map((item) => item.title))}
-              />
+    <div data-project-page={props.project.id} class="@container w-full">
+      <ProjectCover
+        bleed
+        class="hidden @min-[1400px]:block"
+        image={shownImage("cover")}
+        frame={shownFrame("cover")}
+        morph={morph()}
+      >
+        {coverControls()}
+      </ProjectCover>
+      <div class="mx-auto grid w-full max-w-[1340px] grid-cols-1 gap-x-10 gap-y-8 px-6 pb-12 pt-6 sm:px-10 @min-[960px]:grid-cols-[120px_minmax(0,1100px)] @min-[960px]:justify-center @min-[1400px]:max-w-[1680px] @min-[1400px]:grid-cols-1 @min-[1400px]:px-14">
+        <div class="flex min-w-0 flex-col gap-8 @min-[960px]:col-start-2 @min-[1400px]:col-start-1">
+          <ProjectCover
+            class="@min-[1400px]:hidden"
+            image={shownImage("cover")}
+            frame={shownFrame("cover")}
+            morph={morph()}
+          >
+            {coverControls()}
+          </ProjectCover>
+          <header class="-mt-[68px] flex flex-col gap-2 px-1 animate-enter @min-[1400px]:-mt-[60px]">
+            {pictureControl()}
+            <div class="mt-1 flex flex-wrap items-center gap-3">
+              <h1 class="min-w-0 break-words type-page-title text-v2-text-text-base">{props.project.name}</h1>
+              <ProjectStatusChip status={props.project.status} />
+              <span class="flex-1" />
+              <ProjectActionsMenu project={props.project} card={card} />
+              <ButtonV2 variant="contrast" disabled={!props.onStartWork} onClick={() => props.onStartWork?.()}>
+                {language.t("secondBrain.projects.startWork")}
+              </ButtonV2>
             </div>
-          ))}
-          <RevealShow when={tasks.state.error}>
-            {(error) => (
-              <p role="alert" class="px-1 type-caption text-v2-text-text-critical">
-                {error()}
-              </p>
-            )}
-          </RevealShow>
-          <Show when={items().some((item) => item.start || item.end)}>
-            {/* Open hides done tasks here too, like the list above. */}
-            <TimelineGrid
-              items={items().filter(
-                (item) => state.show === "all" || item.kind === "milestone" || item.status !== "done",
+            <Show when={outcome() && outcome() !== props.project.name.trim()}>
+              <p class="max-w-3xl type-body text-v2-text-text-muted">{outcome()}</p>
+            </Show>
+            <Show when={blocker()}>
+              {(text) => (
+                <a
+                  href="#project-settings"
+                  data-project-blocker-chip
+                  class="flex w-fit max-w-full items-start gap-1.5 rounded-[10px] bg-v2-state-bg-warning px-2.5 py-1 type-meta text-v2-state-fg-warning transition-opacity duration-short ease-standard hover:opacity-90 motion-reduce:transition-none"
+                  onClick={(event) => {
+                    event.preventDefault()
+                    scrollToSection("settings")
+                  }}
+                >
+                  <Icon name="warning" size="small" class="mt-px shrink-0" />
+                  <span class="min-w-0 break-words">
+                    {language.t("secondBrain.projects.blocker")}: {text()}
+                  </span>
+                </a>
               )}
-              dateLabel={shortDate}
-            />
-          </Show>
-        </section>
+            </Show>
+            <Show
+              when={props.timeline.value}
+              fallback={<Show when={props.timeline.loading}>{<div aria-hidden="true" class="mt-2 h-[76px]" />}</Show>}
+            >
+              <MilestoneRoad road={road()} dateLabel={shortDate} onAdd={addMilestone} />
+            </Show>
+          </header>
+          <ProjectNumbers numbers={numbers()} tasksKnown={!!props.timeline.value} />
+        </div>
 
-        <aside class="flex min-w-0 flex-col gap-3" aria-label={language.t("secondBrain.project.context")}>
-          <ProgressCard card={card} tasks={counts().percent === undefined ? undefined : counts()} />
-          <PagesCard
-            pages={props.pages}
-            pageHref={props.pageHref}
-            onPage={props.onPage}
-            onNewPage={props.onNewPage}
-            creatingPage={props.creatingPage}
-            pageError={props.pageError}
-            dateLabel={shortDate}
-          />
-          <ThreadsCard threads={props.threads} threadHref={props.threadHref} onNewThread={props.onNewThread} />
-          <LogCard log={props.log} />
-          {/* The Project's settings: where its GitHub tasks come from, and computer use. */}
-          <ProjectRepository folder={projectFolder()} />
-          <ProjectComputerUse folder={projectFolder()} />
-        </aside>
+        <Show when={props.project.id} keyed>
+          {(projectId) => (
+            <SectionIndex
+              projectId={projectId}
+              sections={sections()}
+              endId="project-sections-end"
+              class="sticky top-6 hidden self-start @min-[960px]:col-start-1 @min-[960px]:row-start-2 @min-[960px]:flex @min-[1400px]:hidden"
+            />
+          )}
+        </Show>
+
+        <div class="flex min-w-0 flex-col gap-10 @min-[960px]:col-start-2 @min-[960px]:row-start-2 @min-[1400px]:col-start-1 @min-[1400px]:grid @min-[1400px]:grid-cols-[360px_minmax(0,1fr)] @min-[1400px]:items-start @min-[1400px]:gap-x-10">
+          <div
+            data-project-main
+            class="flex min-w-0 flex-col gap-10 @min-[1400px]:col-start-2 @min-[1400px]:row-start-1"
+          >
+            <section
+              id="project-tasks"
+              aria-labelledby="project-tasks-title"
+              class="flex min-w-0 scroll-mt-6 flex-col gap-3"
+            >
+              <div class={sectionHeading}>
+                <h2 id="project-tasks-title" class="type-section text-v2-text-text-base">
+                  {language.t("secondBrain.project.tasks")}
+                </h2>
+                <Show when={props.timeline.value}>
+                  <SectionCount>
+                    {language.plural("secondBrain.project.count.open", numbers().open, { count: numbers().open })}
+                  </SectionCount>
+                  <span class="min-w-0 flex-1 truncate type-caption text-v2-text-text-muted">{progress()}</span>
+                </Show>
+                <SegmentedControlV2
+                  class="!w-auto ml-auto"
+                  aria-label={language.t("secondBrain.project.show")}
+                  value={state.show}
+                  onChange={(value) => value && setState("show", value === "all" ? "all" : "open")}
+                >
+                  <SegmentedControlItemV2 value="open">
+                    {language.t("secondBrain.project.show.open")}
+                  </SegmentedControlItemV2>
+                  <SegmentedControlItemV2 value="all">
+                    {language.t("secondBrain.project.show.all")}
+                  </SegmentedControlItemV2>
+                </SegmentedControlV2>
+              </div>
+              {loadedView(props.timeline, () => (
+                <div class="flex flex-col divide-y divide-v2-border-border-muted rounded-[16px] bg-v2-background-bg-layer-01 py-1 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]">
+                  <form
+                    class="flex min-h-12 flex-wrap items-center gap-2 px-4 py-1.5"
+                    onSubmit={(event) => void add(event)}
+                  >
+                    <Icon name="plus" size="small" class="shrink-0 text-v2-icon-icon-muted" />
+                    <input
+                      ref={(element) => (addInput = element)}
+                      class="h-8 min-w-[180px] flex-1 bg-transparent text-[13px] text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint"
+                      aria-label={language.t("secondBrain.project.addTask")}
+                      placeholder={language.t(
+                        state.draft.kind === "milestone"
+                          ? "secondBrain.project.addMilestoneHint"
+                          : "secondBrain.project.addTaskHint",
+                      )}
+                      maxLength={200}
+                      value={state.draft.title}
+                      onInput={(event) => setState("draft", "title", event.currentTarget.value)}
+                    />
+                    <DateChip
+                      value={state.draft.date}
+                      label={language.t("secondBrain.project.dueDate")}
+                      onChange={(date) => setState("draft", "date", date)}
+                    />
+                    <KindSwitch value={state.draft.kind} onChange={(kind) => setState("draft", "kind", kind)} />
+                  </form>
+                  <For each={groups()}>
+                    {(group) => (
+                      <div
+                        role="group"
+                        aria-label={group.milestone?.title ?? language.t("secondBrain.project.tasks")}
+                        data-milestone-group={group.milestone?.id ?? ""}
+                        class="flex flex-col divide-y divide-v2-border-border-muted"
+                      >
+                        <Show when={group.milestone}>
+                          {(milestone) => <ProjectTaskRow tasks={tasks} item={milestone()} group={group} />}
+                        </Show>
+                        <Show when={group.tasks.length > 0}>
+                          <ul class="flex flex-col divide-y divide-v2-border-border-muted">
+                            <For each={group.tasks}>
+                              {(task) => (
+                                <li>
+                                  <ProjectTaskRow tasks={tasks} item={task} />
+                                </li>
+                              )}
+                            </For>
+                          </ul>
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                  <ProjectGithubTasks
+                    projectId={props.project.id}
+                    folder={projectFolder()}
+                    show={state.show}
+                    linked={linkedIssueNumbers(items().map((item) => item.title))}
+                  />
+                </div>
+              ))}
+              <RevealShow when={tasks.state.error}>
+                {(error) => (
+                  <p role="alert" class="px-1 type-caption text-v2-text-text-critical">
+                    {error()}
+                  </p>
+                )}
+              </RevealShow>
+              <Show when={items().some((item) => item.start || item.end)}>
+                <TimelineGrid
+                  items={items().filter(
+                    (item) => state.show === "all" || item.kind === "milestone" || item.status !== "done",
+                  )}
+                  dateLabel={shortDate}
+                />
+              </Show>
+            </section>
+
+            <section
+              id="project-story"
+              aria-labelledby="project-story-title"
+              class="flex min-w-0 scroll-mt-6 flex-col gap-3"
+            >
+              <div class={sectionHeading}>
+                <h2 id="project-story-title" class="type-section text-v2-text-text-base">
+                  {language.t("secondBrain.project.story")}
+                </h2>
+                <Show when={numbers().running > 0}>
+                  <SectionCount>
+                    {language.plural("secondBrain.project.count.running", numbers().running, {
+                      count: numbers().running,
+                    })}
+                  </SectionCount>
+                </Show>
+                <span class="flex-1" />
+                <ButtonV2
+                  size="small"
+                  variant="ghost"
+                  icon="plus"
+                  disabled={!props.onNewThread}
+                  onClick={() => props.onNewThread?.()}
+                >
+                  {language.t("secondBrain.project.newThread")}
+                </ButtonV2>
+              </div>
+              <Show when={props.project.id} keyed>
+                {(projectId) => (
+                  <ProjectStory
+                    projectId={projectId}
+                    days={story()}
+                    next={road().current}
+                    log={props.log.failed ? "failed" : props.log.value ? "ready" : "loading"}
+                    onRetryLog={props.log.retry}
+                    now={now()}
+                    threadHref={props.threadHref}
+                    dateLabel={shortDate}
+                  />
+                )}
+              </Show>
+            </section>
+          </div>
+
+          <div
+            data-project-side
+            class="flex min-w-0 flex-col gap-10 @min-[1400px]:col-start-1 @min-[1400px]:row-start-1"
+          >
+            <section
+              id="project-pages"
+              aria-labelledby="project-pages-title"
+              class="flex min-w-0 scroll-mt-6 flex-col gap-3"
+            >
+              <div class={sectionHeading}>
+                <h2 id="project-pages-title" class="type-section text-v2-text-text-base">
+                  {language.t("secondBrain.project.pages")}
+                </h2>
+                <SectionCount>{props.pages.length.toLocaleString(language.intl())}</SectionCount>
+              </div>
+              <PagesGrid
+                pages={props.pages}
+                pageHref={props.pageHref}
+                onPage={props.onPage}
+                onNewPage={props.onNewPage}
+                creatingPage={props.creatingPage}
+                pageError={props.pageError}
+                dateLabel={shortDate}
+              />
+            </section>
+
+            <section
+              id="project-settings"
+              aria-labelledby="project-settings-title"
+              class="flex min-w-0 scroll-mt-6 flex-col gap-3"
+            >
+              <div class={sectionHeading}>
+                <h2 id="project-settings-title" class="type-section text-v2-text-text-base">
+                  {language.t("secondBrain.project.settings")}
+                </h2>
+              </div>
+              <ProgressCard card={card} tasks={counts().percent === undefined ? undefined : counts()} />
+              <ProjectRepository folder={projectFolder()} />
+              <ProjectComputerUse folder={projectFolder()} />
+            </section>
+          </div>
+          <div id="project-sections-end" aria-hidden="true" class="h-px @min-[1400px]:col-span-2" />
+        </div>
       </div>
     </div>
   )
 }
 
-/** A Project's status as a small chip: a dot (accent while active) and the status name. */
 export function ProjectStatusChip(props: { status: ProjectRecord["status"] }) {
   const language = useLanguage()
   return (
@@ -318,11 +680,9 @@ export function ProjectStatusChip(props: { status: ProjectRecord["status"] }) {
   )
 }
 
-/** One row per item over a grid of weeks: a bar from start to end, or ◆ on a milestone's date. */
 function TimelineGrid(props: { items: ReadonlyArray<TimelineItem>; dateLabel: (value: string) => string }) {
   const language = useLanguage()
   const layout = createMemo(() => timelineLayout(props.items))
-  // Label at most about ten weeks so long plans stay readable.
   const step = () => Math.max(1, Math.ceil(layout().weeks.length / 10))
   const grid = () => ({
     "background-image": "linear-gradient(to right, var(--v2-border-border-muted) 1px, transparent 1px)",
@@ -370,8 +730,6 @@ function TimelineGrid(props: { items: ReadonlyArray<TimelineItem>; dateLabel: (v
                         title={`${row.item.title} · ${language.t(`secondBrain.vault.status.${row.item.status}`)}`}
                         classList={{
                           "absolute top-1/2 h-5 -translate-y-1/2 rounded-full": true,
-                          // Work in progress carries the accent; finished work steps back to grey. Both keep
-                          // at least 3:1 against the panel in light and dark.
                           "bg-v2-icon-icon-accent": row.item.status === "doing",
                           "bg-v2-icon-icon-muted": row.item.status === "done",
                           "bg-v2-background-bg-layer-03 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]":

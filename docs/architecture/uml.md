@@ -32,7 +32,7 @@ reading of the code, not a runtime trace, except where a step says it was run.
 | --- | --- | --- |
 | Solid renderer | Routes, server connection and capability detection, compat API, Second Brain pages | `app/src/app.tsx`, `app/src/context/server-sdk.tsx`, `app/src/utils/server-compat.ts`, `app/src/features/second-brain/client.ts` |
 | Preload bridge | Exposes `window.api` through an allowlist of IPC wrappers | `desktop/src/preload/index.ts` |
-| Electron main | App lifecycle, windows (main windows and the desktop widget) and URL policy, IPC handlers, server launch, Google service, mail accounts and the mail loopback endpoint, drafts, dictation supervisor, harness sync | `desktop/src/main/index.ts`, `ipc.ts`, `windows.ts`, `widget.ts`, `server.ts`, `google-calendar.ts`, `mail/`, `draft-store.ts`, `dictation.ts`, `dictation-service.ts`, `harness-sync/`, `harness-sync-service.ts` |
+| Electron main | App lifecycle (closing the last window hides it; a tray icon reopens or quits on Windows), windows (main windows and the desktop widget) and URL policy, IPC handlers, server launch, Google service, mail accounts and the mail loopback endpoint, drafts, dictation supervisor, harness sync | `desktop/src/main/index.ts`, `ipc.ts`, `windows.ts`, `window-registry.ts`, `tray.ts`, `widget.ts`, `server.ts`, `google-calendar.ts`, `mail/`, `draft-store.ts`, `dictation.ts`, `dictation-service.ts`, `harness-sync/`, `harness-sync-service.ts` |
 | Dictation engine | Microphone capture, voice activity, local transcription; JSON lines on stdio | `dictation/src/main.rs`, `dictation/src/audio.rs` (Rust, `tenon-dictation`) |
 | HTTP API | Native `/api` routes plus legacy instance routes, with Basic auth and workspace routing | `server/src/handlers/`, `protocol/src/groups/`, `tenon/src/server/routes/instance/httpapi/` |
 | Second Brain domains | Notes and the Tenon vault (pages, Project timelines and logs, history, migration), project cards, local calendar, Command Centre memory and project setup, routines and their scheduler | `tenon/src/knowledge/vault.ts`, `tenon/src/project/brain.ts`, `tenon/src/planner/calendar.ts`, `tenon/src/agents/` |
@@ -47,6 +47,36 @@ The module runs in Electron main because it writes files in the home folder
 outside every workspace; the server is not involved. Details are in the
 [README](README.md#harness-sync) and the
 [threat model](../security/threat-model.md#harness-sync).
+
+### Component: thread sync
+
+![Thread sync engine: the owning computer's engine reads a thread's event log, seals new events and writes a segment and an encrypted manifest to a folder store or a Google Drive folder with conditional writes; another computer's engine opens them, checks its own log, replays the missing events and can take the thread over](../diagrams/thread-sync.svg)
+
+The engine in `core/src/thread-sync/` reads and writes `event`,
+`event_sequence`, `session` and `project` in `tenon.db` and only sealed
+objects in the store.
+
+![Google Drive store: each store name is a chain of immutable Drive file versions linked by parent IDs in appProperties; a write lists the versions, checks the condition against the winner, creates a child version, lists again and succeeds only if its version is the winner, then removes superseded versions](../diagrams/thread-sync-drive.svg)
+
+`driveStore` keeps the store in a folder in the person's My Drive through the
+Drive v3 API with the `drive.file` scope and emulates conditional writes with
+immutable versions and a read-back ([README](README.md#google-drive-store)).
+
+![Thread sync manager: clients call /api/thread-sync in the local server; the manager keeps thread-sync.json without secrets, asks the desktop for the key and token over the loopback bridge, pushes a thread on session.idle through the engine, and points a continued thread's session row at a folder on this computer](../diagrams/thread-sync-manager.svg)
+
+The manager (`ThreadSync.node`, one per server) serves `/api/thread-sync`,
+keeps `thread-sync.json` in the config folder, gets the key and Google Drive
+token from Electron main over the loopback bridge, pushes on `session.idle`
+and writes the "Continue here" folder into the local `session` row only.
+Details are in the [README](README.md#thread-sync-manager) and the
+[threat model](../security/threat-model.md#thread-sync).
+
+![Thread sync in the desktop app: Settings › Sync calls the desktop over IPC for sign-in and the key and the server over /api/thread-sync; the desktop signs in through the system browser and a loopback listener, keeps secrets with safeStorage and answers the server's sync_key and sync_token bridge calls](../diagrams/thread-sync-desktop.svg)
+
+Electron main (`desktop/src/main/thread-sync/`) signs in to Google Drive with
+the user's own OAuth client, seals the refresh token and the sync key with
+`safeStorage`, and answers the bridge; Settings › Sync drives both halves
+([README](README.md#thread-sync-in-the-desktop-app)).
 
 ### Deployment
 
@@ -67,6 +97,10 @@ outside every workspace; the server is not involved. Details are in the
   `userData` no longer collides with upstream OpenCode Desktop. On the dev
   channel, `desktop/src/main/user-data-migration.ts` copies the old
   `ai.opencode.desktop.dev` `userData` once before startup sets the path.
+- `cua-driver mcp` runs as a child process of the server, started on the first
+  computer use call in a Project with it on. Installers ship the pinned driver
+  under `resources/cua-driver/` (`TENON_CUA_DRIVER_PATH`); a `cua-driver` on
+  `PATH` wins.
 - `tenon-dictation` runs as a child process of the main process, spawned on the
   first dictation and packaged under `resources/dictation/`. Speech models are
   downloaded from Hugging Face by the main process into
@@ -87,7 +121,8 @@ outside every workspace; the server is not involved. Details are in the
   `<config>/tenon-workbench`, `~/.gemini`, `~/.commandcode`), reads and writes
   the sync file in a folder the user picked (normally Google Drive for
   desktop, which carries it between machines), and keeps its state and backups
-  in `<userData>/harness-sync/`
+  in `<userData>/harness-sync/`, or in the standalone Harness Sync app's
+  `app.harnesssync.desktop` data folder when that app is installed
   ([README](README.md#harness-sync)).
 - The `opencode-cli` daemon (`TENON_SIDECAR_V2=1`) ships only in
   development-channel builds made with `TENON_BUNDLE_CLI=1`. Packaging and
@@ -110,7 +145,8 @@ Notes on the class view:
 - Permission requests exist only in memory. Saved permission rows are allow
   rules, scoped to a project. Values saved from a command or path are literal
   patterns (`[*]` and `[?]` stand for a literal `*` and `?`).
-- `BrainProject` and `VaultPage` are Markdown files. `CalendarSnapshot` is
+- `BrainProject` and `VaultPage` are Markdown files. A BrainProject may name a
+  `cover` image (`cover.png|jpg|gif|webp`) kept beside its card. `CalendarSnapshot` is
   one JSON file per location. None of them is stored in SQLite. A page
   write with a stale revision is refused.
 - `BrainProject.location.path` names the Project's folder (inside the
@@ -273,19 +309,63 @@ store (`KnowledgeVault.writeTimeline`, `appendLog`,
 `PlannerCalendarStore.save`). Undo tokens live in the server process only. See
 [App tools and agent writes](README.md#app-tools-and-agent-writes).
 
+### Sequence: pairing a phone
+
+![Pairing sequence: the owner makes a code, the phone trades it for a token, then uses the token in a header and a ticket for event streams](../diagrams/remote-pairing.svg)
+
+The owner's code lives only in the server's memory; the device file holds the
+token's SHA-256. Both authorization middlewares check a Bearer token through
+the registry and the companion scope before any handler. See
+[Remote access](README.md#remote-access).
+
+![Second listener: a phone on the LAN calls the desktop's listener with its device token; the listener forwards bearer requests, pairing and ticketed streams to the loopback server and refuses passwords and sockets; the server authenticates the device and applies the companion scope](../diagrams/remote-listener.svg)
+
+The phone reaches the loopback server only through the desktop's second
+listener, which the owner turns on in Settings › Servers › Phone access; it
+forwards device requests and refuses the password and sockets.
+
+![Mobile companion: the Capacitor app pairs with the desktop's second listener, keeps the device token in the phone's secure store, and runs the renderer against the computer with a bearer token on every request](../diagrams/mobile-companion.svg)
+
+The phone app (`tenon/packages/mobile`) pairs, keeps the token in the
+platform's secure store and runs the same renderer with a bearer token on every
+request ([README](README.md#mobile-companion)).
+
 ## Coverage index
 
 | Subject | Kind | Views | Source |
 | --- | --- | --- | --- |
 | Renderer routing and server connection | Subsystem | Component, Deployment, Sequence: startup | `app/src/app.tsx`, `app/src/utils/server-protocol.ts` |
-| Sidebar navigation (rail, workspace dropdown, Projects, General) and drafts | Subsystem | Component; text in [README](README.md#product-entry-points-and-persistence) and the [navigation map](../product/NAVIGATION-MAP-V1.md) | `app/src/components/second-brain-sidebar.tsx`, `app/src/components/sidebar/sidebar-controller.ts`, `app/src/features/second-brain/sidebar-threads.ts`, `app/src/features/second-brain/sidebar-grouping.ts` (Group by cards and thread state), `app/src/context/global-sync/home-session-index.ts` (recent-session index shared with Home, with child-to-parent links for the sidebar), `app/src/context/drafts.tsx`, `app/src/components/sidebar/dialog-archived-threads.tsx`, `app/src/components/sidebar/dialog-instructions.tsx` |
+| Sidebar navigation (rail, workspace dropdown, Projects, General) and drafts | Subsystem | Component; text in [README](README.md#product-entry-points-and-persistence) and the [navigation map](../product/NAVIGATION-MAP-V1.md) | `app/src/components/second-brain-sidebar.tsx`, `app/src/components/sidebar/sidebar-controller.ts`, `app/src/features/second-brain/sidebar-threads.ts`, `app/src/features/second-brain/sidebar-grouping.ts` (Group by cards and thread state), `app/src/context/global-sync/home-session-index.ts` (recent-session index shared with Home, with child-to-parent links for the sidebar; session events folded in per stream flush), `app/src/utils/query-value.ts` (query results kept out of Solid stores), `app/src/context/drafts.tsx`, `app/src/components/sidebar/dialog-archived-threads.tsx`, `app/src/components/sidebar/dialog-instructions.tsx` |
 | Page frame and visual system (Material 3 shape and motion tokens, motion helpers) | Subsystem | Text in [README](README.md#product-entry-points-and-persistence) | `app/src/components/page.tsx`, `ui/src/v2/styles/theme.css`, `ui/src/theme/v2/mapping.ts`, `ui/src/v2/components/*-v2.css`, `ui/src/styles/tailwind/` (motion utilities), `ui/src/v2/components/{reveal,presence,view-switch,motion}` (motion helpers), `ui/src/context/dialog.tsx` (dialog exit), `app/src/pages/page-motion.ts` (page fade-through key), `app/src/features/second-brain/side-panel.tsx`, `app/src/utils/{focus-when-connected,fresh-items,replay-animation}.ts` (shell motion) |
+| Auto-compact (per-harness and per-model limits in Settings › Harnesses, renderer watcher on the event stream, compact call) | Critical workflow | Text in [README](README.md#product-entry-points-and-persistence) and the [design guide](../design.md) | `app/src/context/auto-compact.ts`, `app/src/components/auto-compact-watcher.tsx`, `app/src/context/settings.tsx` (`harnesses.autoCompact`), `app/src/components/settings-v2/harnesses.tsx` (`HarnessAutoCompact`) |
+| New project folders (pending list, adopt, ignore, toast offer, `ignoredFolders` in `workspace.json`) | Critical workflow | Text in [README](README.md#product-entry-points-and-persistence) and the [threat model](../security/threat-model.md) | `tenon/src/project/brain.ts` (`scan`, `adopt`, `ignore`), second-brain HttpApi group and handler, `app/src/features/second-brain/client.ts`, `app/src/components/sidebar/new-folders.ts`, `app/src/components/sidebar/sidebar-controller.ts` |
+| Project images and frames (`cover.<ext>`, `icon.<ext>`, `coverFrame`, `iconFrame`, in-place editor) | Store | Text in [README](README.md) and the [threat model](../security/threat-model.md) | `tenon/src/project/brain.ts` (`writeCover`, `writeIcon`), `app/src/features/second-brain/{image-frame.ts,project-image-editor.tsx,project-view.tsx,project-home.tsx,project-cover-cache.ts}` |
+| `ask_orchestrator` (a delegate asks the Run that started it and waits for its `message_task` answer) | Critical workflow | Text in [README](README.md) and the [threat model](../security/threat-model.md) | `core/src/harness/delegation.ts`, `core/src/harness/delegation-tasks.ts` |
+| Page cache and shell query persistence (in-memory page resources, `localStorage` copy across restarts, QueryClient dehydrate/hydrate allowlist) | Store | Text in [README](README.md#product-entry-points-and-persistence) and the [threat model](../security/threat-model.md) | `app/src/utils/page-cache.ts`, `app/src/utils/durable-cache.ts`, `app/src/utils/query-persist.ts`, `app/src/utils/query-client.ts`, `app/src/context/global-sync/eviction.ts`, `app/src/app.tsx` (`QueryProvider`) |
 | Preload and IPC | Subsystem | Component, Sequence: startup | `desktop/src/preload/index.ts`, `desktop/src/main/ipc.ts` |
 | Local dictation (engine, supervisor, model downloads, composer mic, Settings › Dictation) | Subsystem | Component, Deployment; text in [README](README.md#local-dictation) and the [threat model](../security/threat-model.md#local-dictation) | `dictation/src/`, `desktop/src/main/dictation.ts`, `desktop/src/main/dictation-service.ts`, `desktop/src/main/dictation-models.ts`, `desktop/src/main/dictation-download.ts`, `app/src/components/prompt-input/dictation-button.tsx`, `app/src/components/settings-v2/dictation.tsx` |
 | Harness sync (global instructions and skills for six harnesses, Drive sync file, background check, Settings › Instructions, sync part of Settings › Skills) | Subsystem | Component: harness sync, Deployment; text in [README](README.md#harness-sync) and the [threat model](../security/threat-model.md#harness-sync) | `desktop/src/main/harness-sync/`, `desktop/src/main/harness-sync-service.ts`, `desktop/src/main/ipc.ts` (`harness-sync-*`), `desktop/src/preload/index.ts` (`harnessSync`), `app/src/harness-sync/types.ts`, `app/src/components/settings-v2/{instructions,harness-sync-skills,harness-sync-model}.ts*`, `app/src/components/harness-sync-notifier.tsx` |
-| `harness-sync.json` and `<userData>/harness-sync/` (state, backups) | Shared store | Component: harness sync, Deployment | `desktop/src/main/harness-sync/document.ts` (sync file, shared with the standalone Harness Sync app), `state.ts`, `skill-files.ts` (`backUpSkill`) |
+| `harness-sync.json` and `<userData>/harness-sync/` (state, backups), or the standalone app's `app.harnesssync.desktop` folder when it is installed | Shared store | Component: harness sync, Deployment | `desktop/src/main/harness-sync/document.ts` (sync file, shared with the standalone Harness Sync app), `state.ts`, `standalone.ts`, `skill-files.ts` (`backUpSkill`) |
 | Harness global instruction files and skills folders | Shared store | Component: harness sync, Deployment | `desktop/src/main/harness-sync/tools.ts` (paths), `apply.ts`, `skills.ts`; read by each harness, written only by harness sync |
+| Thread sync engine (keys, sealed segments and manifest, folder and Google Drive stores, push, pull, takeover, list, remove, compare) | Subsystem | Component: thread sync; text in [README](README.md#thread-sync) and the [threat model](../security/threat-model.md#thread-sync) | `core/src/thread-sync.ts`, `core/src/thread-sync/{crypto,drive,engine,error,folder,local-path,store}.ts`, `core/src/event.ts` (`replayAll`, `claim`) |
+| Thread sync store (`threads/<sessionID>/manifest` and `segment-<first>-<last>-<sha256>` in a folder, or as immutable file versions in the "Tenon Workbench Threads" folder of the person's Google Drive) | Shared store | Component: thread sync | `core/src/thread-sync/engine.ts` (layout), `folder.ts`, `drive.ts` |
+| Google Drive conditional write (list versions, check the winner, create a child version, read back by writer ID, remove superseded versions) | Critical workflow | Component: thread sync; [README](README.md#google-drive-store) | `core/src/thread-sync/drive.ts` (`put`, `pathOf`, `removeAll`) |
+| Google Drive v3 (`drive.file` scope, files in a visible folder in My Drive) | Integration | Component: thread sync; [threat model](../security/threat-model.md#thread-sync) | `core/src/thread-sync/drive.ts`, `bridge.ts` (`sync_token`) |
+| Thread sync manager and `/api/thread-sync` routes (status, configure, stored threads with local state, push, pull, continue, remove; credentials from the desktop bridge) | Subsystem | Component: thread sync; text in [README](README.md#thread-sync-manager) and the [threat model](../security/threat-model.md#thread-sync) | `core/src/thread-sync/{manager,settings,bridge,service}.ts`, `protocol/src/groups/thread-sync.ts`, `server/src/handlers/thread-sync.ts`, `server/src/routes.ts`, `tenon/src/server/routes/instance/httpapi/server.ts` |
+| `thread-sync.json` (on, optional Google Drive folder name, machine ID and name, folder per continued thread; no key or token) | Store | Component: thread sync | `core/src/thread-sync/settings.ts`, `service.ts` (`Global.config`) |
+| Push after a turn (`session.idle` → `settled` → push when owned or not stored, `lastError` on store failure) | Critical workflow | Component: thread sync | `core/src/thread-sync/service.ts`, `manager.ts` (`settled`), `tenon/src/session/status.ts` (publishes `session.idle`) |
+| Continue here (takeover, folder recorded on this computer, session row re-pointed after every pull) | Critical workflow | Component: thread sync | `core/src/thread-sync/manager.ts` (`continueHere`, `placeFolder`), `settings.ts` (`withFolder`) |
+| Thread sync in the desktop app (Google Drive sign-in with the user's own OAuth client, sealed key and refresh token, bridge answers, Settings › Sync) | Subsystem | Component: thread sync; text in [README](README.md#thread-sync-in-the-desktop-app), [diagram](../diagrams/thread-sync-desktop.svg) and the [threat model](../security/threat-model.md#thread-sync) | `desktop/src/main/thread-sync/{oauth,service,phrase,endpoints,electron}.ts`, `desktop/src/main/browser.ts` (`answerThreadSyncBridge`), `app/src/components/settings-v2/{sync.tsx,thread-sync-model.ts,thread-sync-client.ts}` |
+| `tenon.thread-sync` desktop store (client ID; client secret, refresh token and key sealed with `safeStorage`) | Store | Component: thread sync | `desktop/src/main/thread-sync/service.ts`, `electron.ts` |
+| Google sign-in for Drive (loopback listener, system browser, PKCE, `drive.file`) | Critical workflow | Component: thread sync | `desktop/src/main/thread-sync/oauth.ts` (`googleSignIn`) |
 | Server launch and lifecycle | Subsystem | Deployment, State: sidecar, Sequence: startup | `desktop/src/main/server.ts`, `desktop/src/main/sidecar.ts`, `desktop/src/main/sidecar-supervisor.ts` |
+| Remote access (pairing codes, device tokens, companion scope, stream tickets, owner device routes) | Subsystem | Sequence: pairing a phone; text in [README](README.md#remote-access) and the [threat model](../security/threat-model.md#remote-access) | `core/src/remote-access.ts`, `core/src/remote-access/{registry,scope,file,limits,error,service}.ts`, `server/src/middleware/remote-device.ts`, `server/src/middleware/authorization.ts`, `server/src/handlers/remote.ts`, `protocol/src/groups/remote.ts`, `tenon/src/server/routes/instance/httpapi/{middleware/authorization,groups/remote,handlers/remote}.ts` |
+| `remote-devices.json` (device IDs, names, token SHA-256, paired and last-seen times) | Shared store | Sequence: pairing a phone | `core/src/remote-access/file.ts`, `core/src/remote-access/service.ts` (path in the data folder) |
+| Second listener for paired phones (reverse proxy on a chosen LAN or VPN address, off by default; Settings › Servers › Phone access with QR pairing and device revoke) | Subsystem | Sequence: pairing a phone; [README](README.md#remote-access), [diagram](../diagrams/remote-listener.svg) | `desktop/src/main/remote-access/{addresses,listener,controller}.ts`, `app/src/components/settings-v2/{phone-access.tsx,remote-access-model.ts}` |
+| `tenon.remote-access` desktop store (on, address, port) | Store | Sequence: pairing a phone | `desktop/src/main/remote-access/controller.ts` |
+| Mobile companion (Capacitor shell, pairing screen, secure token store, bearer fetch, Android and iOS projects) | Subsystem | Sequence: pairing a phone; [README](README.md#mobile-companion), [diagram](../diagrams/mobile-companion.svg) | `mobile/src/{entry.tsx,companion.ts,pairing-screen.tsx,secure-store.ts}`, `mobile/android/app/src/main/java/dev/tenon/companion/`, `mobile/ios/App/App/` |
+| Phone secure store (one JSON entry: computer URL, device ID, name, token) | Store | Sequence: pairing a phone | `mobile/android/…/SecureStorePlugin.java` (Keystore), `mobile/ios/App/App/SecureStorePlugin.swift` (Keychain) |
+| Pairing a phone and calling with a device token | Critical workflow | Sequence: pairing a phone | `tenon/src/server/routes/instance/httpapi/handlers/remote.ts` (`POST /remote/pair`), `server/src/handlers/remote.ts`, `server/src/middleware/remote-device.ts` |
 | Second Brain notes, projects, calendar | Subsystem | Component, Class, Activity: write, State: project status | `tenon/src/knowledge/`, `tenon/src/project/brain.ts`, `tenon/src/planner/calendar.ts` |
 | Workspace project scan and AGENTS.md defaults | Critical workflow | Class; text in [README](README.md#projects-and-thread-directories) | `tenon/src/project/brain.ts` (`scan`, `link`, `unlink`, instructions), `core/src/workspace-instructions.ts`, `core/src/instruction-context.ts`, `tenon/src/session/instruction.ts` |
 | Location services | Subsystem | Component, Activity: write | `core/src/location-mutation.ts`, `core/src/file-mutation.ts` |
@@ -305,7 +385,7 @@ store (`KnowledgeVault.writeTimeline`, `appendLog`,
 | Tenon vault (pages, `timeline.json`, `log/<machine>.md`, `.history`, `.backups`) | Shared store | Component, Deployment, Trust boundaries, Activity: write; text in [README](README.md#tenon-vault) | `tenon/src/knowledge/vault.ts`, `tenon/src/server/routes/instance/httpapi/handlers/second-brain.ts` |
 | `vault-machine.json` (machine id, workspace → vault folder) | Shared store | Deployment; text in [README](README.md#tenon-vault) | `tenon/src/knowledge/vault.ts` (`open`, `machineRoots`, `currentWorkspaces`) |
 | Vault migration (copy, backup, remove originals) | Critical workflow | Text in [README](README.md#tenon-vault) | `tenon/src/knowledge/vault.ts` (`migrate`); triggered once per workspace by the Projects page (`app/src/pages/projects.tsx`, `migrateOnce`) |
-| Projects page over the vault (landing, a Project as one page with Tasks/Pages/Threads/Log/Settings, app-styled date/status/kind controls, New Project, page editing with revision checks, conflict-copy banner) | Subsystem | Text in [README](README.md#projects-page) | `app/src/pages/projects.tsx`, `app/src/features/second-brain/project-view.tsx`, `project-controls.tsx`, `project-details.tsx`, `notes-page.tsx`, `notes-timeline.ts`, `note-editor.tsx`, `unsaved-guard.tsx`, `page-versions.tsx`, `client.ts` (vault functions) |
+| Projects page over the vault (landing, a Project as one column with cover (optional cover image, Back), milestone road, numbers and Tasks/Story/Pages/Settings, app-styled date/status/kind controls, New Project, page editing with revision checks, conflict-copy banner) | Subsystem | Text in [README](README.md#projects-page) | `app/src/pages/projects.tsx`, `app/src/features/second-brain/project-view.tsx`, `project-home.tsx`, `project-home-model.ts`, `project-rail.tsx`, `project-controls.tsx`, `project-details.tsx`, `notes-page.tsx`, `notes-timeline.ts`, `note-editor.tsx`, `unsaved-guard.tsx`, `page-versions.tsx`, `project-cover-image.ts`, `client.ts` (vault functions), `tenon/src/project/brain.ts` (`readCover`, `writeCover`, `removeCover`) |
 | Vault folder choice (`TENON_VAULT_DIR`, `choose-vault-folder` IPC) | Subsystem | Deployment; text in [README](README.md#tenon-vault) | `desktop/src/main/vault-folder.ts`, `desktop/src/main/server.ts` (`preferAppEnv`), `desktop/src/main/ipc.ts` |
 | Profile SQLite (`tenon.db`) | Shared store | Component, Deployment, Class | `core/src/database/`, `core/src/event.ts` |
 | Snapshot repository | Shared store | Component, Class, Activity: prompt run | `core/src/snapshot.ts` |
@@ -315,6 +395,7 @@ store (`KnowledgeVault.writeTimeline`, `appendLog`,
 | `drafts.sqlite`, electron-store files | Shared store | Component, Deployment | `desktop/src/main/draft-store.ts`, `desktop/src/main/store.ts` (renderer `*.dat` stores are cached in memory and written behind by `write-behind-store.ts`, flushed on quit); per-window `drafts` and `sidebar` keys from `app/src/context/drafts.tsx` and the sidebar controller |
 | Command Centre (own threads in `<vault>/.command-centre`, earlier roots' folders still recognised, the hub of Project cards and per-Project crews with the docked composer, K3 strip with Undo, per-turn step list, memory search and daily compaction, project setup and mail tools) | Subsystem | Component; text in [README](README.md#command-centre) and the [threat model](../security/threat-model.md#command-centre-memory-and-routines) | `tenon/src/agents/command-memory.ts`, `command-threads.ts`, `command-setup.ts`, `command-vault.ts`, `app-tools.ts` (`COMMAND_TOOLS`, `commandScope`), `mail-tools.ts`, `tenon/src/server/routes/instance/httpapi/handlers/second-brain.ts`, `app/src/pages/command-centre.tsx`, `app/src/features/command-centre/`, `app/src/components/settings-v2/command-centre.tsx`, `app/src/context/settings.tsx` (`commandCentre`) |
 | Command Centre memory files (`.command-centre/memory/<thread>.md`) and the temporary FTS5 index (one per database connection, updated by each search) | Shared store | Text in [README](README.md#command-centre) | `tenon/src/agents/command-memory.ts` (`compact`, `search`) |
+| Token usage page (totals, days, harnesses, heaviest threads with harness subagents, traced subagents and delegated threads; `subagent-usage.json` cache) | Subsystem | Text in [README](README.md#token-usage) | `tenon/src/agents/token-usage.ts`, `core/src/harness/subagent-trace.ts`, `core/src/harness.ts` (`subagentUsage`), `tenon/src/server/routes/instance/httpapi/handlers/second-brain.ts` (`readUsage`), `app/src/pages/usage.tsx`, `app/src/features/usage/usage-model.ts`, `app/src/features/second-brain/client.ts` (`readUsage`) |
 | Routines (vault pages under `Routines/`, approval by content hash, `runDue` catch-up, run timeout, unattended runs that refuse prompts, Inbox append and rollover, `routine.finished`, minute scheduler, Routines page) | Critical workflow | Text in [README](README.md#routines) | `tenon/src/agents/routines.ts`, `tenon/src/agents/routines-scheduler.ts`, `tenon/src/agents/command-threads.ts` (`refusePrompts`), `tenon/src/server/routes/instance/httpapi/server.ts` (`background`), `app/src/pages/routines.tsx` |
 | `routines-state.json` (last run, refused permissions and approved content hash per routine, machine-local) | Shared store | Text in [README](README.md#routines) | `tenon/src/agents/routines.ts` |
 | Mail accounts (Gmail, Microsoft Graph, IMAP; drafts only) and the mail loopback endpoint | External integration | Component, Trust boundaries; text in [README](README.md#mail-accounts) | `desktop/src/main/mail/index.ts`, `mail/service.ts`, `mail/imap-client.ts`, `desktop/src/main/ipc.ts` (`mail-*`), `app/src/components/settings-v2/accounts.tsx` |
@@ -350,11 +431,20 @@ store (`KnowledgeVault.writeTimeline`, `appendLog`,
 | Workbench browser, device tab, and agent tools | Subsystem | Deployment, trust boundaries; text in [README](README.md#workbench-panel) | `desktop/src/main/browser.ts`, `desktop/src/main/device.ts`, `core/src/harness/browser-tools.ts`, `core/src/harness/delegation.ts`, `app/src/pages/session/browser-tab.tsx`, `app/src/pages/session/device-tab.tsx`, `app/src/pages/session/session-side-panel.tsx` |
 | Renderer event stream reconnect and resync (backoff, directory list reload, busy status reconcile) | Critical workflow | Text in [README](README.md#product-entry-points-and-persistence) | `app/src/context/server-sdk.tsx` (`reconnectDelay`), `app/src/context/server-sync.tsx` (`createResyncTracker`, `reconcileActiveSessionStatuses`), `app/src/context/global-sync/event-names.ts` |
 | Home one-step start (draft sends on open) | Critical workflow | Text in [README](README.md#home-navigation) | `app/src/pages/brain-home.tsx`, `app/src/context/drafts.tsx` (`takeSend`, `canSendOnOpen`), `app/src/pages/new-session/new-session-draft-controller.ts` |
-| ACP subagent transcript and the Agents tab (transcript, usage, live checkpoints, side-panel Agents list and detail) | Critical workflow | Sequence: ACP turn (subagent updates); text in [README](README.md#harness-drivers-and-registration) and [README](README.md#session-compatibility-and-review) | `core/src/harness/acp.ts` (`recordChild`, `subagentSnapshot`), `app/src/utils/session-message.ts`, `app/src/pages/session/helpers.ts` (`agentsOpen`, `migrateAgentTabs`), `app/src/components/session/subagent-detail.ts`, `app/src/components/session/subagent-list.ts`, `app/src/components/session/subagent-lane.tsx`, `app/src/components/session/subagent-tab.tsx`, `session-ui/src/components/message-part.tsx` (`acp_subagent` card), `app/src/components/session/turn-steps-summary.tsx` |
+| ACP subagent transcript and the Background tasks section, formerly the Agents tab (transcript, usage, live checkpoints, side-panel list of subagents and shell commands, detail, Stop) | Critical workflow | Sequence: ACP turn (subagent updates); text in [README](README.md#harness-drivers-and-registration) and [README](README.md#session-compatibility-and-review) | `core/src/harness/acp.ts` (`recordChild`, `subagentSnapshot`), `app/src/utils/session-message.ts`, `app/src/pages/session/helpers.ts` (`agentsOpen`, `migrateAgentTabs`), `app/src/components/session/subagent-detail.ts`, `app/src/components/session/subagent-list.ts`, `app/src/components/session/subagent-lane.tsx`, `app/src/components/session/subagent-tab.tsx`, `app/src/components/session/background-tasks.ts`, `app/src/components/session/background-tasks-tab.tsx`, `session-ui/src/components/message-part.tsx` (`acp_subagent` card), `app/src/components/session/turn-steps-summary.tsx` |
 | `skills.json` (switched-off Tenon skills) | Shared store | Text in [README](README.md#harness-skills) | `core/src/skill/toggle.ts`, `core/src/skill.ts` (`list`, `all`), `core/src/harness/skills.ts` (`setEnabled`) |
 | Thread titles for harness and V2 sessions | Critical workflow | Text in [README](README.md#thread-titles) | `core/src/session/runner/llm.ts` (`generateTitle`), `core/src/harness.ts` (`complete`), `core/src/session/title.ts`, `core/src/plugin/agent.ts` (`title` agent) |
 | Skills catalog (Tenon and per-harness skills, Settings → Skills, composer skill chips) | Subsystem | Text in [README](README.md#harness-skills); trust boundaries | `core/src/harness/skills.ts`, `core/src/harness.ts` (`reportedCommands`), `schema/src/skill.ts`, `protocol/src/groups/skill.ts`, `server/src/handlers/skill.ts`, `app/src/utils/server.ts` (`listSkillCatalog`, `listSkills`, `setSkillEnabled`), `app/src/components/settings-v2/skills.tsx`, `app/src/components/prompt-input-v2.tsx`, `app/src/utils/skill-reference.ts`, `app/src/components/prompt-input/build-request-parts.ts`, `session-ui/src/v2/components/prompt-input/machine.ts` |
 | Harness skill folders (`~/.codex/skills`, `~/.claude/skills`, `~/.agents/skills`, `~/.config/opencode/skill(s)`, `/etc/codex/skills`, project equivalents up to the repo root) | Shared store (read; `SKILL.md` renamed to `SKILL.md.disabled` to switch a skill off) | Text in [README](README.md#harness-skills) | `core/src/harness/skills.ts` (`scan`, `switchSkill`) |
+| Find bar and find targets (page, note editor, Settings, side panel, thread, terminal) | Subsystem | Text in [README](README.md#find-search-everywhere-reminders-and-turn-undo) | `app/src/features/find/*` |
+| Search everywhere (`GET /second-brain/search`, thread search over both message stores) | Critical workflow | Text in [README](README.md#tenon-vault) | `tenon/src/knowledge/search.ts`, `core/src/thread-search.ts`, `app/src/components/command-palette.ts` |
+| Backlinks and page move with link rewrite | Critical workflow | Text in [README](README.md#tenon-vault) | `tenon/src/knowledge/wiki-links.ts`, `vault.ts` (`backlinks`, `movePage`) |
+| Reminders (calendar poll, fired keys in `localStorage`) | Subsystem | Text in [README](README.md#find-search-everywhere-reminders-and-turn-undo) | `app/src/features/second-brain/reminders.ts`, `calendar-reminders.tsx` |
+| Turn undo (`POST /file/revert` and agent write undo) | Critical workflow | Text in [README](README.md#find-search-everywhere-reminders-and-turn-undo); [threat model](../security/threat-model.md) | `tenon/src/file/revert.ts`, `handlers/file.ts`, `app/src/pages/session/turn-undo*.ts*` |
+| Commit, push and pull request (`/vcs/commit`, `/vcs/push`, `/vcs/pr`; `git`, `gh`) | Integration | Text in [README](README.md#find-search-everywhere-reminders-and-turn-undo); [threat model](../security/threat-model.md) | `tenon/src/project/vcs.ts`, `vcs-publish.ts`, `app/src/features/git/*` |
+| Settings backup file (`tenon-settings` v1 JSON, secrets blanked) | Shared store | Text in [README](README.md#find-search-everywhere-reminders-and-turn-undo) | `app/src/features/settings-backup/backup.ts`, `settings-v2/backup.tsx` |
+| Inbox triage, templates, Daily notes and weekly review | Subsystem | Text in [README](README.md#find-search-everywhere-reminders-and-turn-undo) | `app/src/features/second-brain/inbox-*.ts*`, `templates.ts`, `weekly-review.ts`, `app/src/pages/review.tsx` |
+| Phone local notifications (`@capacitor/local-notifications`) | Integration | Text in [mobile README](../../tenon/packages/mobile/README.md) | `mobile/src/notifications.ts` |
 
 ## Unverified relationships and assumptions
 

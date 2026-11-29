@@ -1,4 +1,4 @@
-import { Component, createMemo, createSignal, Show, startTransition } from "solid-js"
+import { Component, createMemo, createSignal, onCleanup, onMount, Show, startTransition } from "solid-js"
 import { Dialog } from "@tenon/ui/v2/dialog-v2"
 import { TabsV2 } from "@tenon/ui/v2/tabs-v2"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
@@ -16,9 +16,11 @@ import { SettingsInstructionsV2 } from "./instructions"
 import { SettingsModelProfilesV2 } from "./model-profiles"
 import { SettingsMcpServersV2 } from "./mcp-servers"
 import { SettingsCalendarV2 } from "./calendar"
+import { SettingsSyncV2 } from "./sync"
 import { SettingsDictationV2 } from "./dictation"
 import { SettingsCommandCentreV2 } from "./command-centre"
 import { SettingsAccountsV2 } from "./accounts"
+import { SettingsBackupV2 } from "./backup"
 import { MicIcon } from "../prompt-input/dictation-button"
 import "./settings-v2.css"
 import { SettingsServersV2 } from "./servers"
@@ -26,6 +28,7 @@ import { useDialog } from "@tenon/ui/context/dialog"
 import { useLayout } from "@/context/layout"
 import { useDrafts } from "@/context/drafts"
 import { useServerSync } from "@/context/server-sync"
+import { createDomFindTarget, useFind, useFindTarget } from "@/features/find/find-bar"
 
 export const DialogSettings: Component<{
   sessionID?: string
@@ -37,7 +40,6 @@ export const DialogSettings: Component<{
   const layout = useLayout()
   const drafts = useDrafts()
   const serverSync = useServerSync()
-  // Providers and Models share the "Built-in harness" tab; their old tab names still open it on that part.
   const builtInPart = (value: string | undefined) => (value === "models" ? "models" : "providers")
   const [tab, setTab] = createSignal(
     props.defaultValue === "providers" || props.defaultValue === "models"
@@ -52,6 +54,23 @@ export const DialogSettings: Component<{
     return undefined
   })
 
+  let marker: HTMLSpanElement | undefined
+  const dialogRoot = () => marker?.closest<HTMLElement>("[data-slot=dialog-content]") ?? undefined
+  const find = useFind()
+  useFindTarget(createDomFindTarget({ id: "settings", layer: 10, root: dialogRoot, mount: dialogRoot }))
+  onMount(() => {
+    const root = dialogRoot()
+    if (!root || !find) return
+    const onKey = (event: KeyboardEvent) => {
+      if (!find.matchesKey(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      find.open("settings")
+    }
+    root.addEventListener("keydown", onKey)
+    onCleanup(() => root.removeEventListener("keydown", onKey))
+  })
+
   const showProviders = () => {
     void dialog.show(() => <DialogSettings sessionID={props.sessionID} defaultValue="providers" />)
   }
@@ -62,6 +81,7 @@ export const DialogSettings: Component<{
 
   return (
     <Dialog size="x-large" variant="settings" class="settings-v2-dialog relative">
+      <span ref={marker} hidden />
       <IconButtonV2
         type="button"
         variant="ghost-muted"
@@ -101,12 +121,20 @@ export const DialogSettings: Component<{
                       {language.t("dictation.settings.tab")}
                     </TabsV2.Trigger>
                     <TabsV2.Trigger value="command-centre">
-                      <Icon name="console" />
+                      <Icon name="command-centre" />
                       {language.t("secondBrain.commandCentre.settings.tab")}
+                    </TabsV2.Trigger>
+                    <TabsV2.Trigger value="sync">
+                      <Icon name="cloud-upload" />
+                      {language.t("secondBrain.settings.sync.tab")}
+                    </TabsV2.Trigger>
+                    <TabsV2.Trigger value="backup">
+                      <Icon name="archive" />
+                      {language.t("secondBrain.backup.tab")}
                     </TabsV2.Trigger>
                     <Show when={platform.mail}>
                       <TabsV2.Trigger value="accounts">
-                        <Icon name="link" />
+                        <Icon name="mail" />
                         {language.t("secondBrain.mail.settings.tab")}
                       </TabsV2.Trigger>
                     </Show>
@@ -125,25 +153,25 @@ export const DialogSettings: Component<{
                       {language.t("secondBrain.settings.tab.builtInHarness")}
                     </TabsV2.Trigger>
                     <TabsV2.Trigger value="harnesses">
-                      <Icon name="terminal" />
+                      <Icon name="harness" />
                       {language.t("harness.settings.title")}
                     </TabsV2.Trigger>
                     <Show when={platform.harnessSync}>
                       <TabsV2.Trigger value="instructions">
-                        <Icon name="edit" />
+                        <Icon name="sync" />
                         {language.t("harness.sync.tab")}
                       </TabsV2.Trigger>
                     </Show>
                     <TabsV2.Trigger value="skills">
-                      <Icon name="book" />
+                      <Icon name="skills" />
                       {language.t("secondBrain.skills.title")}
                     </TabsV2.Trigger>
                     <TabsV2.Trigger value="mcp">
-                      <Icon name="grid-plus" />
+                      <Icon name="plug" />
                       {language.t("secondBrain.mcp.title")}
                     </TabsV2.Trigger>
                     <TabsV2.Trigger value="model-profiles">
-                      <Icon name="pencil-line" />
+                      <Icon name="model-profile" />
                       {language.t("secondBrain.modelProfiles.title")}
                     </TabsV2.Trigger>
                   </div>
@@ -171,6 +199,12 @@ export const DialogSettings: Component<{
         <TabsV2.Content value="command-centre" class="settings-v2-panel">
           <SettingsCommandCentreV2 />
         </TabsV2.Content>
+        <TabsV2.Content value="sync" class="settings-v2-panel">
+          <SettingsSyncV2 />
+        </TabsV2.Content>
+        <TabsV2.Content value="backup" class="settings-v2-panel">
+          <SettingsBackupV2 />
+        </TabsV2.Content>
         <Show when={platform.mail}>
           <TabsV2.Content value="accounts" class="settings-v2-panel">
             <SettingsAccountsV2 />
@@ -180,7 +214,6 @@ export const DialogSettings: Component<{
           <SettingsServersV2 />
         </TabsV2.Content>
         <TabsV2.Content value="built-in" class="settings-v2-panel">
-          {/* Tenon's own agent: the providers it can call, then which of their models the pickers show. */}
           <div class="settings-v2-subtabs">
             <SegmentedControlV2
               aria-label={language.t("secondBrain.settings.tab.builtInHarness")}

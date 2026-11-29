@@ -2,17 +2,34 @@
 // JSON-lines protocol without audio or models. FAKE_DICTATION_CRASH=1 exits right after "start";
 // FAKE_DICTATION_HANG_LOAD=1 never answers a "load"; FAKE_DICTATION_HANG_STOP=1 never answers a "stop".
 // A recording sends one "partial" soon after "start"; a "start" with a language makes the final name it.
+// FAKE_DICTATION_SPAWN_LOG appends a line per spawn; FAKE_DICTATION_LOAD_MS delays the "load" answer;
+// FAKE_DICTATION_NEEDS_LOAD=1 refuses "start" until a model has loaded.
+import { appendFileSync } from "node:fs"
 import { createInterface } from "node:readline"
+
+if (process.env.FAKE_DICTATION_SPAWN_LOG) appendFileSync(process.env.FAKE_DICTATION_SPAWN_LOG, "spawn\n")
 
 const send = (event) => process.stdout.write(JSON.stringify(event) + "\n")
 send({ type: "ready" })
 let recording = false
+let loaded = false
 let language
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line)
-  if (request.type === "load") return process.env.FAKE_DICTATION_HANG_LOAD === "1" ? undefined : send({ type: "ready" })
+  if (request.type === "load") {
+    if (process.env.FAKE_DICTATION_HANG_LOAD === "1") return
+    return setTimeout(
+      () => {
+        loaded = true
+        send({ type: "ready" })
+      },
+      Number(process.env.FAKE_DICTATION_LOAD_MS ?? 0),
+    )
+  }
   if (request.type === "start") {
+    if (process.env.FAKE_DICTATION_NEEDS_LOAD === "1" && !loaded)
+      return send({ type: "error", id: request.id, code: "no_model", message: "No speech model is loaded" })
     recording = true
     language = request.language
     if (process.env.FAKE_DICTATION_CRASH === "1") process.exit(3)

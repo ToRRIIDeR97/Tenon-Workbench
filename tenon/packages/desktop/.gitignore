@@ -26,5 +26,6 @@ out/
 
 resources/opencode-cli*
 resources/ripgrep
+resources/cua-driver
 resources/icons
 resources/*.metainfo.xml

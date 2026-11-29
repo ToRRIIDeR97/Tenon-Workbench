@@ -1,9 +1,6 @@
 import { expect, test, type Page } from "@playwright/test"
 import { openApp } from "./open-app"
 
-// P4 · Notes F (implementations/notes-command-centre/implementation.md, AC-4.1 … AC-4.6), as rebuilt by
-// implementations/projects-one-page/implementation.md: no page tree, a Project is one page with sections.
-
 const project = {
   project: {
     id: "project_01ACME",
@@ -61,7 +58,6 @@ async function mockVault(page: Page, options: { conflicts?: unknown[]; conflictO
   await page.route("**/second-brain/vault**", async (route) => {
     const request = route.request()
     const url = new URL(request.url())
-    // The glob also matches the app's own modules (vault-pages.ts); only the server's routes are mocked.
     if (!url.pathname.startsWith("/second-brain/vault")) return route.fallback()
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) })
@@ -106,6 +102,9 @@ const open = async (page: Page, options?: Parameters<typeof mockVault>[1]) => {
   return writes
 }
 
+const projectHeader = (page: Page) =>
+  page.locator("header", { has: page.getByRole("heading", { name: "Acme API", level: 1 }) })
+
 test.use({ viewport: { width: 1360, height: 860 } })
 
 test("AC-4.1 the landing lists Projects and General pages, with no page tree", async ({ page }) => {
@@ -115,29 +114,28 @@ test("AC-4.1 the landing lists Projects and General pages, with no page tree", a
   await expect(page.locator('[data-project-row="project_01ACME"]')).toContainText("Acme API")
   await expect(page.getByRole("region", { name: "General" }).getByRole("button", { name: /Ideas/ })).toBeVisible()
   await expect(page.getByRole("tree")).toHaveCount(0)
-  // The only checkboxes are the selected Project's open tasks, in the detail card.
-  await expect(page.locator(`[data-project-detail="${project.project.id}"]`).getByRole("checkbox")).toHaveCount(2)
-  await expect(page.getByRole("checkbox")).toHaveCount(2)
+  await expect(page.locator('[data-project-row="project_01ACME"] [data-project-cover]')).toBeVisible()
+  await page.locator('[data-project-row="project_01ACME"]').click()
+  await expect(page).toHaveURL(/\/projects\?project=project_01ACME$/)
 })
 
-test("AC-4.2 a Project is one page: tasks beside its context and no tabs; an older tab= link scrolls to its section", async ({
+test("AC-4.2 a Project is one page: its sections in one column and no tabs; an older tab= link scrolls to its section", async ({
   page,
 }) => {
   await open(page)
   await page.goto(`/projects?project=${project.project.id}`)
-  for (const name of ["Tasks", "Progress", "Pages", "Threads", "Log"])
+  for (const name of ["Tasks", "Story", "Pages", "Settings", "Progress"])
     await expect(page.getByRole("region", { name, exact: true })).toBeVisible()
   await expect(page.getByRole("button", { name: "Start work", exact: true })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Project actions", exact: true })).toBeVisible()
-  await expect(page.getByRole("tab")).toHaveCount(0)
+  await expect(projectHeader(page).getByRole("button", { name: "Project actions", exact: true })).toBeVisible()
+  await expect(page.locator(`[data-project-page="${project.project.id}"]`).getByRole("tab")).toHaveCount(0)
   await page.goto(`/projects?project=${project.project.id}&tab=log`)
-  await expect(page.getByRole("region", { name: "Log" })).toBeInViewport()
+  await expect(page.getByRole("region", { name: "Story" })).toBeInViewport()
 })
 
-test("AC-4.3 the sections show the Project's tasks, timeline, pages and log", async ({ page }) => {
+test("AC-4.3 the sections show the Project's tasks, timeline, pages and log (in Story)", async ({ page }) => {
   await open(page)
   await page.goto(`/projects?project=${project.project.id}`)
-  // Open shows what is not done; All adds the done task.
   await expect(page.locator("[data-task]")).toHaveCount(3)
   await page.getByRole("button", { name: "All", exact: true }).click()
   await expect(page.locator("[data-task]")).toHaveCount(4)
@@ -147,7 +145,7 @@ test("AC-4.3 the sections show the Project's tasks, timeline, pages and log", as
   await expect(pagesSection.getByRole("link", { name: /Auth redesign/ })).toBeVisible()
   await expect(pagesSection.getByRole("link", { name: /Billing notes/ })).toBeVisible()
   const texts = await page
-    .getByRole("region", { name: "Log" })
+    .getByRole("region", { name: "Story" })
     .getByText(/Token rotation finished|Moved Billing webhooks/)
     .allTextContents()
   expect(texts[0]).toContain("Token rotation finished")
@@ -223,7 +221,6 @@ test("AC-4.6 conflict copies are named in a banner", async ({ page }) => {
   await expect(page.getByText("Plan (conflicted copy 2026-11-02).md")).toBeVisible()
 })
 
-// implementations/merge-notes-projects/implementation.md (Notes and Projects are one Projects page)
 test("merge AC-5 /notes links open the same Project under /projects", async ({ page }) => {
   await open(page)
   await page.goto(`/notes?project=${project.project.id}&tab=board`)
@@ -235,7 +232,7 @@ test("merge AC-3 Settings holds the Project's card", async ({ page }) => {
   await open(page)
   await page.goto(`/projects?project=${project.project.id}&section=settings`)
   await expect(page.getByRole("region", { name: "Progress", exact: true })).toBeInViewport()
-  await page.getByRole("button", { name: "Project actions", exact: true }).click()
+  await projectHeader(page).getByRole("button", { name: "Project actions", exact: true }).click()
   await expect(page.getByRole("menuitem", { name: "Archive project", exact: true })).toBeVisible()
   await page.getByRole("menuitem", { name: "Project settings", exact: true }).click()
   await expect(page.getByRole("textbox", { name: "Project name", exact: true })).toHaveValue("Acme API")

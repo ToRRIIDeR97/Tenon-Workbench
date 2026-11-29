@@ -8,6 +8,8 @@ import { showToast } from "@/utils/toast"
 import type { FitAddon, Ghostty, Terminal as Term } from "ghostty-web"
 import { type ComponentProps, createEffect, createMemo, onCleanup, onMount, splitProps } from "solid-js"
 import { SerializeAddon } from "@/addons/serialize"
+import { useFindTarget } from "@/features/find/find-bar"
+import { terminalMatches, type TerminalMatch } from "@/features/find/terminal-find"
 import { matchKeybind, parseKeybind } from "@/context/command"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
@@ -176,7 +178,6 @@ export const Terminal = (props: TerminalProps) => {
   const settings = useSettings()
   const theme = useTheme()
   const language = useLanguage()
-  // Terminal captures its connection for the PTY lifetime, so callers must key it per server/session.
   const connection = useServerSDK()().server
   const directory = sdk().directory
   const url = sdk().url
@@ -214,13 +215,39 @@ export const Terminal = (props: TerminalProps) => {
   let serializeAddon: SerializeAddon
   let fitAddon: FitAddon
   let handleResize: () => void
+  let found: TerminalMatch[] = []
+  const bufferLines = () => {
+    const buffer = term?.buffer.active
+    if (!buffer) return []
+    return Array.from({ length: buffer.length }, (_, row) => buffer.getLine(row)?.translateToString(true) ?? "")
+  }
+  useFindTarget({
+    id: `terminal:${id}`,
+    layer: 1,
+    insideOnly: true,
+    placement: "above",
+    root: () => container,
+    search: (query) => {
+      found = terminalMatches(bufferLines(), query)
+      return found.length
+    },
+    select: (index) => {
+      const match = found[index]
+      if (!term || !match) return
+      term.scrollToLine(Math.max(0, match.row - Math.floor(term.rows / 2)))
+      term.select(match.column, match.row, match.length)
+    },
+    clear: () => {
+      found = []
+      term?.clearSelection()
+    },
+  })
   let fitFrame: number | undefined
   let sizeTimer: ReturnType<typeof setTimeout> | undefined
   let pendingSize: { cols: number; rows: number } | undefined
   let lastSize: { cols: number; rows: number } | undefined
   let disposed = false
   const cleanups: VoidFunction[] = []
-  // A saved cursor only marks where the restored scrollback ends; without it the server replays everything.
   const start =
     restore && typeof local.pty.cursor === "number" && Number.isSafeInteger(local.pty.cursor)
       ? local.pty.cursor
@@ -434,7 +461,6 @@ export const Terminal = (props: TerminalProps) => {
           return true
         }
 
-        // allow for toggle terminal keybinds in parent
         const config = settings.keybinds.get(TOGGLE_TERMINAL_ID) ?? DEFAULT_TOGGLE_TERMINAL_KEYBIND
         const keybinds = parseKeybind(config)
 

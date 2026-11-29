@@ -1,12 +1,13 @@
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
+import { useDialog } from "@tenon/ui/context/dialog"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
+import { MenuV2 } from "@tenon/ui/v2/menu-v2"
 import { RevealShow } from "@tenon/ui/v2/reveal"
-import { ViewSwitch } from "@tenon/ui/v2/view-switch"
 import { debounce } from "@solid-primitives/scheduled"
-import { createMediaQuery } from "@solid-primitives/media"
-import { createEffect, createMemo, createResource, For, on, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createResource, For, on, onCleanup, Show, type JSX } from "solid-js"
+import { createCachedResource } from "@/utils/page-cache"
 import { createStore } from "solid-js/store"
 import { useCommand } from "@/context/command"
 import { useDrafts } from "@/context/drafts"
@@ -21,6 +22,7 @@ import {
   listVaultPages,
   readProjectLog,
   readTimeline,
+  readVaultPage,
   removeVaultPage,
   SecondBrainRequestError,
   writeTimeline,
@@ -31,10 +33,24 @@ import {
   type VaultPageInfo,
 } from "@/features/second-brain/client"
 import { NotesPageView } from "@/features/second-brain/notes-page"
+import { InboxView } from "@/features/second-brain/inbox-view"
+import { DialogTemplatePage } from "@/features/second-brain/template-page-dialog"
+import {
+  applyTemplate,
+  BUILT_IN_DAILY,
+  DAILY_TEMPLATE_PATH,
+  dailyNotePath,
+  isTemplatePath,
+  localDate,
+  starterTemplate,
+  TEMPLATES_FOLDER,
+  templateName,
+} from "@/features/second-brain/templates"
 import { matchProjects, newPagePath } from "@/features/second-brain/notes-timeline"
 import { ProjectCreate, projectWorkPrompt } from "@/features/second-brain/project-details"
 import { ProjectView, sectionFromTab } from "@/features/second-brain/project-view"
-import { ProjectDetail } from "@/features/second-brain/project-detail"
+import { ProjectCoverCard } from "@/features/second-brain/project-cover-card"
+import { morphCover } from "@/features/second-brain/project-cover-cache"
 import { PageEmpty, PageFrame, PageHeader } from "@/components/page"
 import { searchFieldClass } from "@/components/surface-classes"
 import { useBrainProjects } from "@/components/sidebar/sidebar-controller"
@@ -45,19 +61,9 @@ import { dismissToast, showToast } from "@/utils/toast"
 import { createUndoQueue } from "@/utils/undo-action"
 
 const NO_PAGES: ReadonlyArray<VaultPageInfo> = []
-// The landing's two cards (the list and the selected Project) and the list's rows.
-const projectCardClass =
-  "min-h-0 overflow-y-auto rounded-[16px] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]"
 const listRowClass =
   "relative flex w-full min-w-0 rounded-[10px] px-3 py-2.5 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover active:bg-v2-overlay-simple-overlay-pressed focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
 
-/**
- * Projects: every Project and page in the Tenon vault. URL contract: `/projects` (the landing: Projects, Archived,
- * General pages), `/projects?project=<id>&section=<tasks|pages|threads|log|settings>` (a Project as one page; an
- * older `&tab=` maps to its section), `/projects?page=<path>` and `/projects?new=1` (the New Project form).
- * `/notes` links redirect here. A page opened from a Project keeps that Project's URL in history, so Back returns to
- * it.
- */
 export default function ProjectsPage() {
   const language = useLanguage()
   const navigate = useNavigate()
@@ -70,7 +76,6 @@ export default function ProjectsPage() {
   const drafts = useDrafts()
   const command = useCommand()
   const brainProjects = useBrainProjects()
-  // `note` is the pre-vault link form (wiki links in page previews still use it).
   const [search] = useSearchParams<{
     project?: string
     tab?: string
@@ -78,24 +83,19 @@ export default function ProjectsPage() {
     page?: string
     note?: string
     new?: string
-    /** `routines`: the page was opened from Routines, so Back returns there. */
     from?: string
+    daily?: string
+    inbox?: string
   }>()
   const [state, setState] = createStore({
     directory: "",
-    /** The open page has unsaved edits. */
     dirty: false,
     creating: false,
     error: "",
-    /** Notes the first visit moved into the vault; 0 hides the notice. */
     moved: 0,
     search: "",
-    /** The debounced search the server runs. */
     query: "",
     archivedOpen: false,
-    /** The Project the landing previews beside the list on a wide window; empty means the first active one. */
-    selected: "",
-    /** Pages whose delete waits for its Undo window to close, by `pageKey`. */
     deleting: {} as Record<string, boolean>,
   })
   const directory = () => state.directory
@@ -105,8 +105,6 @@ export default function ProjectsPage() {
     target: { directory: target },
   })
 
-  // Follow the sidebar workspace, but an open page with unsaved edits holds its workspace until they are
-  // saved or discarded; the page says why meanwhile.
   const sidebarDirectory = () => layout.home.workspace() ?? ""
   const held = () => state.dirty && sidebarDirectory() !== state.directory
   createEffect(() => {
@@ -115,17 +113,15 @@ export default function ProjectsPage() {
     setState({ directory: next, error: "", moved: 0, search: "", query: "" })
   })
 
-  // The first read of a workspace's vault moves its pre-vault notes in.
   const vault = useVaultPages(() => directory() || undefined)
-  // Taken once, or a revisit within the cache's life would show the notice again.
   createEffect(() => {
     const moved = vault.moved()
     if (moved <= 0) return
     setState("moved", moved)
     vault.clearMoved()
   })
-  // Waits for the move above, which the server would otherwise make (and report) on this first vault read.
-  const [conflicts] = createResource(
+  const [conflicts] = createCachedResource(
+    `projects.conflicts:${server.key}`,
     () => directory() || undefined,
     async (target) => {
       await vaultMigration(target)
@@ -155,9 +151,7 @@ ${path}`
   const foundProjects = () => matchProjects(projects(), state.query)
   const projects = () => (held() ? [] : (brainProjects.list() ?? []))
   const known = createMemo(() => new Set(projects().map((item) => item.id)))
-  // Pages tied to no Project this workspace lists.
   const generalPages = createMemo(() => pageList().filter((page) => !page.projectId || !known().has(page.projectId)))
-  // One pass over the vault for every Project's page list, instead of a filter per Project.
   const pagesByProject = createMemo(() => {
     const groups = new Map<string, VaultPageInfo[]>()
     for (const page of pageList()) {
@@ -168,12 +162,10 @@ ${path}`
     }
     return groups
   })
-  // The vault refuses to live inside a workspace or Project folder; say so instead of a generic failure.
   const misplaced = () => {
     const error = vault.error()
     return error instanceof SecondBrainRequestError && error.reason === "vault_inside_workspace"
   }
-  // A file the vault needs could not be read (a sync lock, an offline placeholder); `reason` names it.
   const unreadable = () => {
     const error = vault.error()
     return error instanceof SecondBrainRequestError && error.reason?.startsWith("vault_unavailable: ")
@@ -187,10 +179,15 @@ ${path}`
   const project = createMemo(() => projects().find((item) => item.id === projectId()))
 
   const projectKey = () => (directory() && projectId() ? ([directory(), projectId()] as const) : undefined)
-  const [timeline, timelineActions] = createResource(projectKey, ([target, id]) => readTimeline(client(target), id))
-  const [log, logActions] = createResource(projectKey, ([target, id]) => readProjectLog(client(target), id))
+  const [timeline, timelineActions] = createCachedResource(
+    `projects.timeline:${server.key}`,
+    projectKey,
+    ([target, id]) => readTimeline(client(target), id),
+  )
+  const [log, logActions] = createCachedResource(`projects.log:${server.key}`, projectKey, ([target, id]) =>
+    readProjectLog(client(target), id),
+  )
 
-  // Saves a Project's items over the revision on screen; a stale save reloads the timeline instead.
   const timelineSaver =
     (
       currentKey: () => readonly [string, string] | undefined,
@@ -218,19 +215,17 @@ ${path}`
   const pageHref = (path: string) => `/projects?page=${encodeURIComponent(path)}`
   const openPage = (path: string) => navigate(pageHref(path), { state: { fromNotes: true } })
   const openProject = (id: string) => navigate(`/projects?project=${encodeURIComponent(id)}`)
-  // Routines (when it opened the page), else the open page's Project, else the landing.
+  const openProjectFromCover = (id: string) => morphCover(id, () => openProject(id))
   const parentHref = () => {
     if (search.from === "routines") return "/routines"
     const owner = pageList().find((page) => page.path === pagePath())?.projectId
     return owner ? `/projects?project=${encodeURIComponent(owner)}&section=pages` : "/projects"
   }
   const back = () => (location.state?.fromNotes ? navigate(-1) : navigate(parentHref()))
-  // Folder Projects run their threads in the folder the server resolves; a legacy card in its linked workspace.
   const threadDirectory = (record: ProjectRecord) =>
     brainProjects.entries()?.find((entry) => entry.project.id === record.id)?.threadDirectory ??
     layout.projects.list().find((location) => location.id === record.location?.workspaceId)?.worktree
 
-  // The open Project's recent root threads, from the same per-folder lists the sidebar reads.
   const projectFolder = () => {
     const record = project()
     return record ? threadDirectory(record) : undefined
@@ -239,7 +234,6 @@ ${path}`
     const folder = projectFolder()
     if (folder) void serverSync().project.loadSessions(folder)
   })
-  // A folder's root threads, newest first.
   const rootThreads = (folder: string | undefined) => {
     if (!folder) return []
     return serverSync()
@@ -258,32 +252,20 @@ ${path}`
       }))
   const threads = createMemo(() => recentThreads(projectFolder()))
 
-  // The landing's detail card: the selected Project (else the first active one), its timeline and thread count.
-  const wide = createMediaQuery("(min-width: 1024px)")
-  const previewed = createMemo(() => {
-    if (projectId() || pagePath()) return undefined
-    const active = projects().filter((record) => record.status !== "archived")
-    return projects().find((record) => record.id === state.selected) ?? active[0]
-  })
-  const previewKey = () => {
-    const record = previewed()
-    return directory() && record && wide() ? ([directory(), record.id] as const) : undefined
-  }
-  const [previewTimeline, previewTimelineActions] = createResource(previewKey, ([target, id]) =>
-    readTimeline(client(target), id),
+  const templates = createMemo(() =>
+    pageList()
+      .filter((page) => isTemplatePath(page.path))
+      .sort((left, right) => templateName(left.path).localeCompare(templateName(right.path))),
   )
-  const savePreviewItems = timelineSaver(previewKey, () => settled(previewTimeline), previewTimelineActions)
-  const previewFolder = () => {
-    const record = previewed()
-    return record && wide() ? threadDirectory(record) : undefined
+  const templateBody = async (target: string, path: string | undefined) => {
+    if (!path) return undefined
+    return readVaultPage(client(target), path).then(
+      (page) => page.body,
+      () => undefined,
+    )
   }
-  createEffect(() => {
-    const folder = previewFolder()
-    if (folder) void serverSync().project.loadSessions(folder)
-  })
 
-  // A new page goes into `owner` (a Project), else the workspace's General pages; it opens right away.
-  const createPage = async (owner?: string) => {
+  const createPage = async (owner?: string, template?: { path: string; title: string }) => {
     const target = directory()
     if (!target || state.creating) return
     const folder = owner
@@ -291,12 +273,14 @@ ${path}`
           .find((page) => page.projectId === owner)
           ?.path.split("/")[0]
       : ""
-    const title = language.t("secondBrain.vault.untitled")
+    const title = template ? template.title : language.t("secondBrain.vault.untitled")
     setState({ creating: true, error: "" })
+    const source = await templateBody(target, template?.path)
+    const body = source === undefined ? "" : applyTemplate(source, { now: new Date(), title })
     const result = await writeVaultPage(client(target), {
       path: newPagePath(title, folder ?? "", pageList()),
       title,
-      body: "",
+      body,
       projectId: owner,
       create: true,
     }).then(
@@ -312,6 +296,74 @@ ${path}`
     vault.store(result.page.info)
     openPage(result.page.info.path)
   }
+
+  const dialog = useDialog()
+  const askTemplateTitle = (path: string) =>
+    void dialog.show(() => (
+      <DialogTemplatePage
+        template={templateName(path)}
+        onCreate={(title) => void createPage(undefined, { path, title })}
+      />
+    ))
+
+  const createTemplate = async () => {
+    const target = directory()
+    if (!target || state.creating) return
+    const title = language.t("secondBrain.templates.newName")
+    setState({ creating: true, error: "" })
+    const result = await writeVaultPage(client(target), {
+      path: `${TEMPLATES_FOLDER}/${newPagePath(title, TEMPLATES_FOLDER, pageList())}`,
+      title,
+      body: starterTemplate(language.t("secondBrain.templates.placeholders")),
+      create: true,
+    }).catch(() => undefined)
+    setState("creating", false)
+    if (!result) return setState("error", language.t("secondBrain.error.request"))
+    if (target !== directory()) return
+    vault.store(result.info)
+    openPage(result.info.path)
+  }
+
+  const openDaily = async () => {
+    const target = directory()
+    if (!target || state.creating) return
+    const now = new Date()
+    const path = dailyNotePath(now)
+    const existing = pageList().find((page) => page.path.toLowerCase() === path.toLowerCase())
+    if (existing) return openPage(existing.path)
+    setState({ creating: true, error: "" })
+    const custom = pageList().find((page) => page.path.toLowerCase() === DAILY_TEMPLATE_PATH.toLowerCase())
+    const source = (await templateBody(target, custom?.path)) ?? BUILT_IN_DAILY
+    const title = localDate(now)
+    const result = await writeVaultPage(client(target), {
+      path,
+      title,
+      body: applyTemplate(source, { now, title }),
+      create: true,
+    }).then(
+      (page) => ({ page, error: undefined }),
+      (error: unknown) => ({ page: undefined, error }),
+    )
+    setState("creating", false)
+    if (target !== directory()) return
+    if (result.page) {
+      vault.store(result.page.info)
+      return openPage(result.page.info.path)
+    }
+    if (result.error instanceof SecondBrainRequestError && result.error.status === 409) return openPage(path)
+    setState("error", language.t("secondBrain.error.request"))
+  }
+
+  createEffect(
+    on(
+      () => (search.daily && directory() && vault.pages() ? directory() : undefined),
+      (ready) => {
+        if (!ready) return
+        navigate("/projects", { replace: true })
+        void openDaily()
+      },
+    ),
+  )
 
   const undo = createUndoQueue({
     show: (action, run) =>
@@ -334,15 +386,10 @@ ${path}`
   })
   onCleanup(() => undo.flush())
 
-  /**
-   * Delete is deferred like a thread's: the page leaves the lists now and the file goes when the Undo window closes.
-   * If the app quits first, the page is simply not deleted. The removed version stays in the page's history.
-   */
   const deletePage = (page: { path: string; title: string; revision: string }) => {
     const target = directory()
     const targetClient = client(target)
     const key = pageKey(target, page.path)
-    // Not back(): a page opened from outside Projects would leave this page, which commits the delete with no Undo.
     navigate(parentHref(), { replace: true })
     setState("deleting", key, true)
     const restore = () => setState("deleting", key, false)
@@ -358,7 +405,6 @@ ${path}`
         removeVaultPage(targetClient, page.path, page.revision)
           .then(removed)
           .catch((cause: unknown) => {
-            // Already gone, e.g. deleted from another window: treat it as done.
             if (cause instanceof SecondBrainRequestError && cause.status === 404) return removed()
             restore()
             throw cause
@@ -396,7 +442,6 @@ ${path}`
     </>
   )
 
-  // Only Markdown copies open as pages; others (a sync copy of `project.json`, an image) are named only.
   const conflictCopies = () => (
     <RevealShow when={(settled(conflicts) ?? []).length > 0 && settled(conflicts)} class="shrink-0">
       {(list) => (
@@ -442,16 +487,13 @@ ${path}`
     </RevealShow>
   )
 
-  // On a wide window a click selects the Project for the detail card (a double click opens it); narrower, it opens.
   const projectRow = (record: ProjectRecord) => (
     <li>
       <button
         type="button"
         class={`${listRowClass} flex-col gap-1.5`}
         data-project-row={record.id}
-        aria-current={wide() && previewed()?.id === record.id ? "true" : undefined}
-        onClick={() => (wide() ? setState("selected", record.id) : openProject(record.id))}
-        onDblClick={() => openProject(record.id)}
+        onClick={() => openProject(record.id)}
       >
         <span class="flex w-full min-w-0 items-center gap-2">
           <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">{record.name}</span>
@@ -505,38 +547,91 @@ ${path}`
     </h2>
   )
 
-  let projectList: HTMLUListElement | undefined
-  let selection: HTMLLIElement | undefined
-  createEffect(() => {
-    const id = wide() ? previewed()?.id : undefined
-    projects()
-    requestAnimationFrame(() => {
-      const row = id ? projectList?.querySelector<HTMLElement>(`[data-project-row="${CSS.escape(id)}"]`) : undefined
-      if (!selection) return
-      if (!row) return void (selection.style.opacity = "0")
-      const first = selection.style.opacity === "0"
-      if (first) selection.style.transition = "none"
-      selection.style.transform = `translateY(${row.offsetTop}px)`
-      selection.style.height = `${row.offsetHeight}px`
-      selection.style.opacity = "1"
-      if (first) requestAnimationFrame(() => selection && (selection.style.transition = ""))
-    })
-  })
+  const inboxView = () => (
+    <Show when={directory()} keyed>
+      {(target) => (
+        <InboxView
+          client={client(target)}
+          projects={projects()}
+          pages={pageList()}
+          onBack={() => navigate("/projects")}
+          onHandToAgent={(text, record) => {
+            const folder = record ? threadDirectory(record) : target
+            void drafts.create(
+              { server: server.key, directory: folder ?? target, ...(record ? { projectID: record.id } : {}) },
+              language.t("secondBrain.inbox.prompt", { text }),
+            )
+          }}
+        />
+      )}
+    </Show>
+  )
 
   const landing = () => {
     const active = () => projects().filter((record) => record.status !== "archived")
     const archived = () => projects().filter((record) => record.status === "archived")
+    const coverGrid = (records: ReadonlyArray<ProjectRecord>, extra?: JSX.Element) => (
+      <div class="grid grid-cols-1 gap-x-6 gap-y-7 @min-[620px]:grid-cols-2 @min-[960px]:grid-cols-3">
+        <For each={records}>
+          {(record, index) => (
+            <ProjectCoverCard
+              project={record}
+              directory={directory()}
+              index={index()}
+              onOpen={() => openProjectFromCover(record.id)}
+            />
+          )}
+        </For>
+        {extra}
+      </div>
+    )
     return (
-      <div class="flex min-h-0 flex-1 flex-col">
+      <div class="@container flex min-h-0 flex-1 flex-col">
         <PageHeader
           id="projects-title"
-          column={wide() ? "split" : "narrow"}
+          column="split"
           title={language.t("secondBrain.projects.title")}
           actions={
             <>
+              <ButtonV2 variant="ghost" icon="calendar" disabled={state.creating} onClick={() => void openDaily()}>
+                {language.t("secondBrain.daily.open")}
+              </ButtonV2>
+              <ButtonV2 variant="ghost" icon="archive" onClick={() => navigate("/projects?inbox=1")}>
+                {language.t("secondBrain.inbox.open")}
+              </ButtonV2>
               <ButtonV2 variant="ghost" icon="plus" disabled={state.creating} onClick={() => void createPage()}>
                 {language.t("secondBrain.vault.newPage")}
               </ButtonV2>
+              <MenuV2 gutter={4} modal={false} placement="bottom-end">
+                <MenuV2.Trigger
+                  as={IconButtonV2}
+                  variant="ghost-muted"
+                  class="!size-8"
+                  disabled={state.creating}
+                  icon={<Icon name="chevron-down" size="small" />}
+                  aria-label={language.t("secondBrain.templates.menu")}
+                />
+                <MenuV2.Portal>
+                  <MenuV2.Content>
+                    <MenuV2.Group>
+                      <MenuV2.GroupLabel>{language.t("secondBrain.templates.menu")}</MenuV2.GroupLabel>
+                      <For each={templates()}>
+                        {(template) => (
+                          <MenuV2.Item onSelect={() => requestAnimationFrame(() => askTemplateTitle(template.path))}>
+                            {templateName(template.path)}
+                          </MenuV2.Item>
+                        )}
+                      </For>
+                    </MenuV2.Group>
+                    <Show when={templates().length > 0}>
+                      <MenuV2.Separator />
+                    </Show>
+                    <MenuV2.Item onSelect={() => void createTemplate()}>
+                      {language.t("secondBrain.templates.create")}
+                    </MenuV2.Item>
+                  </MenuV2.Content>
+                </MenuV2.Portal>
+              </MenuV2>
               <ButtonV2
                 variant="contrast"
                 icon="plus"
@@ -548,177 +643,143 @@ ${path}`
             </>
           }
         />
-        {/* Two cards that fill the page and scroll inside themselves: the list, and the selected Project. */}
-        <div
-          class="mx-auto grid min-h-0 w-full flex-1 grid-rows-[minmax(0,1fr)] gap-3 px-6 pb-6 pt-4 sm:px-10"
-          // The header's column: 1200px for the list beside the detail card, 720px for the list alone.
-          classList={{
-            "max-w-[1200px] grid-cols-[300px_minmax(0,1fr)]": wide(),
-            "max-w-[720px] grid-cols-1": !wide(),
-          }}
-        >
-          <div class={`${projectCardClass} flex flex-col gap-2 p-2`}>
-            <RevealShow when={state.error}>
-              {(error) => (
-                <p role="alert" class="px-2 type-meta text-v2-text-text-critical">
-                  {error()}
-                </p>
-              )}
-            </RevealShow>
-            <label class="relative block shrink-0">
-              <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-v2-icon-icon-muted">
-                <Icon name="magnifying-glass" size="small" />
-              </span>
-              <input
-                class={`${searchFieldClass} !rounded-[10px] !bg-v2-background-bg-base`}
-                aria-label={language.t("secondBrain.vault.search")}
-                placeholder={language.t("secondBrain.vault.search")}
-                value={state.search}
-                onInput={(event) => setState("search", event.currentTarget.value)}
-              />
-            </label>
-            <Show
-              when={!state.search.trim()}
-              fallback={
+        <div class="mx-auto flex w-full max-w-[1200px] flex-col gap-8 px-6 pb-10 pt-3 sm:px-10">
+          <RevealShow when={state.error}>
+            {(error) => (
+              <p role="alert" class="type-meta text-v2-text-text-critical">
+                {error()}
+              </p>
+            )}
+          </RevealShow>
+          <label class="relative block w-full max-w-[360px] shrink-0">
+            <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-v2-icon-icon-muted">
+              <Icon name="magnifying-glass" size="small" />
+            </span>
+            <input
+              class={`${searchFieldClass} !rounded-[10px]`}
+              aria-label={language.t("secondBrain.vault.search")}
+              placeholder={language.t("secondBrain.vault.search")}
+              value={state.search}
+              onInput={(event) => setState("search", event.currentTarget.value)}
+            />
+          </label>
+          <Show
+            when={!state.search.trim()}
+            fallback={
+              <Show
+                when={!matches.loading && state.query}
+                fallback={<p class="type-meta text-v2-text-text-muted">{language.t("common.loading")}</p>}
+              >
                 <Show
-                  when={!matches.loading && state.query}
-                  fallback={<p class="px-3 type-meta text-v2-text-text-muted">{language.t("common.loading")}</p>}
-                >
-                  <Show
-                    when={foundProjects().length + foundPages().length > 0}
-                    fallback={
-                      <PageEmpty error={!!matches.error}>
-                        {language.t(matches.error ? "common.requestFailed" : "secondBrain.vault.noMatches")}
-                      </PageEmpty>
-                    }
-                  >
-                    <ul class="flex flex-col gap-0.5" aria-label={language.t("secondBrain.vault.results")}>
-                      <For each={foundProjects()}>{(record) => projectRow(record)}</For>
-                      <For each={foundPages()}>{(page) => pageRow(page)}</For>
-                    </ul>
-                  </Show>
-                </Show>
-              }
-            >
-              <section aria-labelledby="projects-list-title" class="flex flex-col gap-0.5">
-                {sectionTitle("projects-list-title", language.t("secondBrain.vault.projects"))}
-                {/* Every Project's next milestone, upcoming items and recent pages, across the workspace. */}
-                <button
-                  type="button"
-                  class={`${listRowClass} items-center gap-2.5`}
-                  onClick={() => navigate("/projects/overview")}
-                >
-                  <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                    {language.t("secondBrain.projects.overview.title")}
-                  </span>
-                  <Icon name="chevron-right" size="small" class="shrink-0 text-v2-icon-icon-muted" />
-                </button>
-                <ul ref={(element) => (projectList = element)} class="relative flex flex-col gap-0.5">
-                  {/* The selection slides from row to row instead of jumping. */}
-                  <li
-                    aria-hidden="true"
-                    ref={(element) => (selection = element)}
-                    class="pointer-events-none absolute inset-x-0 top-0 hidden rounded-[10px] bg-v2-background-bg-accent-container transition-[transform,height] duration-medium ease-emphasized-decelerate motion-reduce:transition-none lg:block"
-                    style={{ opacity: 0 }}
-                  />
-                  <For each={active()}>{(record) => projectRow(record)}</For>
-                </ul>
-                <Show when={!brainProjects.loading() && active().length === 0}>
-                  <p class="px-3 py-2 type-control text-v2-text-text-muted">
-                    {language.t("secondBrain.projects.emptyActive")}
-                  </p>
-                </Show>
-                <Show when={archived().length > 0}>
-                  <button
-                    type="button"
-                    aria-expanded={state.archivedOpen}
-                    class="mt-1 flex w-fit items-center gap-1.5 rounded-full px-3 py-1.5 type-control text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base motion-reduce:transition-none"
-                    onClick={() => setState("archivedOpen", (open) => !open)}
-                  >
-                    <Icon
-                      name="chevron-down"
-                      size="small"
-                      classList={{
-                        "transition-transform duration-short motion-reduce:transition-none": true,
-                        "-rotate-90": !state.archivedOpen,
-                      }}
-                    />
-                    {language.t("secondBrain.projects.filter.archived")} · {archived().length}
-                  </button>
-                  <Show when={state.archivedOpen}>
-                    <ul class="flex flex-col gap-0.5" aria-label={language.t("secondBrain.projects.filter.archived")}>
-                      <For each={archived()}>{(record) => projectRow(record)}</For>
-                    </ul>
-                  </Show>
-                </Show>
-              </section>
-              <section aria-labelledby="projects-general-title" class="mt-2 flex flex-col gap-0.5">
-                {sectionTitle("projects-general-title", language.t("secondBrain.vault.general"))}
-                <Show
-                  when={!vault.error()}
+                  when={foundProjects().length + foundPages().length > 0}
                   fallback={
-                    <PageEmpty
-                      error
-                      title={language.t("secondBrain.state.error.title")}
-                      action={
-                        <ButtonV2 size="small" variant="outline" onClick={vault.retry}>
-                          {language.t("secondBrain.state.retry")}
-                        </ButtonV2>
-                      }
-                    >
-                      {language.t("secondBrain.state.error.body")}
+                    <PageEmpty error={!!matches.error}>
+                      {language.t(matches.error ? "common.requestFailed" : "secondBrain.vault.noMatches")}
                     </PageEmpty>
                   }
                 >
-                  <Show
-                    when={generalPages().length > 0}
-                    fallback={
-                      <p class="px-3 py-2 type-control text-v2-text-text-muted">
-                        {vault.loading()
-                          ? language.t("common.loading")
-                          : language.t("secondBrain.project.generalEmpty")}
-                      </p>
+                  <ul
+                    class="-mx-3 flex max-w-[720px] flex-col gap-0.5"
+                    aria-label={language.t("secondBrain.vault.results")}
+                  >
+                    <For each={foundProjects()}>{(record) => projectRow(record)}</For>
+                    <For each={foundPages()}>{(page) => pageRow(page)}</For>
+                  </ul>
+                </Show>
+              </Show>
+            }
+          >
+            <section aria-labelledby="projects-list-title" class="flex flex-col gap-4">
+              <div class="flex items-center gap-2">
+                <h2 id="projects-list-title" class="type-section text-v2-text-text-base">
+                  {language.t("secondBrain.vault.projects")}
+                </h2>
+                <span class="type-meta tabular-nums text-v2-text-text-muted">{active().length}</span>
+                <span class="flex-1" />
+                <ButtonV2 size="small" variant="ghost" onClick={() => navigate("/projects/overview")}>
+                  {language.t("secondBrain.projects.overview.title")}
+                </ButtonV2>
+              </div>
+              <Show
+                when={!brainProjects.loading() && active().length === 0}
+                fallback={coverGrid(
+                  active(),
+                  <button
+                    type="button"
+                    class="-m-1.5 flex min-w-0 flex-col gap-2.5 rounded-[18px] p-1.5 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
+                    onClick={() => navigate("/projects?new=1")}
+                  >
+                    <span class="flex h-[132px] w-full items-center justify-center rounded-[20px] text-v2-icon-icon-muted shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]">
+                      <Icon name="plus" />
+                    </span>
+                    <span class="px-1 type-row-title text-v2-text-text-muted">
+                      {language.t("secondBrain.projects.new")}
+                    </span>
+                  </button>,
+                )}
+              >
+                <p class="type-control text-v2-text-text-muted">{language.t("secondBrain.projects.emptyActive")}</p>
+              </Show>
+              <Show when={archived().length > 0}>
+                <button
+                  type="button"
+                  aria-expanded={state.archivedOpen}
+                  class="-ml-3 flex w-fit items-center gap-1.5 rounded-full px-3 py-1.5 type-control text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base motion-reduce:transition-none"
+                  onClick={() => setState("archivedOpen", (open) => !open)}
+                >
+                  <Icon
+                    name="chevron-down"
+                    size="small"
+                    classList={{
+                      "transition-transform duration-short motion-reduce:transition-none": true,
+                      "-rotate-90": !state.archivedOpen,
+                    }}
+                  />
+                  {language.t("secondBrain.projects.filter.archived")} · {archived().length}
+                </button>
+                <RevealShow when={state.archivedOpen}>
+                  {() => (
+                    <div aria-label={language.t("secondBrain.projects.filter.archived")} role="group">
+                      {coverGrid(archived())}
+                    </div>
+                  )}
+                </RevealShow>
+              </Show>
+            </section>
+            <section aria-labelledby="projects-general-title" class="flex max-w-[720px] flex-col gap-1">
+              <h2 id="projects-general-title" class="type-section text-v2-text-text-base">
+                {language.t("secondBrain.vault.general")}
+              </h2>
+              <Show
+                when={!vault.error()}
+                fallback={
+                  <PageEmpty
+                    error
+                    title={language.t("secondBrain.state.error.title")}
+                    action={
+                      <ButtonV2 size="small" variant="outline" onClick={vault.retry}>
+                        {language.t("secondBrain.state.retry")}
+                      </ButtonV2>
                     }
                   >
-                    <ul class="flex flex-col gap-0.5">
-                      <For each={generalPages()}>{(page) => pageRow(page)}</For>
-                    </ul>
-                  </Show>
+                    {language.t("secondBrain.state.error.body")}
+                  </PageEmpty>
+                }
+              >
+                <Show
+                  when={generalPages().length > 0}
+                  fallback={
+                    <p class="py-2 type-control text-v2-text-text-muted">
+                      {vault.loading() ? language.t("common.loading") : language.t("secondBrain.project.generalEmpty")}
+                    </p>
+                  }
+                >
+                  <ul class="-mx-3 flex flex-col gap-0.5">
+                    <For each={generalPages()}>{(page) => pageRow(page)}</For>
+                  </ul>
                 </Show>
-              </section>
-            </Show>
-          </div>
-          <Show when={wide()}>
-            <div class={`${projectCardClass} p-[22px]`}>
-              {/* A new selection fades in over the old one. */}
-              <ViewSwitch key={previewed()?.id} exit={false}>
-                {/* Keyed by id: a refreshed list brings new objects, which must not remount the detail. */}
-                <Show when={previewed()?.id} keyed>
-                  {(id) => (
-                    <ProjectDetail
-                      project={previewed()!}
-                      directory={directory()}
-                      timeline={settled(previewTimeline)}
-                      loading={previewTimeline.loading}
-                      onSaveItems={savePreviewItems}
-                      pages={(pagesByProject().get(id) ?? NO_PAGES).length}
-                      threads={rootThreads(previewFolder()).length}
-                      onOpen={() => openProject(id)}
-                      onArchived={() => setState("selected", "")}
-                      onStartWork={
-                        threadDirectory(previewed()!)
-                          ? () =>
-                              void drafts.create(
-                                { server: server.key, directory: threadDirectory(previewed()!)!, projectID: id },
-                                projectWorkPrompt(previewed()!),
-                              )
-                          : undefined
-                      }
-                    />
-                  )}
-                </Show>
-              </ViewSwitch>
-            </div>
+              </Show>
+            </section>
           </Show>
         </div>
       </div>
@@ -775,12 +836,15 @@ ${path}`
                   fallback={
                     <ProjectCreate
                       directory={directory()}
-                      onCreated={(created) => openProject(created.id)}
+                      onCreated={(created) => {
+                        vault.retry()
+                        openProject(created.id)
+                      }}
                       onCancel={() => navigate("/projects")}
                     />
                   }
                 >
-                  <Show when={projectId()} fallback={landing()}>
+                  <Show when={projectId()} fallback={search.inbox ? inboxView() : landing()}>
                     <Show
                       when={project()}
                       fallback={
@@ -813,6 +877,7 @@ ${path}`
                             project={item()}
                             directory={directory()}
                             onArchived={() => navigate("/projects")}
+                            onBack={() => morphCover(item().id, () => navigate("/projects"))}
                             section={section()}
                             timeline={{
                               value: settled(timeline),
@@ -858,6 +923,19 @@ ${path}`
                   onOpen={openPage}
                   onSaved={vault.store}
                   onDelete={deletePage}
+                  onMoved={(from, page, updatedLinks) => {
+                    vault.remove(from)
+                    vault.store(page.info)
+                    if (updatedLinks > 0) vault.retry()
+                    navigate(pageHref(page.info.path), { replace: true, state: location.state })
+                    showToast({
+                      title: language.t("secondBrain.vault.move.done", { title: page.info.title }),
+                      description:
+                        updatedLinks > 0
+                          ? language.t("secondBrain.vault.move.linksUpdated", { count: updatedLinks })
+                          : undefined,
+                    })
+                  }}
                   onDirty={(dirty) => setState("dirty", dirty)}
                   held={held()}
                 />

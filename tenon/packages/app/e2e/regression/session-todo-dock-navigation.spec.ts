@@ -58,7 +58,6 @@ test("animates todo lifecycle without replaying it across session tabs", async (
       default: { providerID: "opencode", modelID: "claude-opus-4-6" },
     },
     sessions: [session(sourceID, sourceTitle, 1700000000000), session(otherID, otherTitle, 1700000001000)],
-    sessionStatus: { [sourceID]: { type: "busy" } },
     pageMessages: () => ({ items: [] }),
     events: () => events.splice(0, 1),
     eventRetry: 16,
@@ -77,8 +76,6 @@ test("animates todo lifecycle without replaying it across session tabs", async (
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible()
 
   await page.waitForTimeout(700)
-  // Event delivery time varies with the mock stream's reconnect backoff, so sample until the dock is
-  // fully shown rather than for a fixed time.
   const opening = sampleDock(page, 10_000, "shown")
   todos[sourceID] = activeTodos
   events.push(todoEvent(sourceID, activeTodos))
@@ -98,7 +95,6 @@ test("animates todo lifecycle without replaying it across session tabs", async (
   await expect(dock.locator('[data-state="in_progress"]')).toHaveCount(1)
 
   const completedTodos = activeTodos.map((todo) => ({ ...todo, status: "completed" }))
-  // Sample until the dock is gone: it holds the completed list briefly, then fades.
   const closing = sampleDock(page, 10_000, "gone")
   todos[sourceID] = completedTodos
   events.push(todoEvent(sourceID, completedTodos))
@@ -167,7 +163,6 @@ async function switchSession(page: Page, sessionID: string, title: string) {
   await expectSessionTitle(page, title)
 }
 
-// Samples the dock every frame for `duration` ms, or until it is fully shown or gone when `until` is set.
 function sampleDock(page: Page, duration: number, until?: "shown" | "gone") {
   return page.evaluate(
     async ({ duration, until }) => {
@@ -177,11 +172,10 @@ function sampleDock(page: Page, duration: number, until?: "shown" | "gone") {
       while (performance.now() - start < duration) {
         const dock = document.querySelector<HTMLElement>('[data-component="session-todo-dock"]')
         const clip = dock?.parentElement?.parentElement
-        const label = dock?.querySelector<HTMLElement>('[data-action="session-todo-toggle"] span[aria-label]')
         const sample = {
           present: !!dock,
           height: clip?.getBoundingClientRect().height ?? 0,
-          opacity: label ? Number.parseFloat(getComputedStyle(label).opacity) : 0,
+          opacity: dock ? Number.parseFloat(getComputedStyle(dock).opacity) : 0,
         }
         samples.push(sample)
         if (until === "shown" && sample.present && sample.opacity >= 0.99 && seen) break

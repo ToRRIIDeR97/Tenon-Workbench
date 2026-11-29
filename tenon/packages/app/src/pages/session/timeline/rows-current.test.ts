@@ -304,22 +304,50 @@ describe("current session timeline rows", () => {
     ])
     const cards = rows.flatMap((row) => (row._tag === "TurnSteps" ? [row] : []))
     expect(cards.map((card) => card.steps.map((ref) => ref.partID))).toEqual([["t1"], ["t2"]])
-    // The update after the first run settles it; the last run stays open while the turn works.
     expect(cards.map((card) => [card.failed, card.settled])).toEqual([
       [true, true],
       [false, false],
     ])
 
-    // A step still running keeps its card open even after text follows it.
     const running = parts.map((part) => (part.id === "t1" ? { ...part, state: { status: "running" } } : part)) as Part[]
     const live = Timeline.constructMessageRows(user, () => running, [assistant], 0, true, "idle", true, true)
     expect(live.flatMap((row) => (row._tag === "TurnSteps" ? [row.settled] : []))).toEqual([false, false])
 
-    // A declined call isn't a failure, so its card folds like any other.
     const declined = parts.map((part) =>
       part.id === "t1" ? { ...part, state: { status: "error", error: "The user declined this tool call" } } : part,
     ) as Part[]
     const folded = Timeline.constructMessageRows(user, () => declined, [assistant], 0, true, "idle", true, true)
     expect(folded.flatMap((row) => (row._tag === "TurnSteps" ? [row.failed] : []))).toEqual([false, false])
+  })
+
+  test("closes a harness's own /compact turn with a compaction divider once it ends", () => {
+    const user = { id: "msg_u", sessionID: "ses_1", role: "user", time: { created: 1 } } as UserMessage
+    const assistant = { id: "msg_a", sessionID: "ses_1", role: "assistant", time: { created: 2 } } as AssistantMessage
+    const prompt = { id: "p1", messageID: "msg_u", sessionID: "ses_1", type: "text", text: "/compact" } as Part
+    const think = {
+      id: "t1",
+      messageID: "msg_a",
+      sessionID: "ses_1",
+      type: "tool",
+      callID: "t1",
+      tool: "acp_think",
+      state: { status: "completed" },
+    } as Part
+    const parts = (messageID: string) => (messageID === "msg_u" ? [prompt] : [think])
+    const dividers = (rows: ReturnType<typeof Timeline.constructMessageRows>) =>
+      rows.flatMap((row) => (row._tag === "TurnDivider" ? [TimelineRow.key(row)] : []))
+
+    const done = Timeline.constructMessageRows(user, parts, [assistant], 0, true, "idle", true, true)
+    expect(done.map(TimelineRow.key).at(-1)).toBe("turn-divider:msg_u:compaction")
+    expect(dividers(Timeline.constructMessageRows(user, parts, [assistant], 0, true, "busy", true, true))).toEqual([])
+    const observed = { harness: "claude-code", before: 90_000, after: 12_000 }
+    const seen = Timeline.constructMessageRows(user, parts, [assistant], 0, true, "idle", true, true, true, observed)
+    expect(dividers(seen)).toEqual(["turn-divider:msg_u:harness-compaction"])
+    const failed = { ...assistant, error: { name: "UnknownError", data: { message: "nope" } } } as AssistantMessage
+    expect(dividers(Timeline.constructMessageRows(user, parts, [failed], 0, true, "idle", true, true))).toEqual([])
+    const other = (messageID: string) => (messageID === "msg_u" ? [{ ...prompt, text: "/compact the CSS" }] : [think])
+    expect(
+      dividers(Timeline.constructMessageRows(user, other as never, [assistant], 0, true, "idle", true, true)),
+    ).toEqual([])
   })
 })

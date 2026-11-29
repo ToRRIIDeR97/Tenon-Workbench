@@ -1,10 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { brain, openApp } from "../acceptance/open-app"
 
-// implementations/harness-ux-batch-2, AC-1 and AC-3: Home's composer is the thread composer, Home stays usable while
-// the harness list is still being checked, sending from Home opens the new thread, and picking a Project carries the
-// text and harness to a new thread there.
-
 test.use({ viewport: { width: 1360, height: 860 } })
 
 const composer = (page: import("@playwright/test").Page) =>
@@ -27,7 +23,8 @@ test("Home shows the thread composer while the harness list is still being check
     await page.goto("/")
     await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeAttached()
     await expect(composer(page)).toBeVisible()
-    await expect(page.getByText("Checking harnesses…", { exact: true })).toHaveCount(0)
+    await expect(page.getByText("Checking harnesses…", { exact: true }).filter({ visible: true })).toHaveCount(0)
+    await expect(composer(page).locator('[data-action="prompt-model-pill"]')).not.toContainText("Checking harnesses…")
     await editor(page).click()
     await page.keyboard.type("A draft while harnesses load")
     await expect(editor(page)).toContainText("A draft while harnesses load")

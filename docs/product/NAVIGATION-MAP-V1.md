@@ -48,7 +48,7 @@ window width, and a Projects panel beside it. Below 768 px the Projects panel
 is hidden and the rail remains.
 
 1. **Rail**, a tinted strip in one card with the Projects panel: **Home**,
-   **Projects**, **Calendar**, **Command Centre** and, at its foot, **Settings**
+   **Projects**, **Calendar**, **Command Centre**, **Weekly review** (`/review`), **Usage** (token usage, `/usage`) and, at its foot, **Settings**
    as icon boxes with a tooltip naming each (the current page gets the accent
    container; Settings opens the Settings dialog). A new thread starts from `mod+n`, a Project's **+**,
    or Home's composer.
@@ -151,6 +151,9 @@ The titlebar is window chrome only: the sidebar toggle, back and forward
 | `/projects`, `/calendar`, `/command` | That page | That item |
 | `/command?thread=<id>` | Command Centre with that thread open | Command Centre |
 | `/routines` | Routines (linked from the Command Centre) | None |
+| `/review` | Weekly review: a numbers card (done, overdue, next 7 days, threads and pages touched), Needs attention (overdue tasks and quiet Projects) beside Coming up (by day), and This week (Done / Threads / Pages) | Weekly review |
+| `/projects?inbox=1` | The Inbox: captured notes with Make task, Add to Project, Hand to agent and Done | Projects |
+| `/projects?daily=1` | Opens today's note (`Daily/YYYY-MM-DD.md`), creating it from `Templates/Daily.md` or the built-in daily template | Projects |
 | `/activity` | Redirects to `/command` | Command Centre |
 | `/projects?project=<id>&section=<tasks\|pages\|threads\|log\|settings>` | A Project as one page, scrolled to that section (an older `&tab=` maps to its section) | Projects |
 | `/projects?page=<path>`, `/projects?new=1` | A page full width; the New Project form | Projects |
@@ -189,6 +192,8 @@ deleted.
 | `mod+shift+[` / `mod+shift+]` | Previous / next Project |
 | `mod+[` / `mod+]` | Back / forward |
 | `mod+k` | Command palette (also lists Go to Home, Projects, Calendar and Command Centre) |
+| `mod+shift+f` | Command palette for search everywhere: pages, tasks, events and thread messages |
+| `mod+f` | Find in the current view: the thread (all loaded turns), a page, a note, Settings, the side panel or a focused terminal. Enter / Shift+Enter or F3 / Shift+F3 step, Escape closes |
 | `mod+z` | Undo the last sidebar action while its undo toast is open (not in text fields) |
 
 On the Projects page `mod+s` saves the open page from anywhere on the page,
@@ -240,8 +245,10 @@ folder as a workspace and selects it) and `tenon://new-session?directory=<path>&
   Project**. Clicking a Project shows it in the detail card (name, outcome,
   ··· menu, **Start work**, status, progress, **Open project**, its open tasks
   as working task rows, next milestone, blocker, page and thread counts); a
-  double click, or a click below 1024px, opens it. A Project is one page, tasks on the left and context on
-  the right (stacked below 1100px):
+  double click, or a click below 1024px, opens it. A Project is one page, a single column with a section
+  index beside it once the page is 960px wide, and on a page 1400px wide a
+  dashboard (edge-to-edge cover; Pages and Settings on the left, Tasks and Story
+  on the right):
   - a header with the title, a status chip, a **···** menu (Pause/Resume,
     Archive with Undo, Save current state, Project settings) and **Start work**;
   - **Tasks** has an "Add a task" line with a date chip and a Task/Milestone
@@ -249,9 +256,13 @@ folder as a workspace and selects it) and `tenon://new-session?directory=<path>&
     listed before them (each heading shows its date and "n of m done"), with a
     checkbox, a status pill (a menu), a date chip and a row menu (Rename,
     Delete) per item, Undo after a tick or delete, and the timeline;
-  - the right rail holds **Progress** (progress, next milestone, blocker as a
-    warning chip), **Pages** with a **New page** tile, **Threads** with **New
-    thread**, and **Log**.
+  - above them, a cover with the Project's tile, the milestone road and a
+    numbers row (open tasks, done, agents working, pages); a set blocker shows
+    as a warning chip under the outcome;
+  - **Story** puts threads (with **New thread**) and the log on one timeline
+    by day, then **Pages** with a **New page** tile, then **Settings**
+    (Progress, with next milestone and blocker; Repository; Computer
+    use). A section index beside the column jumps between them.
 
   Dates, status and kind use the app's own popover, menu and switch, never
   native controls. A page opens full width, and Back returns to the Project.
@@ -341,8 +352,8 @@ folder as a workspace and selects it) and `tenon://new-session?directory=<path>&
   reads "Thinking" with the topic it's on, which slides in as the topic
   changes. The
   side panel shows one section at a time, picked from a rail of icons at its
-  right edge: **Changes** (with the changed-file count), **Files**, **Agents**
-  (with how many are running), **Browser** and **Device** (desktop app only),
+  right edge: **Changes** (with the changed-file count), **Files**, **Background tasks**
+  (with how many subagents and commands are running), **Browser** and **Device** (desktop app only),
   **Canvas** (once the thread has opened one) and, at the bottom, **Details**
   (a ring of context use). The rail stays when the panel is hidden; a section's
   icon opens the panel on it, and the open section's icon hides the panel. Only

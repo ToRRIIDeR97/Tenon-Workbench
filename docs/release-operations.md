@@ -38,8 +38,33 @@ the development channel, packages the Windows app, writes SHA-256 checksums,
 and retains the installer and checksum file as workflow artifacts for 14 days.
 It does not publish a GitHub release or configure an update feed.
 
-Locally on Windows, `bun run desktop:build` builds and packages the app with
-publishing disabled. Output is under `tenon/packages/desktop/dist/`.
+## Dev and daily builds
+
+Two builds install side by side, each with its own identity
+(`tenon/packages/desktop/scripts/channel.ts`):
+
+| | Dev build | Daily build |
+| --- | --- | --- |
+| Command (repository root) | `bun run desktop:build:dev` (also `desktop:build`) | `bun run desktop:build:prod` |
+| Name, app ID | Tenon Workbench Dev, `io.github.torriider97.tenonworkbench.dev` | Tenon Workbench, `io.github.torriider97.tenonworkbench` |
+| Settings and threads | `%APPDATA%/…tenonworkbench.dev`, `tenon-dev.db` | `%APPDATA%/…tenonworkbench`, `tenon.db` |
+| Deep links | `tenon-dev://` | `tenon://` |
+| Installer | `dist/dev/tenon-workbench-dev-<os>-<arch>.<ext>` | `dist/prod/tenon-workbench-<os>-<arch>.<ext>` |
+| Icon | `icons/dev`: dark tile (`#1c1d22`) with the blue mark | `icons/prod`: blue tile (`#3b5cf6`) with the white mark |
+
+Rebuild the dev build as often as you like; it never touches the daily build's
+settings, threads or installer. Build the daily one when a set of changes is
+ready to live with. Both commands run `scripts/package.ts`, which sets
+`TENON_CHANNEL`, builds and packages for the current system with publishing
+off (`--win` on Windows, `--mac` on macOS, `--linux` otherwise). On macOS the
+output goes to `~/Library/Caches/tenon-workbench/dist/<channel>/` (see below).
+Set `CARGO_TARGET_DIR` to the dictation engine's build folder first when it
+isn't the default `tenon/packages/dictation/target`, or the installer has no
+dictation (see [Dictation engine](#dictation-engine-rust)).
+
+Locally on Windows, `bun run desktop:build:dev` or `desktop:build:prod` builds
+and packages the app with publishing disabled. Output is under
+`tenon/packages/desktop/dist/<channel>/`.
 The packaged app starts its local server in the user's home folder and, on
 Windows, reads the current PATH from the registry at launch, so harness CLIs
 installed since sign-in are found without signing out.
@@ -65,10 +90,11 @@ The local server comes from `tenon/packages/tenon/script/build-node.ts`
 (entry `src/node.ts`). The fork doesn't build or ship its own `opencode` CLI
 binary, and the desktop app has no "Install CLI" action.
 
-Locally on macOS, run `bun run build` and then
-`bun run --cwd tenon/packages/desktop package:mac --publish never`
-(add `--dir` for just the `.app`). Local macOS output goes to
-`~/Library/Caches/tenon-workbench/dist/`, not `dist/`: iCloud and other File
+Locally on macOS, run `bun run desktop:build:dev` or `desktop:build:prod`
+(or `bun run build` and then
+`bun run --cwd tenon/packages/desktop package:mac --publish never`; add
+`--dir` for just the `.app`). Local macOS output goes to
+`~/Library/Caches/tenon-workbench/dist/<channel>/`, not `dist/`: iCloud and other File
 Provider syncs keep adding Finder metadata to bundle folders under
 `~/Documents`, and `codesign` rejects it. When no Developer ID Application
 identity is in the keychain and neither `CSC_LINK` nor `CSC_NAME` is set, the
@@ -81,7 +107,8 @@ user opens it through Gatekeeper on another Mac.
 The product display name is Tenon Workbench (renamed from Second Brain OS on
 2026-10-15). The application IDs are
 `io.github.torriider97.tenonworkbench[.dev|.beta]` and the URL scheme is
-`tenon:`; see [Desktop identity change](#desktop-identity-change).
+`tenon:` for the daily build (`tenon-dev:` and `tenon-beta:` for the other
+channels; see [Dev and daily builds](#dev-and-daily-builds)); see [Desktop identity change](#desktop-identity-change).
 Core data paths moved to `tenon-workbench` folders; see
 [Storage migration](#storage-migration-opencode--tenon-workbench).
 
@@ -144,6 +171,33 @@ looks for `rg` on `PATH`, then at that path, then in its `bin` folder, and only 
 downloads the same verified archive. A failed download is retried on the next
 search. LSP server auto-install still fetches unpinned releases.
 
+## Bundled Cua Driver
+
+`desktop/scripts/prebuild.ts` (and `predev.ts`, so `bun run dev` has it too)
+downloads the pinned Cua Driver release for the build target from
+`github.com/trycua/cua` into `desktop/resources/cua-driver/`, checks it against
+the SHA-256 in `desktop/scripts/cua-driver-release.ts`, and skips the download
+when `.version` there already matches. A failed download or mismatch stops the
+build. `electron-builder.config.ts` copies the folder into the app's
+`resources/cua-driver/`:
+
+- Windows: `cua-driver.exe` with the `cua-driver-uia.exe` and
+  `cua-cursor-theme.exe` helpers it starts, already Authenticode-signed by Cua
+  AI, Inc.; Tenon does not re-sign them.
+- macOS: trycua's signed `CuaDriver.app`, left out of Tenon's signing with
+  `mac.signIgnore` so its identity (`com.trycua.driver`) and grants stay its own.
+  Not yet proved on a signed and notarized macOS candidate: check the app
+  notarizes, then that `CuaDriver.app/Contents/MacOS/cua-driver permissions
+  status` runs from the installed app.
+- Linux: not bundled; the Project card shows the install command.
+
+Each copy carries trycua's `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md`. At
+runtime `preferAppEnv` sets `TENON_CUA_DRIVER_PATH`; a `cua-driver` on `PATH`
+still wins. trycua publishes driver releases several times a day as
+pre-releases, so move deliberately: change `CUA_DRIVER_VERSION` and every
+`sha256` together from that release's `SHA256SUMS`, then check
+`cua-driver mcp` lists its tools.
+
 ## Desktop identity change
 
 Earlier builds used upstream OpenCode Desktop's identity. Current builds use
@@ -154,7 +208,7 @@ their own:
 | App ID (prod, beta, dev) | `ai.opencode.desktop`, `.beta`, `.dev` | `io.github.torriider97.tenonworkbench`, `.beta`, `.dev` |
 | Package name (deb, rpm, `extraMetadata.name`) | `opencode*` (rpm), `@tenon/desktop` | `tenon-workbench`, `tenon-workbench-beta`, `tenon-workbench-dev` |
 | Windows install folder | `%LOCALAPPDATA%/Programs/@opencode-aidesktop` | derived from `tenon-workbench*` |
-| Deep-link scheme | `opencode://` | `tenon://` (same `open-project` and `new-session` hosts) |
+| Deep-link scheme | `opencode://` | `tenon://`, `tenon-dev://` on dev, `tenon-beta://` on beta (same `open-project` and `new-session` hosts) |
 
 The app ID sets Electron `userData` (`%APPDATA%/<appId>` on Windows,
 `~/Library/Application Support/<appId>` on macOS, `~/.config/<appId>` on
@@ -322,7 +376,7 @@ up again.
 `desktop/src/main/index.ts`, `server.ts` and `sidecar-supervisor.ts`:
 
 - A second launch takes the single-instance lock right after setting
-  `userData`, hands its `tenon://` links to the running app, and quits before
+  `userData`, hands its channel's deep links (`tenon://`, `tenon-dev://`) to the running app, and quits before
   the `userData` copy, logging and the crash reporter.
 - Windows open as soon as Electron is ready and show a splash until the local
   server passes its health check, or the 30 s health wait ends. The server
@@ -344,6 +398,13 @@ up again.
   anything stops, so the server stays up to save. Closing one window asks the
   same through `will-prevent-unload`. SIGINT, SIGTERM and Windows session end
   never prompt, because nobody can answer; those edits are lost.
+- Closing the last visible window hides it instead of quitting
+  (`hidesOnClose` in `window-registry.ts`), so threads keep running in the
+  background. On Windows a tray icon (`tray.ts`) reopens the window (click, or
+  Open Tenon Workbench) and quits it (Quit Tenon Workbench); the first hide in a
+  run shows a balloon saying so. On macOS the Dock icon reopens hidden windows
+  (`activate`). Quit (tray, menu, Cmd+Q), relaunch, update install and session
+  end set the quitting flag first, so they still close every window.
 - On quit, the app waits up to 8 s for the server to stop (it is killed after
   6 s), then exits.
 - Uncaught exceptions and unhandled rejections in the main process are written
@@ -387,6 +448,26 @@ whether one is needed.
 Migration authors: foreign keys are off while migrations run, so
 `ON DELETE CASCADE` does not fire. Delete child rows explicitly, or the foreign
 key check fails the migration.
+
+## Phone app (Android debug build)
+
+The companion app in `tenon/packages/mobile` is built locally only and never
+published to Google Play or the App Store. An Android debug APK:
+
+```sh
+cd tenon/packages/mobile
+bun run build
+node scripts/cap.cjs sync android
+cd android && gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+It needs JDK 17 (`JAVA_HOME`) and the Android SDK with platform 35
+(`ANDROID_HOME`, or `android/local.properties`, which is not committed). The
+debug APK is signed with the SDK's debug key and allows plain HTTP; it is a
+development build, not a release. iOS builds need a Mac; see the package
+README. Thread sync's Drive client ID is not bundled: each user enters their
+own in Settings › Sync.
 
 ## Release limits
 

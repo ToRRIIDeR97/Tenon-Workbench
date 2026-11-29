@@ -150,7 +150,6 @@ describe("reconnect resync", () => {
     const session = newSession()
     session.set("session_status", "ses_finished", { type: "busy" })
     const before = snapshotSessionStatuses(session)
-    // Events that arrive after the request: one run starts, another finishes.
     session.set("session_status", "ses_started", { type: "busy" })
     session.set("session_status", "ses_finished", reconcile({ type: "idle" }))
 
@@ -164,8 +163,7 @@ describe("reconnect resync", () => {
 })
 
 describe("pickDirectoriesToEvict", () => {
-  test("keeps pinned stores and evicts idle stores", () => {
-    const now = 5_000
+  test("keeps pinned stores and evicts the least recently used over the cap", () => {
     const picks = pickDirectoriesToEvict({
       stores: ["a", "b", "c", "d"],
       state: new Map([
@@ -176,8 +174,6 @@ describe("pickDirectoriesToEvict", () => {
       ]),
       pins: new Set(["a"]),
       max: 2,
-      ttl: 1_500,
-      now,
     })
 
     expect(picks).toEqual(["d", "c"])

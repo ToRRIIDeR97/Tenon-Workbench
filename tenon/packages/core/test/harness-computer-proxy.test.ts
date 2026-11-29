@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { HarnessComputerProxy } from "@tenon/core/harness/computer-proxy"
 
-// #333 follow-ups: every Cua Driver call passes through Tenon. Reading the screen never asks; the first click or
-// keystroke in a thread asks once (2A); a Project switched off refuses the next action (3A); Stop shuts the driver
-// down at once and forgets the thread grants (3B).
 const tools = [
   { name: "screenshot", description: "", inputSchema: {}, annotations: { readOnlyHint: true } },
   { name: "list_apps", description: "", inputSchema: {} },
@@ -14,6 +11,7 @@ const tools = [
 function setup(input: { enabled?: boolean; answer?: "thread" | "once" | "deny" } = {}) {
   const calls: string[] = []
   const shown: string[] = []
+  const events: HarnessComputerProxy.IndicatorEvent[] = []
   const asked: string[] = []
   let stopped = 0
   const state = { enabled: input.enabled ?? true }
@@ -27,13 +25,16 @@ function setup(input: { enabled?: boolean; answer?: "thread" | "once" | "deny" }
       stop: () => void stopped++,
     },
     enabled: async () => state.enabled,
-    indicator: (event) => void shown.push(`${event.harness}:${event.active}`),
+    indicator: (event) => {
+      shown.push(`${event.harness}:${event.active}`)
+      events.push(event)
+    },
   })
-  const ask = async (question: string) => {
+  const ask = async (question: string, _signal: AbortSignal) => {
     asked.push(question)
     return input.answer ?? "thread"
   }
-  return { proxy, calls, shown, asked, state, ask, stopped: () => stopped }
+  return { proxy, calls, shown, events, asked, state, ask, stopped: () => stopped }
 }
 
 const caller = { sessionID: "s1", directory: "/p", harness: "Gemini" }
@@ -93,10 +94,8 @@ describe("AC-23 switching off and Stop", () => {
     await proxy.call("click", {}, caller, ask)
     proxy.stop()
     expect(stopped()).toBe(1)
-    // The thread used the desktop moments ago, so its next action first hears that Stop was pressed (C2-6)…
     const told = await proxy.call("click", {}, caller, ask)
     expect(JSON.stringify(told.content)).toContain("pressed Stop")
-    // …and the one after asks again: the grant is gone.
     await proxy.call("click", {}, caller, ask)
     expect(asked).toHaveLength(2)
   })
@@ -123,5 +122,76 @@ describe("AC-23 switching off and Stop", () => {
     ])
     state.enabled = false
     expect(await proxy.tools(caller)).toEqual([])
+  })
+})
+
+describe("the Stop pill asks too, and the first answer wins", () => {
+  const threadNeverAnswers = () => {
+    const signals: AbortSignal[] = []
+    const ask = (_question: string, signal: AbortSignal) => {
+      signals.push(signal)
+      return new Promise<HarnessComputerProxy.Answer>(() => {})
+    }
+    return { ask, signals }
+  }
+  const askShown = (events: HarnessComputerProxy.IndicatorEvent[]) => events.find((event) => event.ask)?.ask
+
+  test("the pill shows the harness and the first action, then its answer runs it and withdraws the thread's", async () => {
+    const { proxy, calls, events } = setup()
+    const thread = threadNeverAnswers()
+    const running = proxy.call("click", { x: 812, y: 466 }, caller, thread.ask)
+    await Bun.sleep(0)
+    const shown = askShown(events)
+    expect(shown?.action).toBe("click (x 812, y 466)")
+    expect(events.find((event) => event.ask)?.harness).toBe("Gemini")
+    proxy.answered(shown!.id, "thread")
+    const result = await running
+    expect(result.isError).toBe(false)
+    expect(calls).toEqual(["click"])
+    expect(thread.signals[0]?.aborted).toBe(true)
+    await proxy.call("type_text", {}, caller, thread.ask)
+    expect(thread.signals).toHaveLength(1)
+  })
+
+  test("Don't allow on the pill runs nothing and folds the pill back", async () => {
+    const { proxy, calls, events } = setup()
+    const running = proxy.call("click", {}, caller, threadNeverAnswers().ask)
+    await Bun.sleep(0)
+    proxy.answered(askShown(events)!.id, "deny")
+    expect((await running).isError).toBe(true)
+    expect(calls).toHaveLength(0)
+    expect(events.at(-1)).toMatchObject({ active: true, idle: true })
+  })
+
+  test("an answer in the thread folds the pill back, and a late pill answer changes nothing", async () => {
+    const { proxy, calls, events, ask } = setup({ answer: "once" })
+    await proxy.call("click", {}, caller, ask)
+    const shown = askShown(events)!
+    expect(events.filter((event) => event.ask)).toHaveLength(1)
+    expect(events.indexOf(events.find((event) => event.idle)!)).toBeGreaterThan(events.findIndex((event) => event.ask))
+    proxy.answered(shown.id, "thread")
+    await proxy.call("click", {}, caller, ask)
+    expect(events.filter((event) => event.ask)).toHaveLength(2)
+    expect(calls).toEqual(["click", "click"])
+  })
+
+  test("Stop while the question is open answers it with no and runs nothing", async () => {
+    const { proxy, calls } = setup()
+    const running = proxy.call("click", {}, caller, threadNeverAnswers().ask)
+    await Bun.sleep(0)
+    proxy.stop()
+    expect((await running).isError).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+
+  test("a thread asking in the dock passes the signal on, so the dock question can be withdrawn", async () => {
+    const seen: (AbortSignal | undefined)[] = []
+    const dock = HarnessComputerProxy.askInDock(async (_questions, _wait, signal) => {
+      seen.push(signal)
+      return { type: "declined" }
+    })
+    const controller = new AbortController()
+    expect(await dock("Let Gemini click?", controller.signal)).toBe("deny")
+    expect(seen[0]).toBe(controller.signal)
   })
 })

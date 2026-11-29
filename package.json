@@ -7,7 +7,9 @@
     "dev": "bun run --cwd tenon dev:desktop",
     "desktop:dev": "bun run --cwd tenon dev:desktop",
     "build": "bun run --cwd tenon/packages/desktop build",
-    "desktop:build": "bun run build && bun run --cwd tenon/packages/desktop package:win --publish never",
+    "desktop:build": "bun run desktop:build:dev",
+    "desktop:build:dev": "bun tenon/packages/desktop/scripts/package.ts --channel dev",
+    "desktop:build:prod": "bun tenon/packages/desktop/scripts/package.ts --channel prod",
     "typecheck": "bun run --cwd tenon typecheck",
     "lint": "bun run --cwd tenon lint",
     "format:check": "bun run --cwd tenon format:check",
@@ -18,6 +20,6 @@
     "test:app": "bun run --cwd tenon/packages/app test",
     "test:second-brain": "bun run --cwd tenon/packages/tenon test test/knowledge test/planner brain",
     "test:routes": "bun run --cwd tenon/packages/app test:e2e e2e/regression/brain-home-routing.spec.ts e2e/regression/project-picker-recent-search.spec.ts e2e/regression/session-list-path-loading.spec.ts --workers=1",
-    "test:engine": "bun run --cwd tenon/packages/core test && bun run --cwd tenon/packages/tenon test"
+    "test:engine": "bun run --cwd tenon turbo run test --continue --concurrency=1 --filter=@tenon/core --filter=tenon"
   }
 }

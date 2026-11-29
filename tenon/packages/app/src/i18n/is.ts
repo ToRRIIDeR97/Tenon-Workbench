@@ -102,6 +102,16 @@ const desktop = [
   "Stay",
   "{{harness}} er að nota tölvuna þína",
   "Stöðva",
+  "Leyfa {{harness}} að smella og skrifa á skjáborðinu þínu?",
+  "Fyrsta aðgerð: {{action}}",
+  "Skjámyndir þurfa ekki leyfi. Stöðva lýkur þessu hvenær sem er.",
+  "Ekki leyfa",
+  "Bara í þetta sinn",
+  "Leyfa fyrir þennan þráð",
+  "Opna Tenon Workbench",
+  "Hætta í Tenon Workbench",
+  "Tenon Workbench er enn í gangi",
+  "Þræðir halda áfram í bakgrunni. Hættu með tákninu á tilkynningasvæðinu.",
 ]
 
 export const dict = {

@@ -102,6 +102,16 @@ const desktop = [
   "Stay",
   "{{harness}} használja a számítógépét",
   "Leállítás",
+  "Engedélyezi, hogy a(z) {{harness}} kattintson és gépeljen az asztalán?",
+  "Első művelet: {{action}}",
+  "A képernyőképekhez nem kell engedély. A Leállítás bármikor véget vet neki.",
+  "Nem engedélyezem",
+  "Csak most az egyszer",
+  "Engedélyezés ehhez a szálhoz",
+  "Tenon Workbench megnyitása",
+  "Kilépés a Tenon Workbenchből",
+  "A Tenon Workbench továbbra is fut",
+  "A szálak a háttérben folytatódnak. Az értesítési terület ikonjáról léphet ki.",
 ]
 
 export const dict = {

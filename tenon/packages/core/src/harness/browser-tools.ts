@@ -1,8 +1,5 @@
 export * as HarnessBrowserTools from "./browser-tools"
 
-// The Workbench panel's browser, offered to every harness through the `tenon` MCP server. The desktop
-// main process owns the browser and listens on a loopback URL; it passes the URL and a bearer token to
-// this server process in these variables. Without them (the web app, a remote server) the tools are absent.
 export const URL_ENV = "TENON_BROWSER_URL"
 export const TOKEN_ENV = "TENON_BROWSER_TOKEN"
 
@@ -107,7 +104,8 @@ export const TOOLS = [
   },
   {
     name: "device_type",
-    description: "Type text into the focused field on the running device.",
+    description:
+      "Type text into the focused field on the running device. On Android only printable ASCII is accepted and each line break presses Enter.",
     inputSchema: {
       type: "object",
       properties: { text: { type: "string" }, device: { type: "string" } },
@@ -117,7 +115,8 @@ export const TOOLS = [
   },
   {
     name: "device_key",
-    description: "Press home, back (Android) or enter on the running device.",
+    description:
+      "Press a key on the running device. home and enter work on Android and iOS; back is Android only and returns an error on iOS.",
     inputSchema: {
       type: "object",
       properties: { key: { type: "string", enum: ["home", "back", "enter"] }, device: { type: "string" } },
@@ -159,10 +158,8 @@ export const TOOLS = [
 const names = new Set<string>(TOOLS.map((tool) => tool.name))
 export const isTool = (name: string) => names.has(name)
 
-/** An MCP tool result: text, an image (browser_screenshot), or both (render_svg's picture and its findings). */
 export type Result = { readonly text?: string; readonly image?: string; readonly mimeType?: string }
 
-// The desktop side runs an install for up to 180 s and waits on the user's answer to open a site.
 const TIMEOUT_SECONDS: Readonly<Record<string, number>> = { device_install: 200, browser_navigate: 200 }
 
 export async function call(

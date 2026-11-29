@@ -34,6 +34,24 @@ All tokens live in `tenon/packages/ui/src/v2/styles/theme.css` and
 | Colour   | `bg-v2-*`, `text-v2-text-*`, `border-v2-border-*`, `bg-v2-overlay-simple-overlay-*`, `v2-icon-*`; the theme resets Tailwind's default palette          |
 | Motion   | `--v2-duration-short` 150, `medium` 300, `long` 450, `exit` 200, `exit-small` 120, `swap-out` 100, `swap-in` 200; `--v2-ease-standard`, `-emphasized-decelerate`, `-emphasized-accelerate`, `-exit`, `-spring` |
 
+## Icons
+
+One pack, `tenon/packages/ui/src/v2/components/icon-pack.ts`, draws every
+glyph for both `Icon` components (`@tenon/ui/v2/icon` and `@tenon/ui/icon`);
+only the GitHub, Discord and MCP brand marks keep their own artwork.
+
+- 16-unit grid, live area 2–14, outline only: 1.25px stroke (kept at 1.25px
+  at every size), round caps and joins, 1.5–2 unit corners on boxes. Solid
+  fills are for dots and the stop square; "active" variants add an 18% tint.
+- One concept, one glyph: Command Centre is the target (`command-centre`),
+  Terminal the framed prompt (`terminal`), a shell command the bare prompt
+  (`console`), Harnesses the agent head (`harness`), MCP the plug (`plug`),
+  Skills the sparkle wand (`skills`), Mail the envelope, Model profiles the
+  card (`model-profile`), harness sync the two arrows (`sync`), thread sync
+  the cloud with an arrow (`cloud-upload`). Don't reuse a
+  glyph for a different destination; add one to the pack instead.
+- An unknown name renders as a plus, so add the glyph before using its name.
+
 ## Type
 
 Use the named roles in `tenon/packages/ui/src/styles/tailwind/utilities.css`,
@@ -60,7 +78,7 @@ Use `[font-weight:N]` when a weight must differ from the role.
 - **Page:** every page sits on one such card built from
   `components/page.tsx` (`PageFrame`, `PageHeader`, `PageSection`,
   `PageEmpty`; `pagePanelClass` for pages with their own layout): Home,
-  Projects, Calendar, Command Centre, the new thread and the thread itself.
+  Projects, Calendar, Command Centre, Usage, the new thread and the thread itself.
 - **Left shell:** the navigation rail and the Projects panel are one card
   that clips them. The rail is a 64px tinted strip (`bg-layer-01`) with a
   hairline on its right while the panel shows; the Projects panel keeps
@@ -68,8 +86,23 @@ Use `[font-weight:N]` when a weight must differ from the role.
   The rail's destinations are 44px icon boxes (12px corners, 20px icons, 6px
   apart): hover is `overlay-hover`, where you are is the accent container, and
   each has a tooltip with its name. Settings sits at the rail's foot. Add
-  project and Scan sit in one bordered button group in the panel's header
-  (10px corners, `bg-layer-01`, a hairline between the 32×30 buttons).
+  project sits alone in a bordered button group in the panel's header (10px
+  corners, `bg-layer-01`, a 32×30 button); there is no scan button. A folder
+  that appears in the workspace's `projects/` folder is offered once per app
+  session in a toast that stays until answered ("New folder in projects/",
+  Add and Ignore); Add drops the Project into the list.
+- **Phone (below 600px wide):** the left shell becomes a bottom bar across
+  the screen (`bg-layer-01`, a hairline on top, the bottom safe-area inset
+  under it): Home, Projects, Calendar, Command Centre, Usage, Threads and
+  Settings as 44px targets in one row, where you are in the accent container.
+  Threads opens the thread list as a sheet over the page (a 16px card inset
+  8px, ending above the bar) and closes on choosing a thread, on a second tap
+  or on Escape; the window's own sidebar toggle is hidden. Pages take the whole
+  width above the bar. On a phone or any touch screen the composer's Send is
+  40px and buttons in approval and question docks are at least 40px tall. The
+  page shrinks with the on-screen keyboard (`interactive-widget=resizes-content`)
+  so the composer stays in view. From 600px up nothing changes (a phone turned
+  sideways uses the desktop layout).
 - **Right shell (thread):** the side panel and the thread's rail are one
   card, mirroring the left: the panel on `bg-base` with the card's left
   corners, the 48px rail strip (`bg-layer-01`) against it with the right
@@ -77,7 +110,8 @@ Use `[font-weight:N]` when a weight must differ from the role.
   alone is the card. The rail's buttons are 36px (10px corners, 6px apart;
   hover `overlay-hover`, the open section the accent container), with badges
   at each button's top right; Documents (the thread's written and linked
-  documents, each opening in the Files viewer) follows Files; Context (the
+  documents, each opening in the Files viewer) follows Files; Background tasks
+  (below) follows Documents, its badge counting what is running; Context (the
   usage ring) is the last section,
   after Canvas, which is always there (it opens on the canvas's empty state
   before the agent has drawn). The Terminal button sits apart at the rail's
@@ -123,28 +157,112 @@ Use `[font-weight:N]` when a weight must differ from the role.
   other agent (`harness-logo.ts`). The model pill shows the logo of the
   harness that runs the model, not the model's maker, and Home's plan-usage
   rows lead with it too.
-- **Projects page: list and detail.** The page's column is 1200px wide
-  (`PageHeader column="split"`). Under the header (title, New page, New
-  Project), two cards 12px apart fill the page and scroll inside themselves,
-  both `bg-layer-01` with 16px corners and an inset muted hairline. The list
-  card (300px, 8px padding) holds the search box (10px corners), All
-  projects, one row per Project (name, its % on the right and a 4px bar
-  under it; 10px corners, 2px apart), the folded Archived and the General
-  pages. The selected Project has an accent-container pill that slides
-  between rows (`--v2-duration-medium`, emphasized-decelerate; no slide
-  under reduced motion). The detail card (22px padding) shows the Project's
-  name (20px semibold) and outcome with its ··· menu and Start work; its
-  status chip, "60% · 6 of 10 tasks" and Open project; a 4px bar; one row
-  (wrapping only when it must) with "Next milestone: … · due …", the blocker
-  callout (10px corners, `bg-layer-02`, warning icon) and, on the right,
-  "N pages · N threads · updated …" on one line; then its open tasks (up to
-  five) as the Project page's own task rows in a full-width `bg-base` card.
-  A new selection fades in (`ViewSwitch`). Below 1024px the list card is
-  alone and a row opens its Project.
+- **Projects page: covers.** The page's column is 1200px wide
+  (`PageHeader column="split"`) and scrolls as one page, with no inner
+  cards. Under the header (title, New page, New Project) sit the search box
+  (360px, 10px corners), then Projects: a count, All projects on the right,
+  and a grid of Projects by their covers (one column, two from a 620px page,
+  three from 960px; 24px across, 28px down). Each Project is its 132px cover
+  band (the image, or the joinery pattern) with the name, any Paused or
+  Archived word, the outcome, a 4px bar with its %, and a set next milestone
+  written under it; there is no box around the text. Hover tints the whole
+  item (`overlay-hover`, 18px corners) and grows the cover to 1.015; items
+  enter with a 40ms stagger. A last item, an empty hairline-ringed cover with
+  +, starts a New Project. Archived folds open (`Reveal`) into the same
+  grid; General pages are rows under it (720px). Search swaps the grid for
+  result rows. Opening a Project grows its cover into the Project page's
+  cover band (a view transition named `project-cover`,
+  `--v2-duration-long`, emphasized-decelerate; the rest of the page
+  cross-fades over `--v2-duration-medium`), and Back plays it in reverse;
+  under reduced motion, or if the transition can't start within 250ms, the
+  page simply changes.
+- **Usage page: a dashboard when wide.** Up to 1400px of page it keeps the
+  1040px column: the total, its make-up and the day chart span it, with the
+  harness table and heaviest threads side by side once the page is 900px
+  wide. From 1400px (a container query, so an open sidebar counts) the column
+  fills the page: the total, chart (192px tall) and harness table stack on
+  the left, and the heaviest threads (up to 12) take their own column on the
+  right (`PageHeader` `column="dashboard"`, `pageDashboardColumnClass`).
+  The header's segmented control picks Today, 7 days, 30 days, All time or
+  Custom; under the header a filter row holds the From/To date fields (Custom
+  only), the Harness and Model selects and a ghost Clear filters button. Each
+  day column is a button that narrows the range to its days. The heaviest
+  threads heading carries an inline Sort select (Most tokens, Highest cost,
+  Most recent).
+- **Project page: one column, a dashboard when wide.** Once the page itself
+  is 1400px wide it becomes a dashboard, like a wide notes page: the cover
+  runs edge to edge across the page (200px, square, a bottom hairline), the
+  title, road and numbers span the page, and below them Pages and Settings sit
+  in a 360px column on the left with Tasks and Story in the wide column beside
+  them; the section index steps aside, since everything is in view. Narrower,
+  it is one column that grows with the page up to
+  1100px (so a wide window isn't mostly margin; long log lines stop at 80ch);
+  once the page itself is 960px wide (a container query, so an open sidebar
+  counts), a 120px section
+  index sits beside it (pills: hover `overlay-hover`, the section in view
+  `overlay-pressed`, the last section once the page's end is in view; it
+  sticks while the page scrolls). The column opens on a 132px cover band (20px
+  corners, `bg-layer-01`, hairline; the Project's cover image, cropped to
+  fill, or else a joinery pattern in `border-muted` fading to the right). On
+  the band, Back (a neutral icon button, top left) returns to Projects and a
+  small neutral Cover button (top right) opens Add, Change or Remove cover
+  image; both sit on `bg-base` with a hairline ring so they read over any
+  image. Cover › Reposition (and every new cover image, straight after
+  choosing it) turns the band itself into the editor: a 2px focus ring, the
+  controls step aside, a rule-of-thirds grid (`bg-base` hairlines) fades in over
+  the image, the image follows the pointer (or the arrow keys) and the scroll
+  wheel zooms around the point under the pointer, and a pill at the band's foot
+  holds the zoom slider, "Drag to move", "Scroll to zoom", Cancel and Save.
+  While a drag or scroll is under way the grid brightens and the pill fades out
+  so the whole crop shows; Escape cancels. One frame (focal point and zoom) serves every aspect
+  the cover is shown at (page band, wide page, Projects card). Below it comes
+  the Project's 64px tile (its picture, cropped by its own frame, or else its
+  first letter in `type-display` on the accent container, 18px corners)
+  overlapping its bottom edge and ringed in `bg-base`. The tile is a menu
+  button (hover shows a scrim with the photo icon): Add a picture…, or Change
+  picture…, Reposition and Remove picture once one is set. Choosing or
+  repositioning opens a 248px floating card under the tile (24px corners,
+  `bg-floating`) with a 176px square frame (the same grid and wheel zoom), the
+  zoom slider, Cancel and Save;
+  a click outside cancels. Then the title row, the outcome, a set blocker
+  as the warning chip, and the milestone road: a 2px `bg-layer-03` line from a
+  small accent start dot, with the accent fill (a `scaleX` transform,
+  `--v2-duration-long`, emphasized-decelerate, drawing in on open) through
+  finished milestones and on toward the current one by its share of tasks
+  done. Done stops are filled with the accent, the current stop is an accent
+  ring (`aria-current="step"`), later stops are hollow (`border-strong`), with
+  titles and dates under them (a done stop's date reads "Done · planned …",
+  since no completion date is stored). The first, last and current stops always keep
+  labels; the others show once the road is 480px wide (past five milestones,
+  only next to the current one), and hidden labels stay readable to screen
+  readers. No milestones shows a dashed road with a Milestone button; while
+  the timeline loads the road's height is held. The numbers row is one 16px
+  card of four cells split by hairlines, two by two below 480px
+  (`type-display` numbers that count up over `--v2-duration-long`, captions
+  under them; the agents cell breathes while any run; the task cells show a dash,
+  read as "Not loaded", until the timeline loads or when it fails, and the road
+  is left out when the timeline fails). Sections follow 40px
+  apart, each a 13px semibold title with a small `type-caption` count pill
+  (`bg-layer-02`). Story hangs threads and log entries from a 2px
+  `border-muted` spine as 28px `bg-layer-02` nodes with an icon (terminal for
+  a thread, pencil for a log entry), each day its own list under a heading; a
+  running thread is semibold with the breathing dot, the next milestone sits
+  at the top as a hollow ◆ node, and only entries that arrive after the page
+  opened slide in. Threads show while the log loads; a failed log is one
+  critical line with Try again at the end. Under reduced motion the fill and
+  numbers show their end state at once.
 - **MCP servers:** built from the standard Settings parts only: an Installed
   section (settings card of rows: name, "Local · command" or "Remote · URL",
   switch), then a Suggested section of rows with an Add button. Adding flies the
   suggested row into the Installed card. Custom server opens the form.
+- **Auto-compact (Settings › Harnesses):** on every enabled harness, an
+  Auto-compact section of standard rows: Compact at (a share like 80% or a
+  token count like 150k, off, or blank for the harness's own behaviour) and a
+  Per model row that says how many models are set and folds open (chevron,
+  `Reveal`) into a row per visible model with its own field (blank uses the
+  harness value). Rows enter with a 40ms stagger; under reduced motion they
+  show at once. An invalid value replaces the row's description with the
+  error in critical text.
 - **Model profiles:** folding rows like Harnesses (chevron, model id, rule
   count, switch). An open profile has the Built-in harness segmented control:
   Rules lists each rule as a settings row with a remove button and an "Add a
@@ -155,14 +273,46 @@ Use `[font-weight:N]` when a weight must differ from the role.
   Subagents cards replace "Taking the most room": per subagent its own context
   (used of its window, or "≈N estimated" from its transcript when the agent
   reports none, as OpenCode does), agent, turn and how it ended; a card opens
-  its usage with Open in Agents and Show in thread. The Environment window's
+  its usage with Open in Agents (the Background tasks section) and Show in thread. The Environment window's
   Running section becomes "Subagents · N running · M done" listing only the
   subagents still at work (breathing dot, small bar, chevron; "None running
   now" when all have finished), then **All subagents**. A row or that link
-  opens the side panel's Agents tab and closes the window. Its Connectors
+  opens the side panel's Background tasks section and closes the window. Its Connectors
   section starts collapsed to "Connectors · N on" with a chevron; open, it
   lists each server on or off and ends with Manage MCP servers. The choice is
   remembered.
+- **Weekly review** (`pages/review.tsx`): a numbers card like the Project
+  page's (tasks done, overdue, in the next 7 days, threads and pages touched;
+  counts rise over `--v2-duration-long`), then two columns from 860px: **Needs
+  attention** (overdue tasks with the warning icon and "N days late", then
+  quiet Projects with the folder icon and "Quiet for 14 days") and **Coming
+  up** (one group per day headed "Today", "Tomorrow" or the weekday with the
+  short date; events show their time or "All day", tasks "Due"). Each is a
+  caption with its count over one 16px `bg-layer-01` card of list rows. Last,
+  **This week** holds one card behind a segmented control (Done, Threads,
+  Pages, each with its count); switching fades the new list in. Kinds differ by
+  icon, never colour, and threads and pages name their Project from 560px.
+- **Background tasks** (`background-tasks-tab.tsx`, the side panel section that
+  was Agents): one list of the thread's subagent runs and shell commands, including the
+  long-running ones an agent starts in a terminal tab (`terminal_start`). On
+  top, All / Agents / Commands filter pills with counts (the accent container
+  marks the chosen one). Then **Running** (newest first; "Nothing running in
+  the background." when empty) and **Finished** (latest ended first), each a
+  caption with its count over one 16px layer-01 card of rows. A row has the
+  kind's step icon (subagent or shell prompt), the title (a command in
+  monospace), while running the breathing dot and the elapsed time, and a
+  12px status line: the subagent's current step or the command's last output
+  line, then "Done · 48s · exit 0", "Failed · …" (critical text) or
+  "Stopped · …". Kinds differ by icon and typeface, never colour. A running
+  row ends with a Stop icon button. A row opens its detail (`ViewSwitch`) with
+  a Background tasks back link: a command shows its output in a monospace
+  layer-01 box that follows the end while it runs, with Copy output and Stop;
+  a subagent shows its prompt, steps and result. Stop is honest about its
+  reach: a built-in subagent whose own session has started stops alone ("Stop"), and
+  so does a command in a terminal tab (Stop closes that terminal; its detail
+  says the output is in the terminal and offers Show terminal); any other
+  command, or an external harness's subagent, can only end the whole turn, so
+  the button reads "Stop turn". New rows enter with the standard enter motion.
 - **Composer: light tab** (`session-ui` `prompt-input`, both the thread and
   the new-thread composer). At most 560px wide, centred in its column (the
   docks that attach to it share that width); empty, it is about 130px tall.
@@ -178,7 +328,7 @@ Use `[font-weight:N]` when a weight must differ from the role.
 - **Composer row:** the 44px controls row has no fill or border of its own;
   its controls ghost as elsewhere at 30px (Send is 30px too), and it ends
   with the context ring. There is no Tasks button: running subagents show on the
-  thread rail's Agents button, as a count badge.
+  thread rail's Background tasks button, as a count badge (with running commands).
 - **Model pill** (`model-pill.tsx`): leads with the logo of the harness that
   runs the model (the Tenon mark for the built-in loop), never the model
   maker's. When the model offers reasoning levels the pill always shows one,
@@ -207,6 +357,10 @@ Use `[font-weight:N]` when a weight must differ from the role.
   `settings-v2-section` with its title, `settings-v2-list` cards of
   `settings-v2-row`s, the Harnesses folding group, the Built-in harness
   segmented control). No nested panes, custom cards or tiles inside Settings.
+- **QR codes** (Settings › Servers › Phone access): dark modules
+  (`--v2-grey-1000`) on a light tile (`--v2-grey-50`) with a four-module quiet
+  zone and 8px corners in both themes, so a phone camera reads them; 168px
+  square beside the code written out in groups of four.
 - **Exits:** anything that animates in also animates out. The Reply pill fades
   where it was (except when it grows into the reply card), and hand-rolled
   popups such as the folder picker's suggestions use the menu exit.
@@ -282,13 +436,23 @@ Use `[font-weight:N]` when a weight must differ from the role.
   as typed text. Under reduced motion every step shows at once. Escape throws
   the recording away. When the final text differs from the words shown, a
   toast says how many words changed with "Use what I saw". The compact
-  composer has no room and keeps a floating caption above the mic.
+  composer has no room and keeps a floating caption above the mic, as do the
+  Command Centre's single-line Ask/Steer dock and the board's Steer field,
+  which carry the same mic at the end of the field.
 - **Computer use on screen** (`computer-indicator.ts`): while an agent acts on
   the desktop, a Tenon-blue (`--v2-blue-600`, `#3b5cf6`) glow frames the
   display (a 2px edge with a soft inner glow that breathes; steady under
   reduced motion) and lets every click through; the Stop pill sits above it
   at the bottom of the screen. Both go a few quiet seconds after the last
-  action.
+  action. The first click or keystroke in a thread asks on the pill itself: it
+  grows (`.45s`, emphasized decelerate) from the 316px pill into a 460px card
+  with 24px corners, the dock's own shape: the question ("Let Gemini click and
+  type on your desktop?"), the first action in a mono well, a muted note, and
+  Don't allow, Just this once (outline) and Allow for this thread (blue). The
+  glow stops breathing and dims to 55% while it waits. An answer, on the pill
+  or in the thread, folds it back into the pill. Chosen in the
+  [computer use workshop](https://claude.ai/artifact/PhXtWCXZPE9SWbTWf2DFra)
+  (variant B).
 - **Command Centre workflows** (`workflows-view.tsx`): the editor reads as
   text, not a form. The workflow's name (15px semibold) and description
   (12px muted) edit in place with no field border (hover overlay, focus ring).
@@ -304,18 +468,20 @@ Use `[font-weight:N]` when a weight must differ from the role.
   brief, the Project chip and a contrast Start. Below 900px the list and editor
   stack and the page scrolls, with the editor at least 600px tall.
 - **Command Centre hub** (`hub-view.tsx`): `/command` is a hub first and a
-  chat second, so work can run on its own. A band (16px card) names the
-  Command Centre's harness and model and what is running (agents in Projects,
-  then "N tasks running outside a Project" for tasks it delegated without
-  one); Needs you rows
-  (layer-02, warning icon) answer permissions in place; then a card per
-  Project (16px, layer-01, inset hairline; three columns from 1180px, two from
-  760px): name (15px semibold) and outcome, the state on the right (warning
-  chip for Needs you, the running dot for Running, muted text otherwise), the
-  next milestone with % and a 4px bar, a stack of 24px harness-logo tiles
-  (who is working; the Command Centre's first) with "N working · N needs
-  you", and a hairline-topped last line: the newest running thread's logo,
-  title and time. Cards enter with a 40ms stagger. A card opens the Project
+  chat second, so work can run on its own, and it leads with work in
+  progress. A line with no card names the Command Centre's harness and model
+  and what is running (agents in Projects, then "N tasks running outside a
+  Project" for tasks it delegated without one); Needs you rows (layer-02,
+  warning icon) answer permissions in place; then **At work**, one row per
+  agent running or waiting across Projects (waiting first, newest first):
+  the harness logo on a 28px tile, the harness name, model and Project, the
+  thread title, and on the right (from 760px) the step "text · n of m" with
+  the running dot, or the warning and Needs you, over a 2px progress line; a
+  row opens its thread. **Projects** follow as one row each, split by
+  hairlines with no card: name and outcome, then (from 760px) the next
+  milestone when one is set, the stack of 24px harness-logo tiles (who is
+  working; the Command Centre's first), the state (warning chip, running dot
+  or muted text) and the %. Rows enter with a 40ms stagger. A row opens the Project
   (Back in the page header): the Command Centre's card leads (its logo and
   model, its thread title, "Now:" its current step, its checklist as the
   plan), then a card per agent: the harness logo on a 28px tile, the model as
@@ -340,6 +506,11 @@ Use `[font-weight:N]` when a weight must differ from the role.
   it delegated into a Project, or `thread_start`) shows the Command Centre's
   rail icon (`console`, muted, small) in its sidebar row before the status
   mark, with the tooltip and label "Started by Command Centre".
+- **Find bar** (`features/find/find-bar.tsx`): one floating popover surface at the top right of the view it
+  searches (inside the Settings dialog when that is open): a round search field, "n of m" in tabular figures,
+  previous, next and close icon buttons. Matches paint with the CSS highlight `tenon-page-find` (warning fill at
+  38%), the current one with the solid warning fill and dark text; never a layout change, so reading position
+  holds.
 - **Links in the composer** (`link-highlight.ts`): accent text, underlined,
   drawn with the CSS Highlight API so the editor's text is untouched. A plain
   click edits; Ctrl/⌘-click opens the link.
@@ -417,6 +588,8 @@ app:
 - Animate only transform, opacity and colour. The virtualized timeline
   expands and collapses instantly.
 - Under `prefers-reduced-motion`, show the end state at once.
+- The one text animation: the Project page's numbers count up over
+  `--v2-duration-long` (JS, `motionDuration`); nothing else animates text.
 - JS that waits out a CSS animation reads the duration with `motionDuration`
   (`@tenon/ui/v2/motion`), which understands both `200ms` and the minified
   `.2s`; never `parseFloat` a duration token yourself.

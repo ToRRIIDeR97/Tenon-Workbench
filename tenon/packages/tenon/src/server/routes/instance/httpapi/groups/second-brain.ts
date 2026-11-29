@@ -1,11 +1,13 @@
 import { Schema } from "effect"
 import { KnowledgeVault } from "@/knowledge/vault"
+import { KnowledgeSearch } from "@/knowledge/search"
 import { PlannerCalendar } from "@/planner/calendar"
 import { BrainProject } from "@/project/brain"
 import { CommandActions } from "@/agents/command-actions"
 import { CommandMemory } from "@/agents/command-memory"
 import { CommandThreads } from "@/agents/command-threads"
 import { Routines } from "@/agents/routines"
+import { TokenUsage } from "@/agents/token-usage"
 import { HttpApi, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Authorization } from "../middleware/authorization"
 import { InstanceContextMiddleware } from "../middleware/instance-context"
@@ -35,7 +37,6 @@ export class SecondBrainConflictError extends Schema.Error<SecondBrainConflictEr
   { httpApiStatus: 409 },
 ) {}
 
-/** A rejected request: `data.message` is the domain reason, such as `invalid_path` or `invalid_json`. */
 export class SecondBrainInvalidError extends Schema.Error<SecondBrainInvalidError>("SecondBrainInvalidError")(
   {
     name: Schema.Literal("SecondBrainInvalidError"),
@@ -44,7 +45,6 @@ export class SecondBrainInvalidError extends Schema.Error<SecondBrainInvalidErro
   { httpApiStatus: 400 },
 ) {}
 
-// Every endpoint shares one error mapper, so they declare the same error set.
 const errors = [
   SecondBrainInvalidError,
   HttpApiError.NotFound,
@@ -56,16 +56,23 @@ export const SecondBrainPaths = {
   calendar: "/second-brain/calendar",
   projects: "/second-brain/projects",
   project: "/second-brain/project",
+  projectCover: "/second-brain/project/cover",
+  projectIcon: "/second-brain/project/icon",
   projectThreads: "/second-brain/project-threads",
   projectWorkspace: "/second-brain/projects/workspace",
   projectScan: "/second-brain/projects/scan",
   projectLink: "/second-brain/projects/link",
+  projectAdopt: "/second-brain/projects/adopt",
+  projectIgnore: "/second-brain/projects/ignore",
   projectUnlink: "/second-brain/projects/unlink",
   instructions: "/second-brain/instructions",
   vault: "/second-brain/vault",
   vaultPages: "/second-brain/vault/pages",
   vaultPage: "/second-brain/vault/page",
   vaultPageHistory: "/second-brain/vault/page/history",
+  vaultPageMove: "/second-brain/vault/page/move",
+  vaultBacklinks: "/second-brain/vault/backlinks",
+  search: "/second-brain/search",
   vaultTimeline: "/second-brain/vault/timeline",
   vaultLog: "/second-brain/vault/log",
   vaultConflicts: "/second-brain/vault/conflicts",
@@ -79,6 +86,7 @@ export const SecondBrainPaths = {
   commandMemory: "/command-centre/memory",
   commandMemoryCompact: "/command-centre/memory/compact",
   commandActions: "/command-centre/actions",
+  usage: "/second-brain/usage",
 } as const
 
 export const SecondBrainApi = HttpApi.make("secondBrain").add(
@@ -122,6 +130,18 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         success: described(BrainProject.ScanResult, "Project folders scanned"),
         error: errors,
       }),
+      HttpApiEndpoint.post("adoptProjectFolders", SecondBrainPaths.projectAdopt, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        payload: BrainProject.FoldersInput,
+        success: described(BrainProject.ScanResult, "Pending folders added as Projects"),
+        error: errors,
+      }),
+      HttpApiEndpoint.post("ignoreProjectFolders", SecondBrainPaths.projectIgnore, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        payload: BrainProject.FoldersInput,
+        success: described(BrainProject.ScanResult, "Pending folders no longer offered"),
+        error: errors,
+      }),
       HttpApiEndpoint.post("linkProjectFolder", SecondBrainPaths.projectLink, {
         query: Schema.Struct(WorkspaceRoutingQueryFields),
         payload: BrainProject.LinkInput,
@@ -161,6 +181,38 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         success: described(BrainProject.Info, "Project updated"),
         error: errors,
       }),
+      HttpApiEndpoint.get("readProjectCover", SecondBrainPaths.projectCover, {
+        query: ProjectQuery,
+        success: described(BrainProject.Cover, "The Project's cover image as a data URL, or null"),
+        error: errors,
+      }),
+      HttpApiEndpoint.put("writeProjectCover", SecondBrainPaths.projectCover, {
+        query: ProjectQuery,
+        payload: BrainProject.CoverInput,
+        success: described(BrainProject.Info, "Cover image saved"),
+        error: errors,
+      }),
+      HttpApiEndpoint.delete("removeProjectCover", SecondBrainPaths.projectCover, {
+        query: ProjectQuery,
+        success: described(BrainProject.Info, "Cover image removed"),
+        error: errors,
+      }),
+      HttpApiEndpoint.get("readProjectIcon", SecondBrainPaths.projectIcon, {
+        query: ProjectQuery,
+        success: described(BrainProject.Cover, "The Project's picture as a data URL, or null"),
+        error: errors,
+      }),
+      HttpApiEndpoint.put("writeProjectIcon", SecondBrainPaths.projectIcon, {
+        query: ProjectQuery,
+        payload: BrainProject.CoverInput,
+        success: described(BrainProject.Info, "Project picture saved"),
+        error: errors,
+      }),
+      HttpApiEndpoint.delete("removeProjectIcon", SecondBrainPaths.projectIcon, {
+        query: ProjectQuery,
+        success: described(BrainProject.Info, "Project picture removed"),
+        error: errors,
+      }),
       HttpApiEndpoint.get("readVault", SecondBrainPaths.vault, {
         query: Schema.Struct(WorkspaceRoutingQueryFields),
         success: described(KnowledgeVault.Info, "The vault root and this workspace's folder"),
@@ -189,6 +241,32 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
       HttpApiEndpoint.delete("removeVaultPage", SecondBrainPaths.vaultPage, {
         query: Schema.Struct({ ...VaultPageQuery.fields, expectedRevision: Schema.String }),
         success: described(Schema.Struct({ removed: Schema.Literal(true) }), "Vault page removed"),
+        error: errors,
+      }),
+      HttpApiEndpoint.post("moveVaultPage", SecondBrainPaths.vaultPageMove, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        payload: KnowledgeVault.PageMoveInput,
+        success: described(
+          KnowledgeVault.PageMoveResult,
+          "The page at its new path or title, and how many links in other pages were updated",
+        ),
+        error: errors,
+      }),
+      HttpApiEndpoint.get("readVaultBacklinks", SecondBrainPaths.vaultBacklinks, {
+        query: VaultPageQuery,
+        success: described(Schema.Array(KnowledgeVault.Backlink), "Pages that link to this page"),
+        error: errors,
+      }),
+      HttpApiEndpoint.get("searchEverywhere", SecondBrainPaths.search, {
+        query: Schema.Struct({
+          ...WorkspaceRoutingQueryFields,
+          q: Schema.String,
+          limit: Schema.optional(Schema.String),
+        }),
+        success: described(
+          KnowledgeSearch.Result,
+          "Pages, tasks and events of this workspace, and threads, that mention the query",
+        ),
         error: errors,
       }),
       HttpApiEndpoint.get("readVaultPageHistory", SecondBrainPaths.vaultPageHistory, {
@@ -285,6 +363,22 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         success: described(
           Schema.Array(CommandActions.Action),
           "What the Command Centre agent did to other threads (messages, stops), newest first; since keeps those at or after that time in epoch milliseconds",
+        ),
+        error: errors,
+      }),
+      HttpApiEndpoint.get("readUsage", SecondBrainPaths.usage, {
+        query: Schema.Struct({
+          ...WorkspaceRoutingQueryFields,
+          since: Schema.optional(Schema.NumberFromString),
+          until: Schema.optional(Schema.NumberFromString),
+          offset: Schema.optional(Schema.NumberFromString),
+          harness: Schema.optional(Schema.String),
+          model: Schema.optional(Schema.String),
+          sort: Schema.optional(TokenUsage.Sort),
+        }),
+        success: described(
+          TokenUsage.Summary,
+          "Token usage across every thread from since up to (not including) until in epoch milliseconds, including subagents, optionally for one harness and model; offset is the viewer's timezone offset in minutes for day buckets; sort orders the heaviest threads by tokens, cost or most recent; available lists every harness and its models in the window",
         ),
         error: errors,
       }),

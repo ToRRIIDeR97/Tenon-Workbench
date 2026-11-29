@@ -3,7 +3,6 @@ import { createStore, type SetStoreFunction, type Store } from "solid-js/store"
 import { Persist, persisted } from "@/utils/persist"
 import type { VcsInfo } from "@opencode-ai/sdk/v2/client"
 import {
-  DIR_IDLE_TTL_MS,
   MAX_DIR_STORES,
   type ChildOptions,
   type DirState,
@@ -140,8 +139,6 @@ export function createChildStoreManager(input: {
       state: lifecycle,
       pins: new Set(stores.filter(pinned)),
       max: MAX_DIR_STORES,
-      ttl: DIR_IDLE_TTL_MS,
-      now: Date.now(),
     }).filter((directory) => directory !== skip)
     if (list.length === 0) return
     for (const directory of list) {
@@ -329,10 +326,6 @@ export function createChildStoreManager(input: {
     if (childStore[0].status !== "loading") input.onMcp(directory, childStore[1])
   }
 
-  // Passive Home/project metadata reads must not initialize the directory.
-  // A real directory access enables these queries once for the store lifetime.
-  // TODO(v2): After Home switches to v2.project.list and root-filtered,
-  // updated-time v2.session.list, remove any Home-only passive child creation.
   function activate(key: DirectoryKey) {
     if (activeDirectories.has(key)) return
     activeDirectories.add(key)

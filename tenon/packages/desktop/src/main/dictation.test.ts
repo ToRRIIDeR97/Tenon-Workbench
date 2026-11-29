@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import { existsSync, mkdtempSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createDictation, dictationPermissionHelp } from "./dictation"
 import { dictationEngineFile, dictationModelURL, DICTATION_MODELS } from "./dictation-models"
@@ -34,7 +36,6 @@ test("cancelling a transcription settles stop, and repeated cancels are not cras
   process.env.FAKE_DICTATION_HANG_STOP = "1"
   const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
   try {
-    // One more round than the restart limit allows crashes.
     for (let round = 0; round < 6; round++) {
       await dictation.start()
       const stopped = dictation.stop()
@@ -71,6 +72,65 @@ test("an unused engine exits after the idle timeout, and the next start respawns
   expect(messages).toContain("dictation engine stopped")
   await dictation.start()
   expect(await dictation.stop()).toBe("hello from the fake engine")
+  dictation.dispose()
+})
+
+const spawns = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).length : 0)
+
+const withEnv = async (values: Record<string, string>, body: () => Promise<void>) => {
+  Object.assign(process.env, values)
+  try {
+    await body()
+  } finally {
+    for (const key of Object.keys(values)) delete process.env[key]
+  }
+}
+
+test("warm loads the model in the background once, and a start during the load waits for it", async () => {
+  const log = join(mkdtempSync(join(tmpdir(), "tenon-dictation-")), "spawns.log")
+  await withEnv(
+    { FAKE_DICTATION_SPAWN_LOG: log, FAKE_DICTATION_LOAD_MS: "150", FAKE_DICTATION_NEEDS_LOAD: "1" },
+    async () => {
+      const dictation = createDictation({
+        command: process.execPath,
+        args: [engine],
+        log: () => {},
+        model: () => "model.bin",
+      })
+      const warming = dictation.warm()
+      await dictation.start()
+      expect(await dictation.stop()).toBe("hello from the fake engine")
+      await warming
+      await dictation.warm()
+      expect(spawns(log)).toBe(1)
+      dictation.dispose()
+    },
+  )
+})
+
+test("warm without a model starts nothing", async () => {
+  const log = join(mkdtempSync(join(tmpdir(), "tenon-dictation-")), "spawns.log")
+  await withEnv({ FAKE_DICTATION_SPAWN_LOG: log }, async () => {
+    const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
+    await dictation.warm()
+    expect(spawns(log)).toBe(0)
+    dictation.dispose()
+  })
+})
+
+test("without an idle timeout a warmed engine stays loaded", async () => {
+  const messages: string[] = []
+  const dictation = createDictation({
+    command: process.execPath,
+    args: [engine],
+    log: (message) => messages.push(message),
+    model: () => "model.bin",
+  })
+  await dictation.warm()
+  await dictation.start()
+  await dictation.stop()
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(messages).not.toContain("dictation engine stopped")
   dictation.dispose()
 })
 

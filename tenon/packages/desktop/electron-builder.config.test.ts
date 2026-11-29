@@ -3,9 +3,19 @@ import type { Configuration } from "electron-builder"
 import { detectDesktopNativeLocale } from "@tenon/app/i18n/desktop-native"
 
 const channels = [
-  { channel: "dev", appId: "io.github.torriider97.tenonworkbench.dev", name: "tenon-workbench-dev" },
-  { channel: "beta", appId: "io.github.torriider97.tenonworkbench.beta", name: "tenon-workbench-beta" },
-  { channel: "prod", appId: "io.github.torriider97.tenonworkbench", name: "tenon-workbench" },
+  {
+    channel: "dev",
+    appId: "io.github.torriider97.tenonworkbench.dev",
+    name: "tenon-workbench-dev",
+    scheme: "tenon-dev",
+  },
+  {
+    channel: "beta",
+    appId: "io.github.torriider97.tenonworkbench.beta",
+    name: "tenon-workbench-beta",
+    scheme: "tenon-beta",
+  },
+  { channel: "prod", appId: "io.github.torriider97.tenonworkbench", name: "tenon-workbench", scheme: "tenon" },
 ] as const
 
 for (const channel of channels) {
@@ -27,11 +37,10 @@ for (const channel of channels) {
     expect(config.linux?.desktop?.entry?.StartupWMClass).toBe(channel.appId)
     expect(config.deb?.fpm).toContainEqual(expect.stringContaining(`/usr/share/metainfo/${channel.appId}.metainfo.xml`))
     expect(config.rpm?.fpm).toContainEqual(expect.stringContaining(`/usr/share/metainfo/${channel.appId}.metainfo.xml`))
-    // Nothing may reuse upstream OpenCode Desktop's identity.
     expect(config.extraMetadata?.name).toBe(channel.name)
     expect(config.deb?.packageName).toBe(channel.name)
     expect(config.rpm?.packageName).toBe(channel.name)
-    expect(config.protocols).toEqual(expect.objectContaining({ schemes: ["tenon"] }))
+    expect(config.protocols).toEqual(expect.objectContaining({ schemes: [channel.scheme] }))
     expect(JSON.stringify(config)).not.toContain("ai.opencode.desktop")
     expect(config.files).toContain("!out/**/*.map")
     expect(config.files).toContain("!**/node_modules/**/*.map")
@@ -60,6 +69,5 @@ test("keeps exactly the Chromium languages an app locale can detect", async () =
     expect([locale, detectDesktopNativeLocale([locale])]).not.toEqual([locale, "en"])
   }
   for (const locale of trimmed) expect(detectDesktopNativeLocale([locale])).toBe("en")
-  // macOS names the same packs `pt_BR.lproj`; a hyphen would silently delete them.
   expect(config.mac?.electronLanguages).toEqual(expect.arrayContaining(["en", "pt_BR", "zh_TW", "es_419"]))
 })

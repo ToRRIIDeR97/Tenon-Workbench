@@ -10,7 +10,6 @@ const updaterHandler = (_: unknown, state: UpdaterState) => {
   updaterCallbacks.forEach((callback) => callback(state))
 }
 
-// Harness sync handlers settle as `{ value }` or `{ error }`; rethrow the error with just its message.
 const settled = async <T>(channel: string, ...args: unknown[]): Promise<T> => {
   const result = (await ipcRenderer.invoke(channel, ...args)) as { value: T } | { error: string }
   if ("error" in result) throw new Error(result.error)
@@ -69,6 +68,20 @@ const api: ElectronAPI = {
     writeTask: (input) => ipcRenderer.invoke("google-task-write", input),
     discardConflict: (input) => ipcRenderer.invoke("google-calendar-discard-conflict", input),
     disconnect: (input) => ipcRenderer.invoke("google-calendar-disconnect", input),
+  },
+  remoteAccess: {
+    status: () => ipcRenderer.invoke("remote-access-status"),
+    configure: (input) => ipcRenderer.invoke("remote-access-configure", input),
+  },
+  threadSync: {
+    status: () => ipcRenderer.invoke("thread-sync-status"),
+    setClient: (input) => ipcRenderer.invoke("thread-sync-set-client", input),
+    signIn: () => ipcRenderer.invoke("thread-sync-sign-in"),
+    cancelSignIn: () => ipcRenderer.invoke("thread-sync-cancel-sign-in"),
+    signOut: () => ipcRenderer.invoke("thread-sync-sign-out"),
+    createKey: () => ipcRenderer.invoke("thread-sync-create-key"),
+    enterPhrase: (phrase) => ipcRenderer.invoke("thread-sync-enter-phrase", phrase),
+    forgetKey: () => ipcRenderer.invoke("thread-sync-forget-key"),
   },
   consumeInitialDeepLinks: () => ipcRenderer.invoke("consume-initial-deep-links"),
   getDefaultServerUrl: () => ipcRenderer.invoke("get-default-server-url"),
@@ -199,6 +212,7 @@ const api: ElectronAPI = {
     stop: () => ipcRenderer.invoke("dictation-stop"),
     transcribe: (samples) => ipcRenderer.invoke("dictation-transcribe", samples),
     cancel: () => ipcRenderer.invoke("dictation-cancel"),
+    warm: () => ipcRenderer.invoke("dictation-warm"),
     onLevel: (cb) => {
       const handler = (_: unknown, rms: number) => cb(rms)
       ipcRenderer.on("dictation-level", handler)

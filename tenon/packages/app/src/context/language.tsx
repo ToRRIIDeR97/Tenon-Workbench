@@ -32,6 +32,9 @@ type Dictionary = i18n.Flatten<RawDictionary>
 type PluralKey =
   | UiI18nPluralKey
   | "session.question.pending"
+  | "harness.settings.autoCompact.models.count"
+  | "secondBrain.sidebar.newFolder.title"
+  | "secondBrain.sidebar.newFolder.description"
   | "session.followupDock.summary"
   | "session.revertDock.summary"
   | "secondBrain.calendar.moreOnDate"
@@ -50,13 +53,15 @@ type PluralKey =
   | "secondBrain.commandCentre.hub.working"
   | "secondBrain.commandCentre.hub.needsCount"
   | "secondBrain.agentWrites.doneForYou"
+  | "secondBrain.review.late"
   | "secondBrain.turnSteps.failed"
   | "secondBrain.turnSteps.declined"
-  | "secondBrain.sidebar.scanResultCount"
   | "secondBrain.turnSteps.laneSteps"
   | "secondBrain.vault.moved"
   | "secondBrain.projects.detail.pages"
   | "secondBrain.projects.detail.threads"
+  | "secondBrain.project.count.open"
+  | "secondBrain.project.count.running"
   | "secondBrain.workflows.roleCount"
   | "secondBrain.permission.bash"
   | "secondBrain.permission.edit"
@@ -66,6 +71,11 @@ type PluralKey =
   | "secondBrain.permission.external"
   | "secondBrain.permission.other"
   | "secondBrain.permission.details"
+  | "secondBrain.usage.notReportedCount"
+  | "secondBrain.usage.subagentCount"
+  | "secondBrain.usage.unreportedSubagents"
+  | "secondBrain.usage.threadCount"
+  | "secondBrain.usage.moreSubagents"
   | `secondBrain.turnSteps.${StepKind}`
 type Source = { dict: Record<string, string> }
 
@@ -215,7 +225,6 @@ export const { use: useLanguage, provider: LanguageProvider } = createSimpleCont
     const direction = createMemo(() => layout.direction ?? localeDirection(locale()))
     const layoutLocale = createMemo(() => {
       if (!layout.direction) return intl()
-      // Kobalte derives menu direction from locale rather than accepting a direction override.
       return layout.direction === "rtl" ? "ar" : "en"
     })
 

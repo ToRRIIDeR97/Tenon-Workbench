@@ -9,6 +9,7 @@ import { CommandHandler } from "./handlers/command"
 import { SkillHandler } from "./handlers/skill"
 import { GithubHandler } from "./handlers/github"
 import { ComputerUseHandler } from "./handlers/computer-use"
+import { ThreadSyncHandler } from "./handlers/thread-sync"
 import { EventHandler } from "./handlers/event"
 import { AgentHandler } from "./handlers/agent"
 import { HealthHandler } from "./handlers/health"
@@ -20,6 +21,7 @@ import { IntegrationHandler } from "./handlers/integration"
 import { CredentialHandler } from "./handlers/credential"
 import { ProjectCopyHandler } from "./handlers/project-copy"
 import { HarnessHandler } from "./handlers/harness"
+import { RemoteHandler } from "./handlers/remote"
 
 export const handlers = Layer.mergeAll(
   HealthHandler,
@@ -38,9 +40,11 @@ export const handlers = Layer.mergeAll(
   SkillHandler,
   GithubHandler,
   ComputerUseHandler,
+  ThreadSyncHandler,
   EventHandler,
   PtyHandler,
   QuestionHandler,
   ReferenceHandler,
   ProjectCopyHandler,
+  RemoteHandler,
 )

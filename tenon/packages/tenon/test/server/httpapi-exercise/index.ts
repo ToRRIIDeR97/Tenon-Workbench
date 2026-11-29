@@ -1,22 +1,3 @@
-/**
- * End-to-end exerciser for the Effect HttpApi routes.
- *
- * The goal is not to be a normal unit test file. This is a route-coverage harness:
- * every public route should have a small scenario that proves the route decodes
- * requests, uses the right instance context, mutates storage when expected, and
- * returns the expected response shape.
- *
- * The script intentionally isolates `TENON_DB` before importing modules that touch
- * storage. Scenarios may create/delete sessions and reset the database after each run,
- * so this must never point at a developer's real session database.
- *
- * DSL shape:
- * - `http.protected.get/post/...` starts a scenario for one OpenAPI route key.
- * - `.seeded(...)` creates typed per-scenario state using Effect helpers on `ctx`.
- * - `.at(...)` builds the request from that typed state.
- * - `.json(...)` / `.jsonEffect(...)` assert response shape and optional side effects.
- * - `.mutating()` tells the runner to reset isolated state after destructive routes.
- */
 import { createHash } from "crypto"
 import { Effect } from "effect"
 import { OpenApi } from "effect/http-api"
@@ -147,6 +128,21 @@ const scenarios: Scenario[] = [
     .post("/vcs/branch", "vcs.branch.switch")
     .inProject({ git: false })
     .at((ctx) => ({ path: "/vcs/branch", headers: ctx.headers(), body: { branch: "main" } }))
+    .status(400, undefined, "status"),
+  http.protected
+    .post("/vcs/commit", "vcs.commit")
+    .inProject({ git: false })
+    .at((ctx) => ({ path: "/vcs/commit", headers: ctx.headers(), body: { message: "x" } }))
+    .status(400, undefined, "status"),
+  http.protected
+    .post("/vcs/push", "vcs.push")
+    .inProject({ git: false })
+    .at((ctx) => ({ path: "/vcs/push", headers: ctx.headers() }))
+    .status(400, undefined, "status"),
+  http.protected
+    .post("/vcs/pr", "vcs.pr.create")
+    .inProject({ git: false })
+    .at((ctx) => ({ path: "/vcs/pr", headers: ctx.headers(), body: { title: "x", body: "", draft: true } }))
     .status(400, undefined, "status"),
   http.protected.get("/command", "command.list").json(200, array, "status"),
   http.protected.get("/agent", "app.agents").json(200, array, "status"),
@@ -350,6 +346,30 @@ const scenarios: Scenario[] = [
     .json(200, (body) => {
       object(body)
       check(body.type === "text" && body.content === "", "missing file content should return an empty text result")
+    }),
+  http.protected
+    .post("/file/revert", "file.revert")
+    .mutating()
+    .seeded((ctx) => ctx.file("hello.txt", "bye\n"))
+    .at((ctx) => ({
+      path: "/file/revert",
+      headers: ctx.headers(),
+      body: {
+        files: [
+          {
+            file: "hello.txt",
+            status: "modified",
+            patch: "--- a/hello.txt\n+++ b/hello.txt\n@@ -1 +1 @@\n-hello\n+bye\n",
+          },
+        ],
+      },
+    }))
+    .json(200, (body) => {
+      array(body)
+      check(
+        JSON.stringify(body) === JSON.stringify([{ file: "hello.txt", result: "reverted" }]),
+        `revert: ${JSON.stringify(body)}`,
+      )
     }),
   http.protected
     .put("/file/content", "file.write")

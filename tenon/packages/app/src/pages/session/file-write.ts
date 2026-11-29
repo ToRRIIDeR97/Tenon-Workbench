@@ -1,17 +1,11 @@
 import type { ServerConnection } from "@/context/server"
 import { authTokenFromCredentials } from "@/utils/server"
 
-/** The server's answer to a write: saved (with the new text's hash), changed since it was read, or failed. */
 export type FileWriteResult =
   | { status: "saved"; hash: string }
   | { status: "conflict"; currentHash: string }
   | { status: "failed"; code: number }
 
-/**
- * Writes an existing text file in `directory` back through `PUT /file/content` (`file.write`), which
- * answers 409 unless the file's current text hashes to `expectedHash`. `path` is the folder-relative
- * path the file context normalized; the server refuses anything outside the folder.
- */
 export async function writeFileText(input: {
   server: ServerConnection.Any
   fetch?: typeof globalThis.fetch
@@ -30,7 +24,6 @@ export async function writeFileText(input: {
       "Authorization",
       `Basic ${authTokenFromCredentials({ username: input.server.http.username, password: input.server.http.password })}`,
     )
-  // Appended to the server URL as `instanceRequest` in utils/server.ts does, so a path prefix in it is kept.
   const url = `${input.server.http.url.replace(/\/+$/, "")}/file/content`
   const response = await (input.fetch ?? globalThis.fetch)(url, {
     method: "PUT",
@@ -49,4 +42,39 @@ export async function writeFileText(input: {
   }
   if (!response.ok) return { status: "failed", code: response.status }
   return { status: "saved", hash: field("hash") ?? "" }
+}
+
+export async function revertFiles(input: {
+  server: ServerConnection.Any
+  fetch?: typeof globalThis.fetch
+  directory: string
+  files: ReadonlyArray<{ file: string; patch: string; status: "added" | "deleted" | "modified" }>
+}): Promise<Array<{ file: string; result: "reverted" | "changed" | "failed" }>> {
+  const headers = new Headers({
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    "x-opencode-directory": encodeURIComponent(input.directory),
+  })
+  if (input.server.http.password)
+    headers.set(
+      "Authorization",
+      `Basic ${authTokenFromCredentials({ username: input.server.http.username, password: input.server.http.password })}`,
+    )
+  const failed = () => input.files.map((item) => ({ file: item.file, result: "failed" as const }))
+  const response = await (input.fetch ?? globalThis.fetch)(`${input.server.http.url.replace(/\/+$/, "")}/file/revert`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ files: input.files }),
+  }).catch(() => undefined)
+  if (!response?.ok) return failed()
+  const body: unknown = await response.json().catch(() => undefined)
+  if (!Array.isArray(body)) return failed()
+  return body.flatMap((item) =>
+    item &&
+    typeof item === "object" &&
+    typeof item.file === "string" &&
+    ["reverted", "changed", "failed"].includes(item.result)
+      ? [{ file: item.file as string, result: item.result as "reverted" | "changed" | "failed" }]
+      : [],
+  )
 }

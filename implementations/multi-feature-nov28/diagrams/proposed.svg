@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="Inter, Segoe UI, sans-serif" font-size="12">
+  <title>Proposed system for the six requests</title>
+  <rect width="960" height="560" fill="#ffffff"/>
+  <text x="20" y="28" font-size="16" font-weight="600" fill="#1d2433">Proposed</text>
+  <g stroke="#3b5cf6" fill="#eef1fe">
+    <rect x="20" y="48" width="290" height="160" rx="14"/>
+    <rect x="335" y="48" width="290" height="160" rx="14"/>
+    <rect x="650" y="48" width="290" height="160" rx="14"/>
+    <rect x="20" y="230" width="290" height="160" rx="14"/>
+    <rect x="335" y="230" width="290" height="160" rx="14"/>
+    <rect x="650" y="230" width="290" height="160" rx="14"/>
+  </g>
+  <g fill="#1d2433" font-weight="600">
+    <text x="36" y="72">P1 Auto-compact (AC-1–6)</text>
+    <text x="351" y="72">P2 Page cache (AC-7–10)</text>
+    <text x="666" y="72">P3 New folders (AC-11–15)</text>
+    <text x="36" y="254">P4 Two builds (AC-16–19)</text>
+    <text x="351" y="254">P5 Agent scopes (AC-20–24)</text>
+    <text x="666" y="254">P6 Project images (AC-25–27)</text>
+  </g>
+  <g fill="#2f3a52">
+    <text x="36" y="96">settings.harnesses.autoCompact[harness]</text>
+    <text x="36" y="112">  = { default, models{ id: limit } }</text>
+    <text x="36" y="132">AutoCompactWatcher (app-wide) listens to</text>
+    <text x="36" y="148">step.started/ended → tracker → limit due?</text>
+    <text x="36" y="164">→ POST /api/session/:id/compact (once)</text>
+    <text x="36" y="188">Model override &gt; harness default &gt; none</text>
+
+    <text x="351" y="96">QueryClient gcTime Infinity</text>
+    <text x="351" y="112">Directory stores: cap only (LRU), no idle TTL</text>
+    <text x="351" y="132">createCachedResource: stale-while-revalidate,</text>
+    <text x="351" y="148">bounded LRU, write-through mutate</text>
+    <text x="351" y="164">Page loaders read through it</text>
+    <text x="351" y="188">Revisit = instant data, refresh behind it</text>
+
+    <text x="666" y="96">scan → { …, pending[] } (first scan adopts)</text>
+    <text x="666" y="112">adopt {folders} / ignore {folders}</text>
+    <text x="666" y="128">manifest.ignoredFolders</text>
+    <text x="666" y="148">Sidebar: check on load, 60 s, visible</text>
+    <text x="666" y="164">→ notification: Add / Ignore</text>
+    <text x="666" y="188">Header: Add project only</text>
+
+    <text x="36" y="278">channelIdentity(dev|prod): appId, name,</text>
+    <text x="36" y="294">scheme tenon-dev|tenon, artifact, dist/&lt;ch&gt;</text>
+    <text x="36" y="314">scripts/package.ts: build + electron-builder</text>
+    <text x="36" y="330">desktop:build:dev / desktop:build:prod</text>
+    <text x="36" y="350">Dev icon set distinct from prod</text>
+
+    <text x="351" y="278">Command Centre: personal agent; Google first;</text>
+    <text x="351" y="294">to-dos = planner/Google Tasks unless a Project</text>
+    <text x="351" y="314">Director may edit files itself</text>
+    <text x="351" y="334">ask_orchestrator (delegate) → parent notice</text>
+    <text x="351" y="350">or waiting task_result; message_task answers</text>
+
+    <text x="666" y="278">Card: icon, coverFrame, iconFrame</text>
+    <text x="666" y="294">GET/PUT/DELETE /second-brain/project/icon</text>
+    <text x="666" y="314">image-frame.ts: pan, zoom, frameStyle</text>
+    <text x="666" y="330">Editor dialog (banner box / square)</text>
+    <text x="666" y="350">ProjectTile shows the picture</text>
+  </g>
+  <g fill="#4a5468">
+    <text x="20" y="420" font-weight="600" fill="#1d2433">Changed boundaries</text>
+    <text x="20" y="440">New HTTP routes: projects/adopt, projects/ignore, project/icon (second-brain group, renderer → server, workspace-scoped).</text>
+    <text x="20" y="460">New MCP tool: ask_orchestrator (agent → Tenon, only for threads Tenon delegated). Renderer triggers compaction through the existing route.</text>
+    <text x="20" y="480">Card frontmatter gains icon, cover_frame, icon_frame; workspace.json gains ignoredFolders (optional, old files still read).</text>
+  </g>
+</svg>

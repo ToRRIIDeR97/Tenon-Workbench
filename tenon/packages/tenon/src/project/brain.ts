@@ -15,12 +15,9 @@ import path from "node:path"
 import { ulid } from "ulid"
 import type { PlannerCalendar } from "../planner/calendar"
 
-/** Managed Project cards (with their notes and timeline) live here, out of sight of the project folder scan. */
 const directory = ".tenon/projects"
-/** Where earlier builds kept cards; still read so nothing is lost. */
 const legacyDirectory = "projects"
 const limit = 1_000
-/** Cards and the workspace manifest larger than this are refused before reading. */
 const cardLimit = 1024 * 1024
 const idPattern = /^project_[0-9A-Z]+$/i
 const utf8 = new TextDecoder()
@@ -29,13 +26,14 @@ export const Status = Schema.Literals(["active", "paused", "archived"])
 export type Status = typeof Status.Type
 
 export const ProjectLocation = Schema.Struct({
-  /** Legacy link to a Tenon project (Workspace) by id. */
   workspaceId: Schema.optional(Schema.String),
   displayPath: Schema.String,
-  /** The Project's folder: relative to the workspace root for `projects/*`, absolute for a linked folder. */
   path: Schema.optional(Schema.String),
 })
 export type ProjectLocation = typeof ProjectLocation.Type
+
+export const Frame = Schema.Struct({ x: Schema.Number, y: Schema.Number, zoom: Schema.Number })
+export type Frame = typeof Frame.Type
 
 export const Info = Schema.Struct({
   id: Schema.String,
@@ -50,10 +48,45 @@ export const Info = Schema.Struct({
   blocker: Schema.optional(Schema.NullOr(Schema.String)),
   tags: Schema.Array(Schema.String),
   location: Schema.optional(Schema.NullOr(ProjectLocation)),
+  cover: Schema.optional(Schema.NullOr(Schema.String)),
+  icon: Schema.optional(Schema.NullOr(Schema.String)),
+  coverFrame: Schema.optional(Schema.NullOr(Frame)),
+  iconFrame: Schema.optional(Schema.NullOr(Frame)),
   createdAt: Schema.String,
   updatedAt: Schema.String,
 })
 export type Info = typeof Info.Type
+
+export const CoverInput = Schema.Struct({ dataUrl: Schema.String, frame: Schema.optional(Frame) })
+export type CoverInput = typeof CoverInput.Type
+export const Cover = Schema.Struct({ dataUrl: Schema.NullOr(Schema.String) })
+export type Cover = typeof Cover.Type
+
+const coverLimit = 6 * 1024 * 1024
+const coverTypes = {
+  png: { mime: "image/png", magic: (bytes: Uint8Array) => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47]) },
+  jpg: { mime: "image/jpeg", magic: (bytes: Uint8Array) => startsWith(bytes, [0xff, 0xd8, 0xff]) },
+  gif: { mime: "image/gif", magic: (bytes: Uint8Array) => startsWith(bytes, [0x47, 0x49, 0x46, 0x38]) },
+  webp: {
+    mime: "image/webp",
+    magic: (bytes: Uint8Array) =>
+      startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes.subarray(8), [0x57, 0x45, 0x42, 0x50]),
+  },
+} as const
+type CoverExtension = keyof typeof coverTypes
+const coverName = /^cover\.(png|jpg|gif|webp)$/
+const iconName = /^icon\.(png|jpg|gif|webp)$/
+type ImageKind = "cover" | "icon"
+const imageNames: Record<ImageKind, RegExp> = { cover: coverName, icon: iconName }
+const frameKeys = { cover: "coverFrame", icon: "iconFrame" } as const
+
+export function validFrame(frame: unknown): frame is Frame {
+  if (typeof frame !== "object" || frame === null) return false
+  const { x, y, zoom } = frame as Record<string, unknown>
+  const within = (value: unknown, min: number, max: number) =>
+    typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+  return within(x, 0, 100) && within(y, 0, 100) && within(zoom, 1, 4)
+}
 
 export const CreateInput = Schema.Struct({
   name: Schema.String,
@@ -77,10 +110,11 @@ export const UpdateInput = Schema.Struct({
   blocker: Schema.optional(Schema.NullOr(Schema.String)),
   tags: Schema.optional(Schema.Array(Schema.String)),
   location: Schema.optional(Schema.NullOr(ProjectLocation)),
+  coverFrame: Schema.optional(Schema.NullOr(Frame)),
+  iconFrame: Schema.optional(Schema.NullOr(Frame)),
 })
 export type UpdateInput = typeof UpdateInput.Type
 
-/** A Tenon project (folder or repository), shown as a Workspace in the UI. */
 export const Workspace = Schema.Struct({
   id: Schema.String,
   worktree: Schema.String,
@@ -93,13 +127,10 @@ export type ThreadDirectoryKind = typeof ThreadDirectoryKind.Type
 
 export const ThreadSummary = Schema.Struct({
   project: Info,
-  /** Absolute directory where this Project's threads run; pass it verbatim as the session directory. */
   threadDirectory: Schema.String,
   threadDirectoryKind: ThreadDirectoryKind,
-  /** The linked Workspace when it is known to the server; null for unlinked or missing Workspaces. */
   workspace: Schema.NullOr(Workspace),
   rootSessionCount: Schema.Number,
-  /** Epoch milliseconds of the most recently updated root thread, or null when there are none. */
   lastActivityAt: Schema.NullOr(Schema.Number),
 })
 export type ThreadSummary = typeof ThreadSummary.Type
@@ -127,12 +158,6 @@ export const list = Effect.fn("BrainProject.list")(function* () {
   return (yield* all()).slice(0, limit)
 })
 
-/**
- * Every readable Project card, sorted. One card per id: the managed
- * `projects/<id>/project.md` wins over a legacy flat `projects/<id>.md`, and a
- * card whose id does not match its path is ignored. Unreadable cards are
- * skipped with a warning so one bad file cannot hide the rest.
- */
 const all = Effect.fn("BrainProject.all")(function* () {
   const location = yield* Location.Service
   const fs = yield* FSUtil.Service
@@ -165,7 +190,6 @@ const all = Effect.fn("BrainProject.all")(function* () {
   const byId = new Map<string, Info>()
   cards
     .filter((card) => card !== undefined)
-    // Later sources replace earlier ones with the same id: legacy flat, legacy managed, then `.tenon`.
     .sort((left, right) => cardRank(left.path) - cardRank(right.path))
     .forEach((card) => byId.set(card.info.id, card.info))
   return [...byId.values()].sort(
@@ -176,7 +200,6 @@ const all = Effect.fn("BrainProject.all")(function* () {
   )
 })
 
-/** The id a card path names: `<dir>/<id>.md` or `<dir>/<id>/project.md`. */
 function pathId(path: string) {
   return path.match(/(?:^|\/)(project_[^/]+?)(?:\.md|\/project\.md)$/i)?.[1]
 }
@@ -190,10 +213,8 @@ export const get = Effect.fn("BrainProject.get")(function* (id: string) {
   return (yield* readProjectCard(id)).info
 })
 
-/** `projects` is the caller's already-loaded full list, used for the duplicate-name check. */
 export const create = Effect.fn("BrainProject.create")(function* (input: CreateInput, projects?: ReadonlyArray<Info>) {
   const existing = projects ?? (yield* all())
-  // A Project without a linked folder gets a visible `projects/<name>` folder, where its threads run.
   const folder = input.location ? undefined : yield* newProjectFolder(input.name.trim(), existing)
   const now = new Date().toISOString()
   const id = `project_${ulid()}`
@@ -226,8 +247,6 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
   yield* files
     .create({ target, content: encode(info, {}, `# ${info.name}\n\n${info.outcome}\n`) })
     .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "exists" }))))
-  // The card exists now, so concurrent creates cannot duplicate it. Derived files
-  // come after; if any of them fails, remove what this create wrote.
   yield* Effect.gen(function* () {
     const notesTarget = yield* mutation.resolve({ path: `${info.folder}/notes/.gitkeep`, kind: "file" })
     yield* files.write({ target: notesTarget, content: "" })
@@ -256,7 +275,10 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
   return info
 })
 
-export const update = Effect.fn("BrainProject.update")(function* (id: string, input: UpdateInput) {
+export const update = Effect.fn("BrainProject.update")(function* (
+  id: string,
+  input: UpdateInput & { readonly cover?: string | null; readonly icon?: string | null },
+) {
   const card = yield* readProjectCard(id)
   if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== card.info.updatedAt) {
     return yield* new ConflictError({ reason: "stale" })
@@ -275,11 +297,14 @@ export const update = Effect.fn("BrainProject.update")(function* (id: string, in
         ...(input.blocker !== undefined ? { blocker: optional(input.blocker) } : {}),
         ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
         ...(input.location !== undefined ? { location: normalizeLocation(input.location) } : {}),
+        ...(input.cover !== undefined ? { cover: optional(input.cover) } : {}),
+        ...(input.icon !== undefined ? { icon: optional(input.icon) } : {}),
+        ...(input.coverFrame !== undefined ? { coverFrame: input.coverFrame ?? undefined } : {}),
+        ...(input.iconFrame !== undefined ? { iconFrame: input.iconFrame ?? undefined } : {}),
         updatedAt: new Date().toISOString(),
       }),
     catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
   })
-  // Only a rename can introduce a duplicate name, so only then list the other cards.
   if (
     input.name !== undefined &&
     (yield* all()).some(
@@ -304,11 +329,81 @@ export const update = Effect.fn("BrainProject.update")(function* (id: string, in
   return info
 })
 
-/**
- * Return the Project linked to `workspace`, creating one when none links to it.
- * Idempotent: a second call returns the same Project. Only writes Markdown cards
- * and the Project folder; never moves files.
- */
+const readImage = Effect.fnUntraced(function* (id: string, kind: ImageKind) {
+  const info = yield* get(id)
+  const name = info[kind]
+  if (!name || !imageNames[kind].test(name)) return { dataUrl: null } satisfies Cover
+  const mutation = yield* LocationMutation.Service
+  const fs = yield* FSUtil.Service
+  const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
+  const bytes = yield* fs
+    .readFile(target.canonical)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
+  const type = coverTypes[name.slice(name.indexOf(".") + 1) as CoverExtension]
+  if (!bytes || bytes.length > coverLimit || !type?.magic(bytes)) return { dataUrl: null } satisfies Cover
+  return { dataUrl: `data:${type.mime};base64,${Buffer.from(bytes).toString("base64")}` } satisfies Cover
+})
+
+const writeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind, input: CoverInput) {
+  const image = yield* Effect.try({
+    try: () => parseCover(input.dataUrl),
+    catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_cover" })),
+  })
+  if (input.frame !== undefined && !validFrame(input.frame)) return yield* new InvalidError({ reason: "invalid_frame" })
+  const info = yield* get(id)
+  const name = `${kind}.${image.extension}`
+  const mutation = yield* LocationMutation.Service
+  const files = yield* FileMutation.Service
+  const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
+  yield* files.write({ target, content: image.bytes })
+  const previous = info[kind]
+  if (previous && previous !== name) yield* removeImageFile(info.folder, previous)
+  return yield* update(id, { [kind]: name, [frameKeys[kind]]: input.frame ?? null })
+})
+
+const removeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind) {
+  const info = yield* get(id)
+  const name = info[kind]
+  if (!name) return info
+  const next = yield* update(id, { [kind]: null, [frameKeys[kind]]: null })
+  yield* removeImageFile(info.folder, name)
+  return next
+})
+
+export const readCover = Effect.fn("BrainProject.readCover")((id: string) => readImage(id, "cover"))
+export const writeCover = Effect.fn("BrainProject.writeCover")((id: string, input: CoverInput) =>
+  writeImage(id, "cover", input),
+)
+export const removeCover = Effect.fn("BrainProject.removeCover")((id: string) => removeImage(id, "cover"))
+export const readIcon = Effect.fn("BrainProject.readIcon")((id: string) => readImage(id, "icon"))
+export const writeIcon = Effect.fn("BrainProject.writeIcon")((id: string, input: CoverInput) =>
+  writeImage(id, "icon", input),
+)
+export const removeIcon = Effect.fn("BrainProject.removeIcon")((id: string) => removeImage(id, "icon"))
+
+const removeImageFile = Effect.fnUntraced(function* (folder: string, name: string) {
+  const mutation = yield* LocationMutation.Service
+  const files = yield* FileMutation.Service
+  const target = yield* mutation.resolve({ path: `${folder}/${name}`, kind: "file" })
+  yield* files.remove({ target }).pipe(Effect.ignore)
+})
+
+export function parseCover(dataUrl: string) {
+  const match = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
+  if (!match) throw new InvalidError({ reason: "invalid_cover" })
+  const extension: CoverExtension = match[1] === "jpeg" ? "jpg" : (match[1] as CoverExtension)
+  const encoded = match[2]!
+  if (encoded.length > Math.ceil((coverLimit * 4) / 3) + 4) throw new InvalidError({ reason: "cover_too_large" })
+  const bytes = new Uint8Array(Buffer.from(encoded, "base64"))
+  if (bytes.length === 0 || bytes.length > coverLimit) throw new InvalidError({ reason: "cover_too_large" })
+  if (!coverTypes[extension].magic(bytes)) throw new InvalidError({ reason: "invalid_cover" })
+  return { extension, bytes }
+}
+
+function startsWith(bytes: Uint8Array, prefix: ReadonlyArray<number>) {
+  return prefix.every((value, index) => bytes[index] === value)
+}
+
 export const ensureForWorkspace = Effect.fn("BrainProject.ensureForWorkspace")(function* (
   workspace: Workspace,
   loaded?: ReadonlyArray<Info>,
@@ -330,29 +425,35 @@ export const ensureForWorkspace = Effect.fn("BrainProject.ensureForWorkspace")(f
 
 export const Manifest = Schema.Struct({
   version: Schema.Literal(1),
-  /** Absolute folders outside the workspace that are Projects of it. */
   linkedFolders: Schema.Array(Schema.String),
+  ignoredFolders: Schema.optional(Schema.Array(Schema.String)),
 })
 export type Manifest = typeof Manifest.Type
 
 export const ScanResult = Schema.Struct({
   folders: Schema.Number,
   created: Schema.Number,
-  /** Linked folders that no longer exist; their cards stay. */
   missing: Schema.Array(Schema.String),
+  pending: Schema.Array(Schema.String),
 })
 export type ScanResult = typeof ScanResult.Type
+
+export const FoldersInput = Schema.Struct({ folders: Schema.Array(Schema.String) })
+export type FoldersInput = typeof FoldersInput.Type
 
 export const LinkInput = Schema.Struct({ folder: Schema.String })
 export type LinkInput = typeof LinkInput.Type
 
-/**
- * Give every project folder of this workspace a card: each subfolder of its `projects` folder
- * (any letter case) plus the folders linked in `.tenon/workspace.json`. Writes the manifest when
- * missing, which marks the folder as a workspace, and refreshes the linked-folder index that the
- * AGENTS.md lookup reads. Never moves or deletes folders.
- */
 export const scan = Effect.fn("BrainProject.scan")(function* () {
+  return yield* scanWith(new Set())
+})
+
+const folderKey = (root: string, folder: string) => {
+  const resolved = path.resolve(root, folder)
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved
+}
+
+const scanWith = Effect.fnUntraced(function* (adopt: ReadonlySet<string> | "all") {
   const location = yield* Location.Service
   const fs = yield* FSUtil.Service
   const global = yield* Global.Service
@@ -361,8 +462,6 @@ export const scan = Effect.fn("BrainProject.scan")(function* () {
   if (!manifest.exists) yield* writeManifest(manifest.value)
   const local = yield* projectFolders(root)
   const present = yield* Effect.forEach(manifest.value.linkedFolders, (folder) => fs.isDir(folder))
-  // A hand-edited manifest gets the same checks as `link`, so it cannot claim the workspace itself,
-  // a filesystem root, the home folder or the data folder.
   const allowed = yield* Effect.forEach(manifest.value.linkedFolders, (folder) =>
     linkableFolder(root, folder).pipe(Effect.map((reason) => reason === undefined)),
   )
@@ -372,11 +471,12 @@ export const scan = Effect.fn("BrainProject.scan")(function* () {
   const linked = manifest.value.linkedFolders.filter((_, index) => present[index] && allowed[index])
   const projects = [...(yield* all())]
   const known = new Set(
-    projects.flatMap((project) => (project.location?.path ? [path.resolve(root, project.location.path)] : [])),
+    projects.flatMap((project) => (project.location?.path ? [folderKey(root, project.location.path)] : [])),
   )
-  const created = yield* Effect.forEach([...local, ...linked], (folder) =>
+  const adopting = local.filter((folder) => !manifest.exists || adopt === "all" || adopt.has(folderKey(root, folder)))
+  const created = yield* Effect.forEach([...adopting, ...linked], (folder) =>
     Effect.gen(function* () {
-      if (known.has(path.resolve(root, folder))) return false
+      if (known.has(folderKey(root, folder))) return false
       const name = uniqueName(
         [...path.basename(folder)].slice(0, 180).join(""),
         new Set(projects.map((project) => project.name.trim().toLowerCase())),
@@ -386,24 +486,56 @@ export const scan = Effect.fn("BrainProject.scan")(function* () {
         projects,
       )
       projects.push(project)
-      known.add(path.resolve(root, folder))
+      known.add(folderKey(root, folder))
       return true
     }).pipe(
-      // One unreadable or conflicting folder must not stop the rest of the scan.
       Effect.catch((error) =>
         Effect.logWarning("Skipping project folder", { folder, error: error._tag }).pipe(Effect.as(false)),
       ),
     ),
   )
   yield* writeLinkIndex(global.data, root, linked)
+  const ignored = new Set((manifest.value.ignoredFolders ?? []).map((folder) => folderKey(root, folder)))
   return {
     folders: local.length + linked.length,
     created: created.filter(Boolean).length,
     missing: manifest.value.linkedFolders.filter((_, index) => !present[index]),
+    pending: local.filter((folder) => !known.has(folderKey(root, folder)) && !ignored.has(folderKey(root, folder))),
   }
 })
 
-/** Add a folder from outside the workspace as a Project, then scan. */
+const unclaimedFolders = Effect.fnUntraced(function* (folders: ReadonlyArray<string>) {
+  const location = yield* Location.Service
+  const root = location.directory
+  const known = new Set(
+    (yield* all()).flatMap((project) => (project.location?.path ? [folderKey(root, project.location.path)] : [])),
+  )
+  const local = new Map((yield* projectFolders(root)).map((folder) => [folderKey(root, folder), folder]))
+  const chosen = folders.map((folder) => folderKey(root, folder))
+  if (chosen.some((key) => !local.has(key) || known.has(key))) return yield* new InvalidError({ reason: "not_pending" })
+  return { root, chosen: new Set(chosen), spelled: chosen.map((key) => local.get(key)!) }
+})
+
+export const adopt = Effect.fn("BrainProject.adopt")(function* (input: FoldersInput) {
+  const { root, chosen } = yield* unclaimedFolders(input.folders)
+  const manifest = yield* readManifest()
+  const ignored = manifest.value.ignoredFolders ?? []
+  const kept = ignored.filter((folder) => !chosen.has(folderKey(root, folder)))
+  if (kept.length !== ignored.length) yield* writeManifest({ ...manifest.value, ignoredFolders: kept })
+  return yield* scanWith(chosen)
+})
+
+export const ignore = Effect.fn("BrainProject.ignore")(function* (input: FoldersInput) {
+  const { root, spelled } = yield* unclaimedFolders(input.folders)
+  const manifest = yield* readManifest()
+  const ignored = manifest.value.ignoredFolders ?? []
+  const keys = new Set(ignored.map((folder) => folderKey(root, folder)))
+  const added = spelled.filter((folder) => !keys.has(folderKey(root, folder)))
+  if (added.length > 0 || !manifest.exists)
+    yield* writeManifest({ ...manifest.value, ignoredFolders: [...ignored, ...added] })
+  return yield* scanWith(new Set())
+})
+
 export const link = Effect.fn("BrainProject.link")(function* (input: LinkInput) {
   const location = yield* Location.Service
   const folder = path.resolve(input.folder)
@@ -412,8 +544,7 @@ export const link = Effect.fn("BrainProject.link")(function* (input: LinkInput) 
   const manifest = yield* readManifest()
   if (!manifest.value.linkedFolders.some((item) => path.resolve(item) === folder))
     yield* writeManifest({ ...manifest.value, linkedFolders: [...manifest.value.linkedFolders, folder] })
-  const result = yield* scan()
-  // The scan reuses the card of a folder that was removed before; adding it again brings that card back.
+  const result = yield* scanWith(manifest.exists ? new Set() : "all")
   const archived = (yield* all()).find(
     (item) => item.location?.path && path.resolve(item.location.path) === folder && item.status === "archived",
   )
@@ -421,7 +552,6 @@ export const link = Effect.fn("BrainProject.link")(function* (input: LinkInput) 
   return result
 })
 
-/** Stop treating a linked folder as a Project: drop it from the manifest and archive its card. */
 export const unlink = Effect.fn("BrainProject.unlink")(function* (input: LinkInput) {
   const folder = path.resolve(input.folder)
   const manifest = yield* readManifest()
@@ -437,9 +567,7 @@ export const unlink = Effect.fn("BrainProject.unlink")(function* (input: LinkInp
 })
 
 export const Instructions = Schema.Struct({
-  /** Absolute path of the AGENTS.md this request's folder owns. */
   path: Schema.String,
-  /** Null when the folder has no AGENTS.md of its own. */
   content: Schema.NullOr(Schema.String),
 })
 export type Instructions = typeof Instructions.Type
@@ -451,7 +579,6 @@ const instructionsFile = "AGENTS.md"
 const instructionsLimit = 64 * 1024
 const instructionsReadLimit = 256 * 1024
 
-/** The AGENTS.md of the request's folder: a workspace root (its default) or a project folder. */
 export const readInstructions = Effect.fn("BrainProject.readInstructions")(function* () {
   const location = yield* Location.Service
   const fs = yield* FSUtil.Service
@@ -461,7 +588,6 @@ export const readInstructions = Effect.fn("BrainProject.readInstructions")(funct
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
   )
   if (real === undefined) return { path: file, content: null }
-  // A symlinked AGENTS.md must not expose a file from outside the folder.
   const root = yield* fs.realPath(location.directory)
   if (!FSUtil.contains(root, real)) return yield* new InvalidError({ reason: "outside_workspace" })
   const stat = yield* fs.stat(real)
@@ -480,7 +606,6 @@ export const writeInstructions = Effect.fn("BrainProject.writeInstructions")(fun
   return yield* readInstructions()
 })
 
-/** Remove the folder's own AGENTS.md so the workspace default applies again. */
 export const removeInstructions = Effect.fn("BrainProject.removeInstructions")(function* () {
   const mutation = yield* LocationMutation.Service
   const files = yield* FileMutation.Service
@@ -493,8 +618,6 @@ const readManifest = Effect.fn("BrainProject.readManifest")(function* () {
   const location = yield* Location.Service
   const fs = yield* FSUtil.Service
   const file = path.join(location.directory, WorkspaceInstructions.manifestPath)
-  // Only a missing manifest is absent. Any other failure (a directory in its place, permissions, IO)
-  // must stop the caller before it writes a fresh manifest over the user's.
   const unreadable = () => new InvalidError({ reason: "manifest_unreadable" })
   const stat = yield* fs.stat(file).pipe(
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
@@ -510,7 +633,6 @@ const readManifest = Effect.fn("BrainProject.readManifest")(function* () {
         )
   if (source === undefined) return { exists: false, value: { version: 1 as const, linkedFolders: [] } }
   const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Manifest))(source)
-  // Never overwrite a manifest we cannot read; the user may have edited it by hand.
   if (Option.isNone(decoded)) return yield* new InvalidError({ reason: "invalid_manifest" })
   return { exists: true, value: decoded.value }
 })
@@ -522,16 +644,11 @@ const writeManifest = Effect.fn("BrainProject.writeManifest")(function* (manifes
   yield* files.write({ target, content: JSON.stringify(manifest, null, 2) + "\n" })
 })
 
-/**
- * Subfolders of every `projects` folder (any case) directly under the root, as relative paths. A git worktree of
- * another Project, or a folder holding only such worktrees, is that Project's working copy, not a Project.
- */
 const projectFolders = Effect.fn("BrainProject.projectFolders")(function* (root: string) {
   const fs = yield* FSUtil.Service
   const entries = yield* fs.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []))
   const parents = entries.filter((entry) => entry.type === "directory" && entry.name.toLowerCase() === "projects")
   const list = (folder: string) => fs.readDirectoryEntries(folder).pipe(Effect.orElseSucceed(() => []))
-  // A linked git worktree has a `.git` file pointing at the main repository; a repository's own `.git` is a folder.
   const isWorktree = (items: ReadonlyArray<FSUtil.DirEntry>) =>
     items.some((item) => item.name === ".git" && item.type === "file")
   const isWorkingCopy = Effect.fnUntraced(function* (folder: string) {
@@ -546,9 +663,9 @@ const projectFolders = Effect.fn("BrainProject.projectFolders")(function* (root:
   })
   const children = yield* Effect.forEach(parents, (parent) =>
     Effect.gen(function* () {
-      const items = (yield* list(path.join(root, parent.name)))
-        // Legacy `project_<id>` card folders and hidden folders are not projects.
-        .filter((item) => item.type === "directory" && !item.name.startsWith(".") && !idPattern.test(item.name))
+      const items = (yield* list(path.join(root, parent.name))).filter(
+        (item) => item.type === "directory" && !item.name.startsWith(".") && !idPattern.test(item.name),
+      )
       const copies = yield* Effect.forEach(items, (item) => isWorkingCopy(path.join(root, parent.name, item.name)))
       return items.filter((_, index) => !copies[index]).map((item) => `${parent.name}/${item.name}`)
     }),
@@ -556,10 +673,6 @@ const projectFolders = Effect.fn("BrainProject.projectFolders")(function* (root:
   return children.flat().sort((a, b) => a.localeCompare(b))
 })
 
-/**
- * A `projects/<name>` folder for a new Project that no other Project uses. An existing
- * unclaimed folder of that name is adopted, as a scan would.
- */
 const newProjectFolder = Effect.fn("BrainProject.newProjectFolder")(function* (
   name: string,
   projects: ReadonlyArray<Info>,
@@ -567,7 +680,6 @@ const newProjectFolder = Effect.fn("BrainProject.newProjectFolder")(function* (
   const location = yield* Location.Service
   const fs = yield* FSUtil.Service
   const entries = yield* fs.readDirectoryEntries(location.directory).pipe(Effect.orElseSucceed(() => []))
-  // Reuse the workspace's projects folder whatever its letter case, as the scan does.
   const parent =
     entries.find((entry) => entry.type === "directory" && entry.name.toLowerCase() === "projects")?.name ?? "projects"
   const claimed = new Set(
@@ -582,7 +694,6 @@ const newProjectFolder = Effect.fn("BrainProject.newProjectFolder")(function* (
   }
 })
 
-/** One safe path segment on every platform; names the scan would skip get a prefix. */
 export function folderName(name: string) {
   const cleaned = [...name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-")]
     .slice(0, 120)
@@ -595,7 +706,6 @@ export function folderName(name: string) {
   return cleaned
 }
 
-/** Point this workspace's linked folders at it in the shared index; entries of other workspaces stay. */
 const writeLinkIndex = Effect.fn("BrainProject.writeLinkIndex")(function* (
   dataDir: string,
   root: string,
@@ -608,7 +718,6 @@ const writeLinkIndex = Effect.fn("BrainProject.writeLinkIndex")(function* (
   const kept = Object.entries(typeof current === "object" && current !== null ? current : {}).filter(
     (entry): entry is [string, string] => typeof entry[1] === "string" && path.resolve(entry[1]) !== workspace,
   )
-  // A folder another workspace already links stays with that workspace; the first link wins.
   const owned = new Set(kept.map(([folder]) => path.resolve(folder)))
   const next = Object.fromEntries([
     ...kept,
@@ -618,18 +727,11 @@ const writeLinkIndex = Effect.fn("BrainProject.writeLinkIndex")(function* (
       .map((folder) => [folder, workspace] as const),
   ])
   if (JSON.stringify(next) === JSON.stringify(current)) return
-  // The index is a rebuildable cache: a failed write only delays AGENTS.md lookup for linked folders.
   yield* fs
     .writeWithDirs(file, JSON.stringify(next, null, 2) + "\n")
     .pipe(Effect.catch((error) => Effect.logWarning("Could not update the linked-folder index", { error: error._tag })))
 })
 
-/**
- * Why `folder` cannot be a linked Project folder of the workspace at `root`, or undefined when it can.
- * It must be an existing absolute folder that neither contains nor sits inside the workspace (folders
- * inside belong in its projects folder), and must not be or contain the home or app data folder: the
- * workspace's AGENTS.md steers every session under a linked folder.
- */
 const linkableFolder = Effect.fnUntraced(function* (root: string, folder: string) {
   const fs = yield* FSUtil.Service
   const global = yield* Global.Service
@@ -667,18 +769,12 @@ function isWithin(parent: string, child: string) {
   return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
-/**
- * Resolve where a Project's threads run: the linked Workspace worktree when it is
- * known, otherwise the Project folder inside the Brain directory (created when a
- * legacy flat card has none yet).
- */
 export const threadDirectory = Effect.fn("BrainProject.threadDirectory")(function* (
   project: Info,
   workspaces: ReadonlyArray<Workspace> = [],
   linked: ReadonlyArray<string> = [],
 ) {
   const location = yield* Location.Service
-  // A folder Project runs in its own folder, inside the workspace or linked from elsewhere.
   const folder = projectFolder(location.directory, project.location?.path, linked)
   if (folder) return { kind: "project" as const, directory: folder, workspace: undefined }
   const workspace = project.location?.workspaceId
@@ -696,10 +792,6 @@ export const threadDirectory = Effect.fn("BrainProject.threadDirectory")(functio
   return { kind: "folder" as const, directory, workspace: undefined }
 })
 
-/**
- * The folder a card's `location.path` names, or undefined when a hand-edited card points somewhere
- * it may not: a relative path must stay inside the workspace, an absolute one must be a linked folder.
- */
 function projectFolder(root: string, folder: string | undefined, linked: ReadonlyArray<string>) {
   if (!folder) return undefined
   if (path.isAbsolute(folder))
@@ -708,7 +800,6 @@ function projectFolder(root: string, folder: string | undefined, linked: Readonl
   return isWithin(path.resolve(root), resolved) && resolved !== path.resolve(root) ? resolved : undefined
 }
 
-/** The manifest's linked folders that pass the `link` checks; empty when the manifest cannot be read. */
 export const linkedFolders = Effect.fn("BrainProject.linkedFolders")(function* () {
   const location = yield* Location.Service
   const manifest = yield* readManifest().pipe(Effect.option)
@@ -719,7 +810,6 @@ export const linkedFolders = Effect.fn("BrainProject.linkedFolders")(function* (
   return manifest.value.value.linkedFolders.filter((_, index) => allowed[index])
 })
 
-/** Root (non-archived, non-child) thread counts and last activity keyed by session directory. */
 export const threadStats = Effect.fn("BrainProject.threadStats")(function* (directories: ReadonlyArray<string>) {
   if (directories.length === 0) return new Map<string, { count: number; lastActivityAt: number | null }>()
   const database = yield* Database.Service
@@ -767,7 +857,6 @@ const existingProjectPath = Effect.fn("BrainProject.existingProjectPath")(functi
 const readProjectCard = Effect.fn("BrainProject.readProjectCard")(function* (id: string) {
   const path = yield* existingProjectPath(id)
   const card = yield* readCard(path)
-  // A card whose id does not match its path is not this Project; the list ignores it too.
   if (card.info.id !== pathId(path)) return yield* new NotFoundError({ id })
   return { ...card, path }
 })
@@ -788,16 +877,10 @@ export function projectTimeline(snapshot: PlannerCalendar.Snapshot, id: string):
   }
 }
 
-/**
- * Mirror each Project's slice of the calendar into `projects/<id>/timeline/calendar.json`.
- * Only files whose events or tasks changed are rewritten; the calendar revision
- * alone changes on every save, so it does not count as a change.
- */
 export const syncTimelines = Effect.fn("BrainProject.syncTimelines")(function* (
   snapshot: PlannerCalendar.Snapshot,
   previous?: PlannerCalendar.Snapshot,
 ) {
-  // With the previous calendar, only Projects with items before or after the save can change.
   const touched =
     previous === undefined
       ? undefined
@@ -806,7 +889,6 @@ export const syncTimelines = Effect.fn("BrainProject.syncTimelines")(function* (
             item.projectId ? [item.projectId] : [],
           ),
         )
-  // No Project had items before or after the save, so no timeline can change: skip listing the cards.
   if (touched !== undefined && touched.size === 0) return
   const projects = (yield* all()).filter((project) => touched === undefined || touched.has(project.id))
   const mutation = yield* LocationMutation.Service
@@ -829,10 +911,6 @@ export const syncTimelines = Effect.fn("BrainProject.syncTimelines")(function* (
   )
 })
 
-// Parsed card info for `all()`, keyed by canonical path and reused while the file's size and modification
-// time are unchanged; `path` is checked too, since a card's folder depends on where it was read. Only the
-// list uses it: `readProjectCard` always reads, because its bytes are the baseline for a compare-and-swap
-// save. `update` forgets the entry it rewrites, so a same-size save in the same millisecond is not missed.
 const cardCache = new Map<string, { path: string; mtime: number; size: number; info: Info }>()
 const cardCacheLimit = 2_000
 
@@ -850,7 +928,6 @@ const listedCard = Effect.fnUntraced(function* (path: string) {
     cached.mtime === mtime &&
     cached.size === size
   ) {
-    // Re-adding it moves it to the end, so the least recently listed cards are dropped first.
     cardCache.set(target.canonical, cached)
     return cached.info
   }
@@ -887,9 +964,7 @@ const readStatted = Effect.fnUntraced(function* (
   stat: { size: number | bigint },
 ) {
   const fs = yield* FSUtil.Service
-  // Refuse oversized cards before reading them, so one huge file cannot stall a list.
   if (Number(stat.size) > cardLimit) return yield* new InvalidError({ reason: "too_large" })
-  // Only a missing file is "not found"; permission and IO failures must surface.
   const bytes = yield* fs
     .readFile(target.canonical)
     .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
@@ -898,13 +973,10 @@ const readStatted = Effect.fnUntraced(function* (
     try: () => decode(utf8.decode(bytes), path),
     catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
   })
-  // The exact bytes read are the compare-and-swap baseline for a later save.
   return { ...card, bytes }
 })
 
-/** `path` is where the card was read; a legacy card keeps its legacy folder for notes and timeline. */
 export function decode(source: string, path?: string): Card {
-  // Untrusted Markdown: never evaluates `---js` front matter and caps its size.
   const parsed = Frontmatter.parse(source)
   const data = { ...(parsed.data as Record<string, unknown>) }
   const version = typeof data.version === "number" ? data.version : 1
@@ -931,6 +1003,10 @@ export function decode(source: string, path?: string): Card {
     blocker: data.blocker,
     tags: Array.isArray(data.tags) ? data.tags : [],
     location,
+    cover: typeof data.cover === "string" && coverName.test(data.cover) ? data.cover : undefined,
+    icon: typeof data.icon === "string" && iconName.test(data.icon) ? data.icon : undefined,
+    coverFrame: validFrame(data.cover_frame) ? pickFrame(data.cover_frame) : undefined,
+    iconFrame: validFrame(data.icon_frame) ? pickFrame(data.icon_frame) : undefined,
     createdAt: dateString(data.created_at ?? data.updated),
     updatedAt: dateString(data.updated_at ?? data.updated),
   }
@@ -963,6 +1039,10 @@ export function encode(info: Info, previous: Record<string, unknown>, body: stri
   setOptional(data, "next_milestone", info.nextMilestone)
   setOptional(data, "blocker", info.blocker)
   setOptional(data, "location", info.location)
+  setOptional(data, "cover", info.cover)
+  setOptional(data, "icon", info.icon)
+  setOptional(data, "cover_frame", info.coverFrame && pickFrame(info.coverFrame))
+  setOptional(data, "icon_frame", info.iconFrame && pickFrame(info.iconFrame))
   return Frontmatter.stringify(body, data)
 }
 
@@ -986,6 +1066,10 @@ function validate(info: Info) {
     (!info.location.displayPath.trim() || !(info.location.workspaceId?.trim() || info.location.path?.trim()))
   )
     throw new InvalidError({ reason: "invalid_location" })
+  if (info.cover && !coverName.test(info.cover)) throw new InvalidError({ reason: "invalid_cover" })
+  if (info.icon && !iconName.test(info.icon)) throw new InvalidError({ reason: "invalid_icon" })
+  if ([info.coverFrame, info.iconFrame].some((frame) => frame && !validFrame(frame)))
+    throw new InvalidError({ reason: "invalid_frame" })
   return info
 }
 
@@ -1014,6 +1098,10 @@ function normalizeLocation(location: ProjectLocation | null | undefined) {
 function optional(value: string | null | undefined) {
   const trimmed = value?.trim()
   return trimmed || undefined
+}
+
+function pickFrame(frame: Frame): Frame {
+  return { x: frame.x, y: frame.y, zoom: frame.zoom }
 }
 
 function setOptional(data: Record<string, unknown>, key: string, value: unknown) {

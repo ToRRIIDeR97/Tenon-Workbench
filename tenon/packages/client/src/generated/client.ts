@@ -145,6 +145,18 @@ import type {
   ComputerUseGetOutput,
   ComputerUseSetInput,
   ComputerUseSetOutput,
+  ThreadSyncStatusOutput,
+  ThreadSyncConfigureInput,
+  ThreadSyncConfigureOutput,
+  ThreadSyncThreadsOutput,
+  ThreadSyncPushInput,
+  ThreadSyncPushOutput,
+  ThreadSyncPullInput,
+  ThreadSyncPullOutput,
+  ThreadSyncContinueInput,
+  ThreadSyncContinueOutput,
+  ThreadSyncRemoveInput,
+  ThreadSyncRemoveOutput,
   EventsSubscribeOutput,
   PtysListInput,
   PtysListOutput,
@@ -172,6 +184,11 @@ import type {
   ProjectCopiesRemoveOutput,
   ProjectCopiesRefreshInput,
   ProjectCopiesRefreshOutput,
+  RemotePairingCodeOutput,
+  RemoteDevicesOutput,
+  RemoteRevokeInput,
+  RemoteRevokeOutput,
+  RemoteStreamTicketOutput,
 } from "./types"
 import { ClientError } from "./client-error"
 
@@ -1250,6 +1267,85 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
     },
+    threadSync: {
+      status: (requestOptions?: RequestOptions) =>
+        request<ThreadSyncStatusOutput>(
+          { method: "GET", path: `/api/thread-sync`, successStatus: 200, declaredStatuses: [401, 400], empty: false },
+          requestOptions,
+        ),
+      configure: (input?: ThreadSyncConfigureInput, requestOptions?: RequestOptions) =>
+        request<ThreadSyncConfigureOutput>(
+          {
+            method: "PUT",
+            path: `/api/thread-sync`,
+            body: {
+              enabled: input?.["enabled"],
+              driveFolder: input?.["driveFolder"],
+              machineName: input?.["machineName"],
+            },
+            successStatus: 200,
+            declaredStatuses: [400, 404, 409, 412, 422, 502, 401],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      threads: (requestOptions?: RequestOptions) =>
+        request<ThreadSyncThreadsOutput>(
+          {
+            method: "GET",
+            path: `/api/thread-sync/threads`,
+            successStatus: 200,
+            declaredStatuses: [400, 404, 409, 412, 422, 502, 401],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      push: (input: ThreadSyncPushInput, requestOptions?: RequestOptions) =>
+        request<ThreadSyncPushOutput>(
+          {
+            method: "POST",
+            path: `/api/thread-sync/threads/${encodeURIComponent(input.sessionID)}/push`,
+            successStatus: 200,
+            declaredStatuses: [400, 404, 409, 412, 422, 502, 401],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      pull: (input: ThreadSyncPullInput, requestOptions?: RequestOptions) =>
+        request<ThreadSyncPullOutput>(
+          {
+            method: "POST",
+            path: `/api/thread-sync/threads/${encodeURIComponent(input.sessionID)}/pull`,
+            successStatus: 200,
+            declaredStatuses: [400, 404, 409, 412, 422, 502, 401],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      continue: (input: ThreadSyncContinueInput, requestOptions?: RequestOptions) =>
+        request<ThreadSyncContinueOutput>(
+          {
+            method: "POST",
+            path: `/api/thread-sync/threads/${encodeURIComponent(input.sessionID)}/continue`,
+            body: { directory: input["directory"] },
+            successStatus: 200,
+            declaredStatuses: [400, 404, 409, 412, 422, 502, 401],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      remove: (input: ThreadSyncRemoveInput, requestOptions?: RequestOptions) =>
+        request<ThreadSyncRemoveOutput>(
+          {
+            method: "DELETE",
+            path: `/api/thread-sync/threads/${encodeURIComponent(input.sessionID)}`,
+            successStatus: 204,
+            declaredStatuses: [400, 404, 409, 412, 422, 502, 401],
+            empty: true,
+          },
+          requestOptions,
+        ),
+    },
     events: {
       subscribe: (requestOptions?: RequestOptions): AsyncIterable<EventsSubscribeOutput> =>
         sse<EventsSubscribeOutput>(
@@ -1425,6 +1521,52 @@ export function make(options: ClientOptions) {
             successStatus: 204,
             declaredStatuses: [400, 401],
             empty: true,
+          },
+          requestOptions,
+        ),
+    },
+    remote: {
+      pairingCode: (requestOptions?: RequestOptions) =>
+        request<RemotePairingCodeOutput>(
+          {
+            method: "POST",
+            path: `/api/remote/pairing-code`,
+            successStatus: 200,
+            declaredStatuses: [401, 400],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      devices: (requestOptions?: RequestOptions) =>
+        request<RemoteDevicesOutput>(
+          {
+            method: "GET",
+            path: `/api/remote/devices`,
+            successStatus: 200,
+            declaredStatuses: [401, 400],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      revoke: (input: RemoteRevokeInput, requestOptions?: RequestOptions) =>
+        request<RemoteRevokeOutput>(
+          {
+            method: "DELETE",
+            path: `/api/remote/devices/${encodeURIComponent(input.id)}`,
+            successStatus: 200,
+            declaredStatuses: [401, 400],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      streamTicket: (requestOptions?: RequestOptions) =>
+        request<RemoteStreamTicketOutput>(
+          {
+            method: "POST",
+            path: `/api/remote/stream-ticket`,
+            successStatus: 200,
+            declaredStatuses: [403, 401, 400],
+            empty: false,
           },
           requestOptions,
         ),

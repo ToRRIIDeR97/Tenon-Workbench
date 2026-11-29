@@ -99,8 +99,14 @@ platform exposes `dictation` (desktop); the web build has no mic.
   that outlasts 2 minutes plus ten times the recording rejects `transcribe_timeout`
   and kills the engine, because the worker holds the session for the whole run.
   `cancel()` during a transcription does the same with `cancelled` and counts no
-  crash. After 10 idle minutes the engine exits to free the model, and the next
-  `start()` respawns and reloads it. If the composer unmounts or moves to another
+  crash. The mic button calls `dictation-warm` when it mounts, and choosing a
+  model in Settings warms too, so the engine starts and loads the active model
+  in the background before the first press; `warm()` does nothing without a
+  downloaded model. The loaded engine then stays resident for the life of the
+  app, so every dictation starts at once (memory cost: the model stays loaded).
+  A `start()` that arrives while the engine is still starting or loading waits
+  for that same startup instead of spawning a second engine. Only a caller that
+  passes `idleTimeout` gets the old idle exit. If the composer unmounts or moves to another
   thread mid-dictation, the transcript goes to a toast with a Copy action instead
   of the focused element.
 - **Service and IPC.** `dictation-service.ts` resolves the binary
@@ -179,6 +185,22 @@ standalone app can keep running on other computers.
   and per skill copy; an unreadable file is renamed aside and reported. Nothing
   here is synced. Development builds accept `TENON_HARNESS_SYNC_SANDBOX=<folder>`
   so harness files and app data stay under that folder.
+- **Following the Harness Sync app.** When the standalone app is installed on
+  this computer (`harness-sync/standalone.ts`: its data folder
+  `app.harnesssync.desktop` exists in `%LOCALAPPDATA%` on Windows or
+  `~/Library/Application Support` on macOS, or its install does:
+  `<LocalAppData or Program Files>\Harness Sync\harness-sync.exe`,
+  `/Applications/Harness Sync.app`), Tenon uses that folder's `state.json` and
+  `backups/` instead of its own. Both apps then share one sync file
+  connection, computer name and set of applied hashes, so connecting,
+  disconnecting or renaming in either app changes both. At startup, if the
+  app has no sync file and Tenon does, Tenon copies its state there first
+  (`adoptState`). The computer name falls back to `COMPUTERNAME` or
+  `HOSTNAME`, as the app's does. Once a minute Tenon checks whether the app is
+  running (`tasklist` on Windows, `pgrep` on macOS); while it is, Tenon's
+  background check and automatic skill upload are paused and the app does that
+  work. Sync now, Save and joining still run in Tenon. Settings › Instructions
+  says which app is applying changes. The choice is made when Tenon starts.
 - **IPC.** `harness-sync-service.ts` creates the service with native dialogs;
   `ipc.ts` exposes thin `harness-sync-*` handlers that settle as `{ value }` or
   `{ error }`. The renderer passes harness IDs, presets, skill names and a
@@ -193,11 +215,500 @@ standalone app can keep running on other computers.
   (`harness-sync-model.ts`). The web build has no `harnessSync` platform, so
   both stay hidden there.
 
+## Remote access
+
+`@tenon/core/remote-access` (`core/src/remote-access.ts` and
+`remote-access/`) lets a phone pair with this computer and call its server
+with its own revocable token, held to a companion scope. The server listens on
+loopback only; phones reach it through the desktop's second listener (below).
+Security detail and the full scope table are in the
+[threat model](../security/threat-model.md#remote-access).
+
+![Pairing sequence: the owner makes a code, the phone trades it for a token, then uses the token in a header and a ticket for event streams](../diagrams/remote-pairing.svg)
+
+- **Registry.** `RemoteAccess.registry({ file, now })` returns `pairingCode`,
+  `pair`, `authenticate`, `devices` and `revoke` (`remote-access/registry.ts`).
+  Pairing codes live in memory; devices live in `remote-devices.json` in the
+  data folder (`remote-access/file.ts`: SHA-256 of each token, temp file and
+  rename, `0600` or an `icacls` access list for the current user, a broken
+  file renamed aside). File operations run one at a time per registry. The
+  registry keeps the last list it read with the file's inode, size and
+  modification time, and reads the file again only when a `stat` shows any of
+  them changed, so every phone request and the five-second revocation check of
+  each open stream cost a `stat` instead of a read and decode. `pair` rejects with a `PairError` whose `code` is
+  `bad_code`, `expired`, `locked` or `invalid_name`.
+- **Scope.** `RemoteAccess.allows({ method, path })` and the two tables it
+  reads, `allowed` and `denied` (`remote-access/scope.ts`), cover both route
+  sets. The most specific matching row decides and anything unmatched is
+  denied. `allowsRoute` checks a registered route pattern exactly, and
+  `opensStream` names the four event-stream routes that take a stream ticket.
+- **Service.** `RemoteAccessService` (`remote-access/service.ts`) holds one
+  registry on `Global.Path.data/remote-devices.json`, the stream tickets
+  (`remote-access/limits.ts`, one minute, single use) and the pairing limiter
+  (ten a minute per address). It is a global node in both the instance app
+  (`httpapi/server.ts`) and the standalone `/api` routes (`server/src/routes.ts`).
+- **Enforcement.** `server/src/middleware/remote-device.ts` reads
+  `Authorization: Bearer`, authenticates through the service and checks the
+  raw request path with `allows` and the matched endpoint with `allowsRoute`.
+  The `/api` middleware (`server/src/middleware/authorization.ts`), the
+  instance and terminal-connect middlewares and the router middleware for
+  `/doc` and the UI
+  (`tenon/src/server/routes/instance/httpapi/middleware/authorization.ts`) all
+  call it first: 401 for an unknown token, 403 outside the scope, otherwise the
+  handler. Without a Bearer header the password path is unchanged, plus a
+  `?ticket=` stream ticket on the event-stream routes. A streamed response to
+  a device is wrapped by `endWhenRevoked`, which checks the registry every
+  five seconds and ends the stream once the device is gone.
+- **Routes.** `POST /remote/pair` (`httpapi/groups/remote.ts`, its own
+  `RemotePairApi` with no authorization middleware, mounted beside the root
+  routes and kept out of `TenonHttpApi` so it does not appear in the legacy
+  SDK). `POST /api/remote/pairing-code`, `GET /api/remote/devices`,
+  `DELETE /api/remote/devices/:id` and `POST /api/remote/stream-ticket`
+  (`protocol/src/groups/remote.ts`, `server/src/handlers/remote.ts`, in the
+  generated client). The first three are owner-only through the denied list.
+- **Tests.** `core/test/remote-access/` (codes, devices, file, tickets,
+  limiter, path tricks, the threat model table),
+  `tenon/test/server/remote-access-scope.test.ts` (every registered route is
+  in exactly one list), `remote-access-authorization.test.ts` (middleware
+  behaviour, raw-socket path tricks) and `remote-access-app.test.ts` (the real
+  server: pairing, revoking, an open stream ending after revocation, stream
+  tickets, 403 on every denied route, the 429 limit).
+- **Second listener** (`desktop/src/main/remote-access/`). `createRemoteAccess`
+  (`controller.ts`) keeps `{ enabled, address, port }` in the `tenon.remote-access`
+  store, offers `lanAddresses(os.networkInterfaces())` (`addresses.ts`:
+  non-internal, IPv4 first, no link-local IPv6) and starts
+  `startRemoteListener` (`listener.ts`) once the server is ready, pointed at the
+  loopback server's URL. The listener is a reverse proxy that forwards only
+  bearer requests, `POST /remote/pair` and ticketed `GET`s, streams bodies both
+  ways, refuses `Basic`, `auth_token` and socket upgrades, and answers CORS for
+  the Capacitor origins. IPC `remote-access-status` and
+  `remote-access-configure` only call the controller.
+- **Settings › Servers › Phone access** (`app/src/components/settings-v2/phone-access.tsx`,
+  `remote-access-model.ts`): the switch, address and port, the plain-HTTP and
+  firewall warning, Pair a phone (the code from `POST /api/remote/pairing-code`
+  as text and as a QR code of `tenon://pair?server=…&code=…`, drawn as SVG from
+  `qrcode-generator`) and the paired devices with last seen and Revoke, through
+  the owner's password. Windows asks through Defender Firewall and macOS
+  through its application firewall the first time the listener binds a LAN
+  address. Tests: `desktop/src/main/remote-access/{acceptance,controller}.test.ts`,
+  `listener.node-test.ts` (raw sockets under Node, the runtime Electron
+  uses), `app/src/components/settings-v2/remote-access-{model,qr}.test.ts`.
+
+![Second listener: a phone on the LAN calls the desktop's listener with its device token; the listener forwards bearer requests, pairing and ticketed streams to the loopback server and refuses passwords and sockets; the server authenticates the device and applies the companion scope](../diagrams/remote-listener.svg)
+
+### Mobile companion
+
+`tenon/packages/mobile` (`@tenon/mobile`) is the phone app: the same renderer
+(`@tenon/app`, built with the app's Vite plugin into `dist/`) in a Capacitor 6
+shell, `dev.tenon.companion`, for Android and iOS
+([README](../../tenon/packages/mobile/README.md)).
+
+![Mobile companion: the Capacitor app pairs with the desktop's second listener, keeps the device token in the phone's secure store, and runs the renderer against the computer with a bearer token on every request](../diagrams/mobile-companion.svg)
+
+- **Pairing screen** (`src/pairing-screen.tsx`, logic in `src/companion.ts`):
+  address and code typed in, a `tenon://pair?…` link pasted, or the QR code
+  scanned with the camera where the web view has `BarcodeDetector` (Android's
+  Chromium web view does). `normalizeServer` adds `http://` and port 47100 to a
+  bare address; `pairDevice` posts `{ code, name }` to `/remote/pair`.
+- **Session** (`companionSession` over `src/secure-store.ts`): one JSON entry
+  (URL, device ID, name, token) in the native `SecureStore` plugin, an Android
+  Keystore AES-GCM key sealing app-private preferences
+  (`android/…/SecureStorePlugin.java`) or the iOS Keychain, this device only
+  (`ios/App/App/SecureStorePlugin.swift`, registered by
+  `TenonViewController.swift`). In a browser (development only) it falls back
+  to `sessionStorage`.
+- **Connected** (`src/entry.tsx`): `bearerFetch` replaces `fetch` so every
+  request to the paired origin carries `Authorization: Bearer <token>` (never
+  `/remote/pair`; an `auth_token` query is dropped); `AppInterface` runs with
+  that computer as its only server. On first connection the folders of the
+  computer's recent threads (`GET /api/session`, allowed for devices; `/path`
+  and `/project` are not) seed the renderer's workspace list. The platform's
+  `companion` field adds Settings › Servers › This phone with Sign out.
+- **Transport.** Android serves the app from `http://localhost`
+  (`androidScheme: "http"`, `cleartext: true`), which the listener's CORS list
+  allows; the listener drops that `Origin` before forwarding, since the server
+  only accepts its own renderer's origin. The web view must have the APIs the
+  renderer uses (Chromium 124 on the API 35 emulator; `URL.parse`, from 126, is
+  not used in phone-facing code).
+- **Platforms.** Android was built (`gradlew assembleDebug`, JDK 17, SDK 35) and
+  run on the `tenon_api35` emulator. iOS was generated and edited by hand and
+  never built (no Mac): local networking and camera use are declared in
+  `Info.plist`; whether WebKit allows plain-HTTP `fetch` from
+  `capacitor://localhost` is the first thing to check on a Mac.
+- **Tests.** `mobile/src/companion.test.ts`, `session.test.ts`,
+  `workspaces.test.ts`; `desktop/src/main/remote-access/listener-origin.test.ts`.
+
+## Thread sync
+
+`@tenon/core/thread-sync` (`core/src/thread-sync.ts` and `thread-sync/`) moves
+one thread's event log between computers through a store, sealed on the
+computer before it leaves. For one person's own computers the store is a
+folder in their Google Drive. The engine below does the moving; the
+[manager](#thread-sync-manager) puts it in the server with settings, routes,
+a push after each turn and "Continue here"; the [desktop half](#thread-sync-in-the-desktop-app)
+signs in to Google Drive, keeps the key and token, and adds Settings › Sync.
+
+![Thread sync engine: the owning computer's engine reads a thread's event log, seals new events and writes a segment and an encrypted manifest to a folder store or a Google Drive folder with conditional writes; another computer's engine opens them, checks its own log, replays the missing events and can take the thread over](../diagrams/thread-sync.svg)
+
+- **Key.** `generateKey` makes 32 random bytes; the phrase is the key and a
+  4-byte SHA-256 check as hex groups (`xxxx-xxxx-…`, 18 groups), so a mistyped
+  phrase is refused (`invalid_key`). Surrounding white space and upper case
+  are accepted.
+- **Sealing.** `crypto.ts` uses WebCrypto AES-256-GCM with a fresh 12-byte
+  nonce per object. A sealed object is `TSY1`, the nonce, then ciphertext and
+  tag. The additional data binds a segment to its session ID and the SHA-256
+  of the segment before it (`null` for the first), and the manifest to its
+  session ID, so objects open only in their thread and in order. A segment
+  holds a non-empty run of consecutive events of one thread.
+- **Store layout.** Everything is under `threads/<sessionID>/`:
+  `manifest` (sealed JSON: owner machine ID and name, head sequence,
+  `updatedAt`, title, directory, project ID and worktree, and the ordered
+  list of segment names, hashes and ranges) and one
+  `segment-<first>-<last>-<sha256>` per push (sequence numbers padded to 12
+  digits). Names carry only the session ID, sequence numbers and a hash.
+- **Stores.** `Store` is `get`, `put` (with `ifGeneration`: `null` for "must
+  not exist", a generation for "unchanged since read"), `list` and `remove`.
+  Names are `/`-separated parts of `A-Z a-z 0-9 . _ -`, never `.` or `..`;
+  anything else is `invalid_name` before any I/O. `folderStore` keeps each
+  object at `<folder>/<name>` as a 32-character random generation followed by
+  the bytes, writes through a temporary file and rename under a per-name lock
+  file in `<folder>/~tenon/` (`~` is outside the name alphabet, so it never
+  collides), and works the same on Windows and macOS because paths are built
+  from the validated parts with `path.join`. `driveStore` is described
+  [below](#google-drive-store).
+- **Push.** Only the manifest's owner pushes (`not_owner` otherwise); the
+  first push makes this machine the owner. It seals the local events after
+  the stored head into one segment, writes it with `ifGeneration: null`, then
+  writes the new manifest with the generation it read, so two computers never
+  interleave segments. If the manifest write fails, push re-reads the
+  manifest. If the re-read lists the new segment, the write landed: push
+  succeeds and sets the local owner to whichever owner that manifest names.
+  Otherwise push fails with the original error, and it removes its segment
+  only when the store definitely refused the write (`conflict`). After any
+  other failure (`unavailable`, a timeout, a failed re-read) the segment
+  stays whatever the re-read showed, because the write may still land
+  later; an orphan is harmless and a listed segment that is missing is not.
+  A segment name that already holds the same bytes is accepted. A takeover
+  whose manifest write fails succeeds only if the re-read shows this machine
+  as owner at the same head; it writes no segment, so it removes nothing.
+  Up to date is `{ uploaded: 0 }` with no store write.
+- **Pull.** Reads and opens the manifest and every segment, checks hashes and
+  ranges, then compares each local event with the stored one at the same
+  sequence (ID, type, data). Any difference is `diverged` before anything
+  local changes. Otherwise it inserts the project row if it is missing and
+  replays the missing events through `EventV2.replayAll`, so the session,
+  messages and inputs are projected as in the sending database. A pull is
+  all or nothing. First every missing event is checked: its type must be in
+  the durable event manifest, its data must decode with that event's schema
+  and name this thread. Then the project-row insert, the whole replay and
+  the owner claim run in one `BEGIN IMMEDIATE` transaction; the per-event
+  transactions inside `EventV2.replay` nest as savepoints (the SQLite client
+  is built with `releaseSavepoint`), so a replay that fails partway rolls
+  everything back. Either failure is `unsupported`: no event of that pull
+  stays, a project row it created is gone, and the local owner is unchanged.
+  `diverged` means only that a local event differs from the stored one at
+  the same sequence. Before reading segments, the
+  manifest's directory and project worktree are checked with `canHold`
+  (`thread-sync/local-path.ts`: `path.win32.isAbsolute` on Windows,
+  `path.posix.isAbsolute` elsewhere); a folder this system cannot hold, such
+  as a Windows drive path on macOS, fails `pull` and `takeOver` with
+  `foreign_path` and changes nothing. A macOS path is accepted on Windows,
+  where the database stores it as is. A pull from a stored copy whose head
+  is behind this computer's log applies nothing and leaves the local owner
+  as it was.
+- **Ownership.** The manifest is the authority. `event_sequence.owner_id` on
+  each computer records the owner it last saw: push sets it to this machine
+  (after a lost reply, to whichever owner the re-read manifest names),
+  takeover to this machine, and pull to the manifest's owner unless the
+  stored copy is behind this computer's log, when it is left as it was.
+  Replay skips events for a row whose owner differs from the one passed in,
+  so pull passes the row's current owner and claims the manifest owner in
+  the same transaction once the replay succeeds. Local prompts
+  publish without an owner check, so a pulled thread can be prompted at
+  once; pushing it still needs `takeOver`, which pulls to the head and
+  rewrites the manifest with this machine as owner under the generation it
+  read (`conflict` if someone pushed in between; a no-op for the owner).
+- **List and remove.** `list` opens every `threads/*/manifest`, newest
+  `updatedAt` (the last push that uploaded events) first. `remove` deletes
+  the stored copy only, manifest first, and is `not_owner` for others.
+- **Compare.** `compare(sessionID)` reads the stored thread and this
+  computer's log and answers `absent`, `behind`, `current`, `ahead` or
+  `diverged` without changing either.
+- **Errors.** `ThreadSync.SyncError` has a `code`: `invalid_key`,
+  `invalid_segment`, `unreadable`, `invalid_name`, `conflict`,
+  `unauthorized`, `unavailable`, `not_found`, `not_owner`, `diverged`,
+  `foreign_path`, `unsupported`, and the manager's `not_ready`. Store
+  and segment functions reject with it, `keyFromPhrase` throws it, and engine
+  effects fail with it in the error channel.
+- **Known limits.**
+  - Files an event only points to (the tool-output store, image blobs) are
+    not synced.
+  - Child threads (subagents) are separate threads and are not pushed with
+    their parent.
+  - A pull downloads and opens the whole stored thread each time, so it can
+    compare every local event; its cost grows with the thread.
+  - `folderStore` on Windows (and on case-insensitive macOS volumes) maps
+    names that differ only in case to one file. The engine's names are
+    case-stable, so only other writers to the folder can collide.
+  - A thread whose folder this system cannot hold is `foreign_path`, also
+    for "Continue here": a thread started on Windows cannot be continued on
+    macOS yet ([deferred work](../deferred-work.md)).
+  - Someone who can write to the store without the key can delete objects or
+    put back an older genuine manifest, handing the lock back to a previous
+    owner; two computers can then continue from the same point, which the
+    engine reports later as `diverged`, and each keeps its own copy.
+  - Google Drive's conditional write is emulated; its limit is in
+    [Google Drive store](#google-drive-store).
+
+  Tests: `core/test/thread-sync/`.
+
+### Google Drive store
+
+`ThreadSync.driveStore({ token, endpoint?, folder? })`
+(`core/src/thread-sync/drive.ts`) keeps the `Store` contract on the Drive v3
+REST API with plain `fetch` and `Authorization: Bearer` from `token()` on
+every request. The token needs only `https://www.googleapis.com/auth/drive.file`,
+which lets Tenon see the files and folders it made and nothing else in the
+person's Drive. Every computer signs in with the same OAuth client (the
+user's own, entered in Settings › Sync) and the same Google account; the
+documentation ties `drive.file` access to the user and the app, not to a
+device, which is what lets a second computer see the first one's files (not
+yet confirmed with a real account: [manual test](../records/thread-sync-manual-test.md)). Cloud
+Storage was the first plan and is gone: the person uses their own Drive.
+
+![Google Drive store: each store name is a chain of immutable Drive file versions linked by parent IDs in appProperties; a write lists the versions, checks the condition against the winner, creates a child version, lists again and succeeds only if its version is the winner, then removes superseded versions](../diagrams/thread-sync-drive.svg)
+
+- **Folder.** A folder in My Drive, by default "Tenon Workbench Threads"
+  (`ThreadSync.DRIVE_FOLDER`; the manager's optional `driveFolder` setting
+  names it), marked with the private property `tenonSync = folder-v1`. It is
+  made by the first write, never by a read, in the root of My Drive. Writes go
+  to the marked folder with that name, else the first created, then the
+  lowest ID. Reads do not depend on the folder: they find every Tenon file
+  anywhere in My Drive that is not in the bin, so a renamed or moved folder or
+  file keeps working and two computers that each made a folder never split
+  the data. A folder in the bin hides everything in it (Drive reports its
+  files as trashed); the next write makes a new folder. Tenon never deletes a
+  folder.
+- **Versions.** Drive names are not unique and Drive has no write
+  precondition, so one store name is a set of immutable files ("versions"),
+  each created with a multipart upload and never changed. Their private
+  `appProperties` carry `tenonSync = v1`, `dir` (the name without its last
+  part, `.` for none), `base` (the last part), `parent` (the version this one
+  replaces, `-` for none), `writer` (32 random hex characters per call) and
+  `sha256` of the content. A property's key and value take at most 124
+  bytes, so `dir` and `base` are at most 100 characters each (`invalid_name`
+  otherwise). The visible name is `Tenon sync - threads - <sessionID> - manifest`
+  (or `- segment-…`): recognisable, with no title, path or computer name, and
+  never read back.
+- **Winner.** Of the versions that are visible and not in the bin, a root has
+  no visible parent. The winner is found from the root created first (Drive's
+  `createdTime`, then file ID) by following, at each step, the child created
+  first. Its file ID is the generation.
+- **Write.** `put` lists the name's versions, checks `ifGeneration` against
+  the winner (`conflict` before writing anything), creates a version whose
+  `parent` is the winner, and lists again. If its `writer` is not visible yet
+  it lists again after 150, 300 and 600 ms, then answers `unavailable`. It
+  succeeds only if the winner carries its `writer`; otherwise it deletes its
+  own versions and answers `conflict`. A lost or unreadable reply to the
+  create is not an error by itself: the call finds its version by `writer`.
+  A create retried after a lost reply makes a second copy with the same
+  `writer`; the earlier one wins either way. `put` without `ifGeneration` is
+  conditional on the current winner and starts again after a lost race, up
+  to five times.
+- **Cleanup.** After a successful write the store deletes the superseded
+  versions: first those off the path from the first root to the winner, then
+  the path from the root down, never the winner. It stops at the first
+  failure and never fails the write. `remove` deletes every version the same
+  way, the winner last.
+- **Guarantees, and their limit.** Assuming a listing made after a create
+  returned shows every version created before it, a write that lost is never
+  reported as a success, a reported success stays the winner until a write
+  conditioned on it replaces it, `conflict` is definite (so the engine may
+  remove its segment), a write that lands late loses, and cleanup never
+  removes the winner. Drive does not document that freshness. If a listing
+  misses an earlier version, two writes of one thread can both succeed; that
+  needs two computers writing the same thread within seconds (a takeover
+  racing a push), and the engine then reports `diverged` and each computer
+  keeps its copy. `get` and `list` can be behind for the same reason; the
+  next conditional write then fails with `conflict`.
+- **Reading.** `get` downloads the winner (`alt=media`) and compares its
+  SHA-256 with the version's `sha256`: a file whose content was edited or
+  replaced in Drive is `unreadable`. A 404 on the download (the version was
+  superseded and removed) lists again, at most three times. `list` reads
+  every Tenon version once (`pageSize=1000`) and answers each name's winner.
+- **Requests and errors.** Listings use `spaces=drive`, `corpora=user`, a
+  `q` with the property marker and `trashed = false`, and follow
+  `nextPageToken`. 401 is `unauthorized`; 403 `rateLimitExceeded` or
+  `userRateLimitExceeded`, 429, 5xx and network failures are retried up to
+  four times with backoff within two seconds per request, then
+  `unavailable`; 403 `storageQuotaExceeded` is `unavailable`; any other 403
+  is `unauthorized`. No request waits longer than 15 seconds
+  (`limitedDriveStore` sets it lower in tests); the time `token()` takes
+  counts inside both limits. A listing that cannot be parsed, says
+  `incompleteSearch`, repeats a page token or runs past 1,000 pages is
+  `unavailable`. No request uses `PATCH`, `PUT` or `appDataFolder`.
+- **Cost.** A write is two listings and one create, plus deletes; `list`
+  reads every Tenon file in the Drive. That suits one person's threads.
+
+  Tests: `core/test/thread-sync/drive-acceptance.test.ts` with the fake Drive
+  in `drive-fake.ts` (holds, lost replies, stale listings, paging, malformed
+  bodies, the person's own edits), `store.test.ts`, and the engine cases of
+  `acceptance.test.ts` and `engine.test.ts`, which run on both stores.
+
+### Thread sync manager
+
+`ThreadSync.manager` (`core/src/thread-sync/manager.ts`) is what the server
+uses. `ThreadSync.node` (`thread-sync/service.ts`) builds one per server from
+the database, the event bus, `ProjectV2` and the Tenon config folder; both
+`@tenon/server`'s routes and the app server (`tenon/src/server/routes/instance/httpapi/server.ts`)
+include it.
+
+![Thread sync manager: clients call /api/thread-sync in the local server; the manager keeps thread-sync.json without secrets, asks the desktop for the key and token over the loopback bridge, pushes a thread on session.idle through the engine, and points a continued thread's session row at a folder on this computer](../diagrams/thread-sync-manager.svg)
+
+- **Settings file.** `thread-sync.json` in the Tenon config folder
+  (`Global.config`), created on first use and written through a temporary
+  file and a rename (`thread-sync/settings.ts`, mode `0600`). It holds
+  `enabled`, an optional `driveFolder` (the Google Drive folder's name),
+  `machine` (`id`: the hostname, a dash and six random hex characters, made
+  once; `name`: the hostname until changed) and `folders` (session ID to the
+  folder chosen on this computer). It never holds the key or a token. A file
+  that cannot be parsed is renamed to `thread-sync.json.broken-<ms>` and
+  defaults are used, so the computer gets a new machine ID once. A file from
+  before Drive, which holds a `bucket`, loads as it is; `bucket` is ignored
+  and dropped at the next save.
+- **Status and configure.** `status()` never fails; `driveFolder` is the
+  saved name or `ThreadSync.DRIVE_FOLDER`, `missing` lists `key` and `store`,
+  and `ready` is true only when sync is on and nothing is missing. Nothing
+  else needs setting. `configure` checks the Drive folder name (1 to 100
+  characters after trimming, no control characters) and the computer name
+  (1 to 64 characters after trimming) before saving anything, else
+  `invalid_name`.
+- **Not ready.** `threads`, `push`, `pull`, `continueHere` and `remove` fail
+  with `not_ready` until sync is on and the key and store are present, before
+  any store or database access.
+- **Stored threads.** `threads()` is the engine's `list` with `mine` (this
+  machine owns it), `local` from `compare` and `folder` (the choice on this
+  computer, or `null`). It downloads every stored thread to compare it.
+- **Push after a turn.** The service follows `session.idle` (published by
+  `SessionStatus.set` when a thread goes idle) and calls `settled`. It pushes
+  when this computer owns the thread or it is not stored yet; otherwise it
+  answers `{ pushed: false, reason }` with the error code or `up_to_date`.
+  Store failures (any code except `not_ready`, `not_owner`, `not_found` and
+  `invalid_name`) become `status().lastError`; the next successful push
+  clears it. `settled` never fails. Operations on one thread run one at a
+  time (`KeyedMutex`).
+- **Continue here.** `continueHere(sessionID, { directory })` needs an
+  absolute folder in this system's form (`canHold`), resolves its project
+  first (`ProjectV2.resolve` in the server), takes the thread over (pulling
+  first; only records the folder when this computer already owns it), saves
+  the choice in `folders`, then sets the local session row's `directory` and
+  `project_id` and inserts the project row if it is new. The choice is
+  re-applied after every pull, including one that applies nothing, because
+  replayed session updates rewrite the row. It is never written to the event
+  log, so other computers keep their own folder; the stored manifest's
+  `directory` stays the folder of the computer that last pushed. A
+  `continueHere` that fails records no folder (a takeover that succeeded
+  before a failed settings save stays).
+- **Credentials.** In the server, `bridgeCredentials` asks the desktop main
+  process over the existing loopback bridge (`TENON_BROWSER_URL` with its
+  bearer `TENON_BROWSER_TOKEN`): `POST /sync_key` answers
+  `{ text: "{\"key\":\"<base64url of 32 bytes>\"}" }` and `POST /sync_token`
+  `{ text: "{\"token\":\"<Google access token>\"}" }`, or `{}` when there is
+  none. The token must carry `https://www.googleapis.com/auth/drive.file`.
+  The store is `driveStore` with the `driveFolder` name, which asks for a
+  token on every request. Both calls are outside `HarnessBrowserTools.TOOLS`,
+  so an agent cannot call them. Without the bridge (a plain `tenon serve`),
+  the status is `missing: ["key", "store"]`. The desktop answers both calls
+  ([below](#thread-sync-in-the-desktop-app)). An unpackaged desktop build may set
+  `TENON_THREAD_SYNC_DRIVE_ENDPOINT` to a plain-HTTP loopback address (the Drive
+  fake); `bridgeCredentials` ignores any other value, and a packaged build sets it empty.
+- **Routes.** `server.threadSync` (`protocol/src/groups/thread-sync.ts`,
+  handlers in `server/src/handlers/thread-sync.ts`): `GET /api/thread-sync`
+  (status), `PUT /api/thread-sync` (configure), `GET /api/thread-sync/threads`,
+  `POST /api/thread-sync/threads/:sessionID/push`, `…/pull`, `…/continue`
+  (body `{ directory }`) and `DELETE /api/thread-sync/threads/:sessionID`. A
+  `SyncError` answers `{ _tag, code, message }` with 400 (`invalid_name`), 404
+  (`not_found`), 409 (`conflict`, `not_owner`, `diverged`), 412
+  (`not_ready`), 422 (`unreadable`, `unsupported`, `foreign_path`,
+  `invalid_key`, `invalid_segment`) or 502 (`unavailable`, `unauthorized`).
+  The generated client exposes them as `threadSync`.
+
+  Tests: `core/test/thread-sync/manager.test.ts` (acceptance),
+  `manager-edges.test.ts`, `service.test.ts`, `protocol/test/thread-sync.test.ts`
+  and `tenon/test/server/httpapi-thread-sync.test.ts`.
+
+### Thread sync in the desktop app
+
+The desktop main process holds what the server must never store: the Google
+Drive sign-in and the sync key (`desktop/src/main/thread-sync/`).
+
+![Thread sync in the desktop app: Settings › Sync calls the desktop over IPC for sign-in and the key and the server over /api/thread-sync; the desktop signs in through the system browser and a loopback listener, keeps secrets with safeStorage and answers the server's sync_key and sync_token bridge calls](../diagrams/thread-sync-desktop.svg)
+
+- **Sign-in** (`oauth.ts`, `googleSignIn`). The installed-app flow: a listener
+  on `127.0.0.1` on a free port, the system browser (`shell.openExternal`) on
+  Google's authorize page with `scope=https://www.googleapis.com/auth/drive.file`,
+  `access_type=offline`, `prompt=consent`, a random `state` and a PKCE S256
+  challenge, then the code exchanged at the token endpoint with the verifier,
+  the redirect URI and the client ID and secret. A wrong `state` answers 400 and
+  keeps waiting; denial, a missing refresh token, a missing `drive.file` grant,
+  five minutes without a callback and a cancel each reject with their own code;
+  the listener closes on every outcome. The OAuth client (a Google "Desktop
+  app" client: ID and secret) is the user's own, entered in Settings › Sync;
+  Tenon ships none for Drive. The PKCE and token helpers are shared with the
+  Calendar sign-in (`google-calendar-domain.ts`).
+- **Credentials** (`service.ts`, `createThreadSyncService`). An electron-store
+  file `tenon.thread-sync` in the user data folder holds the client ID in plain
+  text and the client secret, the refresh token and the key (base64url) sealed
+  with `safeStorage` (DPAPI on Windows, the Keychain on macOS); nothing is
+  saved when `safeStorage` is unavailable (or is the Linux `basic_text`
+  backend). The access token lives only in memory and is refreshed a minute
+  before it expires; concurrent requests share one refresh, a rotated refresh
+  token is sealed again, and `invalid_grant` signs out. Saving a different
+  client revokes the old sign-in; Sign out revokes the refresh token; the key
+  stays until Forget key.
+- **Key and phrase** (`phrase.ts`). `createKey` makes 32 random bytes once and
+  returns the recovery phrase once (the engine's format: eighteen groups of
+  four hex digits, the key and four bytes of its SHA-256); `enterPhrase`
+  replaces the stored key with the one a phrase holds. No other call returns the
+  key or the phrase.
+- **Bridge.** `answerThreadSyncBridge` in `browser.ts` routes the loopback
+  bridge's `sync_key` and `sync_token` to the service, which answers the shapes
+  the server's `bridgeCredentials` decodes.
+- **Settings › Sync** (`app/src/components/settings-v2/sync.tsx`, the model in
+  `thread-sync-model.ts`, the `/api/thread-sync` calls in
+  `thread-sync-client.ts`). Google Drive (client, Sign in or out), the sync key
+  (Create a key with the phrase shown once, a recovery phrase field, Forget
+  key), sync (on/off, Drive folder name, this computer's name, the last error)
+  and the stored threads with their state; "Continue here" on a thread owned by
+  another computer opens the folder picker and posts `/continue`. A line at the
+  top names the next step. The web build says sync needs the desktop app.
+- **IPC.** `thread-sync-status`, `-set-client`, `-sign-in`, `-cancel-sign-in`,
+  `-sign-out`, `-create-key`, `-enter-phrase`, `-forget-key`; each handler only
+  calls the service.
+- **Platforms.** The same code runs on Windows and macOS: the loopback listener,
+  the system browser and `safeStorage` behave alike; the store file sits in the
+  user data folder of each (`app.getPath("userData")`: under `%APPDATA%` on
+  Windows, `~/Library/Application Support` on macOS). macOS has not been run.
+- **Testing.** An unpackaged build reads `TENON_THREAD_SYNC_OAUTH_ENDPOINT` (a
+  loopback base URL standing in for Google's `/authorize`, `/token` and
+  `/revoke`) and `TENON_THREAD_SYNC_DRIVE_ENDPOINT` (`thread-sync/endpoints.ts`);
+  a packaged build ignores both. Tests: `desktop/src/main/thread-sync/acceptance.test.ts`
+  (with `fake-google.ts`), `endpoints.test.ts` and
+  `app/src/components/settings-v2/thread-sync-model.test.ts`. A real account on
+  two computers is still unverified: [manual test](../records/thread-sync-manual-test.md).
+
 ## Product entry points and persistence
+
+Below 600px (`utils/phone.ts`, `PHONE_QUERY`) the layout is the phone layout of
+[the design guide](../design.md): `SecondBrainSidebar` renders its rail as a
+fixed bottom bar with a Threads button whose sheet state is its own (it never
+touches the persisted desktop `layout.sidebar.opened`), and `layout-new.tsx`
+keeps the page above the bar. The routes are the same on every width; the
+specs are `app/e2e/acceptance/phone-layout.spec.ts` and `phone-docks.spec.ts`.
 
 `tenon/packages/app/src/app.tsx` owns routing: `/`, `/projects` (Projects: the vault's page tree and every
 Project; `/notes…` redirects there with its query),
-`/calendar`, `/command` (Command Centre; `/activity` redirects there), `/routines`, `/projects/overview` (every Project's
+`/calendar`, `/command` (Command Centre; `/activity` redirects there), `/routines`, `/usage` (token usage), `/projects/overview` (every Project's
 notes and milestones, grouped by `features/second-brain/project-overview.ts`), the draft route
 `/new-thread?project=<id>&draftId=<id>` and server-scoped threads at
 `/server/<server>/session/<id>`. Old `/workspaces`, `/brain`, `/new-session`
@@ -352,10 +863,14 @@ same cached project-threads query as the sidebar (`useProjectThreads` and
 `useBrainProjects` in `sidebar-controller.ts`, 30 seconds of freshness, used by
 Project Overview and Calendar too); the
 Projects page keeps its own card list for editing. The controller
-scans each workspace once per app session (`POST /second-brain/projects/scan`)
-and on **Scan for projects**. The automatic scan reloads the Project list only
-when it created cards, and a failed one shows a toast and runs again the next
-time the workspace is shown. Sidebar actions (archive, unarchive, pin through `PATCH /session/:id`;
+scans each workspace once per app session (`POST /second-brain/projects/scan`),
+again every `NEW_FOLDER_CHECK_MS` (60 s) while the window is visible and when it
+becomes visible (`createVisibleInterval`); there is no scan button. A scan
+reloads the Project list only when it created cards, and a failed first scan
+shows a toast and runs again the next time the workspace is shown. The scan's
+`pending` folders go through `newFolderPrompts` (`components/sidebar/new-folders.ts`),
+which offers each folder once per app session, as one persistent toast with Add
+(`POST /second-brain/projects/adopt`) and Ignore (`POST /second-brain/projects/ignore`). Sidebar actions (archive, unarchive, pin through `PATCH /session/:id`;
 rename; delete through `session.remove`, which also deletes child threads, so
 the sidebar drops the subtree and treats a 404 as already deleted) apply the server's reply to every
 loaded directory list and to the recent-session index at once, then offer a
@@ -367,7 +882,14 @@ recent-session index in that client, and the sidebar and Home read it
 through one set of query options (`homeSessionIndexQueryOptions`, never stale),
 so a thread created, archived, unarchived or pinned anywhere, including in a
 Project that is not open, updates every list without a reload, and revisiting
-Home does not re-read the session table. The index is fetched again
+Home does not re-read the session table. The session events of one stream
+flush are folded into the index together, in one update and one pass over the
+list (`applyAll`, keyed by session ID), so a burst of events after a reconnect
+or a long idle costs one pass, not one per event. The sidebar and Home read the
+index and its event log through `utils/query-value.ts`, which keeps a query's
+result in a plain signal: Solid Query's own `useQuery` copies the whole result
+into a store and walks all of it on every update, which on a large history made
+each live event a long task. The index is fetched again
 only on a reconnect, `global.disposed` or `session.next.moved`. A directory
 list contributes only threads that run in that directory, because events
 reach only their own directory's list. While the window is hidden (minimized or
@@ -389,6 +911,80 @@ handles the server's `session.next.moved` and `session.next.revert.*` names
 manifest in a unit test). `context/drafts.tsx` holds unsent drafts per window and keeps prompt
 state alive across route changes; it replaced the tab store.
 
+Loaded page data stays until something replaces it. The QueryClient never
+garbage-collects by time (`utils/query-client.ts`: `gcTime: Infinity`, no
+refetch on mount, focus or reconnect unless a query asks for it), and directory
+stores are disposed only when more than `MAX_DIR_STORES` exist, least recently
+used first and never a pinned one (`context/global-sync/eviction.ts`); idle
+time alone disposes nothing. Pages that load with a resource (Projects
+timeline, log and conflicts, Command Centre vault and threads, hub actions,
+Routines, Usage, Home usage, GitHub tasks) use `createCachedResource`
+(`utils/page-cache.ts`): the first visit fetches, a revisit shows the last
+value at once and revalidates behind it, `mutate` writes through, a
+revalidation that lands after the source changed never overwrites the new key,
+and a failed revalidation keeps the last value (the Command Centre thread list
+throws when its own folder can't be listed, so a failure never replaces the
+list with an empty one).
+The in-memory cache keeps the 300 most recently used entries.
+
+Auto-compact runs in the renderer. `components/auto-compact-watcher.tsx`
+(mounted once in `app.tsx`) feeds every event of the server's stream to
+`createAutoCompactTracker` (`context/auto-compact.ts`). A
+`session.next.step.started` names the thread's harness (`harnessInstanceID`, else
+the Default agent) and model (`harnessModel.id`, else `providerID/modelID`); a
+following `session.next.step.ended` that isn't a tool call and whose usage
+(`contextUsed`, else the token sum, against `contextWindow`) reaches the limit
+calls `POST /api/session/:id/compact` once, and not again until a step starts
+after it settled. The step ends while the session is still running, so the
+server often refuses with `ServiceUnavailableError` and service
+`session.compact.busy`. Only a session that is running or already compacting
+answers that (`OperationUnavailableError` with `busy`); when compaction runs
+but has nothing to do (Codex declines, nothing to compact, no summary recorded)
+the service stays `session.compact` and the watcher shows its toast. The client
+turns the busy refusal into `CompactBusyError`, which is not an error: the session stays armed and is
+compacted again on its `session.idle` (or a `session.status` of idle), or on a
+3-second timer, at most five more times, and a `session.next.compaction.started`
+seen meanwhile ends the wait. With several windows open, each watcher first
+claims the session in `localStorage` (`tenon.auto-compact.<sessionID>`, owner
+and time, valid two minutes, `claimAutoCompact`), removes its claim once the
+compaction settles (`releaseAutoCompact`), and a window that loses the claim
+leaves the compaction to the winner. The watcher's retry timers stop when it is
+cleaned up. The limit comes from Settings
+(`harnesses.autoCompact[harnessID] = { default?, models? }`, a model's value
+wins over the harness value): a share of the window (`80%`), a token count
+(`150k`), `off`, or nothing, which leaves the harness to its own behaviour. A
+failed compact shows a toast.
+
+Both caches also survive a restart. `utils/durable-cache.ts` keeps a bounded
+copy in the renderer's `localStorage`: one key per cache (`tenon.page-cache` for
+page resources, `tenon.query-cache` for the shell's queries), a payload with a
+format version (data from another version is discarded), entries in least
+recently used order with their last use time. Each cache is capped at 300 or
+200 entries and 1.5 million characters (about 3 MB in UTF-16), the newest
+entries that fit are written, entries unused for 30 days are dropped on load,
+and writes are throttled to one every 1.5 s plus one on `pagehide`. Reads are
+synchronous, so the first render after a launch already has the data, and a
+restored resource revalidates in the background exactly like an in-memory hit.
+`localStorage` was chosen over the desktop's platform store (`*.dat` files
+through IPC) because that store is asynchronous and cannot feed the first
+render, and over IndexedDB because the capped payload fits comfortably under
+the origin quota; the keys share the `tenon.` prefix, so the persistence
+layer's quota eviction (`utils/persist.ts`, largest first) drops these caches
+before any setting. Unavailable storage, a quota error or corrupt JSON leaves
+the cache memory-only without an error. `utils/query-persist.ts`
+(`persistQueryClient`, called by `QueryProvider` in `app.tsx`) saves only
+successful queries under an allowlist of key roots (`second-brain/project-threads`,
+`second-brain/vault-pages`, `home/session-index`) with the query cache's own
+`dehydrate`: a query's first update is saved at once and later ones at most
+once a second, with the latest data (and at once on `pagehide`, when the window
+is hidden and on cleanup), since live session events update the Home index
+many times a second; it restores them with `hydrate` before the first render, and fetches
+each restored query once when its first enabled observer appears, since the
+Home index is never stale by `staleTime`. The Home index is saved trimmed to
+the 300 most recently updated threads with its event sequence reset to 0, so
+events of the new session apply on top of it. Query and page keys carry the
+server key, so servers never share entries. Notes page bodies are not cached.
+
 | Data                       | Owner and persistence                                                                                                 |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Vault pages, timelines, logs | `packages/tenon/src/knowledge/vault.ts`; the Tenon vault (`TENON_VAULT_DIR`, default `Documents/Tenon`); see [Tenon vault](#tenon-vault) |
@@ -400,6 +996,7 @@ state alive across route changes; it replaced the tab store.
 | Linked-folder index        | `brain.ts` writes, `core/src/workspace-instructions.ts` reads; `workspace-links.json` in the data folder; rebuilt by a scan; the first workspace to link a folder keeps it |
 | Project thread directories | Derived, not stored: the card's `location.path` folder (inside the workspace, or a checked linked folder), else a linked Workspace worktree, else the card folder; thread counts read from `opencode.db` |
 | Local events and tasks     | Second Brain HTTP handler and `packages/tenon/src/planner/calendar.ts`; workspace `.tenon/calendar-v1.json` |
+| Page and shell query caches | `app/src/utils/durable-cache.ts`, `page-cache.ts`, `query-persist.ts`; renderer `localStorage` keys `tenon.page-cache` and `tenon.query-cache` (capped, 30-day expiry); rebuilt from the server on the next read |
 | Sessions and runtime state | `packages/core/src/database/` and runtime session services; `tenon.db` in `$XDG_DATA_HOME/tenon-workbench`            |
 | Unsent desktop drafts      | `packages/desktop/src/main/draft-store.ts`; profile `drafts.sqlite`                                                   |
 | Draft list, sidebar state  | `packages/app/src/context/drafts.tsx`, `components/sidebar/sidebar-controller.ts`; per-window `drafts` and `sidebar` keys |
@@ -454,10 +1051,19 @@ Entry points (legacy instance routes, scoped to the workspace directory through
 workspace routing):
 
 - `POST /second-brain/projects/scan` writes `.tenon/workspace.json` when it is
-  missing, creates a card for every project folder without one, and points the
-  workspace's linked folders at it in the linked-folder index. It never moves or
-  deletes folders, refuses to overwrite a manifest it cannot parse, and skips a
-  folder that fails with a warning.
+  missing and points the workspace's linked folders at it in the linked-folder
+  index. The workspace's first scan (no manifest yet) creates a card for every
+  `projects/` folder; later scans create none for a new local folder and list it
+  in `pending` (workspace-relative, sorted) unless it is in the manifest's
+  `ignoredFolders`. Linking a workspace's first folder when it has no manifest
+  adopts its folders the same way. It never moves or deletes folders, refuses to
+  overwrite a manifest it cannot parse, and skips a folder that fails with a
+  warning. The result is `{ folders, created, missing, pending }`.
+- `POST /second-brain/projects/adopt` with `{ folders }` creates cards for
+  folders that are pending or ignored (and drops them from `ignoredFolders`);
+  any other folder fails with `not_pending` and nothing is created.
+  `POST /second-brain/projects/ignore` with `{ folders }` records pending
+  folders in `ignoredFolders`. Both answer with the scan result.
 - `POST /second-brain/projects/link` with `{ folder }` adds an absolute folder
   outside the workspace (not containing it) to the manifest, then scans.
   `POST /second-brain/projects/unlink` removes it and archives its card.
@@ -541,6 +1147,30 @@ or workspace (`{ error: "inside_workspace" }`).
   `log/<machine>.md`, so sync never merges one file from two machines. Reads
   merge every `log/*.md`, newest first (at most 1,000). A log over the 5 MB read
   cap drops out of the list with a warning in the server log.
+- Links: `[[target]]`, `[[target#heading]]` and `[[target|alias]]` name a page
+  by title, path or file name, folded (case, spaces to dashes, `.md` dropped);
+  links in code spans and fenced blocks don't count (`knowledge/wiki-links.ts`).
+  `GET /second-brain/vault/backlinks?path=` lists the pages that link to a page.
+- `POST /second-brain/vault/page/move` renames a page (its title becomes the
+  file name) or moves it into a Project folder or back to the workspace root
+  (`projectId: null`). It keeps the page id, moves its `.history` versions,
+  needs the current revision, refuses a taken name (409) and a move that changes
+  nothing (400), and rewrites links in other pages that pointed at the old page
+  and would no longer resolve, each of those pages saving a version first.
+- `GET /second-brain/search?q=` (2+ characters) answers pages (title and body),
+  this workspace's tasks and events, and threads (`core/src/thread-search.ts`):
+  bounded `LIKE` scans over `session_message.data` and `part.data`, kept only
+  when the user's or assistant's visible text holds the query, archived threads
+  left out. No full-text index yet ([deferred work](../deferred-work.md)).
+  The three sources run concurrently. Page search and backlinks read pages
+  through the vault's page cache (`knowledge/vault.ts`), which keeps each
+  page's parsed info and body keyed by its modification time and size and is
+  dropped on every write through Tenon; an unchanged page costs a `stat`
+  instead of a read and a frontmatter parse. Moving a page still reads every
+  page from disk, because rewriting links needs the exact bytes.
+- Templates are ordinary pages under `Templates/`; Daily notes are
+  `Daily/YYYY-MM-DD.md`. Both are created by the renderer through the page
+  route; placeholders are filled in `app/.../second-brain/templates.ts`.
 - Conflict copies are files whose name contains `conflicted copy`,
   `(conflict` or `.sync-conflict-` (Dropbox, OneDrive, Syncthing). They are left
   in place, excluded from the page list and reported with the file they came
@@ -581,25 +1211,53 @@ to it.
   (pages with no known Project), with search (`GET …/vault/pages?search=`, plus Projects whose name or outcome
   matches), New page and New Project. The command palette finds the same Projects and pages for the sidebar's
   workspace: Projects filter in the renderer, and pages are searched on the server behind a 250 ms delay.
-  On a window 1024px or wider the landing is two cards: the list (300px), and the selected Project's detail
-  (`features/second-brain/project-detail.tsx`, summary in `project-preview-model.ts`) with its actions, Start work,
-  status, progress and Open project, its open tasks (its timeline, read once per selection) as the Project page's
-  own task rows (`project-tasks.tsx`: ticking, status, due date, rename and delete save the timeline the same way),
-  the next milestone, blocker, and page and thread counts. A click selects and a double click opens; narrower, a
-  click opens as before.
-- A Project (`features/second-brain/project-view.tsx`) is one page: a header (title, status chip, a "···" menu with
-  Pause/Resume, Archive, Save current state and Project settings, and Start work), then two columns at 1100px and
-  wider (tasks, and a 300px context rail that stacks under them on narrower windows):
+  The landing shows the Projects as a grid of cover cards (`features/second-brain/project-cover-card.tsx`); a
+  click opens the Project. Cover images are read through `useProjectCoverImage` (`project-cover-cache.ts`), which
+  keeps up to 24 data URLs in memory keyed by workspace, Project and cover file, so the grid and the Project page
+  share one read and a new upload is stored there at once. `morphCover` wraps opening a Project and Back in
+  `document.startViewTransition`, naming the clicked cover and the page's cover band `project-cover` while it
+  runs; without view transitions, under reduced motion, or when the transition hasn't started within 250 ms, it
+  just navigates.
+- A Project's cover band holds a Back button (to `/projects`) and a Cover menu (Add, Change or Remove a cover
+  image). An image is read in the renderer, scaled to at most 2400px wide (WebP) when larger, and sent as a data URL
+  to `PUT /second-brain/project/cover?id=`; `BrainProject.writeCover` checks the type by its first bytes (PNG,
+  JPEG, GIF or WebP, at most 6 MB), writes `cover.<ext>` beside `project.md` in the Project's managed folder and
+  records it as `cover` in the card's front matter (a card whose `cover` names any other file reads as having
+  none). `GET` returns it as a data URL (`{ dataUrl: null }` without one) and `DELETE` removes file and field.
+  Without an image the band keeps the joinery pattern. `GET`, `PUT` and `DELETE /second-brain/project/icon?id=`
+  do the same for the Project picture (`icon.<ext>`, the card's `icon`). Each image has a frame on the card
+  (`coverFrame`, `iconFrame`: focal point `x`, `y` in 0–100 and `zoom` 1–4); a `PUT` may carry `{ dataUrl, frame }`,
+  a new image without a frame resets it, and `PATCH /second-brain/project` reframes without uploading. The renderer
+  draws every image with `frameStyle` (`features/second-brain/image-frame.ts`: `object-position` and a matching
+  `scale` with `transform-origin`, so the image always covers its box) on the cover band, the wide page, the
+  Projects card and the tile. `ProjectImageEditor` (`project-image-editor.tsx`) edits a frame in place on the band
+  or in a square card under the tile; a newly chosen image opens it before anything is uploaded.
+- A Project (`features/second-brain/project-view.tsx`) is one column (growing with the page up to 1100px; from a 1400px page a dashboard with an edge-to-edge cover, Pages
+  and Settings in a 360px left column and Tasks and Story beside them): a cover band and the Project's tile, a
+  header (title, status chip, a "···" menu with Pause/Resume, Archive, Save current state and Project settings, and
+  Start work; the outcome; a set blocker as a warning chip that jumps to Settings), the milestone road, and the
+  numbers row (open and done tasks, agents working, pages), then the Tasks, Story, Pages and Settings sections. Once
+  the page is 960px wide (a container query) a sticky section index sits in its own column beside them. The road,
+  numbers and Story come from `project-home-model.ts` (`milestoneRoad`, `projectNumbers`, `projectStory`, pure and
+  unit-tested) and render through `project-home.tsx`:
   - Tasks: the "Add a task" line, then the timeline items with Open/All, grouped under milestones by list order
     (items carry no milestone link: a milestone heads the tasks after it, up to the next one; `milestoneGroups` in
     `notes-timeline.ts`). Each item has a checkbox, a status menu, a date chip and a row menu (Rename, Delete); a
     milestone row also shows "n of m done". The week grid follows. Every change saves the whole list through
     `PUT …/vault/timeline` with the loaded revision; ticking or deleting offers an Undo toast that rebuilds from the
     latest items;
-  - the rail (`project-rail.tsx`): Progress (manual progress, next milestone, and blocker, which reads as a warning
-    chip when set), Pages with a New page tile (`create: true` in this Project), Threads (the Project folder's
-    recent root threads, from the same `serverSync().child(folder)` lists the sidebar reads, and New thread), and
-    Log. An older `?section=settings` link scrolls to Progress.
+  - the milestone road: the timeline's milestones as stops along a road that starts before the first (stop i of n at
+    (i+1)/n; done when marked done or every task under it is; the first other one is current), filled through
+    finished milestones and on toward the current one by the share of its tasks done. With none, a dashed road
+    offers Milestone, which switches the add row to milestones;
+  - Story: the Project folder's recent root threads (from the same `serverSync().child(folder)` lists the sidebar
+    reads, with New thread) and the Project log on one spine, grouped by local day with running threads first, the
+    current milestone at the top, and the newest twelve entries before Show older. Days and entries carry stable
+    keys and are reconciled into a store, so updates change only what changed. Threads show while the log loads; a
+    failed log is one line with Try again;
+  - Pages (`project-rail.tsx`'s `PagesGrid`) with a New page tile (`create: true` in this Project), and Settings:
+    the Progress card (manual progress, next milestone and blocker, also `project-rail.tsx`), Repository and Computer
+    use. Older `?section=threads` and `?section=log` links (agent-write cards still use `log`) land on Story.
   - The Project's card lives in `project-details.tsx`'s `useProjectCard` (also home of the New Project form): one
     store for the Progress card and the Project settings dialog (name, outcome, instructions, tags), so Save
     current state sends every edit and its unsaved guard covers both. Renaming changes the card's name, not its
@@ -635,6 +1293,55 @@ to it.
   outside the app can show up to 30 seconds late on a revisit.
 - The Projects page Map and `/projects/overview` list vault pages (as note
   summaries without links) and open them at `/notes?page=`.
+
+### Find, search everywhere, reminders and turn undo
+
+- **Find** (`app/src/features/find/`): `FindProvider` in the layout keeps a list
+  of find targets and one find bar; `find.open` (Ctrl/Cmd+F) picks the target
+  holding the last focused or clicked element, else the highest layer, else the
+  most recent. DOM targets (page main, note editor, Settings, side panel) walk
+  visible text nodes and paint matches with the CSS Custom Highlight API
+  (`::highlight(tenon-page-find)`); the note editor's textarea selects the match.
+  File viewers (`session-ui/src/pierre/file-find.ts`) keep their own find and
+  highlights (`tenon-find`) and take Ctrl/Cmd+F only when focus is inside one.
+  The thread target searches message data, because the timeline is virtualized:
+  it reveals the turn with `setRevealMessage`, then highlights inside that
+  turn's rendered rows, and loads older history while a query is open. The
+  terminal target reads ghostty-web's buffer lines and uses `select` and
+  `scrollToLine`. Settings handles the key itself because command keybinds are
+  suspended while a dialog is open.
+- **Search everywhere**: the command palette adds `GET /second-brain/search`
+  results (tasks, events, thread messages, page bodies) to its own command,
+  title and file results; Ctrl/Cmd+Shift+F opens the palette. Typing cancels
+  the request of the previous query.
+- **Reminders** (`second-brain/calendar-reminders.tsx`): while the app runs it
+  reads the selected workspace's calendar every 5 minutes (and when the
+  calendar changes or the window gains focus) and checks every 30 seconds.
+  Fired keys stay in `localStorage` (`tenon.reminders.fired.v1`, three days).
+  In view: a toast; otherwise `platform.notify` (system notification on the
+  desktop, a local notification on the phone).
+- **Turn undo**: the last row of a finished turn offers Undo turn when the turn
+  has file diffs (`userMessage.summary.diffs`) or undoable agent writes. The
+  diffs are relative to the repository root, so the app rebases them onto the
+  thread's folder (`folderPrefix`) and skips files outside it.
+  `POST /file/revert` reverses each patch inside the folder
+  (`tenon/src/file/revert.ts`: reverse-apply, or a narrowed re-diff for
+  full-context patches; a file changed since keeps its text); agent writes go
+  through their own undo route.
+- **Commit and pull request**: the review panel's Commit… dialog calls
+  `POST /vcs/commit` (`git add -A`, `git commit -F -`, optionally on a new
+  branch), `POST /vcs/push` (`git push -u origin <branch>`,
+  `GIT_TERMINAL_PROMPT=0`) and `POST /vcs/pr` (`gh pr create` with an argument
+  array, `GH_PROMPT_DISABLED=1`). `gh` is found on PATH (`.exe` on Windows).
+- **Settings backup** (Settings › Backup, `features/settings-backup/`): exports
+  the `settings.v3` groups and the MCP server config with `environment`,
+  `headers` and `oauth` values blanked; an import replaces only the chosen
+  groups and adds MCP servers switched off.
+- **Inbox**: `/projects?inbox=1` parses `Inbox.md` sections
+  (`## <label> · <ISO time>`) and removes a section only after its action (task,
+  Project page, thread draft) succeeded.
+- **Weekly review** (`/review`): built in the renderer from the calendar, the
+  vault page list, the Projects list and the last 200 root threads.
 
 ### Workspace instructions
 
@@ -738,11 +1445,11 @@ assistant that spans workspaces, with its own threads, memory and routines.
   `CommandHub`, its data worked out in the pure `hub-model.ts`), not on a thread.
   A band names the Command Centre's harness and model (the newest Command
   Centre thread's) and what is running; Needs you lists the waiting queue
-  (`createWaitingQueue`) with Allow and Deny for permissions; then a card per
-  Project (`hubCards`: outcome, next milestone and progress from
-  `useBrainProjects`, the harnesses working in it with the Command Centre's first
-  when it started one of its threads, and the newest running thread as the
-  card's last line). A card opens `?project=<id>` (`projectCrew`): the Project's
+  (`createWaitingQueue`) with Allow and Deny for permissions; then At work, every
+  thread running or waiting across Projects (`hubAtWork`: waiting first, newest first, with harness, model label,
+  Project and checklist step), each opening its thread; then a row per Project (`hubCards`: outcome, next
+  milestone and progress from `useBrainProjects`, the harnesses working in it with the Command Centre's first when
+  it started one of its threads). A row opens `?project=<id>` (`projectCrew`): the Project's
   lead thread (`origin.lead`; for older Projects, the Command Centre thread that
   last started work there), with its checklist as the plan,
   then an agent card per thread (the lead's delegates included) that needs you, runs, or changed in the last day,
@@ -986,6 +1693,61 @@ assistant that spans workspaces, with its own threads, memory and routines.
 | `GET /command-centre/memory?search=` | `[{ sessionID?, text, at }]`, at most 20; summaries have no `sessionID` |
 | `GET /command-centre/actions?since=` | `[{ id, at, kind, sessionID, title, project?, text?, by }]`, newest first; the agent's logged messages and stops at or after `since` (ms) |
 | `POST /command-centre/memory/compact` | `{ days, model?: { providerID, modelID } }` → `{ summarised, deleted }` |
+
+### Token usage
+
+The rail's Usage item opens `/usage` (`app/src/pages/usage.tsx`): one total for
+today, 7 days, 30 days, all time or a custom From/To range of whole local days,
+what it was made of (input, output, reasoning, cache write, cache read), a
+column per day, a table by harness and the heaviest threads with their
+subagents. Clicking a day's column narrows the range to that day (or the days
+a grouped column covers). Harness and Model selects narrow every figure to one
+harness and model; their lists come from `available`, every harness and its
+models in the date range whatever is selected. The heaviest threads sort by
+most tokens, highest cost or most recent. `GET /second-brain/usage?since=&until=&offset=&harness=&model=&sort=`
+(`tenon/src/agents/token-usage.ts`, `TokenUsage.read`) reads the profile
+database without writing to it and folds three sources:
+
+- **Main turns.** The `tokens` and `cost` of every assistant row in
+  `session_message` (harness threads) and `message` (older built-in threads).
+  The session table's `tokens_*` columns are not used: harness turns never
+  update them.
+- **Harness subagents.** Each `acp_subagent` tool in an assistant row carries
+  the subagent's usage in `provider.resultMetadata.acp.usage` (Claude Code
+  reports it on the result; for `opencode acp` Tenon reads the child session
+  with `opencode api GET /api/session/<id>`).
+- **Traced subagents.** When a call has no usage, the page traces it by its ID
+  (`core/src/harness/subagent-trace.ts`, `HarnessRuntime.subagentUsage`):
+  an OpenCode call's child session (`<subagent sessionID="ses_…">`, or
+  `(sessionID: ses_…)` for a background subagent) is asked again through the
+  official `opencode api GET /api/session/<id>`, and a Claude Code call's
+  `agentId` leads to its transcript,
+  `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<folder>/<session>/subagents/agent-<agentId>.jsonl`,
+  whose per-message usage is summed once per message id. Hits are cached in
+  `<Tenon data>/subagent-usage.json`; misses are retried after ten minutes;
+  each kind gives up after 20 seconds and leaves the rest "not
+  reported". Claude Code transcripts are read directly; the OpenCode lookup
+  runs through the `HarnessRuntime` of the request's own folder (the same
+  location the second-brain file routes use). A failed or timed-out lookup is
+  logged as a warning (`Subagent usage trace failed` / `timed out`) and is
+  retried on the next load, not held for ten minutes. Rows say where a traced number came from ("Read from the OpenCode
+  session", "Read from the Claude Code transcript"). Only calls with no ID or
+  no stored usage stay "not reported", never zero; Codex and Gemini report
+  none.
+- **Delegated threads.** A session with a `parent_id` folds into its root
+  thread as a subagent row (`source: "thread"`), so its tokens count once.
+
+Days are bucketed in the viewer's timezone (`offset`, minutes, from
+`Date.getTimezoneOffset()`). Cost is what each harness reports; plan sign-ins
+may report an API-equivalent figure. The response carries thread titles,
+folders, subagent names and their short descriptions, never prompts or
+message text. Pure aggregation (`TokenUsage.summarize`, `filterRows`, `availableOptions`) is tested in
+`tenon/test/agents/token-usage.test.ts`; day filling and formatting in
+`app/src/features/usage/usage-model.test.ts`.
+
+| Route | Behaviour |
+| --- | --- |
+| `GET /second-brain/usage?since=&until=&offset=&harness=&model=&sort=` | `{ since, totals, cost, threads, days, harnesses, heaviest, available }`; usage at or after `since` and before `until` (ms; `since=0` for all time, no `until` for now), only rows from `harness` and `model` when given (`TokenUsage.filterRows`), heaviest threads ordered by `sort` (`tokens`, the default, `cost` or `recent`); `available` lists each harness in the window with its models, before the harness and model filters |
 
 ### Routines
 
@@ -1341,9 +2103,13 @@ separate from upstream OpenCode Desktop's `ai.opencode.desktop[.dev|.beta]`.
 The ID sets Electron `userData` (electron-store files and `XDG_STATE_HOME`),
 the Windows AppUserModelId and NSIS install GUID, and the Linux executable,
 desktop file and metainfo ID. Package names are `tenon-workbench[-beta|-dev]`
-and the deep-link scheme is `tenon://`. The main process validates each deep
+and the deep-link scheme is the channel's own (`tenon://` for the daily build,
+`tenon-dev://` for dev, `tenon-beta://` for beta; `scripts/channel.ts`). The main
+process registers and accepts only its channel's scheme, validates each deep
 link (`desktop/src/main/deep-links.ts`) and asks the user to confirm the folder
-before the renderer receives it. On the dev channel only,
+before the renderer receives it, rebuilt on that scheme; the renderer
+(`app/src/pages/layout/deep-links.ts`) accepts the `open-project` and
+`new-session` hosts on any of the three Tenon schemes. On the dev channel only,
 `desktop/src/main/user-data-migration.ts` copies the old
 `ai.opencode.desktop.dev` `userData` once before `app.setPath("userData")`,
 skipping caches, logs and lock files; beta and prod start fresh because their
@@ -1388,6 +2154,12 @@ Other harness output is mapped onto the built-in views:
   opens the composer's task list as the built-in tool does. OpenCode over ACP
   sends its `todowrite` as a `tool_call` of kind `other` (`acp_other`) with the
   tool's name as the input's `title`; that call is read as a plan too.
+  `todo.updated` is live-only (not durable), so an update sent while the app's
+  event stream was down is never replayed. The app therefore re-reads the
+  checklist instead of trusting the stream alone: the reconnect resync calls
+  `session.refreshTodos()` (every checklist it holds, with `force`), the open
+  thread re-reads its own when the window becomes visible, and opening a thread
+  that is already running loads its checklist at once.
 - ACP `diff` content is kept as `providerMetadata.acp.diffs`
   (`{ path, oldText, newText }`). In the app, `acp_edit` renders with the
   `edit` view, which gets `filePath` and, for one diff, `filediff`.
@@ -1407,6 +2179,23 @@ Other harness output is mapped onto the built-in views:
   `session-ui/.../prompt-input/attachments.ts`); the built-in loop reads it as
   a listing, as for any directory mention. A browser, which has no path for a
   dropped folder, shows the unsupported-file toast.
+- A file over 20 MB is attached by location, not by content
+  (`MAX_INLINE_ATTACHMENT_BYTES`, `locationNote`, `referenceFile` in the same
+  file). The composer adds a small `text/plain` attachment named
+  `<file> (location).txt` whose text gives the name, size and full path and
+  says the contents were not sent, so an agent with file or shell tools can
+  read the file itself; a toast says so. A picked file takes this path when
+  the desktop picker marks it `inline: false` (`planAttachments` in
+  `desktop/src/main/attachment-picker.ts` reads files in order until the
+  20 MB budget for one selection runs out, and authorizes reads only for
+  those); a dropped file takes it by its size, before any bytes are read. A
+  large file with no path (a browser, or a pasted blob) shows a "File too
+  large" toast. No frames or transcript are made for a video attached this
+  way.
+- The desktop file dialog offers the composer's own accept list
+  (`pickerExtensions` in `app/src/constants/file-picker.ts` maps
+  `acceptedAttachments` to extensions), so video, audio and office files can
+  be picked; it used to offer only images, PDFs and text.
 The child's updates are attached to the subagent call (`acp_subagent`) that
 started it:
 
@@ -1687,7 +2476,16 @@ Tools: `list_agents` (harness instances with models and reasoning efforts,
 the caller's own marked `current`), `delegate_task` (`agent`, `task`, optional
 `model`, `reasoning_effort`, `title`, `wait_seconds` up to 600, default 300),
 `delegate_to_project` (the same plus a required `project_id`),
-`task_result`, `cancel_task` and `message_task` (`task_id`, `text`). Project
+`task_result`, `cancel_task`, `message_task` (`task_id`, `text`) and
+`ask_orchestrator` (`question`, optional `wait_seconds`). A running delegate
+calls `ask_orchestrator` when it is stuck instead of guessing: the handler finds
+the task the thread runs, hands the question to a `task_result` call that is
+already waiting (it returns `status: "running"` with `question`) or queues the
+orchestrator a `[Tenon]` notice naming the task, and waits up to
+`wait_seconds` for the orchestrator's `message_task` reply, which it returns as
+the tool result (`message_task` answers with `answered: true`). Without a reply
+in time the call says so and the question is cleared; a thread that isn't a
+running delegate gets an error pointing at `ask_user`. Project
 placement is its own tool because Claude Code keeps the first copy of each
 tool's schema for the life of a session: a long-running lead never saw a
 `project_id` added to `delegate_task` later, while a new tool reaches it. The
@@ -2097,8 +2895,11 @@ harness pickers share one registry (`app/src/components/harness-upgrades.ts`):
 upgrades of different harnesses run at once, a second start of the same one
 joins the first, and Settings locks its actions per harness. While a listed
 harness is unavailable, the pickers ask for update statuses again (at most once
-a minute), and the composer's model pill offers Update in that harness's row,
-or shows the first line of its error (`harness-update-choice.ts`).
+a minute). A harness always runs on the version that is installed: its row in
+the composer's model pill picks it as it is (or, when unavailable, shows the
+first line of its error with a "Check … again" row), and an available update is
+a separate "Update … to …" row under it, never the harness row itself
+(`harnessUpdateChoice` and `harnessUpdateOffer` in `harness-update-choice.ts`).
 
 `POST /api/harness/upgrade/:id` runs the detected installer's update with a
 5-minute timeout (`updateCommand`): `npm install --global --prefix <prefix>
@@ -2160,7 +2961,8 @@ it through these routes:
     `type: "apiKey"`, or `account/logout`), and Codex stores it in its own
     home.
   - **Claude Code and OpenCode:** the key is written to
-    `harness-credentials.json` (`0600`) in the data folder, and
+    `harness-credentials.json` (`0600`; on Windows an access list naming
+    only the signed-in account) in the data folder, and
     `withSetupKeys` in `harness.ts` adds it to that built-in's environment as
     `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`.
   - Each change bumps a process-wide revision, because runtimes are built per
@@ -2808,10 +3610,11 @@ editor's keydown (`session-ui/src/v2/components/prompt-input/machine.ts`,
 `promptInputV2KeyIntent`), not as global commands, because the global command
 listener runs in capture phase. Settings → Shortcuts lists them read-only.
 
-The session timeline collapses runs of two or more completed tool calls into
-one "Ran N tools" summary row (`session-ui/src/components/part-group.ts`).
-File edits, questions, subagent tasks, errored tools and running tools stay as
-their own rows. Read-only runs keep the "Explored" context group.
+`groupParts` (`session-ui/src/components/part-group.ts`) still groups a turn's
+parts into rows ("Ran N tools" runs, the "Explored" context group), but in a
+thread those tool and reasoning rows are always folded into the turn's Worked
+card (`folded: () => true` in `message-timeline.tsx`), so the thread never
+shows them; only a shell turn (a `!` command) draws its tool part as its own row.
 
 Each run of an assistant turn's tool and reasoning groups gets a `TurnSteps`
 header row (`app/src/pages/session/timeline/rows.ts`). It is inserted before
@@ -2848,7 +3651,8 @@ hides the step rows, and `TurnStepsSummary` renders the header row's `steps`
 in its own body. Consecutive reads, searches, edits, commands or fetches merge
 into one row named by the count phrase ("Read 3 files") with their targets,
 which opens to the individual rows; reasoning and subagents always stand
-alone. An edit row (`editDiffs` in `components/session/step-diff.ts`) shows
+alone. A question the user dismissed counts as a declined step, like a
+declined permission (`isDeclined` in `step-kind.ts`), not a failed one. An edit row (`editDiffs` in `components/session/step-diff.ts`) shows
 the change counts and opens to the diff in the app's file viewer, built from
 `metadata.filediff`, a patch's `metadata.files`, a harness edit's old and new
 text, or a write's content; other tools open to their text output. Settings →
@@ -2890,7 +3694,7 @@ context window comes from `getSessionContext`: the window the harness reported
 for the last step (`contextWindow` on `Step.Ended` and the assistant message,
 from ACP `usage_update.size` or Codex `tokenUsage.modelContextWindow`), else
 the provider's limit for that model. Harness model IDs can be aliases such as
-Claude Code's `haiku` that no provider lists. Subagents are built-in `task` and ACP `acp_subagent` parts; each row opens it in the Agents tab. Tool counts come from
+Claude Code's `haiku` that no provider lists. Subagents are built-in `task` and ACP `acp_subagent` parts; each row opens it in the Background tasks section. Tool counts come from
 `summarizeTurn` over the harness's parts.
 The tab (labelled Details) follows the Details workshop's variant C, context first: the used tokens over the
 window (compact numbers), one bar that scales the estimated parts to the window so the rest reads as free, and an
@@ -2909,22 +3713,39 @@ Files), so a section needs no entry in the stored tab list and only file tabs
 can be closed. The Canvas ID alone is still appended to the list, as the mark
 that the rail should offer Canvas for that thread. An agent using the browser
 or a device sets `setSectionAttention` for that section (a dot on the rail,
-cleared when the section is shown) instead of switching the panel.
+cleared when the section is shown). The same `browser-agent` and
+`device-agent` events also open the panel on that section when the thread in
+view has a reply running (`activeTurn` and `agentPanelOpener` in
+`app/src/pages/session/agent-panel.ts`): once per user turn and section, so
+closing the panel or switching tabs holds until the next turn. The events
+name no thread and external harnesses record the call under a generic tool
+name, so a thread that is idle never opens, and two threads working at once
+in one window can open the panel in the one being viewed. `device_list`
+sends no event. A design being written opens Canvas (`design-canvas.tsx`).
 
-Subagents (built-in `task` and ACP `acp_subagent` parts) open in the Agents
-section (`agents`) of the same side panel. With nothing active, a file tab
-wins, then a stored Agents tab, then context, then review. The selected agent is per-session state held for the app's lifetime
+Subagents (built-in `task` and ACP `acp_subagent` parts) open in the Background tasks
+section (tab id `agents`) of the same side panel, which lists subagents and shell commands together
+(`threadBackgroundTasks` in `components/session/background-tasks.ts`: subagent parts, step kind `run`, and
+`terminal_start` calls, which count as running while their PTY is among the thread's terminal tabs,
+`useTerminal().all()`;
+Running and Finished, All / Agents / Commands filters). A command opens its output (`commandOutput`); Stop calls
+`session.interrupt` on what `stopTarget` names: a built-in subagent's child session, otherwise the thread's
+session (the whole turn), since the server interrupts sessions, not single tool calls. An agent terminal is the
+exception: Stop closes just that terminal (`terminal.close`, i.e. `pty.remove`), and its detail offers Show
+terminal instead of captured output. The rail badge is
+`taskCounts(...).running`. With nothing active, a file tab
+wins, then a stored Background tasks tab, then context, then review. The selected agent is per-session state held for the app's lifetime
 (`selectAgent`); none selected shows the list. Stored tab lists with the
-retired per-agent `agent://<partID>` tabs are folded into the Agents tab with
+retired per-agent `agent://<partID>` tabs are folded into the Background tasks tab with
 that agent selected (`migrateAgentTabs`, run by the side panel). The opener
 (`onOpenSubagent` in the session-ui data context, wired in
 `pages/directory-layout.tsx`) takes an optional part ID and switches the
-panel to Agents; open file tabs are left as they are. It only exists on desktop
-widths. The list (`components/session/subagent-tab.tsx`, grouped by
-`threadSubagents` in `subagent-list.ts`) shows every subagent as the same
-`SubagentLane` the live turn card uses (`subagent-lane.tsx`), grouped by user
-turn with All / Running / Failed filters; it only scans the thread while the
-tab is open. A subagent is named by its task description, with the agent type
+panel to Background tasks; open file tabs are left as they are. It only exists on desktop
+widths. The list (`TaskList` in `components/session/background-tasks-tab.tsx`, built by
+`threadBackgroundTasks` in `background-tasks.ts`) shows every subagent and command as a row
+(`TaskRow`) under Running or Finished with All / Agents / Commands filters; the panel only scans
+the thread while the tab is open (the rail badge scans it always, as the Agents badge did). The
+subagent detail (`AgentDetail`) stays in `subagent-tab.tsx`. A subagent is named by its task description, with the agent type
 as a tag (`subagentName` in `session-ui/src/components/step-kind.ts`). The
 detail shows the prompt, the steps (the ACP transcript from
 `subagentDetail(part)`, or a `task` agent's child session, loaded on demand),
@@ -2992,10 +3813,16 @@ and common dir in one process.
 Settings → Harnesses → "Default for new threads" stores
 `settings.v3` `harnesses.defaults` (`mode: "fixed" | "last"`, `harnessID`,
 `model`). `drafts.create` and Brain Home start new threads on it; with
-"Start from the last one I used", `harnesses.lastUsed` wins. It is written on
-each new thread's first send and on every harness, model or reasoning pick in a
-composer (`rememberingHarness` in `prompt-input/harness-choice.ts`, used by the
-thread composer and by Home and the Command Centre's `ComposerModelPill`). A reused empty draft takes the current default. The
+"Start from the last one I used", `harnesses.lastUsed` wins. Both give way,
+until the app quits, to the harness, model and reasoning picked on the most
+recent new thread in this run: `setNewThreadChoice` keeps it in memory (never
+in `settings.v3`) and `newThreadChoice` returns it first. Only new-thread
+composers record it (Home and the new-thread page pass `newThread` to
+`PromptInputV2Composer`, which wraps the controller in `rememberingHarness`);
+changing the model on an existing thread changes that thread only. The
+Command Centre's `ComposerModelPill` still writes `harnesses.lastUsed`. A
+reused empty draft takes the current choice. Closing the window keeps the app
+running in the background, so the choice lasts until Quit. The
 composer keeps its harness until a confirmed check says it is unavailable; a
 saved or remembered list never moves it.
 
@@ -3033,7 +3860,10 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   the thread; it starts open, the toggle, its close button or Esc close it, and the choice is kept in
   `thread.environment.v2` (global storage). It shows harness and model,
   folder, branch, approval mode, context use, MCP servers (Tenon's own for external
-  harnesses), file changes with Review, and running subagents and terminals. Context
+  harnesses), file changes with Review, running background tasks (subagents with their
+  context use and commands with their elapsed time, from `runningOverview` in
+  `background-tasks.ts`; each row opens that task in the Background tasks
+  section), and terminals. Context
   use is split by `context-breakdown-model.ts` for every harness: the reported total
   divided by a chars/4 estimate of the system prompt, messages and tool calls, with
   the remainder shown as the agent's own instructions and tools (Codex, Claude Code,
@@ -3202,15 +4032,55 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   screenshot (draw, capture a region, add notes) and send it to the composer.
   The view hides while annotating or while a dialog is open, and until a page
   has committed: a fresh tab, a first load, and a failed one show the tab's own
-  state instead of a blank view. Main reports a failed main-frame load
-  (`did-fail-load`, except `ERR_ABORTED`), a crashed page process and a
+  state instead of a blank view. A dialog counts as open when it is not
+  `inert`, so the closed Command Centre card, which stays mounted, does not
+  hide the page (`browserCovered` in
+  `app/src/pages/session/browser-cover.ts`). Main reports a failed main-frame
+  load (`did-fail-load`, except `ERR_ABORTED`), a crashed page process and a
   rejected certificate as `error` in `browser-state`
   (`desktop/src/main/browser-failure.ts`); the tab shows it with the address
   and Retry (`browserStage` in `app/src/pages/session/browser-stage.ts`).
 - **Device tab.** Android emulators and devices through the SDK's `adb` and
   `emulator` on macOS and Windows; the iOS Simulator through `simctl` on macOS
-  (`idb` for taps). The screen is polled as PNG frames; a click is a tap
-  (`desktop/src/main/device.ts`, `app/src/pages/session/device-tab.tsx`).
+  (`idb` sends its taps, swipes, text and keys). The screen is polled as PNG
+  frames; a click is a tap (`desktop/src/main/device.ts`,
+  `app/src/pages/session/device-tab.tsx`).
+  The phone and its toolbar are centred together in the panel as one group:
+  the screen image is sized to the largest size that fits at its own aspect
+  ratio, never above its pixel size, after leaving room for the toolbar
+  (`fitFrame`), and the bezel wraps it with the same 8 px on every side, so
+  the image box is the bitmap and a click maps straight to device pixels. The
+  placeholder before the first frame has the same shape. Each frame's size is
+  decoded before it is shown, so a frame never appears at another device's or
+  another orientation's shape. Home, Back (Android only) and Screenshot to
+  thread are icon buttons with tooltips in one toolbar 12 px under the bezel,
+  in portrait and landscape. When the shown device goes away, its last frame,
+  its remembered screen size and its error are cleared and the tab offers to
+  start a device again; errors
+  are shown without Electron's `Error invoking remote method` prefix
+  (`deviceError`). The device list is read with the resource's latest value,
+  so its 5-second refresh does not blank the tab.
+  The SDK is looked for in `ANDROID_HOME`, then `ANDROID_SDK_ROOT`, then the
+  platform default (`%LOCALAPPDATA%\Android\Sdk` on Windows,
+  `~/Library/Android/sdk` on macOS, `~/Android/Sdk` elsewhere); unset or empty
+  variables are skipped, so a relative path is never tried
+  (`sdkRootCandidates`). An input whose kind is not tap, swipe, text or key,
+  whose key is not home, back or enter, or whose text is not a string is
+  refused before any command is built; a coordinate that is not a finite
+  number becomes 0. Every input becomes a list of `adb` or `idb` argument
+  arrays (`inputCommands`) that run in order through `execFile` and stop at the
+  first failure. On iOS, Home presses the Home button and Enter sends the HID
+  Return key; Back has no iOS equivalent, so it fails with an error that the
+  agent sees and nothing runs. Android types only printable ASCII: other
+  characters are refused before anything runs, and each line break (`\n` or
+  `\r\n`) presses Enter between the typed pieces. After a click to start a
+  device, the tab says it is starting, says it is slow from 60 seconds, says
+  it has timed out from 180 seconds, and refreshes the device list every 2
+  seconds until the device runs or the boot times out; the timeout line stays
+  until a device starts or the user starts one again (`bootStage` in
+  `app/src/pages/session/device-boot.ts`). An attached Android device that is
+  `unauthorized` or `offline` is listed with a hint on what to do
+  (`deviceHint`).
 
 Computer use (#333) is per Project and off by default. A Project page's
 Computer use card switches it for the Project folder (`GET`/`POST
@@ -3224,15 +4094,25 @@ with computer use on). Every call checks the switch first, so switching off
 refuses the next action. Reading the screen (read-only tools, or names like
 `screenshot`, `list_*`, `get_*`) never asks; the first click or keystroke in a
 thread asks once (ask_user for ACP agents: Allow for this thread, Just this
-once, Don't allow; a `computer_use` permission card for the built-in agent).
+once, Don't allow; a `computer_use` permission card for the built-in agent),
+and asks on the Stop pill at the same time: the proxy sends the question to
+`computer_indicator` (`ask: { id, action }`), the pill grows into it, and its
+answer comes back on `computer_watch` (`answer: { id, choice }`). The first
+answer wins and the other is withdrawn through an abort signal
+(`HarnessAskUser.Ask` takes one).
 Each action shows a pill on screen ("Gemini is using your computer", Stop) from
 the desktop bridge (`computer_indicator`, `desktop/src/main/computer-indicator.ts`);
 the server holds `computer_watch` open while active, and Stop shuts the driver
 down at once and forgets every thread's grant. Codex and Claude Code keep their
-own computer use and never get it. The card shows the driver's install command when
-`cua-driver` isn't on PATH, and on macOS asks for `cua-driver permissions
-grant` when Accessibility or Screen Recording is missing (`cua-driver
-permissions status`); Windows needs no grant.
+own computer use and never get it. The Windows and macOS installers ship a pinned
+Cua Driver under `resources/cua-driver/` (see
+[release operations](../release-operations.md#bundled-cua-driver)); the desktop
+passes its path as `TENON_CUA_DRIVER_PATH`, and `findDriver` uses a `cua-driver`
+on PATH first, then that one. The card shows the driver's install command only
+when neither exists (Linux, or a build without it), and on macOS shows the grant
+command for the driver in use (`grantCommand`, `"<driver>" permissions grant`)
+when Accessibility or Screen Recording is missing (`cua-driver permissions
+status`); Windows needs no grant.
 
 Agents always have the browser and device tools (`browser_*`, `device_*`). They
 are listed by the `tenon` MCP server when the desktop has started its bridge

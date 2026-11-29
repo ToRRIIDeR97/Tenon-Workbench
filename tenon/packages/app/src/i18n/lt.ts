@@ -102,6 +102,16 @@ const desktop = [
   "Stay",
   "{{harness}} naudoja jūsų kompiuterį",
   "Sustabdyti",
+  "Leisti {{harness}} spustelėti ir rašyti jūsų darbalaukyje?",
+  "Pirmas veiksmas: {{action}}",
+  "Ekrano kopijoms leidimo nereikia. Sustabdyti bet kada tai nutraukia.",
+  "Neleisti",
+  "Tik šį kartą",
+  "Leisti šiai gijai",
+  "Atidaryti Tenon Workbench",
+  "Išeiti iš Tenon Workbench",
+  "Tenon Workbench vis dar veikia",
+  "Gijos toliau vykdomos fone. Išeiti galite per piktogramą pranešimų srityje.",
 ]
 
 export const dict = {

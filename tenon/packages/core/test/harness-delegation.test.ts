@@ -16,6 +16,7 @@ const handler: HarnessDelegation.Handler = {
   result: async (_sessionID, taskID) => ({ taskID, agent: "codex", status: "running" }),
   cancel: async () => Promise.reject(new Error("No delegated task ses_x belongs to this thread.")),
   message: async (_sessionID, taskID) => ({ taskID, sent: true }),
+  ask: async () => ({ answered: false, note: "No answer yet." }),
   lead: async (sessionID, input) => {
     leads.push({ sessionID, input })
     return { taskID: "ses_lead", agent: input.agent ?? "claude-code", status: "running" }
@@ -33,7 +34,6 @@ const toolNames = (answer: unknown) =>
   (answer as { result: { tools: { name: string }[] } }).result.tools.map((tool) => tool.name)
 const text = (answer: unknown) => (answer as { result: { content: { text: string }[] } }).result.content[0].text
 
-// A fake asker: answers with `next` and records what it was asked.
 const asked: Array<{ readonly questions: ReadonlyArray<QuestionV2.Prompt>; readonly waitSeconds: number }> = []
 const asking = (next: HarnessAskUser.Outcome): HarnessDelegation.Caller => ({
   sessionID: "ses_parent",
@@ -77,6 +77,7 @@ describe("harness delegation MCP protocol", () => {
       "project_lead",
       "task_result",
       "cancel_task",
+      "ask_orchestrator",
       "message_task",
     ])
   })
@@ -168,6 +169,7 @@ describe("harness delegation MCP protocol", () => {
       "project_lead",
       "task_result",
       "cancel_task",
+      "ask_orchestrator",
       "message_task",
     ])
     expect(await list(asking({ type: "open" }))).toEqual(["ask_user"])

@@ -11,6 +11,7 @@ import { CommandGroup } from "./groups/command"
 import { SkillGroup } from "./groups/skill"
 import { GithubGroup } from "./groups/github"
 import { ComputerUseGroup } from "./groups/computer-use"
+import { ThreadSyncGroup } from "./groups/thread-sync"
 import { EventGroup, makeEventGroup } from "./groups/event"
 import type { Definition } from "@tenon/schema/event"
 import { AgentGroup } from "./groups/agent"
@@ -24,8 +25,8 @@ import { IntegrationGroup } from "./groups/integration"
 import { CredentialGroup } from "./groups/credential"
 import { ProjectCopyGroup } from "./groups/project-copy"
 import { HarnessGroup } from "./groups/harness"
+import { RemoteGroup } from "./groups/remote"
 
-// Protocol owns middleware placement, while Server injects concrete keys so Core service identities stay downstream.
 const makeApiFromGroup = <
   const Group extends HttpApiGroup.Constraint,
   LocationId extends HttpApiMiddleware.AnyId,
@@ -54,11 +55,13 @@ const makeApiFromGroup = <
     .add(SkillGroup.middleware(locationMiddleware))
     .add(GithubGroup.middleware(locationMiddleware))
     .add(ComputerUseGroup.middleware(locationMiddleware))
+    .add(ThreadSyncGroup)
     .add(eventGroup)
     .add(PtyGroup.middleware(locationMiddleware))
     .add(makeQuestionGroup(locationMiddleware, sessionLocationMiddleware))
     .add(ReferenceGroup.middleware(locationMiddleware))
     .add(ProjectCopyGroup.middleware(locationMiddleware))
+    .add(RemoteGroup)
     .annotateMerge(
       OpenApi.annotations({
         title: "Tenon HttpApi",

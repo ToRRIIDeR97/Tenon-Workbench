@@ -214,9 +214,6 @@ export function desktopNativePluralCategories(locale: DesktopNativeLocale) {
 }
 
 const SCRIPT_ALIASES: Record<string, string> = {
-  // ICU maximizes "pa-PK" to "pa-Aran-PK": CLDR's "Aran" is the Nastaliq Arabic
-  // variant of "Arab", so without this alias Punjabi never matches the
-  // "pa-Arab-PK" bundle (issue #48).
   Aran: "Arab",
 }
 
@@ -326,7 +323,6 @@ export const DESKTOP_NATIVE_ENGLISH = {
   "desktop.picker.error.notSelected": "File was not selected by the picker",
   "desktop.picker.error.sizeLimit": "Selected attachments exceed the {{limit}} MB limit",
 
-  // Appended last: some locales map translations to these keys by position.
   "secondBrain.desktop.deepLink.openProject": "Open this folder as a workspace?",
   "secondBrain.desktop.deepLink.openProject.detail":
     "A link asked Tenon Workbench to open:\n{{path}}\n\nContinue only if you opened this link yourself from a source you trust.",
@@ -345,6 +341,16 @@ export const DESKTOP_NATIVE_ENGLISH = {
   "secondBrain.desktop.unsaved.stay": "Stay",
   "secondBrain.desktop.computer.active": "{{harness}} is using your computer",
   "secondBrain.desktop.computer.stop": "Stop",
+  "secondBrain.desktop.computer.ask.title": "Let {{harness}} click and type on your desktop?",
+  "secondBrain.desktop.computer.ask.first": "First action: {{action}}",
+  "secondBrain.desktop.computer.ask.note": "Screenshots don't ask. Stop ends it at any time.",
+  "secondBrain.desktop.computer.ask.deny": "Don't allow",
+  "secondBrain.desktop.computer.ask.once": "Just this once",
+  "secondBrain.desktop.computer.ask.thread": "Allow for this thread",
+  "secondBrain.desktop.tray.open": "Open Tenon Workbench",
+  "secondBrain.desktop.tray.quit": "Quit Tenon Workbench",
+  "secondBrain.desktop.tray.running": "Tenon Workbench is still running",
+  "secondBrain.desktop.tray.runningDetail": "Threads keep going in the background. Quit from the tray icon.",
 } as const
 
 export type DesktopNativeKey = keyof typeof DESKTOP_NATIVE_ENGLISH
