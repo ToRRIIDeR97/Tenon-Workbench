@@ -1,6 +1,6 @@
 # Manual app performance suite
 
-The app's high-volume performance diagnostics live under `packages/app/e2e/performance` and are excluded from normal local and CI Playwright discovery. The benchmark config builds the app and serves the production bundle before running scenarios serially.
+The app's high-volume performance diagnostics live under `packages/app/e2e/performance` and are excluded from normal local and CI Playwright discovery. The benchmark config builds the app and serves the production bundle before running scenarios serially. Set `PLAYWRIGHT_SKIP_BUILD=1` to reuse an existing `dist/` build without rebuilding, or `PLAYWRIGHT_REUSE_SERVER=1` to reuse an already running preview server.
 
 Run the suite explicitly from `packages/app`:
 

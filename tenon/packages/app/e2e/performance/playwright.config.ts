@@ -1,6 +1,8 @@
 import config from "../../playwright.config"
 
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 3000)
+const skipBuild = process.env.PLAYWRIGHT_SKIP_BUILD === "1"
+const reuseServer = process.env.PLAYWRIGHT_REUSE_SERVER === "1"
 process.env.PLAYWRIGHT_SERVER_PORT = String(port)
 process.env.TENON_PERFORMANCE_RUN_ID ??= `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`
 
@@ -14,7 +16,9 @@ export default {
   reporter: [["html", { outputFolder: "../playwright-report/performance", open: "never" }], ["line"]],
   webServer: {
     ...config.webServer,
-    command: `bun run build && bun run serve -- --host 0.0.0.0 --port ${port} --strictPort`,
-    reuseExistingServer: false,
+    command: skipBuild
+      ? `bun run serve -- --host 0.0.0.0 --port ${port} --strictPort`
+      : `bun run build && bun run serve -- --host 0.0.0.0 --port ${port} --strictPort`,
+    reuseExistingServer: reuseServer,
   },
 }
