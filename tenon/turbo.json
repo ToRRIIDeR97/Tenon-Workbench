@@ -14,7 +14,9 @@
       "outputs": ["dist/**"]
     },
     "test": {
-      "cache": false
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!dist/**"],
+      "outputs": []
     }
   }
 }

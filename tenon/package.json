@@ -12,8 +12,8 @@
     "dev": "bun run --cwd packages/tenon --conditions=browser src/index.ts",
     "dev:desktop": "bun --cwd packages/desktop dev",
     "dev:web": "bun --cwd packages/app dev",
-    "lint": "oxlint",
-    "format:check": "prettier --check packages --ignore-path .gitignore --ignore-path .prettierignore --ignore-path packages/app/.gitignore --ignore-path packages/desktop/.gitignore --ignore-path packages/sdk/.gitignore --ignore-path packages/tenon/.gitignore",
+    "lint": "oxlint --quiet",
+    "format:check": "prettier --check packages --cache --cache-location node_modules/.cache/prettier-cache --ignore-path .gitignore --ignore-path .prettierignore --ignore-path packages/app/.gitignore --ignore-path packages/desktop/.gitignore --ignore-path packages/sdk/.gitignore --ignore-path packages/tenon/.gitignore",
     "typecheck": "bun turbo typecheck",
     "prepare": "cd .. && husky tenon/.husky",
     "test": "echo 'do not run tests from root' && exit 1"

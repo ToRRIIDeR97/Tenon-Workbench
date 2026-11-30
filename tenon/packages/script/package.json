@@ -2,6 +2,9 @@
   "$schema": "https://json.schemastore.org/package",
   "name": "@tenon/script",
   "license": "MIT",
+  "scripts": {
+    "test": "bun test --only-failures"
+  },
   "dependencies": {
     "semver": "^7.6.3"
   },
