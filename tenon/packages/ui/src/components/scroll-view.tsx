@@ -1,4 +1,5 @@
 import {
+  batch,
   createEffect,
   createMemo,
   mergeProps,
@@ -145,9 +146,10 @@ export function ScrollView(props: ScrollViewProps) {
   const showThumb = () => state.showThumb
 
   let scrollIdleTimer: ReturnType<typeof setTimeout> | undefined
+  let thumbFrame: number | undefined
 
   const markScrolling = () => {
-    setState("isScrolling", true)
+    if (!state.isScrolling) setState("isScrolling", true)
     if (scrollIdleTimer !== undefined) clearTimeout(scrollIdleTimer)
     scrollIdleTimer = setTimeout(() => setState("isScrolling", false), 800)
   }
@@ -160,6 +162,7 @@ export function ScrollView(props: ScrollViewProps) {
 
   onCleanup(() => {
     if (scrollIdleTimer !== undefined) clearTimeout(scrollIdleTimer)
+    if (thumbFrame !== undefined) cancelAnimationFrame(thumbFrame)
   })
 
   const updateThumb = () => {
@@ -167,11 +170,10 @@ export function ScrollView(props: ScrollViewProps) {
     const { scrollTop, scrollHeight, clientHeight } = viewportRef
 
     if (scrollHeight <= clientHeight || scrollHeight === 0) {
-      setState("showThumb", false)
+      if (state.showThumb) setState("showThumb", false)
       return
     }
 
-    setState("showThumb", true)
     const trackPadding = 8
     const trackClientHeight = thumbMount()?.clientHeight || clientHeight
     const trackHeight = trackClientHeight - trackPadding * 2
@@ -187,8 +189,23 @@ export function ScrollView(props: ScrollViewProps) {
 
     const boundedTop = trackPadding + Math.max(0, Math.min(top, maxThumbTop))
 
-    setState("thumbHeight", height)
-    setState("thumbTop", boundedTop)
+    batch(() => {
+      if (!state.showThumb) setState("showThumb", true)
+      if (state.thumbHeight !== height) setState("thumbHeight", height)
+      if (state.thumbTop !== boundedTop) setState("thumbTop", boundedTop)
+    })
+  }
+
+  const scheduleThumbUpdate = () => {
+    if (typeof requestAnimationFrame !== "function") {
+      updateThumb()
+      return
+    }
+    if (thumbFrame !== undefined) return
+    thumbFrame = requestAnimationFrame(() => {
+      thumbFrame = undefined
+      updateThumb()
+    })
   }
 
   onMount(() => {
@@ -335,7 +352,7 @@ export function ScrollView(props: ScrollViewProps) {
         class="scroll-view__viewport"
         data-scrollable
         onScroll={(e) => {
-          updateThumb()
+          scheduleThumbUpdate()
           markScrolling()
           if (typeof events.onScroll === "function") events.onScroll(e as any)
         }}

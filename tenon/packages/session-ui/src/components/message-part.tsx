@@ -262,7 +262,7 @@ export type PartComponent = Component<MessagePartProps>
 
 export const PART_MAPPING: Record<string, PartComponent | undefined> = {}
 
-const TEXT_RENDER_PACE_MS = 24
+const TEXT_RENDER_HIDDEN_PACE_MS = 16
 const TEXT_RENDER_IMMEDIATE = 512
 const TEXT_RENDER_SNAP = /[\s.,!?;:)\]]/
 
@@ -285,12 +285,21 @@ function next(text: string, start: number) {
 function createPacedValue(getValue: () => string, live?: () => boolean) {
   const [value, setValue] = createSignal(getValue())
   let shown = getValue()
-  let timeout: ReturnType<typeof setTimeout> | undefined
+  let cancel: (() => void) | undefined
 
   const clear = () => {
-    if (!timeout) return
-    clearTimeout(timeout)
-    timeout = undefined
+    if (!cancel) return
+    cancel()
+    cancel = undefined
+  }
+
+  const schedule = (fn: () => void) => {
+    if (typeof requestAnimationFrame === "function" && (typeof document === "undefined" || !document.hidden)) {
+      const id = requestAnimationFrame(fn)
+      return () => cancelAnimationFrame(id)
+    }
+    const id = setTimeout(fn, TEXT_RENDER_HIDDEN_PACE_MS)
+    return () => clearTimeout(id)
   }
 
   const sync = (text: string) => {
@@ -299,7 +308,7 @@ function createPacedValue(getValue: () => string, live?: () => boolean) {
   }
 
   const run = () => {
-    timeout = undefined
+    cancel = undefined
     const text = getValue()
     if (!live?.()) {
       sync(text)
@@ -315,7 +324,7 @@ function createPacedValue(getValue: () => string, live?: () => boolean) {
     }
     const end = next(text, shown.length)
     sync(text.slice(0, end))
-    if (end < text.length) timeout = setTimeout(run, TEXT_RENDER_PACE_MS)
+    if (end < text.length) cancel = schedule(run)
   }
 
   createEffect(() => {
@@ -335,8 +344,8 @@ function createPacedValue(getValue: () => string, live?: () => boolean) {
       sync(text)
       return
     }
-    if (text.length === shown.length || timeout) return
-    timeout = setTimeout(run, TEXT_RENDER_PACE_MS)
+    if (text.length === shown.length || cancel) return
+    cancel = schedule(run)
   })
 
   onCleanup(() => {

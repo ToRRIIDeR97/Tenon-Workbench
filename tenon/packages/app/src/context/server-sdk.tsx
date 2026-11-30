@@ -259,6 +259,14 @@ export function createInterruptibleWait() {
   }
 }
 
+export function scheduleFrameFlush(flush: () => void): () => void {
+  if (typeof requestAnimationFrame === "function" && (typeof document === "undefined" || !document.hidden)) {
+    const id = requestAnimationFrame(() => flush())
+    return () => cancelAnimationFrame(id)
+  }
+  return soon(flush, 0)
+}
+
 export function resumeStreamAfterPageShow(event: PageTransitionEvent, start: () => unknown) {
   if (!event.persisted) return
   start()
@@ -319,13 +327,11 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   }>()
 
   type Queued = QueuedServerEvent
-  const FLUSH_FRAME_MS = 16
-  const STREAM_YIELD_MS = 8
+  const STREAM_YIELD_MS = 4
 
   let queue: Queued[] = []
   let buffer: Queued[] = []
   let cancelFlush: (() => void) | undefined
-  let last = 0
 
   const flush = () => {
     cancelFlush?.()
@@ -338,7 +344,6 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
     buffer = events
     queue.length = 0
 
-    last = Date.now()
     const output = coalesceServerEvents(events)
     batch(() => {
       output.forEach((event) => emitter.emit(event.directory, event.payload))
@@ -349,8 +354,7 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
 
   const schedule = () => {
     if (cancelFlush) return
-    const elapsed = Date.now() - last
-    cancelFlush = soon(flush, Math.max(0, FLUSH_FRAME_MS - elapsed))
+    cancelFlush = scheduleFrameFlush(flush)
   }
 
   let streamErrorLogged = false
