@@ -7,6 +7,10 @@
   gap: 12px;
 }
 
+[data-timeline-row] [data-component="assistant-message"] {
+  content-visibility: visible;
+}
+
 [data-component="user-message"] {
   font-family: var(--font-family-sans);
   font-size: var(--font-size-base);

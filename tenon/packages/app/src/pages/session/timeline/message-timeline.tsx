@@ -61,6 +61,7 @@ import { useServerSDK } from "@/context/server-sdk"
 import { rememberedHarnesses } from "@/utils/server"
 import { useSync } from "@/context/sync"
 import { sessionTitle } from "@/utils/session-title"
+import { same } from "@/utils/same"
 import { scheduleConnectedMeasure } from "./measure"
 import { TOGGLE_HOLD_MS, resizeAnchoring } from "./resize-anchor"
 import { observeElementOffsetReconnectAware } from "./observe-element-offset"
@@ -571,7 +572,9 @@ export function MessageTimeline(props: {
   const virtualItemByKey = createMemo(
     () => new Map(virtualizer.getVirtualItems().map((item) => [item.key, item] as const)),
   )
-  const virtualRowKeys = createMemo(() => virtualizer.getVirtualItems().map((item) => item.key as string))
+  const virtualRowKeys = createMemo(() => virtualizer.getVirtualItems().map((item) => item.key as string), undefined, {
+    equals: same,
+  })
   createEffect(() => {
     props.setRevealMessage?.((id) => {
       const index = messageRowIndex().get(id)
@@ -1219,7 +1222,9 @@ export function MessageTimeline(props: {
     let element: HTMLDivElement
     const initialItem = virtualItemByKey().get(props.rowKey)!
     const initialRow = timelineRowByKey().get(props.rowKey)!
-    const item = createMemo(() => virtualItemByKey().get(props.rowKey) ?? initialItem)
+    const item = createMemo(() => virtualItemByKey().get(props.rowKey) ?? initialItem, undefined, {
+      equals: (a, b) => a.index === b.index && a.start === b.start && a.size === b.size,
+    })
     const row = createMemo(() => timelineRowByKey().get(props.rowKey) ?? initialRow)
     const tool = () => {
       const value = row()
@@ -1252,10 +1257,11 @@ export function MessageTimeline(props: {
         data-timeline-key={props.rowKey}
         style={{
           position: "absolute",
-          top: `${item().start - (showHeader() ? 64 : 0)}px`,
+          top: "0",
           left: "0",
           width: "100%",
           height: `${item().size}px`,
+          transform: `translateY(${item().start - (showHeader() ? 64 : 0)}px)`,
           overflow: "clip",
           "overflow-clip-margin": row()._tag === "TurnGap" ? undefined : "0.5px",
         }}
@@ -1295,10 +1301,7 @@ export function MessageTimeline(props: {
         <button
           type="button"
           aria-label={language.t("session.messages.jumpToLatest")}
-          class="pointer-events-auto flex items-center justify-center size-9 rounded-full border-none text-v2-text-text-base backdrop-blur-[2px] shadow-[0_0_0_1px_var(--v2-border-border-muted),var(--v2-elevation-floating)]"
-          style={{
-            background: "color-mix(in srgb, var(--v2-background-bg-base) 92%, transparent)",
-          }}
+          class="pointer-events-auto flex items-center justify-center size-9 rounded-full border-none bg-v2-background-bg-base text-v2-text-text-base shadow-[0_0_0_1px_var(--v2-border-border-muted),var(--v2-elevation-floating)]"
           onClick={props.onResumeScroll}
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">

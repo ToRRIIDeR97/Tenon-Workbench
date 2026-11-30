@@ -7,10 +7,64 @@ import {
   enqueueServerEvent,
   reconnectDelay,
   resumeStreamAfterPageShow,
+  scheduleFrameFlush,
   type QueuedServerEvent,
 } from "./server-sdk"
 import type { OpenCodeEvent } from "@opencode-ai/client/promise"
 import type { Event } from "@opencode-ai/sdk/v2/client"
+
+describe("scheduleFrameFlush", () => {
+  test("uses requestAnimationFrame when visible and cancels pending frames", () => {
+    const originalRaf = globalThis.requestAnimationFrame
+    const originalCancel = globalThis.cancelAnimationFrame
+    let queued: FrameRequestCallback | undefined
+    let cancelled: number | undefined
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      queued = cb
+      return 42
+    }) as typeof requestAnimationFrame
+    globalThis.cancelAnimationFrame = ((id: number) => {
+      cancelled = id
+    }) as typeof cancelAnimationFrame
+
+    try {
+      let runs = 0
+      const cancel = scheduleFrameFlush(() => {
+        runs += 1
+      })
+      expect(queued).toBeDefined()
+      queued?.(16)
+      expect(runs).toBe(1)
+
+      const cancelPending = scheduleFrameFlush(() => {
+        runs += 1
+      })
+      cancelPending()
+      expect(cancelled).toBe(42)
+      cancel()
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf
+      globalThis.cancelAnimationFrame = originalCancel
+    }
+  })
+
+  test("falls back to unthrottled task when requestAnimationFrame is unavailable", async () => {
+    const originalRaf = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = undefined as unknown as typeof requestAnimationFrame
+    try {
+      let ran = false
+      await new Promise<void>((resolve) => {
+        scheduleFrameFlush(() => {
+          ran = true
+          resolve()
+        })
+      })
+      expect(ran).toBe(true)
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf
+    }
+  })
+})
 
 describe("resumeStreamAfterPageShow", () => {
   test("restarts a stream only after a back-forward cache restore", () => {
