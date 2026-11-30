@@ -9,7 +9,7 @@ export type MarkdownCacheEntry = {
   html: string
 }
 
-const max = 200
+const max = 2000
 const cache = new Map<string, MarkdownCacheEntry>()
 const config = {
   USE_PROFILES: { html: true, mathMl: true },

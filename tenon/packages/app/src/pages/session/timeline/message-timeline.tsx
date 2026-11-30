@@ -331,6 +331,20 @@ export function MessageTimeline(props: {
   const parentTitle = createMemo(() => sessionTitle(parent()?.title) ?? language.t("command.session.new"))
   const getMsgParts = (msgId: string) => sync().data.part[msgId] ?? emptyParts
   const getMsgPart = (messageID: string, partID: string) => getMsgParts(messageID).find((part) => part.id === partID)
+  const collectParts = (refs: ReadonlyArray<{ messageID: string; partID: string }>) => {
+    const byMessage = new Map<string, Map<string, PartType>>()
+    const out: PartType[] = []
+    for (const ref of refs) {
+      let lookup = byMessage.get(ref.messageID)
+      if (!lookup) {
+        lookup = new Map(getMsgParts(ref.messageID).map((part) => [part.id, part] as const))
+        byMessage.set(ref.messageID, lookup)
+      }
+      const part = lookup.get(ref.partID)
+      if (part) out.push(part)
+    }
+    return out
+  }
   const childTaskDescription = createMemo(() => {
     const id = sessionID()
     if (!id) return
@@ -470,7 +484,7 @@ export function MessageTimeline(props: {
     prependAnchorFrame = requestAnimationFrame(apply)
   }
 
-  const [renderOverscan, setRenderOverscan] = createSignal(initialMeasurements?.length || coldBottomMount ? 6 : 20)
+  const [renderOverscan, setRenderOverscan] = createSignal(initialMeasurements?.length || coldBottomMount ? 4 : 6)
   let resizePinnedIndexes: number[] = []
   let resizePinFrame: number | undefined
   let virtualContent: HTMLDivElement | undefined
@@ -506,7 +520,7 @@ export function MessageTimeline(props: {
     get scrollMargin() {
       return showHeader() ? 64 : 0
     },
-    overscan: 50,
+    overscan: 10,
     paddingEnd: 64,
     rangeExtractor: (range) => {
       const id = activeMessageID()
@@ -554,8 +568,10 @@ export function MessageTimeline(props: {
         })
       })
     }
+    const nearBottom =
+      !root || root.scrollHeight - root.clientHeight - root.scrollTop <= 80 + Math.abs(size - (previous ?? size))
     const { holdEnd, scrollToEnd } = resizeAnchoring({
-      following: props.shouldAnchorBottom(),
+      following: props.shouldAnchorBottom() && nearBottom,
       sinceToggleMs: performance.now() - toggledAt,
     })
     const anchorTo = virtualizer.options.anchorTo
@@ -591,7 +607,7 @@ export function MessageTimeline(props: {
       if (props.shouldAnchorBottom()) virtualizer.scrollToEnd()
       overscanFrame = requestAnimationFrame(() => {
         overscanFrame = undefined
-        if (renderOverscan() < 20) setRenderOverscan(20)
+        if (renderOverscan() < 6) setRenderOverscan(6)
         if (props.shouldAnchorBottom()) virtualizer.scrollToEnd()
       })
     })
@@ -853,9 +869,7 @@ export function MessageTimeline(props: {
     const groupParts = createMemo(() => {
       const group = row().group
       if (group.type === "part") return emptyTools
-      return group.refs
-        .map((ref) => getMsgPart(ref.messageID, ref.partID))
-        .filter((part): part is ToolPart => part?.type === "tool")
+      return collectParts(group.refs).filter((part): part is ToolPart => part.type === "tool")
     })
     const groupOpenKey = () => `context:${row().group.key}`
 
@@ -1116,12 +1130,7 @@ export function MessageTimeline(props: {
       }
       case "TurnSteps": {
         const turnStepsRow = row as Accessor<TimelineRowByTag<"TurnSteps">>
-        const parts = createMemo(() =>
-          turnStepsRow().steps.flatMap((ref) => {
-            const part = getMsgPart(ref.messageID, ref.partID)
-            return part ? [part] : []
-          }),
-        )
+        const parts = createMemo(() => collectParts(turnStepsRow().steps))
         const working = () => workingTurn(turnStepsRow().userMessageID)
         const visible = () =>
           working() || hasVisibleSteps(parts(), (part) => readPartText(data.store.part_text_accum_delta, part))
@@ -1262,6 +1271,7 @@ export function MessageTimeline(props: {
           width: "100%",
           height: `${item().size}px`,
           transform: `translateY(${item().start - (showHeader() ? 64 : 0)}px)`,
+          contain: "layout style",
           overflow: "clip",
           "overflow-clip-margin": row()._tag === "TurnGap" ? undefined : "0.5px",
         }}
