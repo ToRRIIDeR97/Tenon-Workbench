@@ -2011,7 +2011,7 @@ except that neither the registry nor config files can replace a built-in. The
 registry is re-read on each list and stream call, so new entries appear
 without a restart.
 
-`configuredInstances()` in `harness.ts` defines four built-in instances. The
+`configuredInstances()` in `harness.ts` defines five built-in instances. The
 reserved IDs are listed in `packages/core/src/harness/registry.ts`.
 
 | ID             | Driver     | Shown as     | Runs                                                                 |
@@ -2020,6 +2020,7 @@ reserved IDs are listed in `packages/core/src/harness/registry.ts`.
 | `codex`        | `codex`    | Codex        | `codex app-server`                                                   |
 | `opencode-acp` | `acp`      | OpenCode     | Upstream OpenCode from `PATH` as `opencode acp`, via the ACP driver |
 | `claude-code`  | `acp`      | Claude Code  | Anthropic's `claude-agent-acp` adapter from `PATH`, via the ACP driver |
+| `antigravity`  | `acp`      | Antigravity  | Google's Antigravity CLI from `PATH` as `agy acp`, via the ACP driver |
 
 The `opencode` ID is kept for the Tenon Workbench loop so stored sessions keep
 routing to it. `Harness.OpenCodeAcp` in `packages/schema/src/harness.ts` names
@@ -2040,6 +2041,38 @@ another ID with the key in its `env`. Its models
 (`default`, `sonnet`, `opus`, `haiku`, …) come from the adapter's
 `session/new` response, its skills from `~/.claude/skills`, and Settings >
 Harnesses offers npm updates for it like any npm-installed harness CLI.
+
+`Harness.Antigravity` names the Antigravity instance. It runs the official,
+unmodified `agy` CLI as `agy acp`, which Google's terms and FAQ permit for a
+third-party UI (checked 2026-12-01: Antigravity Additional Terms of Service,
+section 6). Users install it with Google's installer, which puts `agy` in
+`~/.local/bin` on macOS and Linux (already in the desktop app's fallback
+`PATH`) and `%LOCALAPPDATA%\agy\bin` on Windows (added to `windowsPath` in
+`desktop/src/main/shell-env.ts`). It signs in with its own login (`agy`, or
+`agy acp --login`) and keeps its credentials under `~/.gemini`. To stay within
+those terms Tenon Workbench:
+
+- launches only the unmodified CLI through ACP and never passes flags such as
+  `--dangerously-skip-permissions`, so tool approvals still go through
+  `session/request_permission`;
+- never reads, copies or reuses Antigravity's OAuth tokens or other
+  credentials, and calls no Gemini endpoint with them;
+- has no setup recipe (there is no npm package, and the app doesn't run the
+  remote install script), so it is installed and signed in outside the app;
+- reads plan limits only by running the official CLI headless as
+  `agy -p /usage --output-format json` (the terms permit headless use) and
+  mapping its `command.data.groups[].buckets[]` to usage windows, for example
+  "Weekly (Gemini Models)", the pool Gemini 4 Neon draws from. The call makes
+  no model turn (`num_turns: 0`, zero tokens). It runs at most once every five
+  minutes (`antigravityUsageCache` in `core/src/harness.ts`), with a
+  15-second limit, the harness environment allowlist and the home folder as
+  working directory. Output it can't parse reports an error or, for API-key
+  sign-ins that have no plan limits, unsupported (`antigravityUsageResult` in
+  `core/src/harness/usage.ts`). Per-turn token counts that `agy` sends over
+  ACP are shown like any other ACP harness.
+
+Each user runs it under their own Google sign-in; sharing or pooling one
+subscription across users is not allowed by the terms.
 
 Both harness pickers (Home in `pages/brain-home.tsx` and the session composer in
 `components/prompt-input/harness-controls.tsx`) list the built-in loop, named

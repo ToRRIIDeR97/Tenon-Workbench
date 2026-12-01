@@ -244,8 +244,8 @@ discussion. The V2 runtime emits no `session.status` busy or idle events, so
 ![Sequence: prompt admission, drain, ACP runtime open with session load or new, streaming updates, permission ask answered in the renderer, completion and interrupt](../diagrams/sequence-acp-turn.svg)
 
 The built-in `opencode-acp` instance (upstream OpenCode started as
-`opencode acp`) and `claude-code` instance (`claude-agent-acp`) follow this
-sequence unchanged. The Codex driver follows the
+`opencode acp`), `claude-code` instance (`claude-agent-acp`) and
+`antigravity` instance (`agy acp`) follow this sequence unchanged. The Codex driver follows the
 same outline. It speaks the `codex app-server`
 JSON-RPC protocol (`thread/start` or `thread/resume`, `turn/start`,
 `turn/interrupt`) instead of ACP. Its approvals come from

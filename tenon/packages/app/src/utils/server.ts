@@ -121,6 +121,13 @@ export function fallbackHarnesses(): ReadonlyArray<Harness.Instance> {
       status: "unavailable",
       models: [],
     }),
+    HarnessSchema.Instance.make({
+      id: HarnessSchema.Antigravity,
+      driver: HarnessSchema.AcpDriver,
+      name: "Antigravity",
+      status: "unavailable",
+      models: [],
+    }),
   ]
 }
 

@@ -47,6 +47,7 @@ const HARNESS_NAMES: Record<string, string> = {
   [Harness.OpenCodeAcp]: "OpenCode",
   [Harness.ClaudeCode]: "Claude Code",
   [Harness.Codex]: "Codex",
+  [Harness.Antigravity]: "Antigravity",
 }
 const NEEDS_SHOWN = 3
 const CARD = "rounded-[16px] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]"

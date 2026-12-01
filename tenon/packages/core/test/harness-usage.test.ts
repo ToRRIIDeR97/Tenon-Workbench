@@ -580,3 +580,69 @@ describe("usage cache", () => {
     }),
   )
 })
+
+describe("Antigravity usage", () => {
+  const body = {
+    status: "SUCCESS",
+    num_turns: 0,
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              {
+                id: "gemini-weekly",
+                window: "weekly",
+                remaining_fraction: 0.925,
+                reset_time: "2026-12-03T08:54:48Z",
+              },
+              { id: "gemini-5h", window: "5h", remaining_fraction: 1, reset_time: "2026-12-01T10:46:37Z" },
+            ],
+          },
+          {
+            name: "Claude and GPT models",
+            buckets: [
+              { id: "3p-weekly", window: "weekly", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" },
+              { id: "odd", window: "monthly", remaining_fraction: 0.5 },
+            ],
+          },
+        ],
+      },
+    },
+  }
+
+  test("maps the official CLI's /usage groups to windows", () => {
+    expect(HarnessUsage.parseAntigravityUsage(body)).toEqual([
+      {
+        id: "gemini-weekly",
+        label: "Weekly (Gemini Models)",
+        usedPercent: expect.closeTo(7.5, 5),
+        windowMinutes: 10080,
+        resetsAt: Date.parse("2026-12-03T08:54:48Z"),
+      },
+      {
+        id: "gemini-5h",
+        label: "5-hour (Gemini Models)",
+        usedPercent: 0,
+        windowMinutes: 300,
+        resetsAt: Date.parse("2026-12-01T10:46:37Z"),
+      },
+      { id: "3p-weekly", label: "Weekly (Claude and GPT models)", usedPercent: 0, windowMinutes: 10080 },
+    ])
+  })
+
+  test("reports sign-in, failure and API-key output without guessing", () => {
+    const run = (stdout: string, exitCode = 0, stderr = "") =>
+      HarnessUsage.antigravityUsageResult({ stdout, exitCode, stderr })
+    expect(run(JSON.stringify(body)).status).toBe("available")
+    expect(run("", 1, "Error: Authentication required").status).toBe("signed-out")
+    expect(run("not json").status).toBe("error")
+    expect(run(JSON.stringify({ status: "ERROR" }), 1).status).toBe("error")
+    expect(run(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data: {} } }))).toEqual(
+      HarnessUsage.unsupported("Antigravity reports plan limits only for Google sign-ins."),
+    )
+    expect(HarnessUsage.ANTIGRAVITY_USAGE_ARGS).toEqual(["-p", "/usage", "--output-format", "json"])
+  })
+})

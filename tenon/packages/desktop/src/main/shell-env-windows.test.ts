@@ -22,6 +22,7 @@ describe("windowsPath", () => {
     expect(result).toContain(String.raw`C:\Users\me\.cargo\bin`)
     expect(result).toContain(String.raw`C:\Users\me\AppData\Local\Microsoft\WinGet\Links`)
     expect(result).toContain(String.raw`C:\Users\me\scoop\shims`)
+    expect(result).toContain(String.raw`C:\Users\me\AppData\Local\agy\bin`)
     expect(
       result.filter((entry) => entry.toLowerCase().startsWith(String.raw`c:\users\me\appdata\roaming\npm`)),
     ).toHaveLength(1)

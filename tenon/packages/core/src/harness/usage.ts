@@ -301,6 +301,53 @@ export const fetchCommandCodeUsage = (key: string, request: typeof fetch = fetch
     catch: () => new Error("Could not reach api.commandcode.ai."),
   })
 
+const antigravityWindowMinutes: Record<string, number> = { "5h": 300, weekly: 10080 }
+
+export const ANTIGRAVITY_USAGE_ARGS = ["-p", "/usage", "--output-format", "json"] as const
+
+export function parseAntigravityUsage(body: unknown): UsageWindow[] {
+  const data = isRecord(body) && isRecord(body.command) && isRecord(body.command.data) ? body.command.data : undefined
+  const groups = data && Array.isArray(data.groups) ? data.groups : []
+  return groups.flatMap((group) => {
+    if (!isRecord(group) || typeof group.name !== "string" || !group.name.trim()) return []
+    const name = group.name.trim()
+    return (Array.isArray(group.buckets) ? group.buckets : []).flatMap((bucket) => {
+      if (!isRecord(bucket) || !finite(bucket.remaining_fraction) || typeof bucket.window !== "string") return []
+      const windowMinutes = antigravityWindowMinutes[bucket.window]
+      if (!windowMinutes) return []
+      const resetsAt = typeof bucket.reset_time === "string" ? Date.parse(bucket.reset_time) : Number.NaN
+      return [
+        {
+          id: typeof bucket.id === "string" && bucket.id ? bucket.id : `${name}:${bucket.window}`,
+          label: `${minutesLabel(windowMinutes)} (${name})`,
+          usedPercent: clamp((1 - bucket.remaining_fraction) * 100),
+          windowMinutes,
+          ...(Number.isFinite(resetsAt) && resetsAt > 0 ? { resetsAt } : {}),
+        },
+      ]
+    })
+  })
+}
+
+export function antigravityUsageResult(run: {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}): Result {
+  if (
+    /auth(entication)?[ _-]required|not (logged|signed) in|please (log ?in|sign in)/i.test(
+      `${run.stdout}\n${run.stderr}`,
+    )
+  )
+    return { status: "signed-out", windows: [], reason: "Antigravity isn't signed in. Run agy to sign in." }
+  const body = Option.getOrUndefined(decodeJson(run.stdout.trim()))
+  if (run.exitCode !== 0 || !isRecord(body) || body.status !== "SUCCESS")
+    return { status: "error", windows: [], reason: `agy /usage failed (exit code ${run.exitCode}).` }
+  const windows = parseAntigravityUsage(body)
+  if (windows.length === 0) return unsupported("Antigravity reports plan limits only for Google sign-ins.")
+  return { status: "available", windows }
+}
+
 export function isCommandCode(command: string | undefined) {
   if (!command) return false
   const name = path
