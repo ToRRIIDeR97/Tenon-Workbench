@@ -479,6 +479,13 @@
   color: var(--v2-text-text-muted);
 }
 
+.settings-v2-harness-view {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 32px;
+}
+
 .settings-v2-harness-title-row {
   display: flex;
   align-items: center;

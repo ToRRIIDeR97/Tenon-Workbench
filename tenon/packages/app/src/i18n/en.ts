@@ -2349,12 +2349,15 @@ export const dict = {
   "harness.settings.autoCompact": "Auto-compact",
   "harness.settings.autoCompact.default": "Compact at",
   "harness.settings.autoCompact.default.description":
-    "After a turn, compact the thread once its context reaches this: a share of the window (80%) or a token count (150k). Blank leaves it to the harness; off turns it off.",
+    "After a turn, compact the thread once its context reaches this share of the window. 95% leaves a 5% buffer. Custom takes a share (80%) or a token count (150k).",
   "harness.settings.autoCompact.models": "Per model",
   "harness.settings.autoCompact.models.description":
     "A model's value wins over the harness value. Blank uses the harness value.",
   "harness.settings.autoCompact.inherit": "Harness value",
-  "harness.settings.autoCompact.harness": "Harness decides",
+  "harness.settings.autoCompact.harness": "Harness default",
+  "harness.settings.autoCompact.off": "Off",
+  "harness.settings.autoCompact.custom": "Custom",
+  "harness.settings.autoCompact.customPlaceholder": "80% or 150k",
   "harness.settings.autoCompact.models.count.one": "{{count}} model set · a model's value wins over the harness value",
   "harness.settings.autoCompact.models.count.other":
     "{{count}} models set · a model's value wins over the harness value",
