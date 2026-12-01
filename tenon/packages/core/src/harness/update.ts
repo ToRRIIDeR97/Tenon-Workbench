@@ -116,7 +116,12 @@ export function shimTarget(shim: string, text: string) {
   const match = text.match(/node_modules[\\/]((?:@[^\\/"'\s]+[\\/])?[^\\/"'\s]+)[\\/]/)
   if (!match) return
   const name = match[1]!.replaceAll("\\", "/")
-  return packageName.test(name) ? path.join(path.dirname(shim), "node_modules", name, "package.json") : undefined
+  const paths = pathsFor(shim)
+  return packageName.test(name) ? paths.join(paths.dirname(shim), "node_modules", name, "package.json") : undefined
+}
+
+export function pathsFor(file: string) {
+  return /^[a-z]:[\\/]|^\\\\|\\/i.test(file) ? path.win32 : path.posix
 }
 
 export function newer(latest: string, current: string) {
@@ -145,7 +150,7 @@ export const resolve = (command: string, expected?: string) =>
   })
 
 async function fromShim(file: string) {
-  if (!/\.(cmd|ps1)$|^[^.]+$/i.test(path.basename(file))) return
+  if (!/\.(cmd|ps1)$|^[^.]+$/i.test(pathsFor(file).basename(file))) return
   const text = await fs.readFile(file, "utf8").catch(() => undefined)
   if (!text || text.length > 64_000) return
   const manifest = shimTarget(file, text)
@@ -155,7 +160,7 @@ async function fromShim(file: string) {
 function selfSource(file: string): Source | undefined {
   const updater =
     selfUpdaters[
-      path
+      pathsFor(file)
         .basename(file)
         .replace(/\.(exe|cmd)$/i, "")
         .toLowerCase()
@@ -268,7 +273,7 @@ export function updateCommand(source: Source): {
     bin,
     args,
     manual,
-    display: [path.basename(bin), ...args].join(" "),
+    display: [pathsFor(bin).basename(bin), ...args].join(" "),
   })
   switch (source.method) {
     case "brew":
