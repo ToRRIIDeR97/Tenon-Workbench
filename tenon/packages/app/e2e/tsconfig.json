@@ -19,6 +19,7 @@
     "./regression/session-list-path-loading.spec.ts",
     "./regression/session-timeline-context-resize.spec.ts",
     "./smoke/session-timeline.fixture.ts",
-    "./utils/**/*.ts"
+    "./utils/**/*.ts",
+    "./port.ts"
   ]
 }

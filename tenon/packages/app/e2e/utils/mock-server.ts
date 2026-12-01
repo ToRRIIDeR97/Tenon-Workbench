@@ -1,4 +1,5 @@
 import type { Page, Route } from "@playwright/test"
+import { e2ePort } from "../port"
 
 const emptyList = new Set(["/skill", "/command", "/lsp", "/formatter", "/pty/shells", "/vcs/status", "/vcs/diff"])
 const emptyObject = new Set(["/global/config", "/config", "/provider/auth", "/mcp", "/experimental/resource"])
@@ -64,9 +65,7 @@ export async function mockTenonServer(page: Page, config: MockServerConfig) {
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url())
     const targetPort = process.env.PLAYWRIGHT_SERVER_PORT ?? "4096"
-    const appPort = new URL(
-      process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? "3000"}`,
-    ).port
+    const appPort = new URL(process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${e2ePort()}`).port
     if (url.port !== targetPort && url.port !== appPort) return route.fallback()
     if (route.request().isNavigationRequest()) return route.fallback()
 

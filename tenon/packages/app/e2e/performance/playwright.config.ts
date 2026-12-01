@@ -1,6 +1,7 @@
 import config from "../../playwright.config"
+import { e2ePort } from "../port"
 
-const port = Number(process.env.PLAYWRIGHT_PORT ?? 3000)
+const port = e2ePort()
 const skipBuild = process.env.PLAYWRIGHT_SKIP_BUILD === "1"
 const reuseServer = process.env.PLAYWRIGHT_REUSE_SERVER === "1"
 process.env.PLAYWRIGHT_SERVER_PORT = String(port)
