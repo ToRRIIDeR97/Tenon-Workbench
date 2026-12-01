@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test"
+import { e2ePort } from "./e2e/port"
 
-const port = Number(process.env.PLAYWRIGHT_PORT ?? 3000)
+const port = e2ePort()
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? `http://127.0.0.1:${port}`
 const serverHost = process.env.PLAYWRIGHT_SERVER_HOST ?? "127.0.0.1"
 const serverPort = process.env.PLAYWRIGHT_SERVER_PORT ?? "4096"

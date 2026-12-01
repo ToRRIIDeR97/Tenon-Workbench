@@ -64,5 +64,8 @@ describe("harness CLI install source on Windows and macOS", () => {
         args: ["update"],
       }).display,
     ).toBe("claude.exe update")
+    expect(
+      HarnessUpdate.updateCommand({ method: "self", bin: "/Users/me/.local/bin/claude", args: ["update"] }).display,
+    ).toBe("claude update")
   })
 })
