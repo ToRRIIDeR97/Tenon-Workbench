@@ -31,6 +31,8 @@ const protectedServer = (options: { registration: boolean }) =>
               issuer: `${url.origin}/`,
               authorization_endpoint: `${url.origin}/authorize`,
               token_endpoint: `${url.origin}/token`,
+              response_types_supported: ["code"],
+              code_challenge_methods_supported: ["S256"],
               ...(options.registration ? { registration_endpoint: `${url.origin}/register` } : {}),
             })
           if (url.pathname === "/mcp") return transport.handleRequest(request)
@@ -77,6 +79,23 @@ describe("mcp.auth-probe", () => {
         oauth: { clientId: "client-id", clientSecret: "client-secret" },
       })
       expect(result.status).toMatchObject({ "with-client": { status: "needs_auth" } })
+    }),
+  )
+
+  it.instance("signing in to a server that lets anyone connect still asks the provider for consent", () =>
+    Effect.gen(function* () {
+      const server = yield* protectedServer({ registration: false })
+      const mcp = yield* MCP.Service
+      yield* mcp.add("open-but-protected", {
+        type: "remote",
+        url: server.url,
+        oauth: { clientId: "client-id", clientSecret: "client-secret", callbackPort: 19977 },
+      })
+      const result = yield* mcp.startAuth("open-but-protected")
+      const authorization = new URL(result.authorizationUrl)
+      expect(authorization.pathname).toBe("/authorize")
+      expect(authorization.searchParams.get("client_id")).toBe("client-id")
+      expect(authorization.searchParams.get("redirect_uri")).toBe("http://127.0.0.1:19977/mcp/oauth/callback")
     }),
   )
 

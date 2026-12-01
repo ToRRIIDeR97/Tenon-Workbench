@@ -7,7 +7,7 @@ import { Client, type ClientOptions } from "@modelcontextprotocol/sdk/client/ind
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js"
+import { UnauthorizedError, auth as authorize } from "@modelcontextprotocol/sdk/client/auth.js"
 import {
   ListRootsRequestSchema,
   type LoggingMessageNotification,
@@ -886,6 +886,17 @@ const layer = Layer.effect(
         authProvider,
         requestInit: mcpConfig.headers ? { headers: mcpConfig.headers } : undefined,
       })
+      const need = yield* probeAuth(mcpName, mcpConfig, url)
+      if (need === "needs_auth") {
+        const outcome = yield* Effect.tryPromise({
+          try: () => authorize(authProvider, { serverUrl: url }),
+          catch: (error) => error,
+        }).pipe(Effect.orDie)
+        if (outcome === "REDIRECT" && capturedUrl) {
+          pendingOAuthTransports.set(mcpName, { transport, provider: authProvider })
+          return { authorizationUrl: capturedUrl.toString(), oauthState } satisfies AuthResult
+        }
+      }
       const directory = yield* InstanceState.directory
 
       return yield* Effect.tryPromise({
