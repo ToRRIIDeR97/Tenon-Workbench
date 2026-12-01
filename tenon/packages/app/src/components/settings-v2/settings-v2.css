@@ -479,56 +479,133 @@
   color: var(--v2-text-text-muted);
 }
 
-.settings-v2-harness-layout {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-
-.settings-v2-harness-nav {
-  position: sticky;
-  top: 100px;
+.settings-v2-harness-title-row {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.settings-v2-harness-nav-item {
+.settings-v2-harness-back {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 8px 12px;
-  border-radius: var(--v2-radius-md);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--v2-text-text-muted);
+  min-width: 0;
+}
+
+.settings-v2-harness-summary,
+.settings-v2-harness-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
   text-align: start;
-  transition:
-    background-color var(--v2-duration-short) var(--v2-ease-standard),
-    color var(--v2-duration-short) var(--v2-ease-standard);
-}
-
-.settings-v2-harness-nav-item:hover {
-  background: var(--v2-overlay-simple-overlay-hover);
   color: var(--v2-text-text-base);
+  transition: background-color var(--v2-duration-short) var(--v2-ease-standard);
 }
 
-.settings-v2-harness-nav-item:focus-visible {
+.settings-v2-harness-summary {
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: var(--v2-radius-lg);
+}
+
+.settings-v2-harness-summary:hover,
+.settings-v2-harness-row:hover {
+  background: var(--v2-overlay-simple-overlay-hover);
+}
+
+.settings-v2-harness-summary:focus-visible,
+.settings-v2-harness-row:focus-visible {
   outline: 2px solid var(--v2-border-border-focus);
   outline-offset: -2px;
 }
 
-.settings-v2-harness-nav-item[aria-current="true"] {
-  background: var(--v2-background-bg-accent-container);
-  color: var(--v2-text-text-on-accent-container);
-  font-weight: 600;
+.settings-v2-harness-summary > [data-component="icon"],
+.settings-v2-harness-row > [data-component="icon"] {
+  flex-shrink: 0;
+  color: var(--v2-icon-icon-muted);
 }
 
-.settings-v2-harness-dot,
-.settings-v2-harness-update-dot {
+.settings-v2-harness-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: var(--v2-radius-lg);
+}
+
+.settings-v2-harness-list > [role="listitem"] + [role="listitem"] {
+  border-top: 1px solid var(--v2-border-border-muted);
+}
+
+.settings-v2-harness-row-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-v2-harness-row-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-v2-harness-row-meta {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--v2-text-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-v2-harness-row-usage {
+  display: flex;
+  width: 140px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--v2-text-text-muted);
+}
+
+.settings-v2-harness-meter {
+  display: block;
+  height: 4px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: var(--v2-radius-full);
+  background: var(--v2-background-bg-layer-04);
+}
+
+.settings-v2-harness-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--v2-radius-full);
+  background: var(--v2-icon-icon-accent);
+}
+
+.settings-v2-harness-row-badge {
+  display: flex;
+  min-width: 56px;
+  flex-shrink: 0;
+  justify-content: flex-end;
+}
+
+@media (max-width: 640px) {
+  .settings-v2-harness-row-usage,
+  .settings-v2-harness-row-badge {
+    display: none;
+  }
+}
+
+.settings-v2-harness-dot {
   width: 8px;
   height: 8px;
   flex-shrink: 0;
@@ -547,20 +624,6 @@
   background: var(--v2-state-fill-warning);
 }
 
-.settings-v2-harness-update-dot {
-  background: var(--v2-icon-icon-accent);
-}
-
-.settings-v2-harness-nav-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--v2-border-border-muted);
-}
-
 .settings-v2-harness-detail-pane {
   display: flex;
   min-width: 0;
@@ -572,13 +635,6 @@
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.settings-v2-harness-name {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--v2-text-text-base);
 }
 
 .settings-v2-harness-banner {
@@ -643,16 +699,6 @@
   justify-content: flex-end;
   padding-top: 8px;
   border-top: 1px solid var(--v2-border-border-muted);
-}
-
-@media (max-width: 720px) {
-  .settings-v2-harness-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .settings-v2-harness-nav {
-    position: static;
-  }
 }
 
 .settings-v2-providers-view-all {

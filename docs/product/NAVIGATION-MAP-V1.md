@@ -349,7 +349,15 @@ folder as a workspace and selects it) and `tenon://new-session?directory=<path>&
   opens the K3 strip (also `mod+j`; Esc closes it) with the latest reply, a
   composer and **Open full**. On a thread the strip sits on top of the composer.
 - **Settings** contains General, Shortcuts, Servers, Providers, Models and
-  Harnesses. Harnesses has **Set up built-in agents**. It opens the agent
+  Harnesses. Harnesses opens on a list: a **Default for new threads** row
+  (summarising the default harness, or "Start from the last one I used")
+  that opens the defaults and thread-title settings, then **Installed**, one
+  row per harness with its status dot, source and version, its fullest
+  plan-limit meter and an **Update** tag. A row opens that harness's own view
+  (status, update, plan limits, auto-compact, models, compaction, Remove)
+  with a back arrow to the list. **Add harness** at the top is a menu:
+  **Set up built-in agents**, **Set up with assistant** and **Add manually**.
+  **Set up built-in agents** opens the agent
   setup dialog. The dialog lists Codex, Claude Code and OpenCode under
   **Ready** and **Set up**, in the Providers row style, with **Install**,
   **Connect** or **Manage**. **Connect** opens that agent's sign-in or API-key

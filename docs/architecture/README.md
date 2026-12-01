@@ -3031,7 +3031,12 @@ Sign-in works per harness:
 Home opens the dialog once on first run (`settings.harnesses.setupPrompted`),
 unless every built-in is already installed and signed in. It runs in the
 harness-assistant folder, so a user with no workspace can use it. Settings →
-Harnesses opens it from "Set up built-in agents".
+Harnesses opens it from the **Add harness** menu's "Set up built-in agents".
+That page (`settings-v2/harnesses.tsx`) is a list with two levels:
+`state.view` is unset for the list, `"defaults"` for the defaults and
+thread-title view, or a harness ID for that harness's detail view
+(`HarnessDetails`), and the header's back arrow clears it. Adding a harness
+opens its detail view; removing one returns to the list.
 
 ### Harness skills
 
