@@ -27,6 +27,7 @@ import { McpOAuthPendingProvider, McpOAuthProvider, OAUTH_CALLBACK_PATH } from "
 import { McpOAuthCallback } from "./oauth-callback"
 import { McpAuth } from "./auth"
 import { McpAuthProbe } from "./auth-probe"
+import { HarnessForwardedMcp } from "@tenon/core/harness/forwarded-mcp"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 import { Cause, Effect, Exit, Layer, Context, Schema, Stream } from "effect"
@@ -1018,6 +1019,31 @@ const layer = Layer.effect(
       if (entry.tokens.expiresAt && entry.tokens.expiresAt < Date.now() / 1000) return "expired"
       return "authenticated"
     })
+
+    const forwardedSignIn = async (name: string, serverUrl: string) => {
+      const url = remoteURL(serverUrl)
+      const tokens = (await Effect.runPromise(auth.getForUrl(name, serverUrl)))?.tokens
+      if (!url || !tokens) return undefined
+      if (!McpAuthProbe.expiring(tokens, Date.now())) return { Authorization: `Bearer ${tokens.accessToken}` }
+      if (!tokens.refreshToken) return undefined
+      const entry = (await Effect.runPromise(cfgSvc.getGlobal())).mcp?.[name]
+      const oauth =
+        entry && isMcpConfigured(entry) && entry.type === "remote" && typeof entry.oauth === "object"
+          ? entry.oauth
+          : undefined
+      const client = McpAuthProbe.client(url, oauth, process.env)
+      const provider = new McpOAuthProvider(
+        name,
+        serverUrl,
+        { clientId: client?.clientId, clientSecret: client?.clientSecret, scope: oauth?.scope },
+        { onRedirect: async () => {} },
+        auth,
+      )
+      if ((await authorize(provider, { serverUrl: url }).catch(() => undefined)) !== "AUTHORIZED") return undefined
+      const refreshed = await provider.tokens()
+      return refreshed ? { Authorization: `Bearer ${refreshed.access_token}` } : undefined
+    }
+    HarnessForwardedMcp.provideAuthHeaders(forwardedSignIn)
 
     return Service.of({
       status,

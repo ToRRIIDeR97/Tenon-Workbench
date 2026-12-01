@@ -3955,7 +3955,10 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   applies without a restart: it reloads the config and, if it changed
   (ignoring `$schema`), disposes the instances like a Settings save. New
   external-harness threads get the new list; a running harness session keeps
-  the servers it started with,
+  the servers it started with. Remote servers signed in through Tenon reach
+  Codex and ACP agents with a bearer token (`HarnessForwardedMcp.withSignIn`,
+  a hook the `tenon` MCP service fills with `forwardedSignIn`, which renews a
+  token in its last five minutes through the MCP SDK),
   Skills search and per-harness filters, a VS Code theme import
   (`ui/src/theme/vscode.ts`, stored under `tenon-custom-themes`), Tenon sounds,
   and Google Calendar and Tasks switches per address on Accounts. "Add Google

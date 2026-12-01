@@ -7,8 +7,10 @@ import { Effect } from "effect"
 import { testEffect } from "../lib/effect"
 import { MCP } from "../../src/mcp/index"
 import { McpAuthProbe } from "../../src/mcp/auth-probe"
+import { McpAuth } from "../../src/mcp/auth"
+import { HarnessForwardedMcp } from "@tenon/core/harness/forwarded-mcp"
 
-const it = testEffect(LayerNode.compile(MCP.node))
+const it = testEffect(LayerNode.compile(LayerNode.group([MCP.node, McpAuth.node])))
 
 const protectedServer = (options: { registration: boolean }) =>
   Effect.acquireRelease(
@@ -99,6 +101,25 @@ describe("mcp.auth-probe", () => {
     }),
   )
 
+  it.instance("a saved, unexpired sign-in is handed to the harnesses as a bearer token", () =>
+    Effect.gen(function* () {
+      const auth = yield* McpAuth.Service
+      yield* MCP.Service
+      const url = "https://drivemcp.googleapis.com/mcp/v1"
+      yield* auth.updateTokens(
+        "forwarded-drive",
+        { accessToken: "saved-token", expiresAt: Date.now() / 1000 + 3600 },
+        url,
+      )
+      const forwarded = yield* HarnessForwardedMcp.withSignIn([
+        ["forwarded-drive", { type: "remote", url }],
+        ["never-signed-in", { type: "remote", url: "https://mcp.example.com/mcp" }],
+      ])
+      expect(forwarded[0][1]).toMatchObject({ headers: { Authorization: "Bearer saved-token" } })
+      expect(forwarded[1][1]).not.toHaveProperty("headers")
+    }),
+  )
+
   it.instance("an Authorization header skips the probe", () =>
     Effect.gen(function* () {
       const server = yield* protectedServer({ registration: false })
@@ -170,6 +191,13 @@ describe("McpAuthProbe", () => {
     expect(McpAuthProbe.client(drive, undefined, {})).toBeUndefined()
     expect(McpAuthProbe.client(new URL("https://mcp.linear.app/mcp"), undefined, env)).toBeUndefined()
     expect(McpAuthProbe.client(new URL("https://evil.example/googleapis.com"), undefined, env)).toBeUndefined()
+  })
+
+  test("a token is renewed in its last five minutes", () => {
+    const now = 1_000_000_000
+    expect(McpAuthProbe.expiring({ accessToken: "a", expiresAt: now / 1000 + 3600 }, now)).toBe(false)
+    expect(McpAuthProbe.expiring({ accessToken: "a", expiresAt: now / 1000 + 120 }, now)).toBe(true)
+    expect(McpAuthProbe.expiring({ accessToken: "a" }, now)).toBe(false)
   })
 
   test("Google sign-in asks for offline access so the token refreshes", () => {

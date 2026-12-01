@@ -11,6 +11,7 @@ export type ProbeInput = {
 }
 
 const TIMEOUT_MS = 5_000
+const REFRESH_MARGIN_SECONDS = 5 * 60
 
 export async function probe(url: URL, input: ProbeInput = {}): Promise<Need> {
   const get = (target: string) => readJson(target, input.fetch ?? fetch, input.timeoutMs ?? TIMEOUT_MS)
@@ -34,6 +35,10 @@ export function skip(input: {
   if (!input.tokens) return false
   if (input.tokens.refreshToken) return true
   return !input.tokens.expiresAt || input.tokens.expiresAt > input.now / 1000
+}
+
+export function expiring(tokens: McpAuth.Tokens, now: number) {
+  return !!tokens.expiresAt && tokens.expiresAt - now / 1000 < REFRESH_MARGIN_SECONDS
 }
 
 export function resourceMetadataUrls(url: URL) {

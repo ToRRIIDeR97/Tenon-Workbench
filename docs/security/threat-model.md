@@ -695,9 +695,15 @@ Agents can start work in another harness through the delegation endpoint
   secrets: Codex gets only their variable names in `-c` (`env_vars`,
   `env_http_headers`) with the values in its environment, and ACP agents get
   them over stdio. Switched-off servers, the reserved name `tenon` and names
-  that aren't bare TOML keys are left out. Tokens from a Tenon sign-in stay in
-  `mcp-auth.json` and are not forwarded, so a server that needs sign-in works
-  in the built-in agent only (see deferred work).
+  that aren't bare TOML keys are left out. A remote server signed in through
+  Tenon is forwarded with `Authorization: Bearer <access token>` from
+  `mcp-auth.json` (`HarnessForwardedMcp.withSignIn`, filled by the MCP
+  service), renewed first when it expires within five minutes; a server whose
+  config already sets `Authorization` keeps its own. The token travels like
+  configured header secrets (Codex: an environment variable named in `-c`;
+  ACP: stdio) and is never logged. A harness thread keeps the token it started
+  with, so one running past the token's lifetime (an hour for Google) loses
+  access until a new thread starts.
 - A delegated agent may delegate once more (depth 2), and a Run may have at
   most four delegated tasks running, which bounds runaway fan-out and cost.
 - The delegated agent receives only the task text the caller wrote, framed as
