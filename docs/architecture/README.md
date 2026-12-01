@@ -3946,7 +3946,10 @@ true })`), the fix in the row (Sign in for `needs_auth`, Retry for a failed
   metadata (`mcp/auth-probe.ts`, e.g. Google's Drive and Docs MCP endpoints,
   which list tools freely and refuse tool calls) is reported as `needs_auth`,
   or `needs_client_registration` when its authorization server has no dynamic
-  registration and no `oauth.clientId` is set. `config/live-reload.ts` watches
+  registration and no client is known: an entry's `oauth.clientId`, or for
+  `*.googleapis.com` the build's built-in Google client
+  (`TENON_GOOGLE_CLIENT_ID`, set by the desktop main process from
+  `MAIN_VITE_GOOGLE_CLIENT_ID`). `config/live-reload.ts` watches
   the global config folder, so a server another program writes into
   `opencode.jsonc` applies without a restart: it reloads the config and, if it
   changed (ignoring `$schema`), disposes the instances like a Settings save.

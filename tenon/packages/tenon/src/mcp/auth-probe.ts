@@ -57,6 +57,19 @@ export function authorizationServerMetadataUrls(issuer: string) {
   ]
 }
 
+export type Client = { clientId: string; clientSecret?: string }
+
+export function client(
+  url: URL,
+  oauth: { clientId?: string; clientSecret?: string } | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): Client | undefined {
+  if (oauth?.clientId) return { clientId: oauth.clientId, clientSecret: oauth.clientSecret }
+  const clientId = env.TENON_GOOGLE_CLIENT_ID?.trim()
+  if (!clientId || !url.hostname.endsWith(".googleapis.com")) return undefined
+  return { clientId, clientSecret: env.TENON_GOOGLE_CLIENT_SECRET?.trim() || undefined }
+}
+
 export function withOfflineAccess(url: URL) {
   if (url.hostname !== "accounts.google.com") return url
   const next = new URL(url)

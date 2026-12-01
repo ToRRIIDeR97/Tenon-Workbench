@@ -255,12 +255,13 @@ const layer = Layer.effect(
       let authProvider: McpOAuthProvider | undefined
 
       if (!oauthDisabled) {
+        const client = McpAuthProbe.client(url, oauthConfig, process.env)
         authProvider = new McpOAuthProvider(
           key,
           mcp.url,
           {
-            clientId: oauthConfig?.clientId,
-            clientSecret: oauthConfig?.clientSecret,
+            clientId: client?.clientId,
+            clientSecret: client?.clientSecret,
             scope: oauthConfig?.scope,
             callbackPort: oauthConfig?.callbackPort,
             redirectUri: oauthConfig?.redirectUri,
@@ -355,7 +356,11 @@ const layer = Layer.effect(
       const entry = yield* auth.getForUrl(key, mcp.url)
       if (McpAuthProbe.skip({ oauth: mcp.oauth, headers: mcp.headers, tokens: entry?.tokens, now: Date.now() }))
         return "none" as const
-      const clientId = typeof mcp.oauth === "object" ? mcp.oauth.clientId : undefined
+      const clientId = McpAuthProbe.client(
+        url,
+        typeof mcp.oauth === "object" ? mcp.oauth : undefined,
+        process.env,
+      )?.clientId
       return yield* Effect.promise(() => McpAuthProbe.probe(url, { clientId }))
     })
 
@@ -859,12 +864,13 @@ const layer = Layer.effect(
         .join("")
       yield* auth.updateOAuthState(mcpName, oauthState)
       let capturedUrl: URL | undefined
+      const client = McpAuthProbe.client(url, oauthConfig, process.env)
       const authProvider = new McpOAuthPendingProvider(
         mcpName,
         mcpConfig.url,
         {
-          clientId: oauthConfig?.clientId,
-          clientSecret: oauthConfig?.clientSecret,
+          clientId: client?.clientId,
+          clientSecret: client?.clientSecret,
           scope: oauthConfig?.scope,
           redirectUri: effectiveRedirectUri,
         },

@@ -137,6 +137,22 @@ describe("McpAuthProbe", () => {
     ).toBe(true)
   })
 
+  test("Google MCP servers use Tenon's built-in Google client unless the entry names its own", () => {
+    const env = { TENON_GOOGLE_CLIENT_ID: "built-in.apps.googleusercontent.com", TENON_GOOGLE_CLIENT_SECRET: "s" }
+    const drive = new URL("https://drivemcp.googleapis.com/mcp/v1")
+    expect(McpAuthProbe.client(drive, undefined, env)).toEqual({
+      clientId: "built-in.apps.googleusercontent.com",
+      clientSecret: "s",
+    })
+    expect(McpAuthProbe.client(drive, { clientId: "own", clientSecret: "x" }, env)).toEqual({
+      clientId: "own",
+      clientSecret: "x",
+    })
+    expect(McpAuthProbe.client(drive, undefined, {})).toBeUndefined()
+    expect(McpAuthProbe.client(new URL("https://mcp.linear.app/mcp"), undefined, env)).toBeUndefined()
+    expect(McpAuthProbe.client(new URL("https://evil.example/googleapis.com"), undefined, env)).toBeUndefined()
+  })
+
   test("Google sign-in asks for offline access so the token refreshes", () => {
     const google = McpAuthProbe.withOfflineAccess(new URL("https://accounts.google.com/o/oauth2/v2/auth?client_id=x"))
     expect(google.searchParams.get("access_type")).toBe("offline")

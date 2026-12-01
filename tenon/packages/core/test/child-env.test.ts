@@ -36,6 +36,17 @@ const withServerCredentials = Effect.acquireRelease(
 )
 
 describe("ChildEnv.from", () => {
+  it.effect("keeps Tenon's built-in Google client out of child processes", () =>
+    Effect.sync(() => {
+      const env = ChildEnv.from({
+        TENON_GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com",
+        TENON_GOOGLE_CLIENT_SECRET: "secret",
+        PATH: "/bin",
+      })
+      expect(env).toEqual({ PATH: "/bin" })
+    }),
+  )
+
   it.effect(
     "removes only the server credentials",
     Effect.sync(() => {

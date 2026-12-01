@@ -5,6 +5,7 @@ import { app, utilityProcess } from "electron"
 import type { Details } from "electron"
 import { CHANNEL } from "./constants"
 import { stableDatabaseName } from "./database-name"
+import { builtInGoogleClient } from "./google-calendar-domain"
 import { getLogger } from "./logging"
 import { fallbackPath, getUserShell, loadShellEnv, readRegistryPaths, windowsPath } from "./shell-env"
 import { getStore } from "./store"
@@ -73,6 +74,14 @@ export async function preferAppEnv(userDataPath: string) {
       process.platform === "win32" ? "cua-driver.exe" : "CuaDriver.app/Contents/MacOS/cua-driver",
     )
   process.env.TENON_VAULT_DIR = vaultFolder(getStore().get(VAULT_FOLDER_KEY), app.getPath("documents"))
+  const google = builtInGoogleClient({
+    clientId: import.meta.env.MAIN_VITE_GOOGLE_CLIENT_ID,
+    clientSecret: import.meta.env.MAIN_VITE_GOOGLE_CLIENT_SECRET,
+  })
+  if (google && !process.env.TENON_GOOGLE_CLIENT_ID) {
+    process.env.TENON_GOOGLE_CLIENT_ID = google.clientId
+    process.env.TENON_GOOGLE_CLIENT_SECRET = google.clientSecret
+  }
   return shellEnv
 }
 

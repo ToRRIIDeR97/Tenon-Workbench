@@ -158,7 +158,14 @@ remote server as connected, the server fetches its public OAuth metadata
 authorization server's metadata) with no credentials, unless OAuth is off, an
 `Authorization` header is set or a usable token is stored; a server that
 publishes it reports `needs_auth` instead of `connected`. Google sign-in adds
-`access_type=offline` so its token refreshes. Provider
+`access_type=offline` so its token refreshes. Google's MCP servers
+(`*.googleapis.com`) sign in with the same built-in Desktop client when the
+build has one: the main process passes it to the server as
+`TENON_GOOGLE_CLIENT_ID`/`TENON_GOOGLE_CLIENT_SECRET`, `ChildEnv` strips both
+from every child process, and an entry's own `oauth.clientId` wins. The
+client's Cloud project needs the Drive and Docs APIs; full Drive access is a
+restricted scope, so beyond Google's test-user limit the app needs Google's
+verification. Provider
 credentials (`auth.json`, `mcp-auth.json`) and the session database
 (`tenon.db`) live in the XDG data directory (by default
 `~/.local/share/tenon-workbench/`), outside Electron `userData`. `userData` holds

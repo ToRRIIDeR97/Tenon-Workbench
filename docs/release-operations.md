@@ -43,14 +43,14 @@ It does not publish a GitHub release or configure an update feed.
 Two builds install side by side, each with its own identity
 (`tenon/packages/desktop/scripts/channel.ts`):
 
-| | Dev build | Daily build |
-| --- | --- | --- |
-| Command (repository root) | `bun run desktop:build:dev` (also `desktop:build`) | `bun run desktop:build:prod` |
-| Name, app ID | Tenon Workbench Dev, `io.github.torriider97.tenonworkbench.dev` | Tenon Workbench, `io.github.torriider97.tenonworkbench` |
-| Settings and threads | `%APPDATA%/…tenonworkbench.dev`, `tenon-dev.db` | `%APPDATA%/…tenonworkbench`, `tenon.db` |
-| Deep links | `tenon-dev://` | `tenon://` |
-| Installer | `dist/dev/tenon-workbench-dev-<os>-<arch>.<ext>` | `dist/prod/tenon-workbench-<os>-<arch>.<ext>` |
-| Icon | `icons/dev`: dark tile (`#1c1d22`) with the blue mark | `icons/prod`: blue tile (`#3b5cf6`) with the white mark |
+|                           | Dev build                                                       | Daily build                                             |
+| ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
+| Command (repository root) | `bun run desktop:build:dev` (also `desktop:build`)              | `bun run desktop:build:prod`                            |
+| Name, app ID              | Tenon Workbench Dev, `io.github.torriider97.tenonworkbench.dev` | Tenon Workbench, `io.github.torriider97.tenonworkbench` |
+| Settings and threads      | `%APPDATA%/…tenonworkbench.dev`, `tenon-dev.db`                 | `%APPDATA%/…tenonworkbench`, `tenon.db`                 |
+| Deep links                | `tenon-dev://`                                                  | `tenon://`                                              |
+| Installer                 | `dist/dev/tenon-workbench-dev-<os>-<arch>.<ext>`                | `dist/prod/tenon-workbench-<os>-<arch>.<ext>`           |
+| Icon                      | `icons/dev`: dark tile (`#1c1d22`) with the blue mark           | `icons/prod`: blue tile (`#3b5cf6`) with the white mark |
 
 Rebuild the dev build as often as you like; it never touches the daily build's
 settings, threads or installer. Build the daily one when a set of changes is
@@ -193,7 +193,7 @@ build. `electron-builder.config.ts` copies the folder into the app's
   `mac.signIgnore` so its identity (`com.trycua.driver`) and grants stay its own.
   Not yet proved on a signed and notarized macOS candidate: check the app
   notarizes, then that `CuaDriver.app/Contents/MacOS/cua-driver permissions
-  status` runs from the installed app.
+status` runs from the installed app.
 - Linux: not bundled; the Project card shows the install command.
 
 Each copy carries trycua's `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md`. At
@@ -208,12 +208,12 @@ pre-releases, so move deliberately: change `CUA_DRIVER_VERSION` and every
 Earlier builds used upstream OpenCode Desktop's identity. Current builds use
 their own:
 
-| Item | Before | Now |
-| --- | --- | --- |
-| App ID (prod, beta, dev) | `ai.opencode.desktop`, `.beta`, `.dev` | `io.github.torriider97.tenonworkbench`, `.beta`, `.dev` |
-| Package name (deb, rpm, `extraMetadata.name`) | `opencode*` (rpm), `@tenon/desktop` | `tenon-workbench`, `tenon-workbench-beta`, `tenon-workbench-dev` |
-| Windows install folder | `%LOCALAPPDATA%/Programs/@opencode-aidesktop` | derived from `tenon-workbench*` |
-| Deep-link scheme | `opencode://` | `tenon://`, `tenon-dev://` on dev, `tenon-beta://` on beta (same `open-project` and `new-session` hosts) |
+| Item                                          | Before                                        | Now                                                                                                      |
+| --------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| App ID (prod, beta, dev)                      | `ai.opencode.desktop`, `.beta`, `.dev`        | `io.github.torriider97.tenonworkbench`, `.beta`, `.dev`                                                  |
+| Package name (deb, rpm, `extraMetadata.name`) | `opencode*` (rpm), `@tenon/desktop`           | `tenon-workbench`, `tenon-workbench-beta`, `tenon-workbench-dev`                                         |
+| Windows install folder                        | `%LOCALAPPDATA%/Programs/@opencode-aidesktop` | derived from `tenon-workbench*`                                                                          |
+| Deep-link scheme                              | `opencode://`                                 | `tenon://`, `tenon-dev://` on dev, `tenon-beta://` on beta (same `open-project` and `new-session` hosts) |
 
 The app ID sets Electron `userData` (`%APPDATA%/<appId>` on Windows,
 `~/Library/Application Support/<appId>` on macOS, `~/.config/<appId>` on
@@ -277,12 +277,12 @@ new folder.
 Builds that include `core/src/legacy-storage.ts` store core data under
 `tenon-workbench` instead of `opencode`:
 
-| Root   | Path                                                                                           |
-| ------ | ---------------------------------------------------------------------------------------------- |
-| Data   | `$XDG_DATA_HOME/tenon-workbench` (default `~/.local/share/tenon-workbench`)                          |
-| Config | `$XDG_CONFIG_HOME/tenon-workbench` (default `~/.config/tenon-workbench`)                             |
-| State  | `$XDG_STATE_HOME/tenon-workbench` (the desktop app sets `XDG_STATE_HOME` to Electron `userData`)  |
-| Cache  | `$XDG_CACHE_HOME/tenon-workbench`                                                                 |
+| Root   | Path                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------ |
+| Data   | `$XDG_DATA_HOME/tenon-workbench` (default `~/.local/share/tenon-workbench`)                      |
+| Config | `$XDG_CONFIG_HOME/tenon-workbench` (default `~/.config/tenon-workbench`)                         |
+| State  | `$XDG_STATE_HOME/tenon-workbench` (the desktop app sets `XDG_STATE_HOME` to Electron `userData`) |
+| Cache  | `$XDG_CACHE_HOME/tenon-workbench`                                                                |
 
 Upstream OpenCode keeps using its `opencode` folders.
 
@@ -491,7 +491,8 @@ or recovery archives. The one exception is the Google Desktop OAuth client: when
 `MAIN_VITE_GOOGLE_CLIENT_SECRET` (see `.env.example`), the build compiles both
 values into the main process so the Calendar page offers one-click Google
 sign-in. Without them the page asks for the user's own client. The same
-Google client signs in Gmail accounts (Settings › Accounts). For Outlook mail,
+Google client signs in Gmail accounts (Settings › Accounts) and Google's MCP
+servers (Drive, Docs; its Cloud project needs those APIs turned on). For Outlook mail,
 `MAIN_VITE_MICROSOFT_CLIENT_ID` names a public Microsoft identity client
 (no secret; platform "Mobile and desktop applications" with the redirect
 `http://localhost`); without it the Outlook button is disabled and IMAP
