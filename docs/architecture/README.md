@@ -3947,9 +3947,10 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   which list tools freely and refuse tool calls) is reported as `needs_auth`,
   or `needs_client_registration` when its authorization server has no dynamic
   registration and no client is known: an entry's `oauth.clientId`, or for
-  `*.googleapis.com` the build's built-in Google client
-  (`TENON_GOOGLE_CLIENT_ID`, set by the desktop main process from
-  `MAIN_VITE_GOOGLE_CLIENT_ID`). `config/live-reload.ts` watches the global
+  `*.googleapis.com` Tenon's Google client (`TENON_GOOGLE_CLIENT_ID`, set by
+  the desktop main process at startup from `googleOAuthClient`: the built-in
+  `MAIN_VITE_GOOGLE_CLIENT_ID`, else the first Google Calendar account's
+  client; one connected later applies after a restart). `config/live-reload.ts` watches the global
   config folder, so a server another program writes into `opencode.jsonc`
   applies without a restart: it reloads the config and, if it changed
   (ignoring `$schema`), disposes the instances like a Settings save. New

@@ -153,10 +153,12 @@ client ID and secret typed into Settings › MCP servers (for providers without
 dynamic client registration) are written to the server's `oauth` entry in the
 global config file, the same place as headers; config reads redact them, so
 the renderer never gets them back. Google's MCP servers (`*.googleapis.com`)
-sign in with the built-in Desktop client instead when the build has one: the
-main process passes it to the server as `TENON_GOOGLE_CLIENT_ID` and
-`TENON_GOOGLE_CLIENT_SECRET`, `ChildEnv` strips both from every child
-process, and an entry's own `oauth.clientId` wins. The client's Cloud project
+sign in with Tenon's Google client instead: the build's built-in Desktop
+client, or else the client of the first Google Calendar account (its secret
+decrypted from `safeStorage`). At startup the main process passes it to the
+server as `TENON_GOOGLE_CLIENT_ID` and `TENON_GOOGLE_CLIENT_SECRET`,
+`ChildEnv` strips both from every child process, and an entry's own
+`oauth.clientId` wins. The client's Cloud project
 needs the Drive and Docs APIs; full Drive access is a restricted scope, so
 beyond Google's test-user limit the app needs Google's verification. Before
 reporting a remote server as connected, the server fetches its public OAuth

@@ -104,6 +104,13 @@ const accessTokens = createGoogleAccessTokens({
 
 export type GoogleGrant = { accessToken: string; refreshToken: string; scope?: string }
 
+export async function googleOAuthClient(): Promise<{ clientId: string; clientSecret: string } | undefined> {
+  if (builtInClient) return builtInClient
+  if (!(await secureStorageAvailable())) return undefined
+  const account = (await readAccounts())[0]
+  return account && { clientId: account.clientId, clientSecret: account.clientSecret }
+}
+
 export function createGoogleCalendarService(): GoogleCalendarPlatform & {
   adoptGrant: (grant: GoogleGrant) => Promise<boolean>
 } {
