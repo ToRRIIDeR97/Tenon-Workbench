@@ -11,14 +11,14 @@ Detailed permission and request flows are in
 
 ## Assets and boundaries
 
-| Boundary                   | Current control and location                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Renderer to native process | The main window uses `contextIsolation`, `sandbox`, and disabled `nodeIntegration`. `tenon/packages/desktop/src/preload/index.ts` exposes specific IPC methods implemented in `tenon/packages/desktop/src/main/ipc.ts`. The desktop widget's window (`createWidgetWindow`) has the same isolation and session policy; its IPC (`widget-*`) only toggles, hides and sizes that window, and `widget-open-in-app` accepts app routes starting with `/` (not `//`). Packaged builds ignore `ELECTRON_RENDERER_URL`; see Renderer content policy for remote media. |
-| Renderer to managed server | Electron starts the Tenon server on `127.0.0.1` with a generated password. Server authorization checks credentials for protected routes. See `tenon/packages/desktop/src/main/index.ts` and `tenon/packages/tenon/src/server/routes/instance/httpapi/middleware/authorization.ts`.                                                                                                                                                                                                                                                                            |
-| Server to workspace files  | Second Brain handlers run in an instance location context. Project code and the vault migration resolve workspace targets through `LocationMutation` before reading or writing files. See `tenon/packages/tenon/src/server/routes/instance/httpapi/handlers/second-brain.ts`, `tenon/packages/tenon/src/knowledge/vault.ts`, and `tenon/packages/tenon/src/project/brain.ts`.                                                                                                                                                                                 |
-| Server to the Tenon vault  | Vault pages, timelines and logs live outside the workspace, under `TENON_VAULT_DIR` (default `<Documents>/Tenon`). Every vault path is a validated relative path resolved inside the workspace's vault folder, with its real path checked; see [Tenon vault](#tenon-vault) and `tenon/packages/tenon/src/knowledge/vault.ts`.                                                                                                                                                                                                                                 |
-| Desktop to Google          | Calendar and Tasks integration uses OAuth in the Electron main process. The service keeps any number of accounts, encrypts each account's client secret and refresh token with Electron `safeStorage`, and disables connection when secure storage is unavailable. Access tokens are cached per account, writes are routed to the account named by the item, and the loopback callback ignores requests without the expected state. See `tenon/packages/desktop/src/main/google-calendar.ts`.                                                                 |
-| Desktop to harness files   | Harness sync in the Electron main process writes each coding harness's global instructions file and skills folder in the home folder, from a sync file in a folder the user picked. Only fixed per-harness paths are written; the sync file is validated before use and the renderer never passes a path. See [Harness sync](#harness-sync) and `tenon/packages/desktop/src/main/harness-sync/`.                                                                                                                                                              |
+| Boundary                   | Current control and location                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Renderer to native process | The main window uses `contextIsolation`, `sandbox`, and disabled `nodeIntegration`. `tenon/packages/desktop/src/preload/index.ts` exposes specific IPC methods implemented in `tenon/packages/desktop/src/main/ipc.ts`. The desktop widget's window (`createWidgetWindow`) has the same isolation and session policy; its IPC (`widget-*`) only toggles, hides and sizes that window, and `widget-open-in-app` accepts app routes starting with `/` (not `//`). Packaged builds ignore `ELECTRON_RENDERER_URL`; see Renderer content policy for remote media.                                     |
+| Renderer to managed server | Electron starts the Tenon server on `127.0.0.1` with a generated password. Server authorization checks credentials for protected routes. See `tenon/packages/desktop/src/main/index.ts` and `tenon/packages/tenon/src/server/routes/instance/httpapi/middleware/authorization.ts`.                                                                         |
+| Server to workspace files  | Second Brain handlers run in an instance location context. Project code and the vault migration resolve workspace targets through `LocationMutation` before reading or writing files. See `tenon/packages/tenon/src/server/routes/instance/httpapi/handlers/second-brain.ts`, `tenon/packages/tenon/src/knowledge/vault.ts`, and `tenon/packages/tenon/src/project/brain.ts`. |
+| Server to the Tenon vault  | Vault pages, timelines and logs live outside the workspace, under `TENON_VAULT_DIR` (default `<Documents>/Tenon`). Every vault path is a validated relative path resolved inside the workspace's vault folder, with its real path checked; see [Tenon vault](#tenon-vault) and `tenon/packages/tenon/src/knowledge/vault.ts`. |
+| Desktop to Google          | Calendar and Tasks integration uses OAuth in the Electron main process. The service keeps any number of accounts, encrypts each account's client secret and refresh token with Electron `safeStorage`, and disables connection when secure storage is unavailable. Access tokens are cached per account, writes are routed to the account named by the item, and the loopback callback ignores requests without the expected state. See `tenon/packages/desktop/src/main/google-calendar.ts`. |
+| Desktop to harness files   | Harness sync in the Electron main process writes each coding harness's global instructions file and skills folder in the home folder, from a sync file in a folder the user picked. Only fixed per-harness paths are written; the sync file is validated before use and the renderer never passes a path. See [Harness sync](#harness-sync) and `tenon/packages/desktop/src/main/harness-sync/`. |
 
 `POST /second-brain/projects/workspace` takes only a Tenon project id. The
 server looks the id up in its own project table and rejects `global` and the
@@ -62,9 +62,9 @@ Workspace Projects add three file surfaces:
   folders. The app calls this route only from the Instructions dialog; an
   agent with file-edit permission can still change `AGENTS.md` like any other
   workspace file. The resulting card
-  stores that Workspace's worktree as `location.displayPath`, and
-  `GET /second-brain/project-threads` returns absolute thread directories the
-  same way session responses already return `directory`.
+stores that Workspace's worktree as `location.displayPath`, and
+`GET /second-brain/project-threads` returns absolute thread directories the
+same way session responses already return `directory`.
 
 `tenon://open-project` and `tenon://new-session` deep links are validated
 first in the Electron main process (`tenon/packages/desktop/src/main/deep-links.ts`):
@@ -150,22 +150,21 @@ advertises a different authorization server never receives them; configured
 re-authenticating never presents them to another authorization server
 (`tenon mcp logout <name>` clears the binding if the server has moved). A
 client ID and secret typed into Settings › MCP servers (for providers without
-dynamic client registration, such as Google) are written to the server's
-`oauth` entry in the global config file, the same place as headers; config
-reads redact them, so the renderer never gets them back. Before reporting a
-remote server as connected, the server fetches its public OAuth metadata
-(`mcp/auth-probe.ts`: `/.well-known/oauth-protected-resource` and the
-authorization server's metadata) with no credentials, unless OAuth is off, an
-`Authorization` header is set or a usable token is stored; a server that
-publishes it reports `needs_auth` instead of `connected`. Google sign-in adds
-`access_type=offline` so its token refreshes. Google's MCP servers
-(`*.googleapis.com`) sign in with the same built-in Desktop client when the
-build has one: the main process passes it to the server as
-`TENON_GOOGLE_CLIENT_ID`/`TENON_GOOGLE_CLIENT_SECRET`, `ChildEnv` strips both
-from every child process, and an entry's own `oauth.clientId` wins. The
-client's Cloud project needs the Drive and Docs APIs; full Drive access is a
-restricted scope, so beyond Google's test-user limit the app needs Google's
-verification. Provider
+dynamic client registration) are written to the server's `oauth` entry in the
+global config file, the same place as headers; config reads redact them, so
+the renderer never gets them back. Google's MCP servers (`*.googleapis.com`)
+sign in with the built-in Desktop client instead when the build has one: the
+main process passes it to the server as `TENON_GOOGLE_CLIENT_ID` and
+`TENON_GOOGLE_CLIENT_SECRET`, `ChildEnv` strips both from every child
+process, and an entry's own `oauth.clientId` wins. The client's Cloud project
+needs the Drive and Docs APIs; full Drive access is a restricted scope, so
+beyond Google's test-user limit the app needs Google's verification. Before
+reporting a remote server as connected, the server fetches its public OAuth
+metadata (`mcp/auth-probe.ts`: `/.well-known/oauth-protected-resource` and
+the authorization server's metadata) with no credentials, unless OAuth is
+off, an `Authorization` header is set or a usable token is stored; a server
+that publishes it reports `needs_auth` instead of `connected`. Google
+sign-in adds `access_type=offline` so its token refreshes. Provider
 credentials (`auth.json`, `mcp-auth.json`) and the session database
 (`tenon.db`) live in the XDG data directory (by default
 `~/.local/share/tenon-workbench/`), outside Electron `userData`. `userData` holds
@@ -263,7 +262,7 @@ RunAsNode.
   unauthenticated request to every declared HttpApi operation and expects 401.
   A paired device's `Authorization: Bearer` token is checked against the
   device registry and held to the companion scope, password or not; `POST
-/remote/pair` is the one route without a credential (see
+  /remote/pair` is the one route without a credential (see
   [Remote access](#remote-access)).
 - **Workspace proxy.** Requests forwarded to a remote workspace lose their
   `authorization` and `cookie` headers and the `auth_token` query parameter.
@@ -291,7 +290,8 @@ RunAsNode.
 - **Schema rejection logs.** A rejected request logs its kind and the issue
   tags and paths only. The response still tells the caller what was wrong,
   which can quote its own payload.
-- **Body size.** The server rejects a declared request body over 32 MiB with 413. Effect's `MaxBodySize` stops a streamed body at the same cap. The cap
+- **Body size.** The server rejects a declared request body over 32 MiB with
+  413. Effect's `MaxBodySize` stops a streamed body at the same cap. The cap
   matches the session export limit and leaves room for base64 image
   attachments. `POST /log` truncates messages and drops oversized metadata.
 - **CodeMode.** The `execute` tool runs with a 10 minute timeout, 100 child
@@ -402,7 +402,7 @@ The setup dialog ([ADR-013](../adr/ADR-013-built-in-harness-setup.md),
     `0600` on macOS and Linux; on Windows, before any key is written, the
     temporary file's access list is cut to the signed-in account alone. The
     account's SID comes from `%SystemRoot%\System32\whoami.exe /user /fo csv
-/nh` (not from environment variables, which a process can change), then
+    /nh` (not from environment variables, which a process can change), then
     `%SystemRoot%\System32\icacls.exe <file> /inheritance:r /grant:r *<SID>:F`
     runs with its arguments as an array, no shell. If either fails, the
     temporary file is removed and the save fails with `write-failed`, so a key
@@ -1514,7 +1514,7 @@ main process signs in to Google Drive and keeps the key (Settings › Sync).
   `threads/<sessionID>/manifest` and
   `threads/<sessionID>/segment-<first>-<last>-<sha256>`; in Google Drive the
   file names are those parts joined (`Tenon sync - threads - <sessionID> -
-manifest`) and the private `appProperties` repeat them with the parent
+  manifest`) and the private `appProperties` repeat them with the parent
   file ID, a random writer ID and the content's SHA-256. So anyone who can
   list the store sees session IDs (which embed a creation time), how many
   events each push carried, file sizes, creation times, the number of
@@ -1526,10 +1526,10 @@ manifest`) and the private `appProperties` repeat them with the parent
   `https://www.googleapis.com/auth/drive.file`: Tenon sees only the files and
   folders it made, never the rest of the person's Drive, and other apps
   cannot read Tenon's `appProperties`.
-  - _Google_ stores the folder, so it sees what any reader sees (above) plus
+  - *Google* stores the folder, so it sees what any reader sees (above) plus
     the account, the times and the client IP addresses of every request. It
     never sees the key, so it cannot read a thread.
-  - _The person_ sees the "Tenon Workbench Threads" folder and its files in
+  - *The person* sees the "Tenon Workbench Threads" folder and its files in
     the Drive web page and apps, and can rename, move, download, edit,
     replace, trash, delete or share them. Renaming or moving changes
     nothing (Tenon finds its files by their private properties wherever they
@@ -1542,7 +1542,7 @@ manifest`) and the private `appProperties` repeat them with the parent
     `not_found` until the next push writes a new folder. Restoring from the
     bin brings the files back. Files the person adds to the folder are not
     Tenon's and are invisible to it.
-  - _Anyone the folder or a file is shared with_ sees the names, sizes and
+  - *Anyone the folder or a file is shared with* sees the names, sizes and
     times and can download the ciphertext, which they cannot open without
     the key. With edit access they can also trash, move or replace the
     content of files. Replaced content, even an older genuine ciphertext,
@@ -1551,7 +1551,7 @@ manifest`) and the private `appProperties` repeat them with the parent
     token, because `appProperties` are private to it. So they can break or
     hide threads, not read, forge or roll them back. Sharing the folder is
     never needed and the app should say so.
-  - _A holder of the Drive token_ acts as Tenon: they can list, read
+  - *A holder of the Drive token* acts as Tenon: they can list, read
     ciphertext, delete every version, and write versions, so they can roll a
     thread back by writing an older genuine manifest as the new winner (see
     Integrity) or make it unreadable. They cannot read or forge content
@@ -1695,7 +1695,7 @@ managed in Settings › Servers › Phone access.
   mode `0600` and the rename keeps it; the data folder itself is `0700`. On
   Windows the mode is ignored, so after writing the temporary file the
   registry runs `%SystemRoot%\System32\icacls.exe <file> /inheritance:r
-/grant:r <DOMAIN>\<user>:F` through `execFile` with an argument array (no
+  /grant:r <DOMAIN>\<user>:F` through `execFile` with an argument array (no
   shell, no `PATH` lookup). The access list then names only the current user:
   `SYSTEM` and `Administrators` lose their inherited entries, although an
   administrator can still take ownership. If `icacls` fails the write still
@@ -1830,298 +1830,298 @@ managed in Settings › Servers › Phone access.
 
 ### Companion scope table
 
-| Method   | Path                                                  | Device  |
-| -------- | ----------------------------------------------------- | ------- |
-| `GET`    | `/api/health`                                         | allowed |
-| `GET`    | `/global/health`                                      | allowed |
-| `GET`    | `/api/event`                                          | allowed |
-| `GET`    | `/event`                                              | allowed |
-| `GET`    | `/global/event`                                       | allowed |
-| `GET`    | `/api/session/:sessionID/event`                       | allowed |
-| `POST`   | `/api/remote/stream-ticket`                           | allowed |
-| `GET`    | `/api/session`                                        | allowed |
-| `POST`   | `/api/session`                                        | allowed |
-| `GET`    | `/api/session/active`                                 | allowed |
-| `GET`    | `/api/session/:sessionID`                             | allowed |
-| `GET`    | `/api/session/:sessionID/history`                     | allowed |
-| `GET`    | `/api/session/:sessionID/message`                     | allowed |
-| `GET`    | `/api/session/:sessionID/message/:messageID`          | allowed |
-| `POST`   | `/api/session/:sessionID/prompt`                      | allowed |
-| `POST`   | `/api/session/:sessionID/interrupt`                   | allowed |
-| `POST`   | `/api/session/:sessionID/wait`                        | allowed |
-| `GET`    | `/api/session/:sessionID/queued`                      | allowed |
-| `DELETE` | `/api/session/:sessionID/queued/:messageID`           | allowed |
-| `POST`   | `/api/session/:sessionID/queued/:messageID/steer`     | allowed |
-| `GET`    | `/api/permission/request`                             | allowed |
-| `GET`    | `/api/session/:sessionID/permission`                  | allowed |
-| `GET`    | `/api/session/:sessionID/permission/:requestID`       | allowed |
-| `POST`   | `/api/session/:sessionID/permission/:requestID/reply` | allowed |
-| `GET`    | `/api/question/request`                               | allowed |
-| `GET`    | `/api/session/:sessionID/question`                    | allowed |
-| `POST`   | `/api/session/:sessionID/question/:requestID/reply`   | allowed |
-| `POST`   | `/api/session/:sessionID/question/:requestID/reject`  | allowed |
-| `GET`    | `/api/model`                                          | allowed |
-| `GET`    | `/api/harness`                                        | allowed |
-| `GET`    | `/api/harness/usage`                                  | allowed |
-| `GET`    | `/session`                                            | allowed |
-| `POST`   | `/session`                                            | allowed |
-| `GET`    | `/session/status`                                     | allowed |
-| `GET`    | `/session/:sessionID`                                 | allowed |
-| `GET`    | `/session/:sessionID/children`                        | allowed |
-| `GET`    | `/session/:sessionID/todo`                            | allowed |
-| `GET`    | `/session/:sessionID/message`                         | allowed |
-| `GET`    | `/session/:sessionID/message/:messageID`              | allowed |
-| `POST`   | `/session/:sessionID/message`                         | allowed |
-| `POST`   | `/session/:sessionID/prompt_async`                    | allowed |
-| `POST`   | `/session/:sessionID/abort`                           | allowed |
-| `POST`   | `/session/:sessionID/permissions/:permissionID`       | allowed |
-| `GET`    | `/permission`                                         | allowed |
-| `POST`   | `/permission/:requestID/reply`                        | allowed |
-| `GET`    | `/question`                                           | allowed |
-| `POST`   | `/question/:requestID/reply`                          | allowed |
-| `POST`   | `/question/:requestID/reject`                         | allowed |
-| `GET`    | `/second-brain/vault`                                 | allowed |
-| `GET`    | `/second-brain/vault/pages`                           | allowed |
-| `GET`    | `/second-brain/vault/page`                            | allowed |
-| `PUT`    | `/second-brain/vault/page`                            | allowed |
-| `GET`    | `/second-brain/vault/page/history`                    | allowed |
-| `POST`   | `/second-brain/vault/page/move`                       | allowed |
-| `GET`    | `/second-brain/vault/backlinks`                       | allowed |
-| `GET`    | `/second-brain/search`                                | allowed |
-| `GET`    | `/second-brain/vault/timeline`                        | allowed |
-| `PUT`    | `/second-brain/vault/timeline`                        | allowed |
-| `GET`    | `/second-brain/vault/log`                             | allowed |
-| `POST`   | `/second-brain/vault/log`                             | allowed |
-| `GET`    | `/second-brain/vault/conflicts`                       | allowed |
-| `GET`    | `/second-brain/calendar`                              | allowed |
-| `PUT`    | `/second-brain/calendar`                              | allowed |
-| `POST`   | `/command-centre/directory`                           | allowed |
-| `GET`    | `/command-centre/folders`                             | allowed |
-| `GET`    | `/command-centre/memory`                              | allowed |
-| `GET`    | `/command-centre/actions`                             | allowed |
-| `GET`    | `/second-brain/routines`                              | allowed |
-| `GET`    | `/second-brain/project-threads`                       | allowed |
-| `GET`    | `/second-brain/usage`                                 | allowed |
-| `POST`   | `/remote/pair`                                        | denied  |
-| `POST`   | `/api/remote/pairing-code`                            | denied  |
-| `GET`    | `/api/remote/devices`                                 | denied  |
-| `DELETE` | `/api/remote/devices/:id`                             | denied  |
-| `GET`    | `/api/thread-sync`                                    | denied  |
-| `PUT`    | `/api/thread-sync`                                    | denied  |
-| `GET`    | `/api/thread-sync/threads`                            | denied  |
-| `POST`   | `/api/thread-sync/threads/:sessionID/push`            | denied  |
-| `POST`   | `/api/thread-sync/threads/:sessionID/pull`            | denied  |
-| `POST`   | `/api/thread-sync/threads/:sessionID/continue`        | denied  |
-| `DELETE` | `/api/thread-sync/threads/:sessionID`                 | denied  |
-| `GET`    | `/api/pty`                                            | denied  |
-| `POST`   | `/api/pty`                                            | denied  |
-| `GET`    | `/api/pty/:ptyID`                                     | denied  |
-| `PUT`    | `/api/pty/:ptyID`                                     | denied  |
-| `DELETE` | `/api/pty/:ptyID`                                     | denied  |
-| `POST`   | `/api/pty/:ptyID/connect-token`                       | denied  |
-| `GET`    | `/api/pty/:ptyID/connect`                             | denied  |
-| `GET`    | `/pty/shells`                                         | denied  |
-| `GET`    | `/pty`                                                | denied  |
-| `POST`   | `/pty`                                                | denied  |
-| `GET`    | `/pty/:ptyID`                                         | denied  |
-| `PUT`    | `/pty/:ptyID`                                         | denied  |
-| `DELETE` | `/pty/:ptyID`                                         | denied  |
-| `POST`   | `/pty/:ptyID/connect-token`                           | denied  |
-| `GET`    | `/pty/:ptyID/connect`                                 | denied  |
-| `POST`   | `/session/:sessionID/shell`                           | denied  |
-| `POST`   | `/session/:sessionID/command`                         | denied  |
-| `GET`    | `/api/command`                                        | denied  |
-| `DELETE` | `/session/:sessionID`                                 | denied  |
-| `PATCH`  | `/session/:sessionID`                                 | denied  |
-| `POST`   | `/session/:sessionID/fork`                            | denied  |
-| `POST`   | `/session/:sessionID/init`                            | denied  |
-| `POST`   | `/session/:sessionID/share`                           | denied  |
-| `DELETE` | `/session/:sessionID/share`                           | denied  |
-| `POST`   | `/session/:sessionID/summarize`                       | denied  |
-| `POST`   | `/session/:sessionID/revert`                          | denied  |
-| `POST`   | `/session/:sessionID/unrevert`                        | denied  |
-| `GET`    | `/session/:sessionID/diff`                            | denied  |
-| `DELETE` | `/session/:sessionID/message/:messageID`              | denied  |
-| `DELETE` | `/session/:sessionID/message/:messageID/part/:partID` | denied  |
-| `PATCH`  | `/session/:sessionID/message/:messageID/part/:partID` | denied  |
-| `POST`   | `/api/session/:sessionID/fork`                        | denied  |
-| `GET`    | `/api/session/:sessionID/diff`                        | denied  |
-| `POST`   | `/api/session/:sessionID/agent`                       | denied  |
-| `POST`   | `/api/session/:sessionID/model`                       | denied  |
-| `POST`   | `/api/session/:sessionID/harness`                     | denied  |
-| `POST`   | `/api/session/:sessionID/compact`                     | denied  |
-| `POST`   | `/api/session/:sessionID/revert/stage`                | denied  |
-| `POST`   | `/api/session/:sessionID/revert/clear`                | denied  |
-| `POST`   | `/api/session/:sessionID/revert/commit`               | denied  |
-| `GET`    | `/api/session/:sessionID/context`                     | denied  |
-| `POST`   | `/api/session/:sessionID/permission`                  | denied  |
-| `GET`    | `/api/permission/saved`                               | denied  |
-| `DELETE` | `/api/permission/saved/:id`                           | denied  |
-| `GET`    | `/find`                                               | denied  |
-| `GET`    | `/find/file`                                          | denied  |
-| `GET`    | `/find/symbol`                                        | denied  |
-| `GET`    | `/file`                                               | denied  |
-| `GET`    | `/file/content`                                       | denied  |
-| `PUT`    | `/file/content`                                       | denied  |
-| `POST`   | `/file/revert`                                        | denied  |
-| `GET`    | `/file/status`                                        | denied  |
-| `GET`    | `/api/fs/read/*`                                      | denied  |
-| `GET`    | `/api/fs/list`                                        | denied  |
-| `GET`    | `/api/fs/find`                                        | denied  |
-| `GET`    | `/api/reference`                                      | denied  |
-| `GET`    | `/config`                                             | denied  |
-| `PATCH`  | `/config`                                             | denied  |
-| `GET`    | `/config/providers`                                   | denied  |
-| `GET`    | `/config/trust`                                       | denied  |
-| `POST`   | `/config/trust`                                       | denied  |
-| `GET`    | `/global/config`                                      | denied  |
-| `PATCH`  | `/global/config`                                      | denied  |
-| `DELETE` | `/global/config/mcp/:name`                            | denied  |
-| `POST`   | `/global/config/mcp/:name/edit`                       | denied  |
-| `GET`    | `/global/config/mcp/:name/names`                      | denied  |
-| `PUT`    | `/auth/:providerID`                                   | denied  |
-| `DELETE` | `/auth/:providerID`                                   | denied  |
-| `PATCH`  | `/api/credential/:credentialID`                       | denied  |
-| `DELETE` | `/api/credential/:credentialID`                       | denied  |
-| `GET`    | `/api/integration`                                    | denied  |
-| `GET`    | `/api/integration/:integrationID`                     | denied  |
-| `POST`   | `/api/integration/:integrationID/connect/key`         | denied  |
-| `POST`   | `/api/integration/:integrationID/connect/oauth`       | denied  |
-| `GET`    | `/api/integration/attempt/:attemptID`                 | denied  |
-| `POST`   | `/api/integration/attempt/:attemptID/complete`        | denied  |
-| `DELETE` | `/api/integration/attempt/:attemptID`                 | denied  |
-| `GET`    | `/provider`                                           | denied  |
-| `GET`    | `/provider/auth`                                      | denied  |
-| `POST`   | `/provider/:providerID/oauth/authorize`               | denied  |
-| `POST`   | `/provider/:providerID/oauth/callback`                | denied  |
-| `GET`    | `/api/provider`                                       | denied  |
-| `GET`    | `/api/provider/:providerID`                           | denied  |
-| `GET`    | `/mcp`                                                | denied  |
-| `GET`    | `/mcp/tools`                                          | denied  |
-| `POST`   | `/mcp`                                                | denied  |
-| `POST`   | `/mcp/:name/auth`                                     | denied  |
-| `POST`   | `/mcp/:name/auth/callback`                            | denied  |
-| `POST`   | `/mcp/:name/auth/authenticate`                        | denied  |
-| `DELETE` | `/mcp/:name/auth`                                     | denied  |
-| `POST`   | `/mcp/:name/connect`                                  | denied  |
-| `POST`   | `/mcp/:name/disconnect`                               | denied  |
-| `GET`    | `/api/harness/settings`                               | denied  |
-| `GET`    | `/api/harness/title-agent`                            | denied  |
-| `PUT`    | `/api/harness/title-agent`                            | denied  |
-| `POST`   | `/api/harness/discover`                               | denied  |
-| `GET`    | `/api/harness/assistant-directory`                    | denied  |
-| `POST`   | `/api/harness/verify`                                 | denied  |
-| `POST`   | `/api/harness/registry`                               | denied  |
-| `PATCH`  | `/api/harness/registry/:id`                           | denied  |
-| `DELETE` | `/api/harness/registry/:id`                           | denied  |
-| `POST`   | `/api/harness/refresh`                                | denied  |
-| `GET`    | `/api/harness/updates`                                | denied  |
-| `POST`   | `/api/harness/upgrade/:id`                            | denied  |
-| `GET`    | `/api/harness/setup`                                  | denied  |
-| `POST`   | `/api/harness/setup/:id/install`                      | denied  |
-| `POST`   | `/api/harness/setup/:id/sign-in`                      | denied  |
-| `PUT`    | `/api/harness/setup/:id/api-key`                      | denied  |
-| `DELETE` | `/api/harness/setup/:id/api-key`                      | denied  |
-| `GET`    | `/api/computer-use`                                   | denied  |
-| `POST`   | `/api/computer-use`                                   | denied  |
-| `GET`    | `/api/agent`                                          | denied  |
-| `GET`    | `/api/location`                                       | denied  |
-| `GET`    | `/api/skill`                                          | denied  |
-| `GET`    | `/api/skill/catalog`                                  | denied  |
-| `POST`   | `/api/skill/enabled`                                  | denied  |
-| `POST`   | `/api/github/work`                                    | denied  |
-| `GET`    | `/second-brain/instructions`                          | denied  |
-| `PUT`    | `/second-brain/instructions`                          | denied  |
-| `DELETE` | `/second-brain/instructions`                          | denied  |
-| `GET`    | `/second-brain/projects`                              | denied  |
-| `POST`   | `/second-brain/projects`                              | denied  |
-| `POST`   | `/second-brain/projects/workspace`                    | denied  |
-| `POST`   | `/second-brain/projects/scan`                         | denied  |
-| `POST`   | `/second-brain/projects/adopt`                        | denied  |
-| `POST`   | `/second-brain/projects/ignore`                       | denied  |
-| `POST`   | `/second-brain/projects/link`                         | denied  |
-| `POST`   | `/second-brain/projects/unlink`                       | denied  |
-| `GET`    | `/second-brain/project`                               | denied  |
-| `PATCH`  | `/second-brain/project`                               | denied  |
-| `GET`    | `/second-brain/project/cover`                         | denied  |
-| `PUT`    | `/second-brain/project/cover`                         | denied  |
-| `DELETE` | `/second-brain/project/cover`                         | denied  |
-| `GET`    | `/second-brain/project/icon`                          | denied  |
-| `PUT`    | `/second-brain/project/icon`                          | denied  |
-| `DELETE` | `/second-brain/project/icon`                          | denied  |
-| `DELETE` | `/second-brain/vault/page`                            | denied  |
-| `POST`   | `/second-brain/vault/migrate`                         | denied  |
-| `POST`   | `/second-brain/writes/:undo/undo`                     | denied  |
-| `POST`   | `/second-brain/routines/:id/run`                      | denied  |
-| `POST`   | `/second-brain/routines/:id/approve`                  | denied  |
-| `POST`   | `/command-centre/memory/compact`                      | denied  |
-| `POST`   | `/instance/dispose`                                   | denied  |
-| `POST`   | `/global/dispose`                                     | denied  |
-| `POST`   | `/global/upgrade`                                     | denied  |
-| `POST`   | `/log`                                                | denied  |
-| `GET`    | `/path`                                               | denied  |
-| `GET`    | `/vcs`                                                | denied  |
-| `GET`    | `/vcs/status`                                         | denied  |
-| `GET`    | `/vcs/diff`                                           | denied  |
-| `GET`    | `/vcs/diff/raw`                                       | denied  |
-| `POST`   | `/vcs/apply`                                          | denied  |
-| `GET`    | `/vcs/branches`                                       | denied  |
-| `POST`   | `/vcs/branch`                                         | denied  |
-| `POST`   | `/vcs/commit`                                         | denied  |
-| `POST`   | `/vcs/push`                                           | denied  |
-| `POST`   | `/vcs/pr`                                             | denied  |
-| `GET`    | `/command`                                            | denied  |
-| `GET`    | `/agent`                                              | denied  |
-| `GET`    | `/skill`                                              | denied  |
-| `GET`    | `/lsp`                                                | denied  |
-| `GET`    | `/formatter`                                          | denied  |
-| `GET`    | `/project`                                            | denied  |
-| `GET`    | `/project/current`                                    | denied  |
-| `POST`   | `/project/git/init`                                   | denied  |
-| `PATCH`  | `/project/:projectID`                                 | denied  |
-| `GET`    | `/project/:projectID/directories`                     | denied  |
-| `POST`   | `/experimental/project/:projectID/copy`               | denied  |
-| `DELETE` | `/experimental/project/:projectID/copy`               | denied  |
-| `POST`   | `/experimental/project/:projectID/copy/refresh`       | denied  |
-| `POST`   | `/experimental/project/:projectID/copy/generate-name` | denied  |
-| `POST`   | `/experimental/control-plane/move-session`            | denied  |
-| `GET`    | `/experimental/capabilities`                          | denied  |
-| `GET`    | `/experimental/console`                               | denied  |
-| `GET`    | `/experimental/console/orgs`                          | denied  |
-| `POST`   | `/experimental/console/switch`                        | denied  |
-| `GET`    | `/experimental/tool`                                  | denied  |
-| `GET`    | `/experimental/tool/ids`                              | denied  |
-| `GET`    | `/experimental/worktree`                              | denied  |
-| `POST`   | `/experimental/worktree`                              | denied  |
-| `DELETE` | `/experimental/worktree`                              | denied  |
-| `POST`   | `/experimental/worktree/reset`                        | denied  |
-| `GET`    | `/experimental/session`                               | denied  |
-| `POST`   | `/experimental/session/:sessionID/background`         | denied  |
-| `GET`    | `/experimental/resource`                              | denied  |
-| `GET`    | `/experimental/workspace/adapter`                     | denied  |
-| `GET`    | `/experimental/workspace`                             | denied  |
-| `POST`   | `/experimental/workspace`                             | denied  |
-| `POST`   | `/experimental/workspace/sync-list`                   | denied  |
-| `GET`    | `/experimental/workspace/status`                      | denied  |
-| `DELETE` | `/experimental/workspace/:id`                         | denied  |
-| `POST`   | `/experimental/workspace/warp`                        | denied  |
-| `POST`   | `/sync/start`                                         | denied  |
-| `POST`   | `/sync/replay`                                        | denied  |
-| `POST`   | `/sync/steal`                                         | denied  |
-| `POST`   | `/sync/history`                                       | denied  |
-| `POST`   | `/tui/append-prompt`                                  | denied  |
-| `POST`   | `/tui/open-help`                                      | denied  |
-| `POST`   | `/tui/open-sessions`                                  | denied  |
-| `POST`   | `/tui/open-themes`                                    | denied  |
-| `POST`   | `/tui/open-models`                                    | denied  |
-| `POST`   | `/tui/submit-prompt`                                  | denied  |
-| `POST`   | `/tui/clear-prompt`                                   | denied  |
-| `POST`   | `/tui/execute-command`                                | denied  |
-| `POST`   | `/tui/show-toast`                                     | denied  |
-| `POST`   | `/tui/publish`                                        | denied  |
-| `POST`   | `/tui/select-session`                                 | denied  |
-| `GET`    | `/tui/control/next`                                   | denied  |
-| `POST`   | `/tui/control/response`                               | denied  |
+| Method | Path | Device |
+| --- | --- | --- |
+| `GET` | `/api/health` | allowed |
+| `GET` | `/global/health` | allowed |
+| `GET` | `/api/event` | allowed |
+| `GET` | `/event` | allowed |
+| `GET` | `/global/event` | allowed |
+| `GET` | `/api/session/:sessionID/event` | allowed |
+| `POST` | `/api/remote/stream-ticket` | allowed |
+| `GET` | `/api/session` | allowed |
+| `POST` | `/api/session` | allowed |
+| `GET` | `/api/session/active` | allowed |
+| `GET` | `/api/session/:sessionID` | allowed |
+| `GET` | `/api/session/:sessionID/history` | allowed |
+| `GET` | `/api/session/:sessionID/message` | allowed |
+| `GET` | `/api/session/:sessionID/message/:messageID` | allowed |
+| `POST` | `/api/session/:sessionID/prompt` | allowed |
+| `POST` | `/api/session/:sessionID/interrupt` | allowed |
+| `POST` | `/api/session/:sessionID/wait` | allowed |
+| `GET` | `/api/session/:sessionID/queued` | allowed |
+| `DELETE` | `/api/session/:sessionID/queued/:messageID` | allowed |
+| `POST` | `/api/session/:sessionID/queued/:messageID/steer` | allowed |
+| `GET` | `/api/permission/request` | allowed |
+| `GET` | `/api/session/:sessionID/permission` | allowed |
+| `GET` | `/api/session/:sessionID/permission/:requestID` | allowed |
+| `POST` | `/api/session/:sessionID/permission/:requestID/reply` | allowed |
+| `GET` | `/api/question/request` | allowed |
+| `GET` | `/api/session/:sessionID/question` | allowed |
+| `POST` | `/api/session/:sessionID/question/:requestID/reply` | allowed |
+| `POST` | `/api/session/:sessionID/question/:requestID/reject` | allowed |
+| `GET` | `/api/model` | allowed |
+| `GET` | `/api/harness` | allowed |
+| `GET` | `/api/harness/usage` | allowed |
+| `GET` | `/session` | allowed |
+| `POST` | `/session` | allowed |
+| `GET` | `/session/status` | allowed |
+| `GET` | `/session/:sessionID` | allowed |
+| `GET` | `/session/:sessionID/children` | allowed |
+| `GET` | `/session/:sessionID/todo` | allowed |
+| `GET` | `/session/:sessionID/message` | allowed |
+| `GET` | `/session/:sessionID/message/:messageID` | allowed |
+| `POST` | `/session/:sessionID/message` | allowed |
+| `POST` | `/session/:sessionID/prompt_async` | allowed |
+| `POST` | `/session/:sessionID/abort` | allowed |
+| `POST` | `/session/:sessionID/permissions/:permissionID` | allowed |
+| `GET` | `/permission` | allowed |
+| `POST` | `/permission/:requestID/reply` | allowed |
+| `GET` | `/question` | allowed |
+| `POST` | `/question/:requestID/reply` | allowed |
+| `POST` | `/question/:requestID/reject` | allowed |
+| `GET` | `/second-brain/vault` | allowed |
+| `GET` | `/second-brain/vault/pages` | allowed |
+| `GET` | `/second-brain/vault/page` | allowed |
+| `PUT` | `/second-brain/vault/page` | allowed |
+| `GET` | `/second-brain/vault/page/history` | allowed |
+| `POST` | `/second-brain/vault/page/move` | allowed |
+| `GET` | `/second-brain/vault/backlinks` | allowed |
+| `GET` | `/second-brain/search` | allowed |
+| `GET` | `/second-brain/vault/timeline` | allowed |
+| `PUT` | `/second-brain/vault/timeline` | allowed |
+| `GET` | `/second-brain/vault/log` | allowed |
+| `POST` | `/second-brain/vault/log` | allowed |
+| `GET` | `/second-brain/vault/conflicts` | allowed |
+| `GET` | `/second-brain/calendar` | allowed |
+| `PUT` | `/second-brain/calendar` | allowed |
+| `POST` | `/command-centre/directory` | allowed |
+| `GET` | `/command-centre/folders` | allowed |
+| `GET` | `/command-centre/memory` | allowed |
+| `GET` | `/command-centre/actions` | allowed |
+| `GET` | `/second-brain/routines` | allowed |
+| `GET` | `/second-brain/project-threads` | allowed |
+| `GET` | `/second-brain/usage` | allowed |
+| `POST` | `/remote/pair` | denied |
+| `POST` | `/api/remote/pairing-code` | denied |
+| `GET` | `/api/remote/devices` | denied |
+| `DELETE` | `/api/remote/devices/:id` | denied |
+| `GET` | `/api/thread-sync` | denied |
+| `PUT` | `/api/thread-sync` | denied |
+| `GET` | `/api/thread-sync/threads` | denied |
+| `POST` | `/api/thread-sync/threads/:sessionID/push` | denied |
+| `POST` | `/api/thread-sync/threads/:sessionID/pull` | denied |
+| `POST` | `/api/thread-sync/threads/:sessionID/continue` | denied |
+| `DELETE` | `/api/thread-sync/threads/:sessionID` | denied |
+| `GET` | `/api/pty` | denied |
+| `POST` | `/api/pty` | denied |
+| `GET` | `/api/pty/:ptyID` | denied |
+| `PUT` | `/api/pty/:ptyID` | denied |
+| `DELETE` | `/api/pty/:ptyID` | denied |
+| `POST` | `/api/pty/:ptyID/connect-token` | denied |
+| `GET` | `/api/pty/:ptyID/connect` | denied |
+| `GET` | `/pty/shells` | denied |
+| `GET` | `/pty` | denied |
+| `POST` | `/pty` | denied |
+| `GET` | `/pty/:ptyID` | denied |
+| `PUT` | `/pty/:ptyID` | denied |
+| `DELETE` | `/pty/:ptyID` | denied |
+| `POST` | `/pty/:ptyID/connect-token` | denied |
+| `GET` | `/pty/:ptyID/connect` | denied |
+| `POST` | `/session/:sessionID/shell` | denied |
+| `POST` | `/session/:sessionID/command` | denied |
+| `GET` | `/api/command` | denied |
+| `DELETE` | `/session/:sessionID` | denied |
+| `PATCH` | `/session/:sessionID` | denied |
+| `POST` | `/session/:sessionID/fork` | denied |
+| `POST` | `/session/:sessionID/init` | denied |
+| `POST` | `/session/:sessionID/share` | denied |
+| `DELETE` | `/session/:sessionID/share` | denied |
+| `POST` | `/session/:sessionID/summarize` | denied |
+| `POST` | `/session/:sessionID/revert` | denied |
+| `POST` | `/session/:sessionID/unrevert` | denied |
+| `GET` | `/session/:sessionID/diff` | denied |
+| `DELETE` | `/session/:sessionID/message/:messageID` | denied |
+| `DELETE` | `/session/:sessionID/message/:messageID/part/:partID` | denied |
+| `PATCH` | `/session/:sessionID/message/:messageID/part/:partID` | denied |
+| `POST` | `/api/session/:sessionID/fork` | denied |
+| `GET` | `/api/session/:sessionID/diff` | denied |
+| `POST` | `/api/session/:sessionID/agent` | denied |
+| `POST` | `/api/session/:sessionID/model` | denied |
+| `POST` | `/api/session/:sessionID/harness` | denied |
+| `POST` | `/api/session/:sessionID/compact` | denied |
+| `POST` | `/api/session/:sessionID/revert/stage` | denied |
+| `POST` | `/api/session/:sessionID/revert/clear` | denied |
+| `POST` | `/api/session/:sessionID/revert/commit` | denied |
+| `GET` | `/api/session/:sessionID/context` | denied |
+| `POST` | `/api/session/:sessionID/permission` | denied |
+| `GET` | `/api/permission/saved` | denied |
+| `DELETE` | `/api/permission/saved/:id` | denied |
+| `GET` | `/find` | denied |
+| `GET` | `/find/file` | denied |
+| `GET` | `/find/symbol` | denied |
+| `GET` | `/file` | denied |
+| `GET` | `/file/content` | denied |
+| `PUT` | `/file/content` | denied |
+| `POST` | `/file/revert` | denied |
+| `GET` | `/file/status` | denied |
+| `GET` | `/api/fs/read/*` | denied |
+| `GET` | `/api/fs/list` | denied |
+| `GET` | `/api/fs/find` | denied |
+| `GET` | `/api/reference` | denied |
+| `GET` | `/config` | denied |
+| `PATCH` | `/config` | denied |
+| `GET` | `/config/providers` | denied |
+| `GET` | `/config/trust` | denied |
+| `POST` | `/config/trust` | denied |
+| `GET` | `/global/config` | denied |
+| `PATCH` | `/global/config` | denied |
+| `DELETE` | `/global/config/mcp/:name` | denied |
+| `POST` | `/global/config/mcp/:name/edit` | denied |
+| `GET` | `/global/config/mcp/:name/names` | denied |
+| `PUT` | `/auth/:providerID` | denied |
+| `DELETE` | `/auth/:providerID` | denied |
+| `PATCH` | `/api/credential/:credentialID` | denied |
+| `DELETE` | `/api/credential/:credentialID` | denied |
+| `GET` | `/api/integration` | denied |
+| `GET` | `/api/integration/:integrationID` | denied |
+| `POST` | `/api/integration/:integrationID/connect/key` | denied |
+| `POST` | `/api/integration/:integrationID/connect/oauth` | denied |
+| `GET` | `/api/integration/attempt/:attemptID` | denied |
+| `POST` | `/api/integration/attempt/:attemptID/complete` | denied |
+| `DELETE` | `/api/integration/attempt/:attemptID` | denied |
+| `GET` | `/provider` | denied |
+| `GET` | `/provider/auth` | denied |
+| `POST` | `/provider/:providerID/oauth/authorize` | denied |
+| `POST` | `/provider/:providerID/oauth/callback` | denied |
+| `GET` | `/api/provider` | denied |
+| `GET` | `/api/provider/:providerID` | denied |
+| `GET` | `/mcp` | denied |
+| `GET` | `/mcp/tools` | denied |
+| `POST` | `/mcp` | denied |
+| `POST` | `/mcp/:name/auth` | denied |
+| `POST` | `/mcp/:name/auth/callback` | denied |
+| `POST` | `/mcp/:name/auth/authenticate` | denied |
+| `DELETE` | `/mcp/:name/auth` | denied |
+| `POST` | `/mcp/:name/connect` | denied |
+| `POST` | `/mcp/:name/disconnect` | denied |
+| `GET` | `/api/harness/settings` | denied |
+| `GET` | `/api/harness/title-agent` | denied |
+| `PUT` | `/api/harness/title-agent` | denied |
+| `POST` | `/api/harness/discover` | denied |
+| `GET` | `/api/harness/assistant-directory` | denied |
+| `POST` | `/api/harness/verify` | denied |
+| `POST` | `/api/harness/registry` | denied |
+| `PATCH` | `/api/harness/registry/:id` | denied |
+| `DELETE` | `/api/harness/registry/:id` | denied |
+| `POST` | `/api/harness/refresh` | denied |
+| `GET` | `/api/harness/updates` | denied |
+| `POST` | `/api/harness/upgrade/:id` | denied |
+| `GET` | `/api/harness/setup` | denied |
+| `POST` | `/api/harness/setup/:id/install` | denied |
+| `POST` | `/api/harness/setup/:id/sign-in` | denied |
+| `PUT` | `/api/harness/setup/:id/api-key` | denied |
+| `DELETE` | `/api/harness/setup/:id/api-key` | denied |
+| `GET` | `/api/computer-use` | denied |
+| `POST` | `/api/computer-use` | denied |
+| `GET` | `/api/agent` | denied |
+| `GET` | `/api/location` | denied |
+| `GET` | `/api/skill` | denied |
+| `GET` | `/api/skill/catalog` | denied |
+| `POST` | `/api/skill/enabled` | denied |
+| `POST` | `/api/github/work` | denied |
+| `GET` | `/second-brain/instructions` | denied |
+| `PUT` | `/second-brain/instructions` | denied |
+| `DELETE` | `/second-brain/instructions` | denied |
+| `GET` | `/second-brain/projects` | denied |
+| `POST` | `/second-brain/projects` | denied |
+| `POST` | `/second-brain/projects/workspace` | denied |
+| `POST` | `/second-brain/projects/scan` | denied |
+| `POST` | `/second-brain/projects/adopt` | denied |
+| `POST` | `/second-brain/projects/ignore` | denied |
+| `POST` | `/second-brain/projects/link` | denied |
+| `POST` | `/second-brain/projects/unlink` | denied |
+| `GET` | `/second-brain/project` | denied |
+| `PATCH` | `/second-brain/project` | denied |
+| `GET` | `/second-brain/project/cover` | denied |
+| `PUT` | `/second-brain/project/cover` | denied |
+| `DELETE` | `/second-brain/project/cover` | denied |
+| `GET` | `/second-brain/project/icon` | denied |
+| `PUT` | `/second-brain/project/icon` | denied |
+| `DELETE` | `/second-brain/project/icon` | denied |
+| `DELETE` | `/second-brain/vault/page` | denied |
+| `POST` | `/second-brain/vault/migrate` | denied |
+| `POST` | `/second-brain/writes/:undo/undo` | denied |
+| `POST` | `/second-brain/routines/:id/run` | denied |
+| `POST` | `/second-brain/routines/:id/approve` | denied |
+| `POST` | `/command-centre/memory/compact` | denied |
+| `POST` | `/instance/dispose` | denied |
+| `POST` | `/global/dispose` | denied |
+| `POST` | `/global/upgrade` | denied |
+| `POST` | `/log` | denied |
+| `GET` | `/path` | denied |
+| `GET` | `/vcs` | denied |
+| `GET` | `/vcs/status` | denied |
+| `GET` | `/vcs/diff` | denied |
+| `GET` | `/vcs/diff/raw` | denied |
+| `POST` | `/vcs/apply` | denied |
+| `GET` | `/vcs/branches` | denied |
+| `POST` | `/vcs/branch` | denied |
+| `POST` | `/vcs/commit` | denied |
+| `POST` | `/vcs/push` | denied |
+| `POST` | `/vcs/pr` | denied |
+| `GET` | `/command` | denied |
+| `GET` | `/agent` | denied |
+| `GET` | `/skill` | denied |
+| `GET` | `/lsp` | denied |
+| `GET` | `/formatter` | denied |
+| `GET` | `/project` | denied |
+| `GET` | `/project/current` | denied |
+| `POST` | `/project/git/init` | denied |
+| `PATCH` | `/project/:projectID` | denied |
+| `GET` | `/project/:projectID/directories` | denied |
+| `POST` | `/experimental/project/:projectID/copy` | denied |
+| `DELETE` | `/experimental/project/:projectID/copy` | denied |
+| `POST` | `/experimental/project/:projectID/copy/refresh` | denied |
+| `POST` | `/experimental/project/:projectID/copy/generate-name` | denied |
+| `POST` | `/experimental/control-plane/move-session` | denied |
+| `GET` | `/experimental/capabilities` | denied |
+| `GET` | `/experimental/console` | denied |
+| `GET` | `/experimental/console/orgs` | denied |
+| `POST` | `/experimental/console/switch` | denied |
+| `GET` | `/experimental/tool` | denied |
+| `GET` | `/experimental/tool/ids` | denied |
+| `GET` | `/experimental/worktree` | denied |
+| `POST` | `/experimental/worktree` | denied |
+| `DELETE` | `/experimental/worktree` | denied |
+| `POST` | `/experimental/worktree/reset` | denied |
+| `GET` | `/experimental/session` | denied |
+| `POST` | `/experimental/session/:sessionID/background` | denied |
+| `GET` | `/experimental/resource` | denied |
+| `GET` | `/experimental/workspace/adapter` | denied |
+| `GET` | `/experimental/workspace` | denied |
+| `POST` | `/experimental/workspace` | denied |
+| `POST` | `/experimental/workspace/sync-list` | denied |
+| `GET` | `/experimental/workspace/status` | denied |
+| `DELETE` | `/experimental/workspace/:id` | denied |
+| `POST` | `/experimental/workspace/warp` | denied |
+| `POST` | `/sync/start` | denied |
+| `POST` | `/sync/replay` | denied |
+| `POST` | `/sync/steal` | denied |
+| `POST` | `/sync/history` | denied |
+| `POST` | `/tui/append-prompt` | denied |
+| `POST` | `/tui/open-help` | denied |
+| `POST` | `/tui/open-sessions` | denied |
+| `POST` | `/tui/open-themes` | denied |
+| `POST` | `/tui/open-models` | denied |
+| `POST` | `/tui/submit-prompt` | denied |
+| `POST` | `/tui/clear-prompt` | denied |
+| `POST` | `/tui/execute-command` | denied |
+| `POST` | `/tui/show-toast` | denied |
+| `POST` | `/tui/publish` | denied |
+| `POST` | `/tui/select-session` | denied |
+| `GET` | `/tui/control/next` | denied |
+| `POST` | `/tui/control/response` | denied |
 
 ## Agent-authored SVG in chat
 
@@ -2168,8 +2168,8 @@ sanitizing, is the control (`session-ui/src/components/design-fence.ts`,
   frame has an opaque origin and can't reach the renderer, its storage or
   `window.api`; no top navigation, popups, forms or modals.
 - The `srcdoc` starts with the CSP `default-src 'none'; style-src
-'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src
-data:` (`DESIGN_CSP`), ahead of anything from the page, so the frame can't
+  'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src
+  data:` (`DESIGN_CSP`), ahead of anything from the page, so the frame can't
   fetch, load remote resources or submit. After it come
   `x-dns-prefetch-control: off` and a guard script that makes
   `RTCPeerConnection`, `webkitRTCPeerConnection` and `RTCDataChannel`
@@ -2198,7 +2198,7 @@ data:` (`DESIGN_CSP`), ahead of anything from the page, so the frame can't
   only the guard and Tenon's bootstrap carry it, so inline scripts, event
   handler attributes and `javascript:` URLs in the streamed markup can't run
   however they are spelled. The parent posts `{ type: "tenon:design-frame",
-markup }` with target `"*"` (the frame's origin is opaque) and sends nothing
+  markup }` with target `"*"` (the frame's origin is opaque) and sends nothing
   else; the bootstrap ignores any message whose `source` isn't `parent` or
   whose data has another shape. As defence in depth the parent strips
   `<script>` blocks first (`partialDesignMarkup`), and the bootstrap drops
