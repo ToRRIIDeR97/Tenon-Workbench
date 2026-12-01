@@ -26,6 +26,7 @@ import { spawnTarget } from "@tenon/core/util/which"
 import { McpOAuthPendingProvider, McpOAuthProvider, OAUTH_CALLBACK_PATH } from "./oauth-provider"
 import { McpOAuthCallback } from "./oauth-callback"
 import { McpAuth } from "./auth"
+import { McpAuthProbe } from "./auth-probe"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 import { Cause, Effect, Exit, Layer, Context, Schema, Stream } from "effect"
@@ -112,6 +113,14 @@ type McpEntry = NonNullable<ConfigV1.Info["mcp"]>[string]
 
 function isMcpConfigured(entry: McpEntry): entry is ConfigMCPV1.Info {
   return typeof entry === "object" && entry !== null && "type" in entry
+}
+
+function needStatus(need: "needs_auth" | "needs_client_registration"): Status {
+  if (need === "needs_auth") return { status: "needs_auth" }
+  return {
+    status: "needs_client_registration",
+    error: "This server's sign-in needs an OAuth client ID and secret from its provider.",
+  }
 }
 
 function remoteURL(value: string) {
@@ -323,7 +332,12 @@ const layer = Layer.effect(
             return Effect.void
           }),
         )
-        if (result) return { client: result.client, status: { status: "connected" } as Status }
+        if (result) {
+          const need = yield* probeAuth(key, mcp, url)
+          if (need === "none") return { client: result.client, status: { status: "connected" } as Status }
+          yield* Effect.tryPromise(() => result.client.close()).pipe(Effect.ignore)
+          return { client: undefined as MCPClient | undefined, status: needStatus(need) }
+        }
         if (lastStatus?.status === "needs_auth" || lastStatus?.status === "needs_client_registration") break
       }
 
@@ -331,6 +345,18 @@ const layer = Layer.effect(
         client: undefined as MCPClient | undefined,
         status: (lastStatus ?? { status: "failed", error: "Unknown error" }) as Status,
       }
+    })
+
+    const probeAuth = Effect.fn("MCP.probeAuth")(function* (
+      key: string,
+      mcp: ConfigMCPV1.Info & { type: "remote" },
+      url: URL,
+    ) {
+      const entry = yield* auth.getForUrl(key, mcp.url)
+      if (McpAuthProbe.skip({ oauth: mcp.oauth, headers: mcp.headers, tokens: entry?.tokens, now: Date.now() }))
+        return "none" as const
+      const clientId = typeof mcp.oauth === "object" ? mcp.oauth.clientId : undefined
+      return yield* Effect.promise(() => McpAuthProbe.probe(url, { clientId }))
     })
 
     const connectLocal = Effect.fn("MCP.connectLocal")(function* (
@@ -844,7 +870,7 @@ const layer = Layer.effect(
         },
         {
           onRedirect: async (url) => {
-            capturedUrl = url
+            capturedUrl = McpAuthProbe.withOfflineAccess(url)
           },
         },
         auth,

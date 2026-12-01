@@ -153,7 +153,13 @@ external_directory approval before edit approval.
   while the app runs and only for the workspace selected in the sidebar.
 - `mobile/ios/App/Podfile`: the local-notifications pod was added by
   `cap update ios` on Windows; run `pod install` and build on a Mac.
+- `core/src/harness/forwarded-mcp.ts`: a remote MCP server signed in through
+  Tenon keeps its token in `mcp-auth.json`; forwarding it as an
+  `Authorization` header (refreshed per runtime) would let Codex and ACP
+  agents use it too.
+- `tenon/src/mcp/index.ts`: a server that starts refusing tool calls after
+  connecting (token revoked) stays `connected` until the next connect; a 401
+  from `tools/call` could flip it to `needs_auth`.
 - `tenon/test/server/httpapi-exercise`: `bun run test:httpapi` already fails
   on routes without a scenario (most second-brain routes, including the new
   backlinks, move and search routes).
-

@@ -5,7 +5,7 @@ import { Reveal } from "@tenon/ui/v2/reveal"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
 import { Switch as ToggleSwitch } from "@tenon/ui/v2/switch-v2"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
-import { For, Show, createMemo, createResource, type Component } from "solid-js"
+import { For, Show, createEffect, createMemo, createResource, type Component } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
@@ -18,6 +18,7 @@ import { statusDotClass } from "../surface-classes"
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
 import {
+  mcpClientEntry,
   mcpEntryFromForm,
   mcpNameProblem,
   mcpReach,
@@ -62,6 +63,8 @@ export const SettingsMcpServersV2: Component = () => {
     confirming: "",
     renaming: "",
     rename: "",
+    client: {} as Record<string, { id: string; secret: string }>,
+    signInAfter: "",
   })
   const server = () => ({ server: serverSDK().server.http, fetch: platform.fetch })
   const directory = createMemo(() => layout.home.workspace() || serverSync().data.path.home || "")
@@ -267,6 +270,20 @@ export const SettingsMcpServersV2: Component = () => {
       .mcp.toggle(dir, name)
       .catch(failed)
       .finally(() => setRowState("busy", name, false))
+  }
+
+  const saveClient = (row: ReturnType<typeof rows>[number]) => {
+    const client = rowState.client[row.name] ?? { id: "", secret: "" }
+    const entry = mcpClientEntry(row.entry, client)
+    if (!entry || rowState.busy[row.name]) return
+    setRowState("busy", row.name, true)
+    void save({ mcp: { [row.name]: { ...entry, enabled: row.enabled } } })
+      .then((saved) => {
+        if (!saved) return
+        setRowState("client", row.name, { id: "", secret: "" })
+        setRowState("signInAfter", row.name)
+      })
+      .finally(() => setRowState("busy", row.name, false))
   }
 
   const remove = (name: string) => {
@@ -537,6 +554,12 @@ export const SettingsMcpServersV2: Component = () => {
                       ...(secrets.latest?.headers ?? []),
                     ]
                     const tools = () => toolNames.latest?.[row.name] ?? []
+                    const client = () => rowState.client[row.name] ?? { id: "", secret: "" }
+                    createEffect(() => {
+                      if (rowState.signInAfter !== row.name || state().kind !== "needs_auth") return
+                      setRowState("signInAfter", "")
+                      fix(row.name)
+                    })
                     return (
                       <div data-mcp-row={row.name} classList={{ "animate-enter": row.name === form.added }}>
                         <div data-component="settings-v2-row">
@@ -553,15 +576,24 @@ export const SettingsMcpServersV2: Component = () => {
                             </span>
                             <span data-slot="settings-v2-row-description">{reachLine(language, reach())}</span>
                           </div>
-                          <Show when={state().kind === "needs_auth" || state().kind === "failed"}>
+                          <Show
+                            when={
+                              state().kind === "needs_auth" ||
+                              state().kind === "needs_client" ||
+                              state().kind === "failed"
+                            }
+                          >
                             <ButtonV2
                               size="normal"
-                              variant={state().kind === "needs_auth" ? "contrast" : "neutral"}
-                              disabled={busy()}
-                              onClick={() => fix(row.name)}
+                              variant={state().kind === "failed" ? "neutral" : "contrast"}
+                              disabled={busy() || rowState.signInAfter === row.name}
+                              data-action={`mcp-fix-${state().kind}`}
+                              onClick={() =>
+                                state().kind === "needs_client" ? setRowState("open", row.name, true) : fix(row.name)
+                              }
                             >
                               {language.t(
-                                state().kind === "needs_auth" ? "secondBrain.mcp.signIn" : "secondBrain.mcp.retry",
+                                state().kind === "failed" ? "secondBrain.mcp.retry" : "secondBrain.mcp.signIn",
                               )}
                             </ButtonV2>
                           </Show>
@@ -606,6 +638,55 @@ export const SettingsMcpServersV2: Component = () => {
                               })()}
                             >
                               {(error) => <p class="type-meta break-words text-v2-text-text-muted">{error()}</p>}
+                            </Show>
+                            <Show when={state().kind === "needs_client"}>
+                              <form
+                                class="flex flex-col gap-2"
+                                data-component="mcp-oauth-client"
+                                onSubmit={(event) => {
+                                  event.preventDefault()
+                                  saveClient(row)
+                                }}
+                              >
+                                <p class="type-meta text-v2-text-text-muted">
+                                  {language.t("secondBrain.mcp.client.hint")}
+                                </p>
+                                <div class="flex flex-wrap items-center gap-2">
+                                  <TextInputV2
+                                    type="text"
+                                    class="!w-64"
+                                    value={client().id}
+                                    placeholder={language.t("secondBrain.mcp.client.id")}
+                                    aria-label={language.t("secondBrain.mcp.client.id")}
+                                    autocomplete="off"
+                                    onInput={(event) =>
+                                      setRowState("client", row.name, { ...client(), id: event.currentTarget.value })
+                                    }
+                                  />
+                                  <TextInputV2
+                                    type="password"
+                                    class="!w-64"
+                                    value={client().secret}
+                                    placeholder={language.t("secondBrain.mcp.client.secret")}
+                                    aria-label={language.t("secondBrain.mcp.client.secret")}
+                                    autocomplete="off"
+                                    onInput={(event) =>
+                                      setRowState("client", row.name, {
+                                        ...client(),
+                                        secret: event.currentTarget.value,
+                                      })
+                                    }
+                                  />
+                                  <ButtonV2
+                                    type="submit"
+                                    size="normal"
+                                    variant="contrast"
+                                    disabled={busy() || !client().id.trim()}
+                                  >
+                                    {language.t("secondBrain.mcp.client.save")}
+                                  </ButtonV2>
+                                </div>
+                              </form>
                             </Show>
                             <Show when={folderAndTimeout(row.entry)}>
                               {(line) => <p class="type-meta text-v2-text-text-muted">{line()}</p>}
@@ -764,6 +845,7 @@ function stateLine(language: Language, state: ReturnType<typeof mcpRowState>, to
       ? language.t("secondBrain.mcp.state.connected")
       : language.plural("secondBrain.mcp.state.connectedTools", tools, { count: tools })
   if (state.kind === "needs_auth") return language.t("secondBrain.mcp.state.needsAuth")
+  if (state.kind === "needs_client") return language.t("secondBrain.mcp.state.needsClient")
   if (state.kind === "pending") return language.t("secondBrain.mcp.state.pending")
   if (state.kind === "failed")
     return state.error

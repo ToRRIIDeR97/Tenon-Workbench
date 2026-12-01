@@ -254,7 +254,10 @@ Use `[font-weight:N]` when a weight must differ from the role.
 - **MCP servers:** built from the standard Settings parts only: an Installed
   section (settings card of rows: name, "Local · command" or "Remote · URL",
   switch), then a Suggested section of rows with an Add button. Adding flies the
-  suggested row into the Installed card. Custom server opens the form.
+  suggested row into the Installed card. Custom server opens the form. A row
+  that needs sign-in has a Sign in button; when the provider needs the user's
+  own OAuth client, Sign in opens the row on a Client ID and Client secret
+  form whose "Save and sign in" saves them and then opens the sign-in page.
 - **Auto-compact (Settings › Harnesses):** on every enabled harness, an
   Auto-compact section of standard rows: Compact at (an inline select of
   Harness default, 25%, 50%, 75%, 95%, Off and Custom; Custom fades in a field
