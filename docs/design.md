@@ -27,11 +27,11 @@ persistence") holds the implementation detail behind these rules.
 All tokens live in `tenon/packages/ui/src/v2/styles/theme.css` and
 `tenon/packages/ui/src/theme/v2/mapping.ts`.
 
-| Kind     | Tokens                                                                                                                                                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Radius   | `--v2-radius-sm` 8, `md` 12, `lg` 16, `xl` 24, `xxl` 28, `full` (pills)                                                                                 |
-| Controls | `--v2-control-sm` 28, `md` 36, `lg` 44 (heights)                                                                                                        |
-| Colour   | `bg-v2-*`, `text-v2-text-*`, `border-v2-border-*`, `bg-v2-overlay-simple-overlay-*`, `v2-icon-*`; the theme resets Tailwind's default palette          |
+| Kind     | Tokens                                                                                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Radius   | `--v2-radius-sm` 8, `md` 12, `lg` 16, `xl` 24, `xxl` 28, `full` (pills)                                                                                                                                        |
+| Controls | `--v2-control-sm` 28, `md` 36, `lg` 44 (heights)                                                                                                                                                               |
+| Colour   | `bg-v2-*`, `text-v2-text-*`, `border-v2-border-*`, `bg-v2-overlay-simple-overlay-*`, `v2-icon-*`; the theme resets Tailwind's default palette                                                                  |
 | Motion   | `--v2-duration-short` 150, `medium` 300, `long` 450, `exit` 200, `exit-small` 120, `swap-out` 100, `swap-in` 200; `--v2-ease-standard`, `-emphasized-decelerate`, `-emphasized-accelerate`, `-exit`, `-spring` |
 
 ## Icons
@@ -256,11 +256,12 @@ Use `[font-weight:N]` when a weight must differ from the role.
   switch), then a Suggested section of rows with an Add button. Adding flies the
   suggested row into the Installed card. Custom server opens the form.
 - **Auto-compact (Settings › Harnesses):** on every enabled harness, an
-  Auto-compact section of standard rows: Compact at (a share like 80% or a
-  token count like 150k, off, or blank for the harness's own behaviour) and a
+  Auto-compact section of standard rows: Compact at (an inline select of
+  Harness default, 25%, 50%, 75%, 95%, Off and Custom; Custom fades in a field
+  beside the select for a share like 80% or a token count like 150k) and a
   Per model row that says how many models are set and folds open (chevron,
-  `Reveal`) into a row per visible model with its own field (blank uses the
-  harness value). Rows enter with a 40ms stagger; under reduced motion they
+  `Reveal`) into a row per visible model with the same select, whose first
+  option, Harness value, uses the harness value. Rows enter with a 40ms stagger; under reduced motion they
   show at once. An invalid value replaces the row's description with the
   error in critical text.
 - **Model profiles:** folding rows like Harnesses (chevron, model id, rule
