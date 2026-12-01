@@ -137,6 +137,7 @@ export function windowsPath(path: string, registry: ReadonlyArray<string>, env: 
     `${env.LOCALAPPDATA}\\Microsoft\\WinGet\\Links`,
     `${home}\\.local\\bin`,
     `${home}\\.opencode\\bin`,
+    `${env.LOCALAPPDATA}\\agy\\bin`,
   ]
   const added = extra.filter((entry) => {
     const key = entry

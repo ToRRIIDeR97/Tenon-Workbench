@@ -33,6 +33,7 @@ import { useLayout } from "@/context/layout"
 import { useSettingsDialog } from "@/components/settings-dialog"
 import {
   BRAIN_GROUP,
+  COMMAND_GROUP,
   useSidebarController,
   type SidebarController,
   type SidebarProjectItem,
@@ -131,6 +132,14 @@ export function SecondBrainSidebar() {
   onMount(() => window.addEventListener("keydown", closeOnEscape))
   onCleanup(() => window.removeEventListener("keydown", closeOnEscape))
   const fromRoutines = () => new URLSearchParams(ctrl.location.search).get("from") === "routines"
+  createEffect(
+    on(
+      () => path().startsWith("/projects") && !fromRoutines(),
+      (onProjects, was) => {
+        if (onProjects && !was && !phone() && !layout.sidebar.opened()) layout.sidebar.open()
+      },
+    ),
+  )
   const workspaceLabel = () => {
     const directory = ctrl.brainDirectory()
     if (!directory) return language.t("secondBrain.sidebar.workspace")
@@ -262,6 +271,15 @@ export function SecondBrainSidebar() {
                       </>
                     }
                   >
+                    <Show when={ctrl.groups().command.length > 0}>
+                      <ThreadGroup
+                        ctrl={ctrl}
+                        id={COMMAND_GROUP}
+                        label={language.t("secondBrain.sidebar.command")}
+                        threads={ctrl.groups().command}
+                        onNewThread={() => navigate("/command")}
+                      />
+                    </Show>
                     <For each={ctrl.projects()}>
                       {(project) => (
                         <ProjectGroup
@@ -633,7 +651,7 @@ function ThreadFinishMark(props: { mark: FinishMark | undefined }) {
       <Match when={props.mark === "done"}>
         <span
           data-sidebar-status="done"
-          class="flex shrink-0 items-center text-v2-icon-icon-muted"
+          class="flex shrink-0 items-center text-v2-state-fg-success"
           role="img"
           aria-label={language.t("secondBrain.sidebar.finish.done")}
           title={language.t("secondBrain.sidebar.finish.done")}
@@ -1043,6 +1061,8 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
   const title = () => sessionTitle(session().title) || session().id
   const untitled = () => !session().title || sessionTitle(session().title) !== session().title
   const pinned = () => sessionPinnedAt(session()) !== undefined
+  const done = () =>
+    props.ctrl.subtreeState(props.node) === "idle" && !active() && props.ctrl.finishOf(session()) === "done"
   const childrenOpen = () => props.ctrl.childrenOpen(props.node)
   let saved = false
   let input: HTMLInputElement | undefined
@@ -1112,7 +1132,10 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
                 setEditing(true)
               }}
             >
-              <span class="min-w-0 flex-1 truncate" classList={{ italic: untitled() }}>
+              <span
+                class="min-w-0 flex-1 truncate"
+                classList={{ italic: untitled(), "text-v2-text-text-base": done() }}
+              >
                 {title()}
               </span>
               <Show when={pinned()}>

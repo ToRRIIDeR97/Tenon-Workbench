@@ -56,7 +56,8 @@ is hidden and the rail remains.
    current one checked), **Open folder as workspace**, **New Project** (opens the
    Projects page's New Project form, `/projects?new=1`), **Add project…**, **Scan for projects**,
    **Add project…**, **All projects** (`/projects/overview`) and **Workspace
-   instructions** (the workspace's default `AGENTS.md`). The rail's **Projects** opens the Projects page. Next to it, the
+   instructions** (the workspace's default `AGENTS.md`). The rail's **Projects** opens the Projects page,
+   and arriving on any Projects page (`/projects…`) opens this panel if it was closed. Next to it, the
    folder button also opens **Add project…** and the other button scans again.
    **Add project…** is a dialog over the current page (no route change): type or
    paste a folder path (folder suggestions from the server), or **Browse…** with
@@ -79,6 +80,13 @@ is hidden and the rail remains.
      shows an accent dot, on its row and on its group's header. A root shows the
      most urgent state of itself and its child threads, even when they aren't
      listed.
+   - **Command Centre** comes first, shown when it has threads: the
+     Command Centre's own threads (in `<workspace>/.command-centre`) and every
+     thread it started, which never appear under a Project or General. A
+     thread it delegated into a Project (`metadata.origin.commandCentre`)
+     nests under the thread that started it (`origin.sessionID`), with its
+     own child threads below it. Its **+** opens the Command Centre page. In
+     Attention and Recent these threads sort in with the rest.
    - One group per active Project, sorted by name, expandable. Expanding lists
      its root threads flat under the header (no guide lines; the header's **+**
      starts a new thread): pinned threads first (most
@@ -86,7 +94,10 @@ is hidden and the rail remains.
      Child threads (`parentID`) nest under their
      parent while that parent or one of its children is open.
      A thread belongs to the Project whose folder holds it (the deepest one for
-     nested folders).
+     nested folders), unless the Command Centre started it.
+   - A thread whose last turn finished while you were away shows a green
+     check (`text-v2-state-fg-success`) and its title in the full text colour
+     of the Project name, until you open it.
    - **General**: threads elsewhere in the workspace folder, at its root or in
      a subfolder that is not a Project.
    - Threads in folders outside the workspace and its linked folders belong
@@ -338,7 +349,15 @@ folder as a workspace and selects it) and `tenon://new-session?directory=<path>&
   opens the K3 strip (also `mod+j`; Esc closes it) with the latest reply, a
   composer and **Open full**. On a thread the strip sits on top of the composer.
 - **Settings** contains General, Shortcuts, Servers, Providers, Models and
-  Harnesses. Harnesses has **Set up built-in agents**. It opens the agent
+  Harnesses. Harnesses opens on a list: a **Default for new threads** row
+  (summarising the default harness, or "Start from the last one I used")
+  that opens the defaults and thread-title settings, then **Installed**, one
+  row per harness with its status dot, source and version, its fullest
+  plan-limit meter and an **Update** tag. A row opens that harness's own view
+  (status, update, plan limits, auto-compact, models, compaction, Remove)
+  with a back arrow to the list. **Add harness** at the top is a menu:
+  **Set up built-in agents**, **Set up with assistant** and **Add manually**.
+  **Set up built-in agents** opens the agent
   setup dialog. The dialog lists Codex, Claude Code and OpenCode under
   **Ready** and **Set up**, in the Providers row style, with **Install**,
   **Connect** or **Manage**. **Connect** opens that agent's sign-in or API-key

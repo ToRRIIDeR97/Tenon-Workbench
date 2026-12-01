@@ -505,7 +505,11 @@ Use `[font-weight:N]` when a weight must differ from the role.
 - **Started by Command Centre:** a thread the Command Centre started (a task
   it delegated into a Project, or `thread_start`) shows the Command Centre's
   rail icon (`console`, muted, small) in its sidebar row before the status
-  mark, with the tooltip and label "Started by Command Centre".
+  mark, with the tooltip and label "Started by Command Centre". These threads
+  are listed in the sidebar's Command Centre group, not under their Project.
+- **Finished thread:** the sidebar's done check uses the success colour
+  (`text-v2-state-fg-success`) and the row's title the base text colour, so a
+  finished thread stands out from the muted rows around it.
 - **Find bar** (`features/find/find-bar.tsx`): one floating popover surface at the top right of the view it
   searches (inside the Settings dialog when that is open): a round search field, "n of m" in tabular figures,
   previous, next and close icon buttons. Matches paint with the CSS highlight `tenon-page-find` (warning fill at

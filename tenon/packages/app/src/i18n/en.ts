@@ -2260,6 +2260,7 @@ export const dict = {
   "harness.check.status.running": "Checking",
   "harness.settings.add.title": "Add harness",
   "harness.settings.addManually": "Add manually",
+  "harness.settings.installed": "Installed",
   "harness.settings.assistant": "Set up with assistant",
   "harness.settings.setup": "Set up built-in agents",
   "harness.setup.title": "Set up agents",

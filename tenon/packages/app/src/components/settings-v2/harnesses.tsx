@@ -2,6 +2,9 @@ import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@tenon/ui/v2/dialog-v2"
 import { DividerV2 } from "@tenon/ui/v2/divider-v2"
 import { Icon } from "@tenon/ui/v2/icon"
+import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
+import { MenuV2 } from "@tenon/ui/v2/menu-v2"
+import { Tag } from "@tenon/ui/v2/badge-v2"
 import { SelectV2 } from "@tenon/ui/v2/select-v2"
 import { Switch } from "@tenon/ui/v2/switch-v2"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
@@ -83,9 +86,10 @@ export const SettingsHarnessesV2: Component<{
     getTitleAgent(server(), dir).catch(() => undefined),
   )
   const [state, setState] = createStore({
-    selected: undefined as string | undefined,
+    view: undefined as string | undefined,
     confirming: undefined as string | undefined,
   })
+  const settings = useSettings()
   const locks = createActionLocks()
   const upgrades = () => harnessUpgrades(server(), directory()!)
   const busy = (id: string) => locks.busy(id) || (!!directory() && upgrades().running(id))
@@ -124,7 +128,7 @@ export const SettingsHarnessesV2: Component<{
 
   const saved = (entry: Harness.SettingsEntry) => {
     changed()
-    setState("selected", entry.id)
+    setState("view", entry.id)
     refreshModels(entry.id)
     showToast({
       variant: "success",
@@ -183,20 +187,80 @@ export const SettingsHarnessesV2: Component<{
     run("title-agent", () =>
       setTitleAgent(server(), directory()!, value || undefined).then((id) => setTitleAgentValue(id)),
     )
-  const selected = createMemo(() => entryList().find((entry) => entry.id === state.selected) ?? entryList()[0])
   const instance = (id: string) => instances.latest?.find((item) => item.id === id)
   const update = (id: string) => updates.latest?.find((item) => item.id === id)
   const usageReport = (id: string) => usage.latest?.reports.find((item) => item.instanceID === id)
   const percent = (value: number) =>
     new Intl.NumberFormat(language.intl(), { style: "percent", maximumFractionDigits: 0 }).format(value / 100)
 
+  const view = createMemo(() => {
+    if (state.view === "defaults") return "defaults" as const
+    return state.view ? entryList().find((entry) => entry.id === state.view) : undefined
+  })
+  const open = (id: string) => setState({ view: id, confirming: undefined })
+  const back = () => setState({ view: undefined, confirming: undefined })
+  const defaultsSummary = () => {
+    const current = settings.harnesses.defaults()
+    if ((current?.mode ?? "last") === "last") return language.t("harness.settings.defaults.last")
+    const id = current?.harnessID ?? Harness.OpenCode
+    if (id === Harness.OpenCode) return language.t("harness.settings.defaults.builtIn")
+    return entryList().find((entry) => entry.id === id)?.name ?? id
+  }
+  const [addOpen, setAddOpen] = createSignal(false)
+
   return (
     <>
       <div class="settings-v2-tab-header">
-        <h2 class="settings-v2-tab-title">{language.t("harness.settings.title")}</h2>
+        <Show
+          when={view()}
+          fallback={
+            <div class="settings-v2-harness-title-row">
+              <h2 class="settings-v2-tab-title">{language.t("harness.settings.title")}</h2>
+              <MenuV2 gutter={6} modal={false} placement="bottom-end" open={addOpen()} onOpenChange={setAddOpen}>
+                <MenuV2.Trigger
+                  as={ButtonV2}
+                  size="normal"
+                  variant="ghost"
+                  icon="plus"
+                  data-action="harness-add"
+                  disabled={!directory()}
+                >
+                  {language.t("harness.settings.add")}
+                </MenuV2.Trigger>
+                <MenuV2.Portal>
+                  <MenuV2.Content>
+                    <MenuV2.Item onSelect={openSetup}>{language.t("harness.settings.setup")}</MenuV2.Item>
+                    <MenuV2.Item onSelect={openAssistant}>{language.t("harness.settings.assistant")}</MenuV2.Item>
+                    <MenuV2.Item onSelect={openAdd}>{language.t("harness.settings.addManually")}</MenuV2.Item>
+                  </MenuV2.Content>
+                </MenuV2.Portal>
+              </MenuV2>
+            </div>
+          }
+        >
+          {(current) => (
+            <div class="settings-v2-harness-back">
+              <TooltipV2 placement="bottom" value={language.t("common.goBack")}>
+                <IconButtonV2
+                  variant="ghost-muted"
+                  size="small"
+                  icon={<Icon name="chevron-left" />}
+                  aria-label={language.t("common.goBack")}
+                  data-action="harness-back"
+                  onClick={back}
+                />
+              </TooltipV2>
+              <h2 class="settings-v2-tab-title">
+                {current() === "defaults"
+                  ? language.t("harness.settings.defaults.title")
+                  : (current() as Harness.SettingsEntry).name}
+              </h2>
+            </div>
+          )}
+        </Show>
       </div>
 
-      <div class="settings-v2-tab-body" data-component="harness-settings">
+      <div class="settings-v2-tab-body" data-component="harness-settings" data-view={state.view ? "detail" : "list"}>
         <Show when={!directory()}>
           <div class="settings-v2-provider-empty" role="alert">
             {language.t("harness.settings.noLocation")}
@@ -208,132 +272,130 @@ export const SettingsHarnessesV2: Component<{
           </div>
         </Show>
 
-        <HarnessDefaults entries={entryList().filter((entry) => entry.enabled)} instance={instance} />
-
-        <SettingsListV2>
-          <SettingsRowV2
-            title={language.t("harness.settings.titleAgent")}
-            description={language.t("harness.settings.titleAgent.description")}
+        <Show when={!view()}>
+          <button
+            type="button"
+            class="settings-v2-harness-summary"
+            data-action="harness-defaults"
+            onClick={() => open("defaults")}
           >
-            <SelectV2
-              appearance="inline"
-              data-action="settings-title-agent"
-              options={titleOptions()}
-              current={titleOptions().find((option) => option.value === (titleAgent.latest ?? "")) ?? titleOptions()[0]}
-              placement="bottom-end"
-              gutter={6}
-              disabled={!directory() || locks.busy("title-agent")}
-              value={(option) => option.value}
-              label={(option) => option.label}
-              onSelect={(option) => option && chooseTitleAgent(option.value)}
-            />
-          </SettingsRowV2>
-        </SettingsListV2>
+            <Icon name="settings-gear" size="small" />
+            <span class="settings-v2-harness-row-copy">
+              <span class="settings-v2-harness-row-name">{language.t("harness.settings.defaults.title")}</span>
+              <span class="settings-v2-harness-row-meta">{defaultsSummary()}</span>
+            </span>
+            <Icon name="chevron-right" size="small" />
+          </button>
 
-        <div class="settings-v2-harness-layout">
-          <nav class="settings-v2-harness-nav" aria-label={language.t("harness.settings.title")}>
-            <For each={entryList()}>
-              {(entry) => (
-                <button
-                  type="button"
-                  class="settings-v2-harness-nav-item"
-                  data-harness={entry.id}
-                  aria-current={selected()?.id === entry.id}
-                  onClick={() => setState({ selected: entry.id, confirming: undefined })}
-                >
-                  <span class="settings-v2-harness-dot" data-state={harnessState(entry, instance(entry.id))} />
-                  <span class="flex min-w-0 flex-1 flex-col gap-1">
-                    <span class="flex min-w-0 items-center gap-2">
-                      <span class="min-w-0 flex-1 truncate">{entry.name}</span>
-                      <Show when={entry.enabled && fullestWindow(usageReport(entry.id))}>
-                        {(window) => (
-                          <span
-                            class="shrink-0 type-meta tabular-nums text-v2-text-text-muted"
-                            title={language.t("harness.settings.usage.meter", {
-                              window: window().label,
-                              percent: percent(window().usedPercent),
-                            })}
-                          >
-                            {percent(window().usedPercent)}
-                          </span>
-                        )}
-                      </Show>
-                    </span>
-                    <Show when={entry.enabled && fullestWindow(usageReport(entry.id))}>
-                      {(window) => (
-                        <span
-                          class="h-1 overflow-hidden rounded-full bg-v2-background-bg-layer-04"
-                          role="meter"
-                          aria-label={language.t("harness.settings.usage.meter", {
-                            window: window().label,
-                            percent: percent(window().usedPercent),
-                          })}
-                          title={language.t("harness.settings.usage.meter", {
-                            window: window().label,
-                            percent: percent(window().usedPercent),
-                          })}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={window().usedPercent}
+          <div class="settings-v2-section">
+            <h4 class="settings-v2-section-title">{language.t("harness.settings.installed")}</h4>
+            <Show
+              when={entryList().length > 0}
+              fallback={<div class="settings-v2-provider-empty">{language.t("harness.settings.empty")}</div>}
+            >
+              <div class="settings-v2-harness-list" role="list">
+                <For each={entryList()}>
+                  {(entry) => {
+                    const window = () => (entry.enabled ? fullestWindow(usageReport(entry.id)) : undefined)
+                    return (
+                      <div role="listitem">
+                        <button
+                          type="button"
+                          class="settings-v2-harness-row"
+                          data-harness={entry.id}
+                          onClick={() => open(entry.id)}
                         >
-                          <span
-                            class="block h-full rounded-full bg-v2-icon-icon-accent"
-                            style={{ width: `max(2px, ${window().usedPercent}%)` }}
-                          />
-                        </span>
-                      )}
-                    </Show>
-                  </span>
-                  <Show when={update(entry.id)?.updateAvailable}>
-                    <span
-                      class="settings-v2-harness-update-dot"
-                      title={language.t("harness.settings.updateAvailable", { latest: update(entry.id)?.latest ?? "" })}
-                    />
-                  </Show>
-                </button>
-              )}
-            </For>
-            <div class="settings-v2-harness-nav-actions">
-              <ButtonV2 size="normal" variant="ghost" icon="download" disabled={!directory()} onClick={openSetup}>
-                {language.t("harness.settings.setup")}
-              </ButtonV2>
-              <ButtonV2 size="normal" variant="ghost" icon="models" disabled={!directory()} onClick={openAssistant}>
-                {language.t("harness.settings.assistant")}
-              </ButtonV2>
-              <ButtonV2 size="normal" variant="ghost" icon="pencil-line" disabled={!directory()} onClick={openAdd}>
-                {language.t("harness.settings.addManually")}
-              </ButtonV2>
-            </div>
-          </nav>
+                          <span class="settings-v2-harness-dot" data-state={harnessState(entry, instance(entry.id))} />
+                          <span class="settings-v2-harness-row-copy">
+                            <span class="settings-v2-harness-row-name">{entry.name}</span>
+                            <span class="settings-v2-harness-row-meta">
+                              {harnessMeta(language, entry, instance(entry.id), update(entry.id))}
+                            </span>
+                          </span>
+                          <span class="settings-v2-harness-row-usage">
+                            <Show when={window()}>
+                              {(current) => (
+                                <>
+                                  <span
+                                    class="settings-v2-harness-meter"
+                                    role="meter"
+                                    aria-label={language.t("harness.settings.usage.meter", {
+                                      window: current().label,
+                                      percent: percent(current().usedPercent),
+                                    })}
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={current().usedPercent}
+                                  >
+                                    <span style={{ width: `max(2px, ${current().usedPercent}%)` }} />
+                                  </span>
+                                  <span class="tabular-nums">{percent(current().usedPercent)}</span>
+                                </>
+                              )}
+                            </Show>
+                          </span>
+                          <span class="settings-v2-harness-row-badge">
+                            <Show when={update(entry.id)?.updateAvailable}>
+                              <Tag>{language.t("harness.settings.update")}</Tag>
+                            </Show>
+                          </span>
+                          <Icon name="chevron-right" size="small" />
+                        </button>
+                      </div>
+                    )
+                  }}
+                </For>
+              </div>
+            </Show>
+          </div>
+        </Show>
 
-          <Show
-            when={selected()}
-            keyed
-            fallback={<div class="settings-v2-provider-empty">{language.t("harness.settings.empty")}</div>}
-          >
-            {(entry) => (
-              <HarnessDetails
-                entry={entry}
-                instance={instance(entry.id)}
-                update={update(entry.id)}
-                usage={usageReport(entry.id)}
-                usageNow={usage.latest?.now ?? Date.now()}
-                busy={busy(entry.id)}
-                confirming={state.confirming === entry.id}
-                onToggle={(checked) =>
-                  run(entry.id, () => setHarnessEnabled(server(), directory()!, entry.id, checked))
+        <Show when={view() === "defaults"}>
+          <HarnessDefaults entries={entryList().filter((entry) => entry.enabled)} instance={instance} />
+          <SettingsListV2>
+            <SettingsRowV2
+              title={language.t("harness.settings.titleAgent")}
+              description={language.t("harness.settings.titleAgent.description")}
+            >
+              <SelectV2
+                appearance="inline"
+                data-action="settings-title-agent"
+                options={titleOptions()}
+                current={
+                  titleOptions().find((option) => option.value === (titleAgent.latest ?? "")) ?? titleOptions()[0]
                 }
-                onRemove={() =>
-                  state.confirming === entry.id
-                    ? run(entry.id, () => removeHarness(server(), directory()!, entry.id))
-                    : setState("confirming", entry.id)
-                }
-                onRefresh={() => refreshModels(entry.id)}
-                onUpgrade={() => upgrade(entry)}
+                placement="bottom-end"
+                gutter={6}
+                disabled={!directory() || locks.busy("title-agent")}
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => option && chooseTitleAgent(option.value)}
               />
-            )}
-          </Show>
-        </div>
+            </SettingsRowV2>
+          </SettingsListV2>
+        </Show>
+
+        <Show when={typeof view() === "object" && (view() as Harness.SettingsEntry)} keyed>
+          {(entry) => (
+            <HarnessDetails
+              entry={entry}
+              instance={instance(entry.id)}
+              update={update(entry.id)}
+              usage={usageReport(entry.id)}
+              usageNow={usage.latest?.now ?? Date.now()}
+              busy={busy(entry.id)}
+              confirming={state.confirming === entry.id}
+              onToggle={(checked) => run(entry.id, () => setHarnessEnabled(server(), directory()!, entry.id, checked))}
+              onRemove={() =>
+                state.confirming === entry.id
+                  ? run(entry.id, () => removeHarness(server(), directory()!, entry.id).then(back))
+                  : setState("confirming", entry.id)
+              }
+              onRefresh={() => refreshModels(entry.id)}
+              onUpgrade={() => upgrade(entry)}
+            />
+          )}
+        </Show>
       </div>
     </>
   )
@@ -358,6 +420,31 @@ const installerName: Record<NonNullable<Harness.UpdateStatus["method"]>, string>
   self: "",
 }
 
+const harnessMeta = (
+  language: ReturnType<typeof useLanguage>,
+  entry: Harness.SettingsEntry,
+  instance: Harness.Instance | undefined,
+  update: Harness.UpdateStatus | undefined,
+) => {
+  const version = update?.version ?? instance?.version
+  return [
+    entry.source === "registry"
+      ? undefined
+      : entry.source === "built-in"
+        ? language.t("harness.settings.source.builtIn")
+        : language.t("harness.settings.source.config"),
+    version ? language.t("harness.settings.version", { version }) : undefined,
+    update?.method === "self"
+      ? language.t("harness.settings.installedSelf")
+      : update?.method
+        ? language.t("harness.settings.installedWith", { method: installerName[update.method] })
+        : undefined,
+    entry.enabled ? undefined : language.t("harness.settings.disabled"),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
 const HarnessDetails: Component<{
   entry: Harness.SettingsEntry
   instance?: Harness.Instance
@@ -374,30 +461,12 @@ const HarnessDetails: Component<{
   const language = useLanguage()
   const editable = () => props.entry.source === "registry"
   const host = () => props.entry.driver === Harness.OpenCodeDriver
-  const version = () => props.update?.version ?? props.instance?.version
-  const meta = () =>
-    [
-      editable()
-        ? undefined
-        : props.entry.source === "built-in"
-          ? language.t("harness.settings.source.builtIn")
-          : language.t("harness.settings.source.config"),
-      version() ? language.t("harness.settings.version", { version: version()! }) : undefined,
-      props.update?.method === "self"
-        ? language.t("harness.settings.installedSelf")
-        : props.update?.method
-          ? language.t("harness.settings.installedWith", { method: installerName[props.update.method] })
-          : undefined,
-      props.entry.enabled ? undefined : language.t("harness.settings.disabled"),
-    ]
-      .filter(Boolean)
-      .join(" · ")
+  const meta = () => harnessMeta(language, props.entry, props.instance, props.update)
 
   return (
     <section class="settings-v2-harness-detail-pane" data-component="harness-details" data-harness={props.entry.id}>
       <header class="settings-v2-harness-head">
         <div class="settings-v2-provider-copy">
-          <h3 class="settings-v2-harness-name">{props.entry.name}</h3>
           <Show when={meta()}>
             <span class="settings-v2-provider-description">{meta()}</span>
           </Show>
@@ -1065,7 +1134,6 @@ function HarnessDefaults(props: {
   ])
   return (
     <div class="settings-v2-section" data-component="harness-defaults">
-      <h4 class="settings-v2-section-title">{language.t("harness.settings.defaults.title")}</h4>
       <SettingsListV2>
         <SettingsRowV2
           title={language.t("harness.settings.defaults.harness")}

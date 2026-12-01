@@ -49,6 +49,55 @@ describe("sidebar thread grouping", () => {
     expect(groups.workspace.map((node) => node.session.id)).toEqual(["dev", "c"])
   })
 
+  test("moves Command Centre threads and the work they start out of projects into their own group", () => {
+    type Origin = { sessionID: string; commandCentre: boolean }
+    const withOrigin = (base: ReturnType<typeof session>, origin: Origin) => ({ ...base, metadata: { origin } })
+    const originOf = (item: { metadata?: unknown }) => (item.metadata as { origin?: Origin } | undefined)?.origin
+    const sessions = [
+      session("lead", "/brain/.command-centre", 10),
+      withOrigin(session("delegated", "/work/repo", 11), { sessionID: "lead", commandCentre: true }),
+      session("subagent", "/work/repo", 12, { parentID: "delegated" }),
+      withOrigin(session("handoff", "/work/repo", 13), { sessionID: "someone", commandCentre: false }),
+      session("own", "/work/repo", 14),
+      session("note", "/brain", 15),
+    ]
+    const groups = groupSidebarThreads({
+      projects,
+      workspaceDirectory: "/brain",
+      sessions,
+      command: {
+        owns: (item) => item.directory.endsWith("/.command-centre") || originOf(item)?.commandCentre === true,
+        startedBy: (item) => {
+          const origin = originOf(item)
+          return origin?.commandCentre ? origin.sessionID : undefined
+        },
+      },
+    })
+
+    expect(groups.projects[0]?.threads.map((node) => node.session.id)).toEqual(["own", "handoff"])
+    expect(groups.workspace.map((node) => node.session.id)).toEqual(["note"])
+    expect(groups.command.map((node) => node.session.id)).toEqual(["lead"])
+    expect(groups.command[0]?.children.map((node) => node.session.id)).toEqual(["delegated"])
+    expect(groups.command[0]?.children[0]?.children.map((node) => node.session.id)).toEqual(["subagent"])
+  })
+
+  test("keeps the Command Centre group empty and every thread in place when no rule is given", () => {
+    const groups = groupSidebarThreads({
+      projects,
+      workspaceDirectory: "/brain",
+      sessions: [session("lead", "/brain/.command-centre", 1)],
+    })
+    expect(groups.command).toEqual([])
+    expect(groups.workspace.map((node) => node.session.id)).toEqual(["lead"])
+  })
+
+  test("shows threads whose start links loop as separate roots instead of dropping them", () => {
+    const tree = buildThreadTree([session("a", "/w", 1), session("b", "/w", 2)], (item) =>
+      item.id === "a" ? "b" : "a",
+    )
+    expect(tree.map((node) => node.session.id).sort()).toEqual(["a", "b"])
+  })
+
   test("leaves out threads from other workspaces so they never mix", () => {
     const groups = groupSidebarThreads({
       projects,

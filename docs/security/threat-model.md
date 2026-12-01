@@ -889,6 +889,17 @@ the same rules: allowlisted environment only, its own Claude Code login in
 `~/.claude`, and tool approvals through `session/request_permission`. A
 different `claude-agent-acp` earlier on `PATH` would run instead.
 
+The built-in `antigravity` instance runs `agy acp` from `PATH` under the same
+rules: allowlisted environment only, its own Google sign-in under `~/.gemini`,
+and tool approvals through `session/request_permission`. Tenon Workbench never
+reads Antigravity's credentials or calls Google's quota service itself (its
+terms forbid using its OAuth tokens in third-party software); plan limits come
+only from running the official CLI headless as `agy -p /usage --output-format
+json`, at most once every five minutes, never adds `--dangerously-skip-permissions`,
+and doesn't run its remote install script. A different `agy` earlier on
+`PATH` would run instead; on Windows the desktop app appends
+`%LOCALAPPDATA%\agy\bin` after the user's own `PATH` entries.
+
 Resolved: Tenon Workbench's core `Global` paths now use the app name
 `tenon-workbench` (`core/src/global.ts`), so Tenon Workbench and upstream OpenCode
 no longer share `~/.config/opencode` and `~/.local/share/opencode`. On first

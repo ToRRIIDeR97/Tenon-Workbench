@@ -16,6 +16,7 @@ export const reserved: ReadonlySet<string> = new Set([
   Harness.OpenCodeAcp,
   Harness.ClaudeCode,
   Harness.Codex,
+  Harness.Antigravity,
 ])
 
 const slug = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/

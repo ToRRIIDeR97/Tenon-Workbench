@@ -98,7 +98,12 @@ Locally on macOS, run `bun run desktop:build:dev` or `desktop:build:prod`
 Provider syncs keep adding Finder metadata to bundle folders under
 `~/Documents`, and `codesign` rejects it. When no Developer ID Application
 identity is in the keychain and neither `CSC_LINK` nor `CSC_NAME` is set, the
-config signs the app ad-hoc and skips notarization. Without a valid
+config signs the app ad-hoc and skips notarization. Ad-hoc builds use
+`resources/entitlements.adhoc.plist`, which adds
+`com.apple.security.cs.disable-library-validation`: under the hardened runtime
+macOS otherwise refuses to load the separately ad-hoc-signed Electron
+Framework ("mapping process and mapped file have different Team IDs").
+Developer ID builds keep `resources/entitlements.plist` without it. Without a valid
 signature, Apple Silicon kills the app at launch with
 `SIGKILL (Code Signature Invalid)`, because the fuse step changes the Electron
 binary. An ad-hoc build runs only on the machine that built it, or after the

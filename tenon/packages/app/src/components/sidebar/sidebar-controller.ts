@@ -74,6 +74,8 @@ import { dismissToast, showToast } from "@/utils/toast"
 import { createUndoQueue } from "@/utils/undo-action"
 import { createVisibleInterval } from "@/utils/visible-interval"
 import { useQueryValue } from "@/utils/query-value"
+import { isCommandThread } from "@/features/command-centre/command-centre"
+import { sessionOrigin } from "@/features/command-centre/hub-model"
 import { folderName, NEW_FOLDER_CHECK_MS, newFolderPrompts } from "@/components/sidebar/new-folders"
 import { downloadSessionExport, fetchSessionExport, sessionExportFilename } from "@/utils/session-export"
 
@@ -85,6 +87,7 @@ export type SidebarProjectItem = {
 }
 
 export const BRAIN_GROUP = "__brain__"
+export const COMMAND_GROUP = "__command__"
 const HOME_SESSION_LIMIT = 64
 const ARCHIVED_THREAD_LIMIT = 500
 
@@ -345,6 +348,13 @@ export function createSidebarController() {
         projects: projects(),
         workspaceDirectory: brainDirectory(),
         sessions: sessions(),
+        command: {
+          owns: (session) => isCommandThread(session.directory) || sessionOrigin(session)?.commandCentre === true,
+          startedBy: (session) => {
+            const origin = sessionOrigin(session)
+            return origin?.commandCentre ? origin.sessionID : undefined
+          },
+        },
       }),
     )
   })
@@ -378,9 +388,10 @@ export function createSidebarController() {
       return [
         ...value.projects.map((group) => ({ id: group.project.id, threads: group.threads })),
         { id: BRAIN_GROUP, threads: value.workspace },
+        { id: COMMAND_GROUP, threads: value.command },
       ].map((card) => ({ ...card, summary: cardSummary(card.threads, stateOf, linked) }))
     }
-    const roots = [...value.projects.flatMap((group) => group.threads), ...value.workspace].sort(
+    const roots = [...value.projects.flatMap((group) => group.threads), ...value.workspace, ...value.command].sort(
       (a, b) => lastUpdate(b.session) - lastUpdate(a.session),
     )
     return mode === "attention"
@@ -389,7 +400,7 @@ export function createSidebarController() {
   })
   const waitingCount = createMemo(() => {
     const value = groups()
-    return [...value.projects.flatMap((group) => group.threads), ...value.workspace].filter(
+    return [...value.projects.flatMap((group) => group.threads), ...value.workspace, ...value.command].filter(
       (node) => nodeState(node, stateOf, linked) === "approval",
     ).length
   })
@@ -429,9 +440,12 @@ export function createSidebarController() {
     if (!sessionID) return
     return knownSession(sessionID)?.directory ?? fetchedSession()?.directory
   })
+  const commandThreadIDs = createMemo(() => new Set(flattenThreads(groups().command).map((session) => session.id)))
   const activeProjectID = createMemo(() => {
     const draft = activeDraft()
     if (draft?.projectID) return draft.projectID
+    const sessionID = activeSessionID()
+    if (sessionID && commandThreadIDs().has(sessionID)) return COMMAND_GROUP
     const directory = activeDirectory()
     if (!directory) return
     const project = projectForDirectory(projects(), directory)

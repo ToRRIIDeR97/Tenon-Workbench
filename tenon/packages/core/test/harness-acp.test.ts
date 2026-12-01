@@ -717,6 +717,7 @@ describe("ACP harness", () => {
       "codex:codex",
       "opencode-acp:acp",
       "claude-code:acp",
+      "antigravity:acp",
       "custom-agent:acp",
     ])
   })
@@ -730,6 +731,7 @@ describe("ACP harness", () => {
           opencode: entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
           "opencode-acp": entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
           "claude-code": entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
+          antigravity: entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
           "custom-agent": entry({ driver: "acp", name: "Custom Agent", config: { command: "custom-agent" } }),
         },
       },
@@ -740,6 +742,7 @@ describe("ACP harness", () => {
       "codex:codex",
       "opencode-acp:acp",
       "claude-code:acp",
+      "antigravity:acp",
       "custom-agent:acp",
     ])
     expect(instances.find((instance) => instance.id === "opencode-acp")?.config).toEqual({
@@ -749,6 +752,10 @@ describe("ACP harness", () => {
     expect(instances.find((instance) => instance.id === "claude-code")?.config).toEqual({
       command: "claude-agent-acp",
       args: [],
+    })
+    expect(instances.find((instance) => instance.id === "antigravity")?.config).toEqual({
+      command: "agy",
+      args: ["acp"],
     })
   })
 

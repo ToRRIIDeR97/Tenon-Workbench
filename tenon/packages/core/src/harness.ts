@@ -996,8 +996,41 @@ const layer = Layer.effect(
             signedIn: recipe ? HarnessSetup.signedIn(recipe) : Effect.succeed("signed-out" as const),
           })
     }
+    const antigravityUsageCache = HarnessUsage.makeCache({ ttl: 5 * 60_000, timeout: 20_000 })
+    const antigravityUsage = (instance: InstanceConfig) => {
+      const settings = AcpHarness.decodeSettings(instance.config)
+      const read = process
+        .run(
+          ChildProcess.make(settings?.command ?? "agy", [...HarnessUsage.ANTIGRAVITY_USAGE_ARGS], {
+            cwd: os.homedir(),
+            env: harnessEnvironment(settings?.env),
+            extendEnv: false,
+            stdin: "ignore",
+          }),
+          { timeout: "15 seconds", maxOutputBytes: 256 * 1024, maxErrorBytes: 16_384 },
+        )
+        .pipe(
+          Effect.map((result) =>
+            HarnessUsage.antigravityUsageResult({
+              exitCode: result.exitCode,
+              stdout: result.stdout.toString("utf8"),
+              stderr: result.stderr.toString("utf8"),
+            }),
+          ),
+        )
+      return antigravityUsageCache([{ instanceID: instance.id, read }]).pipe(
+        Effect.map(
+          ([report]): HarnessUsage.Result => ({
+            status: report!.status,
+            windows: report!.windows,
+            reason: report!.reason,
+          }),
+        ),
+      )
+    }
     const usageSource = (instance: InstanceConfig, keys: HarnessSetup.Keys) => {
       if (instance.driver === Harness.CodexDriver) return codexUsage(instance)
+      if (instance.id === Harness.Antigravity) return antigravityUsage(instance)
       if (instance.id === Harness.ClaudeCode) return claudeUsage(keys)
       if (
         instance.driver === Harness.AcpDriver &&
@@ -1372,6 +1405,16 @@ export function configuredInstances(
         name: "Claude Code",
         enabled: true,
         config: { command: "claude-agent-acp", args: [] },
+      },
+    ],
+    [
+      Harness.Antigravity,
+      {
+        id: Harness.Antigravity,
+        driver: Harness.AcpDriver,
+        name: "Antigravity",
+        enabled: true,
+        config: { command: "agy", args: ["acp"] },
       },
     ],
   ])

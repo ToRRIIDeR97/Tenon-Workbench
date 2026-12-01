@@ -27,6 +27,7 @@ const hasMacIdentity = (() => {
     return false
   }
 })()
+const macEntitlements = hasMacIdentity ? "resources/entitlements.plist" : "resources/entitlements.adhoc.plist"
 
 const channel = parseChannel(process.env.TENON_CHANNEL)
 const identity = channelIdentity(channel)
@@ -119,8 +120,8 @@ const getBase = (appId: string): Configuration => ({
     icon: `resources/icons/icon.icns`,
     hardenedRuntime: true,
     gatekeeperAssess: false,
-    entitlements: "resources/entitlements.plist",
-    entitlementsInherit: "resources/entitlements.plist",
+    entitlements: macEntitlements,
+    entitlementsInherit: macEntitlements,
     signIgnore: ["/cua-driver/CuaDriver\\.app/"],
     extendInfo: {
       NSMicrophoneUsageDescription: "Tenon Workbench uses the microphone for dictation, transcribed on this Mac.",
