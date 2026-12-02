@@ -130,7 +130,13 @@ describe("thread sync folder store", () => {
 })
 
 describe("thread sync Google Drive store", () => {
-  const quick = { requestTimeoutMs: 150, readBackDelaysMs: [10] }
+  const quick = {
+    requestTimeoutMs: 80,
+    readBackDelaysMs: [5],
+    backoffMs: 5,
+    retryBudgetMs: 160,
+    minAttemptMs: 5,
+  }
 
   test("a success reply that cannot be read is unavailable on every method", async () => {
     const server = scripted(() => new Response("not json", { status: 200 }))
@@ -152,14 +158,17 @@ describe("thread sync Google Drive store", () => {
       const first = Date.now()
       expect(await rejected(hung.get("threads/a/manifest"))).toBe("unavailable")
       expect(Date.now() - first).toBeLessThan(1_000)
-      const slow = ThreadSync.driveStore({
-        endpoint: drive.endpoint,
-        token: () => new Promise<string>((resolve) => setTimeout(() => resolve(drive.token), 300)),
-      })
+      const slow = limitedDriveStore(
+        {
+          endpoint: drive.endpoint,
+          token: () => new Promise<string>((resolve) => setTimeout(() => resolve(drive.token), 40)),
+        },
+        { requestTimeoutMs: 500, readBackDelaysMs: [5], backoffMs: 5, retryBudgetMs: 200, minAttemptMs: 5 },
+      )
       drive.fail(100, { status: 503 })
       const second = Date.now()
       expect(await rejected(slow.get("threads/a/manifest"))).toBe("unavailable")
-      expect(Date.now() - second).toBeLessThan(2_800)
+      expect(Date.now() - second).toBeLessThan(800)
     } finally {
       await drive.stop()
     }

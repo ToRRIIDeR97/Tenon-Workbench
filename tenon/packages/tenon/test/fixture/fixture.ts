@@ -1,3 +1,4 @@
+import { deflateSync } from "node:zlib"
 import { $ } from "bun"
 import { ConfigV1 } from "@tenon/core/v1/config/config"
 import { mkdtempSync, rmSync, symlinkSync } from "fs"
@@ -9,7 +10,7 @@ import type * as PlatformError from "effect/PlatformError"
 import type * as Scope from "effect/Scope"
 import { CrossSpawnSpawner } from "@tenon/core/cross-spawn-spawner"
 import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
-import { ChildProcess, ChildProcessSpawner } from "effect/process"
+import { ChildProcessSpawner } from "effect/process"
 import type { Config } from "@/config/config"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { InstanceRef } from "../../src/effect/instance-ref"
@@ -86,8 +87,59 @@ function clean(dir: string) {
 }
 
 async function stop(dir: string) {
-  if (!(await exists(dir))) return
+  if (!(await exists(path.join(dir, ".git", "fsmonitor--daemon")))) return
   await $`git fsmonitor--daemon stop`.cwd(dir).quiet().nothrow()
+}
+
+const EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+const EMPTY_TREE_OBJECT = deflateSync(Buffer.from("tree 0\0"))
+
+type GitTemplate = {
+  gitDir: string
+  headRef: string
+}
+
+let gitTemplatePromise: Promise<GitTemplate> | undefined
+
+function getGitTemplate(): Promise<GitTemplate> {
+  if (gitTemplatePromise) return gitTemplatePromise
+  gitTemplatePromise = (async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "opencode-git-template-"))
+    process.once("exit", () => {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {}
+    })
+    await $`git init`.cwd(dir).quiet()
+    await $`git config core.fsmonitor false`.cwd(dir).quiet()
+    await $`git config commit.gpgsign false`.cwd(dir).quiet()
+    await $`git config user.email "test@opencode.test"`.cwd(dir).quiet()
+    await $`git config user.name "Test"`.cwd(dir).quiet()
+    const gitDir = path.join(dir, ".git")
+    const emptyTreeDir = path.join(gitDir, "objects", EMPTY_TREE_SHA.slice(0, 2))
+    await fs.mkdir(emptyTreeDir, { recursive: true })
+    await fs.writeFile(path.join(emptyTreeDir, EMPTY_TREE_SHA.slice(2)), EMPTY_TREE_OBJECT)
+    const head = (await fs.readFile(path.join(gitDir, "HEAD"), "utf8")).trim()
+    const headRef = head.startsWith("ref: ") ? head.slice(5).trim() : "refs/heads/master"
+    return { gitDir, headRef }
+  })()
+  return gitTemplatePromise
+}
+
+async function initGitRepo(dir: string) {
+  const template = await getGitTemplate()
+  const gitDir = path.join(dir, ".git")
+  await fs.cp(template.gitDir, gitDir, { recursive: true })
+  const timestamp = Math.floor(Date.now() / 1000)
+  const body = `tree ${EMPTY_TREE_SHA}\nauthor Test <test@opencode.test> ${timestamp} +0000\ncommitter Test <test@opencode.test> ${timestamp} +0000\n\nroot commit ${dir}\n`
+  const raw = Buffer.from(`commit ${Buffer.byteLength(body)}\0${body}`)
+  const sha = new Bun.CryptoHasher("sha1").update(raw).digest("hex")
+  const objDir = path.join(gitDir, "objects", sha.slice(0, 2))
+  await fs.mkdir(objDir, { recursive: true })
+  await fs.writeFile(path.join(objDir, sha.slice(2)), deflateSync(raw))
+  const refPath = path.join(gitDir, ...template.headRef.split("/"))
+  await fs.mkdir(path.dirname(refPath), { recursive: true })
+  await fs.writeFile(refPath, `${sha}\n`)
 }
 
 type TmpDirOptions<T> = {
@@ -100,12 +152,7 @@ export async function tmpdir<T>(options?: TmpDirOptions<T>) {
   const dirpath = sanitizePath(path.join(os.tmpdir(), "opencode-test-" + Math.random().toString(36).slice(2)))
   await fs.mkdir(dirpath, { recursive: true })
   if (options?.git) {
-    await $`git init`.cwd(dirpath).quiet()
-    await $`git config core.fsmonitor false`.cwd(dirpath).quiet()
-    await $`git config commit.gpgsign false`.cwd(dirpath).quiet()
-    await $`git config user.email "test@opencode.test"`.cwd(dirpath).quiet()
-    await $`git config user.name "Test"`.cwd(dirpath).quiet()
-    await $`git commit --allow-empty -m "root commit ${dirpath}"`.cwd(dirpath).quiet()
+    await initGitRepo(dirpath)
   }
   if (options?.config) {
     await Bun.write(
@@ -133,14 +180,12 @@ export async function tmpdir<T>(options?: TmpDirOptions<T>) {
   return result
 }
 
-/** Effectful scoped tmpdir. Cleaned up when the scope closes. Make sure these stay in sync */
 export function tmpdirScoped<E = never, R = never>(options?: {
   git?: boolean
   config?: Partial<ConfigV1.Info> | (() => Partial<ConfigV1.Info>)
   init?: (directory: string) => Effect.Effect<void, E, R>
 }) {
   return Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const dirpath = sanitizePath(path.join(os.tmpdir(), "opencode-test-" + Math.random().toString(36).slice(2)))
     yield* Effect.promise(() => fs.mkdir(dirpath, { recursive: true }))
     const dir = sanitizePath(yield* Effect.promise(() => fs.realpath(dirpath)))
@@ -152,16 +197,8 @@ export function tmpdirScoped<E = never, R = never>(options?: {
       }),
     )
 
-    const git = (...args: string[]) =>
-      spawner.spawn(ChildProcess.make("git", args, { cwd: dir })).pipe(Effect.flatMap((handle) => handle.exitCode))
-
     if (options?.git) {
-      yield* git("init")
-      yield* git("config", "core.fsmonitor", "false")
-      yield* git("config", "commit.gpgsign", "false")
-      yield* git("config", "user.email", "test@opencode.test")
-      yield* git("config", "user.name", "Test")
-      yield* git("commit", "--allow-empty", "-m", `root commit ${dir}`)
+      yield* Effect.promise(() => initGitRepo(dir))
     }
 
     if (options?.config) {

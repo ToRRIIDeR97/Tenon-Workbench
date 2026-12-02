@@ -70,7 +70,13 @@ type Input = {
   folder?: string
 }
 
-type Limits = { requestTimeoutMs: number; readBackDelaysMs: ReadonlyArray<number> }
+type Limits = {
+  requestTimeoutMs: number
+  readBackDelaysMs: ReadonlyArray<number>
+  backoffMs?: number
+  retryBudgetMs?: number
+  minAttemptMs?: number
+}
 
 const refused = new WeakSet<SyncError>()
 
@@ -122,9 +128,9 @@ function unguardedDriveStore(input: Input, limits: Limits): Store {
       (reason !== undefined && RETRIED_REASONS.has(reason))
     if (response && !retried) return refuseAuth(response, reason)
     await response?.arrayBuffer().catch(() => undefined)
-    const deadline = retryUntil ?? Date.now() + RETRY_BUDGET_MS
-    const delay = BACKOFF_MS * 2 ** attempt
-    if (attempt + 1 >= ATTEMPTS || Date.now() + delay + MIN_ATTEMPT_MS > deadline)
+    const deadline = retryUntil ?? Date.now() + (limits.retryBudgetMs ?? RETRY_BUDGET_MS)
+    const delay = (limits.backoffMs ?? BACKOFF_MS) * 2 ** attempt
+    if (attempt + 1 >= ATTEMPTS || Date.now() + delay + (limits.minAttemptMs ?? MIN_ATTEMPT_MS) > deadline)
       throw syncError("unavailable", "Google Drive is unavailable")
     await timers.setTimeout(delay)
     return send(url, init, attempt + 1, deadline)

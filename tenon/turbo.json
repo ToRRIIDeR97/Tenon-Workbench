@@ -17,6 +17,11 @@
       "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$", "!dist/**"],
       "outputs": []
+    },
+    "test:second-brain": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!dist/**"],
+      "outputs": []
     }
   }
 }
