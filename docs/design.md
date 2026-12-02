@@ -92,7 +92,7 @@ Use `[font-weight:N]` when a weight must differ from the role.
   session in a toast that stays until answered ("New folder in projects/",
   Add and Ignore); Add drops the Project into the list. When a Project's folder
   disappears from disk, its sidebar row swaps the leading chevron for a 20px
-  warning-tinted `folder-missing` badge (`bg-v2-state-fill-warning`,
+  warning-tinted `folder-missing` badge (`bg-v2-state-bg-warning`,
   `text-v2-state-fg-warning`), mutes the name, and shows a Resolve pill that
   opens a dialog to relink (suggesting any unclaimed folder in `projects/`),
   locate another folder, or archive the Project.

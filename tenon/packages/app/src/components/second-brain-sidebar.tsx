@@ -897,7 +897,7 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
           <Show when={missing()} fallback={<Chevron open={open()} />}>
             <span
               data-sidebar-project-missing
-              class="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-v2-state-fill-warning text-v2-state-fg-warning"
+              class="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-v2-state-bg-warning text-v2-state-fg-warning"
               title={language.t("secondBrain.sidebar.folderMissing")}
             >
               <Icon name="folder-missing" size="small" />
@@ -996,7 +996,7 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
             <button
               type="button"
               data-sidebar-project-resolve
-              class="h-[22px] rounded-full bg-v2-state-fill-warning px-2 text-[11px] [font-weight:600] text-v2-state-fg-warning transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
+              class="h-[22px] rounded-full bg-v2-state-bg-warning px-2 text-[11px] [font-weight:600] text-v2-state-fg-warning shadow-[inset_0_0_0_1px_var(--v2-state-border-warning)] transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
               onClick={openResolve}
             >
               {language.t("secondBrain.sidebar.missingProject.resolve")}

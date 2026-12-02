@@ -206,7 +206,7 @@ export function DialogResolveMissingProject(props: {
     <Dialog fit>
       <DialogHeader>
         <div class="flex items-center gap-2.5">
-          <span class="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-v2-state-fill-warning text-v2-state-fg-warning">
+          <span class="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-v2-state-bg-warning text-v2-state-fg-warning">
             <Icon name="folder-missing" size="small" />
           </span>
           <div class="min-w-0">
