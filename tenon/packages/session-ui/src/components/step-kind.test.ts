@@ -36,11 +36,43 @@ describe("stepOf for ACP tools without a kind", () => {
   })
 
   test("other calls are named by the agent's title", () => {
-    expect(stepOf(tool("acp_other", { title: "tenon_list_agents" }))).toEqual({
-      kind: "other",
-      target: "tenon_list_agents",
-    })
+    expect(stepOf(tool("acp_other", { title: "Run migrations" }))).toEqual({ kind: "other", target: "Run migrations" })
     expect(stepOf(tool("unknown_tool", {}))).toEqual({ kind: "other", target: "unknown_tool" })
+  })
+})
+
+describe("stepOf for Tenon tools", () => {
+  const tenon = { kind: "mcp", target: "Tenon · notes_write" } as const
+
+  test("every harness's name for a Tenon tool reads as Tenon", () => {
+    expect(stepOf(tool("notes_write", {}))).toEqual(tenon)
+    expect(stepOf(tool("tenon_notes_write", {}))).toEqual(tenon)
+    expect(stepOf(tool("acp_other", { title: "mcp__tenon__notes_write" }))).toEqual(tenon)
+    expect(stepOf(tool("acp_other", { title: "notes_write (tenon MCP Server)" }))).toEqual(tenon)
+    expect(stepOf(tool("acp_other", { title: "second_brain_os_notes_write" }))).toEqual(tenon)
+    expect(stepOf(tool("mcp_tool_call", { server: "tenon", tool: "notes_write" }))).toEqual(tenon)
+  })
+
+  test("a delegated task is a subagent", () => {
+    expect(stepOf(tool("delegate_task", { agent: "codex", task: "Fix", title: "Fix tests" }))).toEqual({
+      kind: "subagent",
+      target: "Fix tests",
+    })
+  })
+
+  test("the harness's own subagent and other MCP servers keep their names", () => {
+    expect(stepOf(tool("task", { description: "Map the auth flow" }))).toEqual({
+      kind: "subagent",
+      target: "Map the auth flow",
+    })
+    expect(stepOf(tool("mcp_tool_call", { server: "github", tool: "get_issue" }))).toEqual({
+      kind: "mcp",
+      target: "github · get_issue",
+    })
+    expect(stepOf(tool("acp_other", { title: "mcp__github__delegate_task" }))).toEqual({
+      kind: "other",
+      target: "mcp__github__delegate_task",
+    })
   })
 })
 

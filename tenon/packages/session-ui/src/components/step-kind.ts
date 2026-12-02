@@ -11,6 +11,7 @@ export type StepKind =
   | "mcp"
   | "skill"
   | "subagent"
+  | "thread"
   | "todo"
   | "question"
   | "other"
@@ -69,6 +70,7 @@ const ICONS: Record<StepKind, IconProps["name"]> = {
   mcp: "mcp",
   skill: "brain",
   subagent: "task",
+  thread: "new-session",
   todo: "checklist",
   question: "bubble-5",
   other: "mcp",
@@ -83,6 +85,7 @@ const VERBS: Record<StepKind, string> = {
   mcp: "secondBrain.step.called",
   skill: "secondBrain.step.loadedSkill",
   subagent: "ui.tool.agent.default",
+  thread: "secondBrain.step.startedThread",
   todo: "ui.tool.todos",
   question: "secondBrain.step.asked",
   other: "secondBrain.step.called",
@@ -93,6 +96,8 @@ export function stepOf(part: ToolPart, options?: Options): Step {
 }
 
 export function toolStep(tool: string, input: Record<string, unknown> | undefined, options?: Options): Step {
+  const call = tenonCall(tool, input)
+  if (call) return tenonStep(call)
   const kind = KINDS[tool] ?? (Array.isArray(input?.questions) ? "question" : undefined)
   if (kind) return withTarget(kind, targetOf(kind, input ?? {}))
   const server = options?.mcpServers?.find((name) => tool.startsWith(`${sanitize(name)}_`))
@@ -108,6 +113,7 @@ const RUNNING_VERBS: Partial<Record<StepKind, string>> = {
   fetch: "secondBrain.step.fetching",
   mcp: "secondBrain.step.calling",
   skill: "secondBrain.step.loadingSkill",
+  thread: "secondBrain.step.startingThread",
   question: "secondBrain.step.asking",
   other: "secondBrain.step.calling",
 }
@@ -118,6 +124,47 @@ export function stepVerbKey(kind: StepKind, running = false) {
 
 export function stepIcon(kind: StepKind) {
   return ICONS[kind]
+}
+
+export type TenonCall = { name: string; args: Record<string, unknown> }
+
+export function tenonCall(tool: string, input: Record<string, unknown> | undefined): TenonCall | undefined {
+  const args = input ?? {}
+  if (tool === "mcp_tool_call") {
+    const server = text(args.server)
+    const name = text(args.tool)
+    if (!server || !name || !TENON_SERVERS.includes(server)) return undefined
+    return { name, args: isRecord(args.arguments) ? args.arguments : {} }
+  }
+  const name = tenonToolName(tool) ?? (tool.startsWith("acp_") ? tenonToolName(text(args.title)) : undefined)
+  return name ? { name, args } : undefined
+}
+
+export type Delegation = {
+  via: "agent" | "thread"
+  tool: string
+  title?: string
+  agent?: string
+  project?: string
+  sessionID?: string
+}
+
+export function delegationOf(part: ToolPart): Delegation | undefined {
+  const call = tenonCall(part.tool, part.state.input)
+  const via = call ? delegationVia(call.name) : undefined
+  if (!call || !via) return undefined
+  const title = delegationTitle(call.args)
+  const agent = clean(call.args.agent)
+  const project = clean(call.args.project_id) ?? clean(call.args.project)
+  const sessionID = part.state.status === "completed" ? reportedSession(part.state.output) : undefined
+  return {
+    via,
+    tool: call.name,
+    ...(title ? { title } : {}),
+    ...(agent ? { agent } : {}),
+    ...(project ? { project } : {}),
+    ...(sessionID ? { sessionID } : {}),
+  }
 }
 
 export function summarizeTurn(
@@ -176,9 +223,111 @@ export function plainOutput(value: string) {
 
 export function subagentName(input: Record<string, unknown> | undefined): { name?: string; tag?: string } {
   const description = typeof input?.description === "string" ? input.description : ""
-  const name = description.replace(/\s*\(@[^)]+ subagent\)\s*$/, "").trim() || undefined
+  const delegated = isRecord(input?.arguments) && typeof input?.server === "string" ? input.arguments : input
+  const name =
+    description.replace(/\s*\(@[^)]+ subagent\)\s*$/, "").trim() ||
+    (delegated && !description && "task" in delegated ? delegationTitle(delegated) : undefined)
   const tag = typeof input?.subagent_type === "string" ? input.subagent_type.trim() || undefined : undefined
   return { name, tag }
+}
+
+const TENON_SERVERS = ["tenon", "second_brain_os"]
+
+const TENON_TOOLS = new Set([
+  "ask_orchestrator",
+  "ask_user",
+  "browser_click",
+  "browser_console",
+  "browser_navigate",
+  "browser_screenshot",
+  "browser_snapshot",
+  "browser_type",
+  "calendar_apply",
+  "calendar_list",
+  "cancel_task",
+  "computer_indicator",
+  "computer_use",
+  "computer_watch",
+  "delegate_task",
+  "delegate_to_project",
+  "device_install",
+  "device_key",
+  "device_launch",
+  "device_list",
+  "device_logs",
+  "device_screenshot",
+  "device_swipe",
+  "device_tap",
+  "device_type",
+  "list_agents",
+  "log_append",
+  "memory_search",
+  "message_task",
+  "notes_read",
+  "notes_search",
+  "notes_write",
+  "project_lead",
+  "project_setup",
+  "render_svg",
+  "task_result",
+  "tasks_create",
+  "terminal_read",
+  "terminal_start",
+  "terminal_stop",
+  "thread_message",
+  "thread_read",
+  "thread_start",
+  "thread_stop",
+  "threads_list",
+  "threads_overview",
+  "timeline_get",
+  "timeline_update",
+])
+
+const TENON_PREFIX = new RegExp(`^(?:mcp__(?:${TENON_SERVERS.join("|")})__|(?:${TENON_SERVERS.join("|")})[_-])`)
+
+const TENON_SUFFIX = new RegExp(`\\s*\\((?:${TENON_SERVERS.join("|")}) MCP Server\\)$`, "i")
+
+const THREAD_TOOLS = new Set(["project_lead", "delegate_to_project", "thread_start"])
+
+function tenonStep(call: TenonCall): Step {
+  const via = delegationVia(call.name)
+  if (via) return withTarget(via === "agent" ? "subagent" : "thread", delegationTitle(call.args))
+  if (Array.isArray(call.args.questions)) return withTarget("question", targetOf("question", call.args))
+  return { kind: "mcp", target: tenonTarget(call.name) }
+}
+
+function delegationVia(name: string) {
+  if (name === "delegate_task") return "agent" as const
+  if (THREAD_TOOLS.has(name)) return "thread" as const
+  return undefined
+}
+
+function delegationTitle(args: Record<string, unknown>) {
+  const task = clean(args.task)?.split("\n")[0]?.trim()
+  return clean(args.title) ?? (task || undefined) ?? clean(args.project_id) ?? clean(args.project)
+}
+
+function reportedSession(output: string) {
+  return output.match(/"(?:taskID|threadId)"\s*:\s*"([^"]+)"/)?.[1]
+}
+
+function clean(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function tenonToolName(name: string | undefined) {
+  if (!name) return undefined
+  const bare = name.trim().replace(TENON_PREFIX, "").replace(TENON_SUFFIX, "")
+  return TENON_TOOLS.has(bare) ? bare : undefined
+}
+
+function tenonTarget(tool: string) {
+  return `Tenon · ${tool}`
 }
 
 function sanitize(name: string) {

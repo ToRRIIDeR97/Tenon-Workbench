@@ -8,6 +8,7 @@ import { TextShimmer } from "@tenon/ui/text-shimmer"
 import { Icon as StepIcon } from "@tenon/ui/icon"
 import {
   blockedBy,
+  delegationOf,
   isDeclined,
   isStopped,
   stepIcon,
@@ -28,7 +29,25 @@ import { useFileComponent } from "@tenon/ui/context/file"
 import { Dynamic } from "solid-js/web"
 import { editDiffs } from "./step-diff"
 import { workspaceRelative } from "./step-path"
-import { SubagentLane, childLaneSteps, laneTokens, subagentLanes, taskSessionID } from "./subagent-lane"
+import {
+  SubagentLane,
+  childLaneSteps,
+  laneHarness,
+  laneTokens,
+  subagentLanes,
+  taskSessionID,
+  visibleLanes,
+} from "./subagent-lane"
+import { HarnessIcon } from "@/components/harness-icon"
+import { useServer } from "@/context/server"
+import { useServerSync } from "@/context/server-sync"
+import { needsYou } from "@/pages/activity-runs"
+import { threadState } from "@/features/second-brain/sidebar-grouping"
+import { sessionHref } from "@/utils/session-route"
+import { normalizeSessionInfo } from "@/utils/session"
+import { useNavigate } from "@solidjs/router"
+import { threadCards } from "./delegated-threads"
+import { ThreadCardRow } from "./thread-card"
 
 const Markdown = lazy(() => import("@tenon/session-ui/markdown").then((module) => ({ default: module.Markdown })))
 import "./turn-steps-summary.css"
@@ -42,6 +61,7 @@ const KIND_ORDER: StepKind[] = [
   "mcp",
   "skill",
   "subagent",
+  "thread",
   "todo",
   "question",
   "other",
@@ -281,13 +301,33 @@ export function TurnStepsSummary(props: {
   )
   const childParts = (sessionID: string) =>
     (data.store.message[sessionID] ?? []).flatMap((message) => data.store.part[message.id] ?? [])
+  const childID = (part: ToolPart) => taskSessionID(part, data.store.session)
   const childSteps = (part: ToolPart) => {
-    const id = taskSessionID(part)
+    const id = childID(part)
     return id ? childLaneSteps(childParts(id)) : undefined
   }
-  const lanes = createMemo(() => (live() ? subagentLanes(props.parts, childSteps) : []))
+  const childStatus = (id: string) => data.store.session_status[id]?.type
+  const lanes = createMemo(() =>
+    shown() ? [] : visibleLanes(subagentLanes(props.parts, childSteps, childStatus), props.working),
+  )
+  const server = useServer()
+  const serverSync = useServerSync()
+  const navigate = useNavigate()
+  const openThread = (sessionID: string) => navigate(sessionHref(server.key, sessionID))
+  const cards = createMemo(() =>
+    threadCards(props.parts, {
+      session: (id) => {
+        const info = serverSync().session.get(id)
+        return info ? normalizeSessionInfo(info) : undefined
+      },
+      state: (id) => {
+        const synced = serverSync().session.data
+        return threadState(synced.session_status[id], needsYou(synced, id))
+      },
+    }),
+  )
   const childSession = (part: ToolPart) => {
-    const id = taskSessionID(part)
+    const id = childID(part)
     return id ? data.store.session.find((session) => session.id === id) : undefined
   }
   const [body, setBody] = createStore({
@@ -370,7 +410,12 @@ export function TurnStepsSummary(props: {
     if (kind === "edit") return settings.general.editToolPartsExpanded()
     return false
   }
-  const openable = (part: ToolPart) => (part.tool === "acp_subagent" ? props.onOpenSubagent : undefined)
+  const openable = (part: ToolPart) => {
+    if (part.tool === "acp_subagent" || laneHarness(part) !== undefined) return props.onOpenSubagent
+    const thread = delegationOf(part)
+    const id = thread?.via === "thread" ? thread.sessionID : undefined
+    return id ? () => openThread(id) : undefined
+  }
   const startOf = (part: ToolPart) => (part.state.status === "running" ? part.state.time.start : undefined)
   const tookOf = (part: ToolPart) => {
     const state = part.state
@@ -410,7 +455,18 @@ export function TurnStepsSummary(props: {
                   if (expandable()) toggle(tool().id, event.currentTarget, open())
                 }}
               >
-                <StepIcon name={stepIcon(step().kind)} size="small" class="shrink-0 text-v2-text-text-muted" />
+                <Show
+                  when={laneHarness(tool())}
+                  fallback={
+                    <StepIcon name={stepIcon(step().kind)} size="small" class="shrink-0 text-v2-text-text-muted" />
+                  }
+                >
+                  {(harness) => (
+                    <span data-slot="turn-steps-row-harness" class="flex shrink-0 items-center">
+                      <HarnessIcon instance={{ id: harness(), name: harness() }} class="size-3.5" tone="brand" />
+                    </span>
+                  )}
+                </Show>
                 <span class="shrink-0 [font-weight:500]" classList={{ "text-v2-text-text-critical": isFailed(tool()) }}>
                   {label(tool())}
                 </span>
@@ -693,6 +749,11 @@ export function TurnStepsSummary(props: {
           classList={{ "rotate-90 rtl:-rotate-90": props.open }}
         />
       </button>
+      <Show when={cards().length > 0}>
+        <div data-slot="turn-steps-thread-cards" class="flex flex-col gap-0.5 px-3 pb-2">
+          <For each={cards()}>{(card) => <ThreadCardRow card={card} onOpen={openThread} />}</For>
+        </div>
+      </Show>
       <Show when={ticker() || lanes().length > 0}>
         <div class="flex flex-col gap-2 px-3 pb-2.5 text-[13px] leading-5">
           <Show when={ticker()} keyed>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 330" font-family="Segoe UI, sans-serif" font-size="12">
+  <title>Proposed: delegations become subagent lanes with logos, Command Centre calls become thread cards</title>
+  <rect width="680" height="330" fill="#fff"/>
+  <text x="20" y="26" font-size="14" font-weight="600">Proposed</text>
+  <g fill="#f3f3f4" stroke="#bbb">
+    <rect x="20" y="50" width="180" height="44" rx="8"/>
+    <rect x="20" y="110" width="180" height="44" rx="8"/>
+    <rect x="20" y="170" width="180" height="44" rx="8"/>
+  </g>
+  <g fill="#eef2ff" stroke="#3b5cf6">
+    <rect x="20" y="230" width="180" height="44" rx="8"/>
+    <rect x="250" y="110" width="190" height="44" rx="8"/>
+    <rect x="490" y="50" width="175" height="60" rx="8"/>
+    <rect x="490" y="130" width="175" height="60" rx="8"/>
+    <rect x="490" y="210" width="175" height="60" rx="8"/>
+  </g>
+  <text x="32" y="70">Default agent</text><text x="32" y="86" fill="#666">delegate_task</text>
+  <text x="32" y="130">ACP</text><text x="32" y="146" fill="#666">tenon_delegate_task (AC-1)</text>
+  <text x="32" y="190">Codex</text><text x="32" y="206" fill="#666">mcp_tool_call server tenon</text>
+  <text x="32" y="250">Child session</text><text x="32" y="266" fill="#666">status, steps, harness</text>
+  <text x="262" y="130">tenonCall / delegationOf</text><text x="262" y="146" fill="#666">AC-2..AC-6</text>
+  <text x="502" y="70">Subagent lane + row</text><text x="502" y="86" fill="#666">harness logo before name</text><text x="502" y="102" fill="#666">AC-7..AC-9, AC-12</text>
+  <text x="502" y="150">Thread card (CC)</text><text x="502" y="166" fill="#666">Started / Sent to thread</text><text x="502" y="182" fill="#666">AC-10, AC-11</text>
+  <text x="502" y="230">Other Tenon tools</text><text x="502" y="246" fill="#666">"Tenon · tool" (AC-5)</text>
+  <g stroke="#888" fill="none" marker-end="url(#a)">
+    <path d="M200 72 L250 126"/><path d="M200 132 L250 132"/><path d="M200 192 L250 140"/>
+    <path d="M440 126 L490 84"/><path d="M440 132 L490 160"/><path d="M440 140 L490 236"/>
+    <path d="M200 252 C 330 300, 420 290, 490 182"/><path d="M200 248 C 300 200, 420 160, 490 100"/>
+  </g>
+  <text x="20" y="312" fill="#666">A delegated lane stays visible while its child thread is busy, even after the turn ends (AC-8).</text>
+  <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 8 4 0 8z" fill="#888"/></marker></defs>
+</svg>
