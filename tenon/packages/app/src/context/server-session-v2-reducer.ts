@@ -450,6 +450,8 @@ type NextData = {
   assistantMessageID: string
   agent: string
   model: Assistant["model"]
+  harnessInstanceID?: string
+  harnessModel?: unknown
   snapshot?: string
   textID: string
   reasoningID: string
@@ -513,6 +515,8 @@ function reduceNext(
         metadata: event.metadata,
         agent: data.agent,
         model: data.model,
+        ...(data.harnessInstanceID === undefined ? {} : { harnessInstanceID: data.harnessInstanceID }),
+        ...(data.harnessModel === undefined ? {} : { harnessModel: data.harnessModel }),
         content: [],
         snapshot: data.snapshot ? { start: data.snapshot } : undefined,
         time: { created: data.timestamp },

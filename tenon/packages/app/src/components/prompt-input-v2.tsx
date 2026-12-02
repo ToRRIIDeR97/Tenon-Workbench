@@ -655,7 +655,10 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
   onCleanup(
     registerReplySender({
       send: (reply) => void submission.handleSubmit(new Event("submit"), { reply }),
-      add: (reply) => prompt.context.add({ type: "quote", text: reply.quote, comment: reply.text.trim() || undefined }),
+      add: (reply) => {
+        prompt.context.add({ type: "quote", text: reply.quote, comment: reply.text.trim() || undefined })
+        controller.restoreFocus(promptLength(prompt.current()))
+      },
       submit: () => void submission.handleSubmit(new Event("submit")),
     }),
   )

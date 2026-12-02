@@ -186,7 +186,12 @@ function ReplyCard(props: { card: Card; onClose: () => void; onFallback: (quote:
   const language = useLanguage()
   let element: HTMLDivElement | undefined
   let field: HTMLTextAreaElement | undefined
+  let focusFrame = 0
   let leaving = false
+  const focusField = () => {
+    if (!field || leaving) return
+    field.focus({ preventScroll: true })
+  }
   const controller = createComposerController({
     send: (text) => {
       if (!sendReply({ text, quote: props.card.text })) {
@@ -230,7 +235,9 @@ function ReplyCard(props: { card: Card; onClose: () => void; onFallback: (quote:
 
   onMount(() => {
     if (element && !reducedMotion()) grow(element, props.card)
-    field?.focus({ preventScroll: true })
+    focusField()
+    queueMicrotask(focusField)
+    focusFrame = requestAnimationFrame(focusField)
     const resize = () => setPlacement(place())
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && element?.contains(event.target)) return
@@ -245,6 +252,7 @@ function ReplyCard(props: { card: Card; onClose: () => void; onFallback: (quote:
     document.addEventListener("pointerdown", outside, true)
     document.addEventListener("keydown", escape)
     onCleanup(() => {
+      cancelAnimationFrame(focusFrame)
       window.removeEventListener("resize", resize)
       document.removeEventListener("pointerdown", outside, true)
       document.removeEventListener("keydown", escape)
@@ -274,7 +282,11 @@ function ReplyCard(props: { card: Card; onClose: () => void; onFallback: (quote:
             mod: navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl",
           })}
           sendLabel={language.t("secondBrain.quote.send")}
-          ref={(textarea) => (field = textarea)}
+          ref={(textarea) => {
+            field = textarea
+            focusField()
+            queueMicrotask(focusField)
+          }}
           onKeyDown={keyDown}
           class="!flex-wrap !items-end !gap-0.5 !rounded-[20px] !p-1 !bg-v2-background-bg-floating !shadow-[var(--v2-elevation-floating)]"
           header={
