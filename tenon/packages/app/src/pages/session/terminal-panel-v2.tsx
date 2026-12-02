@@ -15,6 +15,8 @@ import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
 
 import { SortableTerminalTabV2 } from "@/components/session/session-sortable-terminal-tab-v2"
+import { useLiveTerminals, useThreadTasks } from "@/components/session/background-tasks-tab"
+import { COMMANDS_TAB_ID, unifiedCommands } from "@/components/session/unified-terminal"
 import { Terminal } from "@/components/terminal"
 import { useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
@@ -22,11 +24,12 @@ import { useLayout } from "@/context/layout"
 import { useTerminal } from "@/context/terminal"
 import { useSDK } from "@/context/sdk"
 import { terminalTabLabel } from "@/pages/session/terminal-label"
+import { TerminalCommandsView } from "@/pages/session/terminal-commands-view"
 import { createSizing, focusTerminalById } from "@/pages/session/helpers"
 import { getTerminalHandoff, setTerminalHandoff } from "@/pages/session/handoff"
 import { useSessionLayout } from "@/pages/session/session-layout"
 
-export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
+export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: string) => string | undefined } = {}) {
   const layout = useLayout()
   const terminal = useTerminal()
   const sdk = useSDK()
@@ -36,6 +39,18 @@ export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
 
   const isDesktop = createMediaQuery("(min-width: 768px)")
   const opened = createMemo(() => view().terminal.opened())
+  const tasks = useThreadTasks(opened)
+  const live = useLiveTerminals()
+  const commands = createMemo(() =>
+    unifiedCommands(tasks(), live(), {
+      harnessName: props.harnessName,
+      ptyOutput: (id) => terminal.output(id),
+      fallbackTitle: language.t("secondBrain.backgroundTasks.commandFallback"),
+    }),
+  )
+  const runningCommands = createMemo(() => commands().filter((item) => item.status === "running").length)
+  const showCommandsTab = createMemo(() => commands().length > 0 || terminal.mode() === "commands")
+  const activeTab = createMemo(() => (terminal.mode() === "commands" ? COMMANDS_TAB_ID : terminal.active()))
   const size = createSizing()
   const height = createMemo(() => layout.terminal.height())
   const close = () => view().terminal.close()
@@ -77,6 +92,7 @@ export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
         if (!open) return setStore("servedKey", undefined)
         if (!ready || store.servedKey === key) return
         setStore("servedKey", key)
+        if (untrack(() => terminal.mode()) === "commands") return
         if (untrack(() => terminal.all().length) === 0) terminal.new()
       },
     ),
@@ -88,6 +104,7 @@ export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
       (count, prevCount) => {
         if (prevCount === undefined || prevCount <= 0 || count !== 0) return
         if (!opened()) return
+        if (untrack(() => terminal.mode()) === "commands") return
         close()
       },
     ),
@@ -95,9 +112,9 @@ export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
 
   createEffect(
     on(
-      () => [opened(), terminal.active(), terminal.focusRequested(terminal.active())] as const,
-      ([next, id, requested]) => {
-        if (!next || !id || !requested) return
+      () => [opened(), terminal.mode(), terminal.active(), terminal.focusRequested(terminal.active())] as const,
+      ([next, mode, id, requested]) => {
+        if (!next || mode !== "pty" || !id || !requested) return
         focusTerminalById(id)
       },
     ),
@@ -255,8 +272,8 @@ export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
           >
             <div class="flex flex-col h-full">
               <TabsV2
-                value={terminal.active()}
-                onChange={(id) => terminal.open(id)}
+                value={activeTab()}
+                onChange={(id) => (id === COMMANDS_TAB_ID ? terminal.openCommand() : terminal.open(id))}
                 class="thread-tabs !h-auto !flex-none px-2.5 pt-2 pb-1"
               >
                 <TabsV2.List
@@ -270,6 +287,19 @@ export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
                   <For each={all()}>
                     {(pty, index) => <SortableTerminalTabV2 terminal={pty} index={index} onClose={close} />}
                   </For>
+                  <Show when={showCommandsTab()}>
+                    <TabsV2.Trigger value={COMMANDS_TAB_ID} data-slot="terminal-commands-tab" class="gap-1.5">
+                      <Show when={runningCommands() > 0}>
+                        <span class="size-1.5 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
+                      </Show>
+                      <span>{language.t("secondBrain.terminal.commandsTab")}</span>
+                      <Show when={commands().length > 0}>
+                        <span class="tabular-nums text-[11px] opacity-70">
+                          {commands().length.toLocaleString(language.intl())}
+                        </span>
+                      </Show>
+                    </TabsV2.Trigger>
+                  </Show>
                   <div class="flex h-8 shrink-0 items-center justify-center pl-1">
                     <TooltipV2
                       value={
@@ -294,27 +324,40 @@ export function TerminalPanelV2(props: { stacked?: boolean } = {}) {
                 </TabsV2.List>
               </TabsV2>
               <div class="relative mx-2.5 mb-2.5 min-h-0 flex-1 overflow-hidden rounded-[16px]">
-                <Show when={opened() && terminal.active()} keyed>
-                  {(id) => {
-                    const ops = terminal.bind()
-                    return (
-                      <Show when={all().find((pty) => pty.id === id)}>
-                        {(pty) => (
-                          <div id={`terminal-wrapper-${id}`} class="absolute inset-0">
-                            <Terminal
-                              pty={pty()}
-                              autoFocus={terminal.focusRequested(id)}
-                              onAutoFocus={() => terminal.consumeFocus(id)}
-                              class="!px-[14px]"
-                              onConnect={() => markTerminalConnected(terminalRecoveryKey(pty()), id, ops.trim)}
-                              onCleanup={ops.update}
-                              onConnectError={() => recoverTerminal(terminalRecoveryKey(pty()), id, ops.clone)}
-                            />
-                          </div>
-                        )}
-                      </Show>
-                    )
-                  }}
+                <Show
+                  when={opened() && terminal.mode() === "commands"}
+                  fallback={
+                    <Show when={opened() && terminal.active()} keyed>
+                      {(id) => {
+                        const ops = terminal.bind()
+                        return (
+                          <Show when={all().find((pty) => pty.id === id)}>
+                            {(pty) => (
+                              <div id={`terminal-wrapper-${id}`} class="absolute inset-0">
+                                <Terminal
+                                  pty={pty()}
+                                  autoFocus={terminal.focusRequested(id)}
+                                  onAutoFocus={() => terminal.consumeFocus(id)}
+                                  class="!px-[14px]"
+                                  onConnect={() => markTerminalConnected(terminalRecoveryKey(pty()), id, ops.trim)}
+                                  onCleanup={ops.update}
+                                  onConnectError={() => recoverTerminal(terminalRecoveryKey(pty()), id, ops.clone)}
+                                />
+                              </div>
+                            )}
+                          </Show>
+                        )
+                      }}
+                    </Show>
+                  }
+                >
+                  <TerminalCommandsView
+                    commands={commands()}
+                    selected={terminal.selectedCommand()}
+                    live={live()}
+                    onSelect={(partID) => terminal.openCommand(partID)}
+                    onOpenPty={(ptyID) => terminal.open(ptyID)}
+                  />
                 </Show>
               </div>
             </div>

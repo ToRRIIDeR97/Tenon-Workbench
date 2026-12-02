@@ -2449,7 +2449,10 @@ export default function Page() {
                       "opacity-0": !panelSettled(),
                     }}
                   >
-                    <TerminalPanelV2 stacked={desktopV2PanelLayout().stacked} />
+                    <TerminalPanelV2
+                      stacked={desktopV2PanelLayout().stacked}
+                      harnessName={(id) => sessionHarness.instances()?.find((item) => item.id === id)?.name}
+                    />
                   </div>
                 </Show>
               </div>

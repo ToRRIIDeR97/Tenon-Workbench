@@ -43,6 +43,7 @@ import { llmClient } from "./effect/app-node-platform"
 import { EventV2 } from "./event"
 import { Global } from "./global"
 import { AcpHarness } from "./harness/acp"
+import { AcpTerminal } from "./harness/acp-terminal"
 import {
   make as makeCodexClient,
   ProtocolError,
@@ -69,6 +70,7 @@ import { Location } from "./location"
 import { FSUtil } from "./fs-util"
 import { PermissionV2 } from "./permission"
 import { AppProcess } from "./process"
+import { Pty } from "./pty"
 import { QuestionV2 } from "./question"
 import { SessionTable } from "./session/sql"
 import { TenonContext } from "./tenon-context"
@@ -205,6 +207,7 @@ const layer = Layer.effect(
     const global = yield* Global.Service
     const fsUtil = yield* FSUtil.Service
     const credentials = yield* Credential.Service
+    const pty = yield* Pty.Service
     const entries = yield* config.entries()
     const layerScope = yield* Effect.scope
     const load = Effect.all([
@@ -557,6 +560,11 @@ const layer = Layer.effect(
           ? { directory: input.directory, harness: instance.name }
           : undefined,
       ).pipe(Effect.provideService(Scope.Scope, runtimeScope))
+      const terminal = yield* AcpTerminal.make({
+        pty,
+        sessionID: input.sessionID,
+        directory: input.directory,
+      }).pipe(Effect.provideService(Scope.Scope, runtimeScope))
       const session = yield* AcpHarness.open(process, {
         settings,
         directory: input.directory,
@@ -566,6 +574,7 @@ const layer = Layer.effect(
           ...HarnessForwardedMcp.acp(HarnessForwardedMcp.servers(yield* config.entries())),
         ],
         ask: askInDock(asker),
+        terminal,
         onCommands: (reported) =>
           Effect.sync(() => {
             commands.set(instance.id, reported)
@@ -1303,6 +1312,7 @@ export const node = makeLocationNode({
     Global.node,
     FSUtil.node,
     Credential.node,
+    Pty.node,
   ],
 })
 

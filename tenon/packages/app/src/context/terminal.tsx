@@ -211,6 +211,9 @@ function createThreadTerminalSession(sdk: DirectorySDK, dir: string, scope: Serv
   const [ui, setUi] = createStore({
     focus: undefined as { request: number; id?: string; pending: boolean } | undefined,
     agentStarted: undefined as { id: string; at: number } | undefined,
+    mode: "pty" as "pty" | "commands",
+    selectedCommand: undefined as string | undefined,
+    scrollbackVersion: 0,
   })
   const focus = { request: 0 }
 
@@ -302,6 +305,7 @@ function createThreadTerminalSession(sdk: DirectorySDK, dir: string, scope: Serv
     const info = event.properties.info
     if (!adopt(info)) return
     batch(() => {
+      setUi("mode", "pty")
       setStore("active", info.id)
       setUi("agentStarted", { id: info.id, at: Date.now() })
     })
@@ -322,7 +326,10 @@ function createThreadTerminalSession(sdk: DirectorySDK, dir: string, scope: Serv
     const index = store.all.findIndex((x) => x.id === pty.id)
     const previous = index >= 0 ? store.all[index] : undefined
     if (index >= 0) {
-      if (buffer !== undefined) scrollback.set(pty.id, buffer)
+      if (buffer !== undefined) {
+        scrollback.set(pty.id, buffer)
+        setUi("scrollbackVersion", (v) => v + 1)
+      }
       setStore("all", index, (item) => ({ ...item, ...pty }))
     }
     const doUpdate = async () => {
@@ -426,6 +433,7 @@ function createThreadTerminalSession(sdk: DirectorySDK, dir: string, scope: Serv
           }
           batch(() => {
             setStore("all", store.all.length, newTerminal)
+            setUi("mode", "pty")
             setStore("active", id)
             if (focusRequest !== undefined && ui.focus?.request === focusRequest) {
               setUi("focus", { request: focusRequest, id, pending: false })
@@ -471,7 +479,22 @@ function createThreadTerminalSession(sdk: DirectorySDK, dir: string, scope: Serv
       }
     },
     open(id: string) {
-      setStore("active", id)
+      batch(() => {
+        setUi("mode", "pty")
+        setStore("active", id)
+      })
+    },
+    mode: () => ui.mode,
+    selectedCommand: () => ui.selectedCommand,
+    openCommand(partID?: string) {
+      batch(() => {
+        setUi("mode", "commands")
+        if (partID !== undefined) setUi("selectedCommand", partID)
+      })
+    },
+    output(id: string) {
+      void ui.scrollbackVersion
+      return scrollback.get(id)
     },
     requestFocus(id?: string) {
       requestFocus(id)
@@ -615,6 +638,10 @@ export const { use: useTerminal, provider: TerminalProvider } = createSimpleCont
       clone: (id: string) => workspace().clone(id),
       bind: () => workspace(),
       open: (id: string) => workspace().open(id),
+      mode: () => workspace().mode(),
+      selectedCommand: () => workspace().selectedCommand(),
+      openCommand: (partID?: string) => workspace().openCommand(partID),
+      output: (id: string) => workspace().output(id),
       requestFocus: (id?: string) => workspace().requestFocus(id),
       focusRequested: (id?: string) => workspace().focusRequested(id),
       consumeFocus: (id: string) => workspace().consumeFocus(id),

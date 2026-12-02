@@ -315,10 +315,13 @@ Use `[font-weight:N]` when a weight must differ from the role.
   layer-01 box that follows the end while it runs, with Copy output and Stop;
   a subagent shows its prompt, steps and result. Stop is honest about its
   reach: a built-in subagent whose own session has started stops alone ("Stop"), and
-  so does a command in a terminal tab (Stop closes that terminal; its detail
-  says the output is in the terminal and offers Show terminal); any other
-  command, or an external harness's subagent, can only end the whole turn, so
-  the button reads "Stop turn". New rows enter with the standard enter motion.
+  so does a command backed by a live terminal tab (Stop closes that terminal);
+  any other command, or an external harness's subagent, can only end the whole
+  turn, so the button reads "Stop turn". Every command detail offers **Show
+  terminal** (opening the live PTY tab when backed by one, or focusing that
+  command in the Terminal panel's **Commands** tab alongside the thread's
+  interactive PTY tabs) and shows buffered PTY scrollback when available. New
+  rows enter with the standard enter motion.
 - **Composer: light tab** (`session-ui` `prompt-input`, both the thread and
   the new-thread composer). At most 560px wide, centred in its column (the
   docks that attach to it share that width); empty, it is about 130px tall.

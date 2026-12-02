@@ -26,9 +26,27 @@ const kindOf = (part: Part): TaskKind | undefined => {
   return isTerminalTask(part) || stepOf(part).kind === "run" ? "command" : undefined
 }
 
+const record = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
+
 export function terminalID(part: ToolPart) {
-  if (!isTerminalTask(part) || part.state.status !== "completed") return undefined
-  return text(part.state.metadata?.terminalId) ?? part.state.output.match(/pty_[A-Za-z0-9]+/)?.[0]
+  if (isTerminalTask(part)) {
+    if (part.state.status !== "completed") return undefined
+    return text(part.state.metadata?.terminalId) ?? part.state.output.match(/pty_[A-Za-z0-9]+/)?.[0]
+  }
+  const state = part.state as {
+    input?: Record<string, unknown>
+    metadata?: Record<string, unknown>
+    structured?: Record<string, unknown>
+  }
+  const metaAcp = record(state.metadata?.acp)
+  const structuredAcp = record(state.structured?.acp)
+  return (
+    text(state.metadata?.terminalId) ??
+    text(metaAcp?.terminalId) ??
+    text(structuredAcp?.terminalId) ??
+    text(state.input?.terminalId)
+  )
 }
 
 export function commandTitle(part: ToolPart) {
@@ -109,7 +127,10 @@ export function findTask(tasks: readonly BackgroundTask[], partID: string | unde
   return tasks.find((task) => task.part.id === partID)
 }
 
-export function commandOutput(part: ToolPart) {
+export function commandOutput(part: ToolPart, ptyOutput?: (id: string) => string | undefined) {
+  const id = terminalID(part)
+  const live = id ? ptyOutput?.(id) : undefined
+  if (live && live.trim()) return plainOutput(live)
   const state = part.state
   const streamed = "metadata" in state && typeof state.metadata?.output === "string" ? state.metadata.output : ""
   if (state.status === "error") return plainOutput(state.error || streamed)
@@ -128,7 +149,8 @@ export function stopTarget(
 ) {
   if (taskStatus(task.part, live) !== "running") return undefined
   const terminal = terminalID(task.part)
-  if (terminal) return { terminalID: terminal, scope: "terminal" as const }
+  if (terminal && (isTerminalTask(task.part) || live?.has(terminal)))
+    return { terminalID: terminal, scope: "terminal" as const }
   const child = taskSessionID(task.part)
   if (child) return { sessionID: child, scope: "task" as const }
   return threadSessionID ? { sessionID: threadSessionID, scope: "turn" as const } : undefined
