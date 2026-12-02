@@ -1,0 +1,60 @@
+import type { McpServer } from "./acp"
+
+export type HttpMcpServer = Extract<McpServer, { readonly type: "http" }>
+export type StdioMcpServer = Exclude<McpServer, { readonly type: "http" }>
+
+const BRIDGE_SCRIPT = [
+  'const url = process.env.TENON_MCP_URL ?? ""',
+  'const headers = Object.fromEntries(JSON.parse(process.env.TENON_MCP_HEADERS ?? "[]").map((h) => [h.name, h.value]))',
+  'let buffer = ""',
+  'process.stdin.setEncoding("utf8")',
+  'process.stdin.on("data", (chunk) => {',
+  "  buffer += chunk",
+  "  for (;;) {",
+  '    const idx = buffer.indexOf("\\n")',
+  "    if (idx === -1) break",
+  "    const line = buffer.slice(0, idx).trim()",
+  "    buffer = buffer.slice(idx + 1)",
+  "    if (!line) continue",
+  "    fetch(url, {",
+  '      method: "POST",',
+  '      headers: { "Content-Type": "application/json", Accept: "application/json", ...headers },',
+  "      body: line,",
+  "    })",
+  "      .then(async (res) => {",
+  "        const text = await res.text()",
+  '        if (text.trim()) process.stdout.write(text.trim() + "\\n")',
+  "      })",
+  "      .catch((err) => {",
+  "        try {",
+  "          const req = JSON.parse(line)",
+  "          if (req && req.id !== undefined) {",
+  '            process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { code: -32603, message: String(err) } }) + "\\n")',
+  "          }",
+  "        } catch {}",
+  "      })",
+  "  }",
+  "})",
+  "process.stdin.resume()",
+].join("\n")
+
+export function toStdioMcpServer(server: McpServer, execPath = process.execPath): StdioMcpServer {
+  if (!("type" in server)) return server
+  return {
+    name: server.name,
+    command: execPath,
+    args: ["-e", BRIDGE_SCRIPT],
+    env: [
+      { name: "BUN_BE_BUN", value: "1" },
+      { name: "TENON_MCP_URL", value: server.url },
+      { name: "TENON_MCP_HEADERS", value: JSON.stringify(server.headers) },
+    ],
+  }
+}
+
+export function toStdioMcpServers(
+  servers: ReadonlyArray<McpServer>,
+  execPath = process.execPath,
+): ReadonlyArray<StdioMcpServer> {
+  return servers.map((server) => toStdioMcpServer(server, execPath))
+}
