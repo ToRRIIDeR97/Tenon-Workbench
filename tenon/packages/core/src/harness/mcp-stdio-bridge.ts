@@ -1,7 +1,22 @@
+import { which } from "../util/which"
 import type { McpServer } from "./acp"
 
 export type HttpMcpServer = Extract<McpServer, { readonly type: "http" }>
 export type StdioMcpServer = Exclude<McpServer, { readonly type: "http" }>
+
+export interface BridgeRuntimeOptions {
+  readonly execPath?: string
+  readonly isElectron?: boolean
+  readonly find?: (command: string) => string | null
+}
+
+export function resolveBridgeRuntime(options?: BridgeRuntimeOptions): string {
+  const execPath = options?.execPath ?? process.execPath
+  const isElectron = options?.isElectron ?? Boolean(process.versions?.electron)
+  if (!isElectron) return execPath
+  const find = options?.find ?? which
+  return find("bun") ?? find("node") ?? "node"
+}
 
 const BRIDGE_SCRIPT = [
   'const url = process.env.TENON_MCP_URL ?? ""',
@@ -38,7 +53,7 @@ const BRIDGE_SCRIPT = [
   "process.stdin.resume()",
 ].join("\n")
 
-export function toStdioMcpServer(server: McpServer, execPath = process.execPath): StdioMcpServer {
+export function toStdioMcpServer(server: McpServer, execPath = resolveBridgeRuntime()): StdioMcpServer {
   if (!("type" in server)) return server
   return {
     name: server.name,
@@ -54,7 +69,7 @@ export function toStdioMcpServer(server: McpServer, execPath = process.execPath)
 
 export function toStdioMcpServers(
   servers: ReadonlyArray<McpServer>,
-  execPath = process.execPath,
+  execPath = resolveBridgeRuntime(),
 ): ReadonlyArray<StdioMcpServer> {
   return servers.map((server) => toStdioMcpServer(server, execPath))
 }
