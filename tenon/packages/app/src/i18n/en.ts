@@ -703,7 +703,7 @@ export const dict = {
   "secondBrain.canvas.use": "Use this one",
   "secondBrain.computerUse.title": "Computer use",
   "secondBrain.computerUse.description":
-    "Agents in this Project can see and use your whole desktop through the Cua Driver.",
+    "Agents in every thread can see your desktop through the Cua Driver. The first click or keystroke in a thread asks you first.",
   "secondBrain.computerUse.install": "Install the Cua Driver to use this. In a terminal, run:",
   "secondBrain.computerUse.permissions": "The Cua Driver needs Accessibility and Screen Recording. In a terminal, run:",
   "secondBrain.computerUse.harnesses":
@@ -714,7 +714,6 @@ export const dict = {
   "secondBrain.computerUse.none": "{{names}}: none",
   "secondBrain.computerUse.stoppedThreads.one": "Stopped · ended computer use in {{count}} running thread",
   "secondBrain.computerUse.stoppedThreads.other": "Stopped · ended computer use in {{count}} running threads",
-  "secondBrain.computerUse.turnedOff": "Turned off · running threads stop using the desktop at their next action",
   "secondBrain.computerUse.windows": "Windows asks for no permission: the driver is ready once installed.",
   "secondBrain.computerUse.screen": "Screen Recording",
   "secondBrain.computerUse.accessibility": "Accessibility",

@@ -748,14 +748,12 @@ agent without HTTP MCP support gets neither delegation nor `ask_user`.
 Computer use (#333) lets an agent see the whole desktop and send clicks and
 keys anywhere. Controls:
 
-- Off by default and per Project folder: only folders listed in
-  `computer-use.json` (Tenon config folder, mode `0600`, written through a
-  temporary file) see the driver's tools; the route only changes the request's
-  own location folder.
+- Always on once the driver is installed, like the browser and device tools:
+  every thread sees the driver's tools. There is no per-Project switch; the
+  per-thread grant below is the gate for anything that changes the desktop.
 - Proxied: agents never get the driver itself. Tenon runs `cua-driver mcp` and
-  forwards each call only after checking the switch (off refuses the next
-  action) and, for anything but a screen read, a grant for that thread (asked
-  once; "Just this once" asks again; a denial runs nothing).
+  forwards each call only after, for anything but a screen read, a grant for
+  that thread (asked once; "Just this once" asks again; a denial runs nothing).
 - Visible and stoppable: every action shows an always-on-top pill naming the
   harness, over full-screen apps too; Stop kills the driver process at once
   and clears every grant. The pill is a sandboxed data: page with a CSP that
@@ -777,13 +775,12 @@ keys anywhere. Controls:
   Windows executables keep trycua's Authenticode signature; on macOS
   `CuaDriver.app` keeps trycua's signature (`signIgnore`), so its Accessibility
   and Screen Recording grants stay its own (`com.trycua.driver`), not Tenon's.
-  Shipping it doesn't turn computer use on: the per-Project switch still gates
-  every call.
+  Shipping it makes computer use available in every thread; clicks and keys
+  still need the thread's grant.
 - Codex and Claude Code never receive it; they bring their own.
 - Gaps: a thread granted "for this thread" can then act without asking until
-  Stop or the server restarts; screen reads never ask, so an enabled Project's
-  agents can always see the screen; the built-in agent's tool list is read
-  when the folder's services start, so switching on needs a restart there.
+  Stop or the server restarts; screen reads never ask, so any thread's agent
+  can see the screen while the driver is installed.
 
 ### Project GitHub work
 
@@ -2005,7 +2002,6 @@ managed in Settings › Servers › Phone access.
 | `PUT` | `/api/harness/setup/:id/api-key` | denied |
 | `DELETE` | `/api/harness/setup/:id/api-key` | denied |
 | `GET` | `/api/computer-use` | denied |
-| `POST` | `/api/computer-use` | denied |
 | `GET` | `/api/agent` | denied |
 | `GET` | `/api/location` | denied |
 | `GET` | `/api/skill` | denied |

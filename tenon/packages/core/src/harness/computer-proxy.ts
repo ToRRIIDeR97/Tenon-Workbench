@@ -1,7 +1,6 @@
 export * as HarnessComputerProxy from "./computer-proxy"
 
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process"
-import { Global } from "../global"
 import { HarnessComputerUse } from "./computer-use"
 import type { HarnessAskUser } from "./ask-user"
 
@@ -52,12 +51,7 @@ export function describeAction(name: string, args: Record<string, unknown>) {
 const RECENT_MS = 60_000
 const STOP_NOTE_MS = 10 * 60_000
 
-export function make(input: {
-  driver: Driver
-  enabled: (directory: string) => Promise<boolean>
-  indicator?: Indicator
-  now?: () => number
-}) {
+export function make(input: { driver: Driver; indicator?: Indicator; now?: () => number }) {
   const now = input.now ?? Date.now
   const grants = new Set<string>()
   const asking = new Map<string, Promise<Answer>>()
@@ -109,17 +103,8 @@ First action: ${action}. Screenshots don't ask.`,
   }
 
   return {
-    async tools(caller: Pick<Caller, "directory">) {
-      if (!(await input.enabled(caller.directory))) return []
-      return list().catch(() => [])
-    },
-    allTools: () => list().catch(() => [] as ReadonlyArray<Tool>),
+    tools: () => list().catch(() => [] as ReadonlyArray<Tool>),
     async call(name: string, args: Record<string, unknown>, caller: Caller, ask: Ask): Promise<Result> {
-      if (!(await input.enabled(caller.directory)))
-        return {
-          content: text("Computer use was turned off for this Project, so this action was not run."),
-          isError: true,
-        }
       if (stopped.delete(caller.sessionID))
         return {
           content: text("The user pressed Stop on computer use. Ask them before using the desktop again."),
@@ -335,7 +320,6 @@ function watchStop() {
 
 export const shared = make({
   driver: driverClient(HarnessComputerUse.findDriver),
-  enabled: (directory) => HarnessComputerUse.enabledFor(directory, Global.make().config).catch(() => false),
   indicator: (event) => {
     void bridge("computer_indicator", event)
     if (event.active) watchStop()

@@ -1,5 +1,4 @@
 export type ComputerUseState = {
-  enabled: boolean
   installed: boolean
   permissions: "granted" | "missing" | "unknown"
   platform: string
@@ -34,7 +33,6 @@ export function grantRows(state: ComputerUseState) {
 }
 
 export function computerUseNotice(state: ComputerUseState): "install" | "permissions" | undefined {
-  if (!state.enabled) return undefined
   if (!state.installed) return "install"
   if (state.platform === "darwin" && state.permissions === "missing") return "permissions"
   return undefined

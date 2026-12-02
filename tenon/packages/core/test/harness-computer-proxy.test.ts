@@ -8,13 +8,12 @@ const tools = [
   { name: "type_text", description: "", inputSchema: {} },
 ]
 
-function setup(input: { enabled?: boolean; answer?: "thread" | "once" | "deny" } = {}) {
+function setup(input: { answer?: "thread" | "once" | "deny" } = {}) {
   const calls: string[] = []
   const shown: string[] = []
   const events: HarnessComputerProxy.IndicatorEvent[] = []
   const asked: string[] = []
   let stopped = 0
-  const state = { enabled: input.enabled ?? true }
   const proxy = HarnessComputerProxy.make({
     driver: {
       tools: async () => tools,
@@ -24,7 +23,6 @@ function setup(input: { enabled?: boolean; answer?: "thread" | "once" | "deny" }
       },
       stop: () => void stopped++,
     },
-    enabled: async () => state.enabled,
     indicator: (event) => {
       shown.push(`${event.harness}:${event.active}`)
       events.push(event)
@@ -34,7 +32,7 @@ function setup(input: { enabled?: boolean; answer?: "thread" | "once" | "deny" }
     asked.push(question)
     return input.answer ?? "thread"
   }
-  return { proxy, calls, shown, events, asked, state, ask, stopped: () => stopped }
+  return { proxy, calls, shown, events, asked, ask, stopped: () => stopped }
 }
 
 const caller = { sessionID: "s1", directory: "/p", harness: "Gemini" }
@@ -78,17 +76,7 @@ describe("AC-23 the first action in a thread asks once", () => {
   })
 })
 
-describe("AC-23 switching off and Stop", () => {
-  test("a Project switched off refuses the next action, saying why", async () => {
-    const { proxy, calls, state, ask } = setup()
-    await proxy.call("click", {}, caller, ask)
-    state.enabled = false
-    const result = await proxy.call("click", {}, caller, ask)
-    expect(result.isError).toBe(true)
-    expect(JSON.stringify(result.content)).toContain("turned off")
-    expect(calls).toEqual(["click"])
-  })
-
+describe("AC-23 always available, and Stop", () => {
   test("Stop shuts the driver down and forgets every thread's grant", async () => {
     const { proxy, asked, ask, stopped } = setup()
     await proxy.call("click", {}, caller, ask)
@@ -112,16 +100,9 @@ describe("AC-23 switching off and Stop", () => {
     expect(JSON.stringify(next.content)).toContain("pressed Stop")
   })
 
-  test("the tool list is empty when the Project has it off", async () => {
-    const { proxy, state } = setup()
-    expect((await proxy.tools(caller)).map((tool) => tool.name)).toEqual([
-      "screenshot",
-      "list_apps",
-      "click",
-      "type_text",
-    ])
-    state.enabled = false
-    expect(await proxy.tools(caller)).toEqual([])
+  test("every thread gets the driver's tools without a per-Project switch", async () => {
+    const { proxy } = setup()
+    expect((await proxy.tools()).map((tool) => tool.name)).toEqual(["screenshot", "list_apps", "click", "type_text"])
   })
 })
 

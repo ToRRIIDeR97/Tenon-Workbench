@@ -168,7 +168,7 @@ def deployment():
     s.box(290, 630, 450, 70, "tenon-dictation (child of the main process)", ["resources/dictation/tenon-dictation[.exe]; JSON lines on stdio",
           "microphone capture and transcription stay on this machine"], cls="proc")
     s.box(40, 642, 230, 58, "cua-driver (server child)", ["resources/cua-driver/, SHA-256",
-          "MCP on stdio, opt-in per Project"], cls="proc")
+          "MCP on stdio, always on"], cls="proc")
     s.box(800, 560, 180, 70, "Hugging Face", ["speech model GGUF files,", "fetched by main, SHA-256"], cls="ext")
     s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: node, rg, cua-driver", "electron-builder,", "publish: null →",
           "installer + SHA-256,", "cargo build: dictation"], cls="sub")

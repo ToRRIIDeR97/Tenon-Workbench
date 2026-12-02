@@ -4115,31 +4115,6 @@ export type ComputerUseGetOutput = {
     readonly project: { readonly id: string; readonly directory: string }
   }
   readonly data: {
-    readonly enabled: boolean
-    readonly installed: boolean
-    readonly permissions: "granted" | "missing" | "unknown"
-    readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null
-    readonly grantCommand?: string | null
-    readonly platform: string
-    readonly stopped?: number | "Infinity" | "-Infinity" | "NaN" | null
-  }
-}
-
-export type ComputerUseSetInput = {
-  readonly location?: {
-    readonly location?: { readonly directory?: string | undefined; readonly workspace?: string | undefined } | undefined
-  }["location"]
-  readonly enabled: { readonly enabled: boolean }["enabled"]
-}
-
-export type ComputerUseSetOutput = {
-  readonly location: {
-    readonly directory: string
-    readonly workspaceID?: string
-    readonly project: { readonly id: string; readonly directory: string }
-  }
-  readonly data: {
-    readonly enabled: boolean
     readonly installed: boolean
     readonly permissions: "granted" | "missing" | "unknown"
     readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null

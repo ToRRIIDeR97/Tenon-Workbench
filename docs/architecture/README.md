@@ -4120,16 +4120,15 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   `unauthorized` or `offline` is listed with a hint on what to do
   (`deviceHint`).
 
-Computer use (#333) is per Project and off by default. A Project page's
-Computer use card switches it for the Project folder (`GET`/`POST
-/api/computer-use`, saved in `computer-use.json` in Tenon's config folder,
-`core/src/harness/computer-use.ts`). Tenon runs the Cua Driver (trycua, MIT)
-itself, `cua-driver mcp` as a child of the server, and proxies its tools
-(`core/src/harness/computer-proxy.ts`): ACP agents get them on the `tenon` MCP
-server as `computer_*`, and the built-in agent gets them in-process
-(`core/src/tool/computer-tools.ts`, registered when the folder's services start
-with computer use on). Every call checks the switch first, so switching off
-refuses the next action. Reading the screen (read-only tools, or names like
+Computer use (#333) is always on, like the browser and device tools: every
+thread gets it once the Cua Driver is installed, with no per-Project switch. A
+Project page's Computer use card shows the driver's status (`GET
+/api/computer-use`, `core/src/harness/computer-use.ts`). Tenon runs the Cua
+Driver (trycua, MIT) itself, `cua-driver mcp` as a child of the server, and
+proxies its tools (`core/src/harness/computer-proxy.ts`): ACP agents get them on
+the `tenon` MCP server as `computer_*`, and the built-in agent gets them
+in-process (`core/src/tool/computer-tools.ts`, registered when the folder's
+services start). Reading the screen (read-only tools, or names like
 `screenshot`, `list_*`, `get_*`) never asks; the first click or keystroke in a
 thread asks once (ask_user for ACP agents: Allow for this thread, Just this
 once, Don't allow; a `computer_use` permission card for the built-in agent),

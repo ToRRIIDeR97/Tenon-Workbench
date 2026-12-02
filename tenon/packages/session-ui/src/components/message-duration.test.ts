@@ -52,7 +52,9 @@ describe("AC-23 a thread says when the user stopped computer use", () => {
     const proxy = readFileSync(join(import.meta.dir, "../../../core/src/harness/computer-proxy.ts"), "utf8")
     const stopped = proxy.match(/"(Stopped: the user shut computer use down with Stop[^"]*)"/)?.[1] ?? ""
     expect(stoppedComputerUse({ status: "error", error: stopped })).toBe(true)
-    expect(stoppedComputerUse({ status: "error", error: "Computer use was turned off for this Project" })).toBe(false)
+    expect(
+      stoppedComputerUse({ status: "error", error: "The user didn't allow this thread to use the desktop." }),
+    ).toBe(false)
     expect(stoppedComputerUse({ status: "running" })).toBe(false)
   })
 })
