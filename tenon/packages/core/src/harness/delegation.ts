@@ -214,7 +214,7 @@ export const TOOLS = [
   {
     name: "delegate_task",
     description:
-      "Hand a self-contained task to an agent in another harness, for example a model that is better at computer use or a different coding style. The agent runs as a child thread in the same folder, with its own tools and approvals, and does not see this conversation: describe the goal, the relevant files and what to report back. For work in a Project, use delegate_to_project instead. Waits up to wait_seconds for the result; if the task is still running, returns its task_id for task_result.",
+      "Hand a self-contained task to an agent in another harness, for example a model that is better at computer use or a different coding style. The agent runs as a child thread in the same folder, with its own tools and approvals, and does not see this conversation: describe the goal, the relevant files and what to report back. For work in a Project from the Command Centre, use project_lead instead; for a one-off Project thread outside Command Centre, use delegate_to_project. Waits up to wait_seconds for the result; if the task is still running, returns its task_id for task_result.",
     inputSchema: {
       type: "object",
       properties: TASK_PROPERTIES,
@@ -225,7 +225,7 @@ export const TOOLS = [
   {
     name: "delegate_to_project",
     description:
-      "Like delegate_task, but the agent runs in a Project's folder as one of that Project's threads, where the user sees it. You still read, steer and stop it here with task_result, message_task and cancel_task. Get the Project's id from threads_overview's projects.",
+      "Like delegate_task, but the agent runs in a Project's folder as one of that Project's threads, where the user sees it. From the Command Centre, prefer project_lead so the Project's own lead/manager agent plans and delegates sub-tasks instead of spawning subagents directly. You still read, steer and stop it here with task_result, message_task and cancel_task. Get the Project's id from threads_overview's projects.",
     inputSchema: {
       type: "object",
       properties: {

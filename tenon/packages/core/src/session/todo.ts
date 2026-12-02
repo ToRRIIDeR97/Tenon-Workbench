@@ -15,23 +15,54 @@ export const Event = SessionTodo.Event
 
 const statuses = new Set(["pending", "in_progress", "completed", "cancelled"])
 
+const planTools = new Set(["todowrite", "update_steps", "write_todos", "update_plan"])
+
+const normalizeStatus = (raw: unknown): string => {
+  if (typeof raw !== "string") return "pending"
+  if (statuses.has(raw)) return raw
+  const lower = raw.toLowerCase()
+  if (lower === "done" || lower === "complete") return "completed"
+  if (lower === "inprogress" || lower === "in-progress" || lower === "doing") return "in_progress"
+  if (lower === "skipped" || lower === "failed" || lower === "canceled") return "cancelled"
+  return "pending"
+}
+
 export const fromPlan = (input: unknown): Info[] | undefined => {
-  if (typeof input !== "object" || input === null || !("todos" in input) || !Array.isArray(input.todos))
-    return undefined
-  return input.todos.flatMap((todo: unknown) => {
+  if (typeof input !== "object" || input === null) return undefined
+  const record = input as Record<string, unknown>
+  const list = Array.isArray(record.todos)
+    ? record.todos
+    : Array.isArray(record.steps)
+      ? record.steps
+      : Array.isArray(record.plan)
+        ? record.plan
+        : undefined
+  if (!list) return undefined
+  return list.flatMap((todo: unknown) => {
     if (typeof todo !== "object" || todo === null) return []
     const item = todo as Record<string, unknown>
-    if (typeof item.content !== "string" || !item.content) return []
-    const status = typeof item.status === "string" && statuses.has(item.status) ? item.status : "pending"
+    const content =
+      typeof item.content === "string" && item.content
+        ? item.content
+        : typeof item.title === "string" && item.title
+          ? item.title
+          : typeof item.description === "string" && item.description
+            ? item.description
+            : typeof item.step === "string" && item.step
+              ? item.step
+              : undefined
+    if (!content) return []
+    const status = normalizeStatus(item.status)
     const priority = typeof item.priority === "string" && item.priority ? item.priority : "medium"
-    return [{ content: item.content, status, priority }]
+    return [{ content, status, priority }]
   })
 }
 
 export const planFromToolCall = (name: string, input: unknown): Info[] | undefined => {
-  if (name === "todowrite") return fromPlan(input)
-  if (typeof input !== "object" || input === null || !("title" in input) || input.title !== "todowrite")
+  if (planTools.has(name.toLowerCase())) return fromPlan(input)
+  if (typeof input !== "object" || input === null || !("title" in input) || typeof input.title !== "string")
     return undefined
+  if (!planTools.has(input.title.toLowerCase())) return undefined
   return fromPlan(input)
 }
 
