@@ -288,6 +288,21 @@ workspace and Project folders, the AGENTS.md text in effect (one
 The built-in loop skips the MCP hop: its `delegate_task` tool calls the same
 task handler directly.
 
+In the chat, every harness's form of a Tenon call is read as one call
+(`tenonCall`, `session-ui/src/components/step-kind.ts`): native names, `tenon_<tool>`
+(ACP calls to the `tenon` server are recorded under that name in
+`core/src/harness/acp.ts`, because ACP keeps the call's own `title` argument
+instead of the tool name) and Codex's `mcp_tool_call` with server `tenon`. A
+`delegate_task` call is shown like the harness's own subagents: a lane with the
+delegate's harness logo before its title, steps and busy state taken from the
+child Run (it stays visible after the turn ends while the child is busy), and
+the Agents panel on click (`app/src/components/session/subagent-lane.tsx`).
+`project_lead`, `delegate_to_project` and `thread_start` are thread cards
+("Started thread" or "Sent to thread" when a lead is reused) with the logo, title,
+Project folder and the thread's live state from the server-wide sync; clicking
+opens the thread (`delegated-threads.ts`, `thread-card.tsx`). Other Tenon tools read
+"Tenon · tool". Harness logos keep their brand colour only in these lanes, rows and cards.
+
 With `delegate_to_project` the task is created as a root Run in the Project's thread
 folder, linked back by `origin`, instead of as a child of the caller (the
 `create` message's alternative). A task that outlives the call (not drawn)

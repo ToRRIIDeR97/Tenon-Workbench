@@ -86,7 +86,7 @@ export function AgentDetail(props: {
   const named = createMemo(() => subagentName(part().state.input))
   const name = () => named().name ?? named().tag ?? language.t("secondBrain.agentTab.agentFallback")
   const prompt = () => {
-    const value = part().state.input?.prompt
+    const value = part().state.input?.prompt ?? part().state.input?.task
     return typeof value === "string" && value.trim() ? value : undefined
   }
   const childID = createMemo(() => taskSessionID(part()))

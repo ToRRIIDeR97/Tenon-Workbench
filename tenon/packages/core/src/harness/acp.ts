@@ -1154,8 +1154,20 @@ function toolName(update: Record<string, unknown>) {
   const claude = isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : undefined
   const name = (string(update.name) ?? string(claude?.toolName))?.toLowerCase()
   if (name === "subagent" || name === "task" || name === "agent") return "acp_subagent"
+  const tenon = [claude?.toolName, update.name, update.title].map(tenonToolName).find(Boolean)
+  if (tenon) return `tenon_${tenon}`
   const kind = string(update.kind)
   return kind ? `acp_${kind}` : "acp_tool"
+}
+
+const TENON_SERVERS = "(?:tenon|second_brain_os)"
+const TENON_PREFIXED = new RegExp(`^(?:mcp__${TENON_SERVERS}__|${TENON_SERVERS}[_-])([a-z][a-z0-9_]*)$`)
+const TENON_LABELLED = new RegExp(`^([a-z][a-z0-9_]*) \\(${TENON_SERVERS} MCP Server\\)$`, "i")
+
+function tenonToolName(value: unknown) {
+  const name = string(value)?.trim()
+  if (!name) return undefined
+  return name.match(TENON_PREFIXED)?.[1] ?? name.match(TENON_LABELLED)?.[1]
 }
 
 function toolInput(name: string, update: Record<string, unknown>, previous: Record<string, unknown>) {
