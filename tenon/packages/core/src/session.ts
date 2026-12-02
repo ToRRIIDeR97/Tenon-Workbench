@@ -32,6 +32,7 @@ import { LocationServiceMap } from "./location-service-map"
 import { MessageDecodeError } from "./session/error"
 import { SessionEvent } from "./session/event"
 import { SessionInput } from "./session/input"
+import { HarnessCapabilities } from "./harness/capabilities"
 import { Snapshot } from "./snapshot"
 import { SessionRevert } from "./session/revert"
 import { Revert } from "@tenon/schema/revert"
@@ -88,7 +89,7 @@ type CompactInput = {
   model?: Harness.ModelSelection
 }
 
-export const NATIVE_COMPACT = new Set<string>([Harness.ClaudeCode, "opencode-acp"])
+export const NATIVE_COMPACT = HarnessCapabilities.nativeCompactIds()
 
 export class CompactFailedError extends Schema.TaggedError<CompactFailedError>()("Session.CompactFailedError", {
   sessionID: SessionSchema.ID,
