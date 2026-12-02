@@ -2786,6 +2786,25 @@ several threads share a folder.
 - The built-in loop asks the thread's `bash` permission for the command
   (`HarnessAppTools.Tool.permission`); Codex and ACP agents apply their own MCP
   tool policy, as for every app tool.
+- External ACP harnesses also receive the ACP `terminal: true` client capability
+  in interactive thread sessions (`core/src/harness/acp-terminal.ts`, wired in
+  `core/src/harness/acp.ts` and `core/src/harness.ts`), routing
+  `terminal/create`, `terminal/output`, `terminal/wait_for_exit`,
+  `terminal/kill` (`Pty.kill`), and `terminal/release` through the thread's
+  `Pty.Service` (capped at 12 active terminals per session and released when
+  the runtime scope closes). Any `{ type: "terminal", terminalId }` block on an
+  ACP tool call is preserved on `providerMetadata.acp.terminalId` so the
+  renderer links the tool call to its live PTY.
+- The Terminal panel (`pages/session/terminal-panel-v2.tsx`,
+  `pages/session/terminal-commands-view.tsx`) and Background tasks panel share a
+  unified command model (`components/session/unified-terminal.ts`) that merges
+  Tenon PTYs (`terminal_start` and ACP `terminal/*`) with non-PTY harness
+  command streams (`bash`, `acp_execute`, `command_execution`). When a thread
+  has agent commands, the Terminal panel adds a **Commands** tab alongside its
+  interactive PTY tabs so every command and its output, source, status, Copy,
+  Stop, and Open PTY action are visible in one place; **Show terminal** in
+  Background tasks jumps to the live PTY tab when backed by one, or to that
+  command inside the Terminal panel's Commands tab otherwise.
 
 ### Thread documents
 

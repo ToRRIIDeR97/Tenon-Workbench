@@ -11,6 +11,7 @@ import { ConfigHarness } from "../config/harness"
 import type { AppProcess } from "../process"
 import type { QuestionV2 } from "../question"
 import { harnessEnvironment } from "./env"
+import type { AcpTerminal } from "./acp-terminal"
 import { toStdioMcpServers } from "./mcp-stdio-bridge"
 import { HarnessPids } from "./pids"
 import {
@@ -48,6 +49,7 @@ export interface OpenInput {
   readonly ask?: (
     questions: ReadonlyArray<QuestionV2.Prompt>,
   ) => Effect.Effect<ReadonlyArray<QuestionV2.Answer> | undefined>
+  readonly terminal?: AcpTerminal.Handler
   readonly onCommands?: (commands: ReadonlyArray<AcpCommand>) => Effect.Effect<void>
 }
 
@@ -187,6 +189,7 @@ function connect(
     readonly handleRequest?: (request: ServerRequest) => Effect.Effect<unknown, ProtocolError>
     readonly onNotification?: (notification: Notification) => Effect.Effect<void>
     readonly elicitation?: boolean
+    readonly terminal?: boolean
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -215,7 +218,7 @@ function connect(
       protocolVersion,
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
-        terminal: false,
+        terminal: options.terminal === true,
         ...(options.elicitation ? { elicitation: { form: {} } } : {}),
       },
       clientInfo: { name: "second_brain_os", title: "Tenon Workbench", version: "0.1.0" },
@@ -368,8 +371,9 @@ export const open = Effect.fn("AcpHarness.open")(function* (
   const messageLookup = openCodeMessageLookup(process, input.settings, input.directory)
   const items = yield* Queue.unbounded<Item>()
   const { client, initialize } = yield* connect(process, input.settings, input.directory, {
-    handleRequest: (request) => handleRequest(request, input.approve, input.ask),
+    handleRequest: (request) => handleRequest(request, input.approve, input.ask, input.terminal),
     elicitation: input.ask !== undefined,
+    terminal: input.terminal !== undefined,
     onNotification: (notification) => {
       const commands = input.onCommands ? reportedCommands(notification) : undefined
       return (commands ? input.onCommands!(commands) : Effect.void).pipe(
@@ -716,6 +720,7 @@ export interface AcpTool {
   held?: { readonly failed: boolean; readonly update: Record<string, unknown> }
   childSession?: string
   background?: string
+  terminalId?: string
 }
 
 export interface AcpStep {
@@ -827,7 +832,12 @@ export function parseAcpNotification(
       chars: 0,
     }
     state.tools.set(id, tool)
-    if (!tool.called) tool.input = toolInput(tool.name, update, tool.input)
+    const contentTerminal = acpTerminalId(update)
+    if (contentTerminal) tool.terminalId = contentTerminal
+    if (!tool.called) {
+      tool.input = toolInput(tool.name, update, tool.input)
+      if (tool.terminalId && !tool.input.terminalId) tool.input = { ...tool.input, terminalId: tool.terminalId }
+    }
     const status = string(update.status)
     const terminal = status === "completed" || status === "failed"
     const ready = !tool.called && (terminal || status === "in_progress")
@@ -972,7 +982,12 @@ export function handleRequest(
   request: ServerRequest,
   approve: OpenInput["approve"],
   ask?: OpenInput["ask"],
+  terminal?: OpenInput["terminal"],
 ): Effect.Effect<unknown, ProtocolError> {
+  if (terminal) {
+    const handled = terminal.handle(request.method, request.params)
+    if (handled) return handled
+  }
   if (request.method === "elicitation/create" && ask) return elicit(request.params, ask)
   if (request.method !== "session/request_permission") return Effect.fail(unsupported(request.method))
   const params = isRecord(request.params) ? request.params : {}
@@ -1624,12 +1639,24 @@ function acpDiffs(update: Record<string, unknown>) {
   })
 }
 
+function acpTerminalId(update: Record<string, unknown>) {
+  const content = Array.isArray(update.content) ? update.content.filter(isRecord) : []
+  for (const item of content) {
+    if (item.type !== "terminal") continue
+    const id = string(item.terminalId)
+    if (id) return id
+  }
+  return undefined
+}
+
 function resultMetadata(tool: AcpTool, update: Record<string, unknown>) {
   if (tool.name === "acp_subagent") return { providerMetadata: { acp: subagentSnapshot(tool) } }
   const diffs = acpDiffs(update)
+  const terminalId = tool.terminalId ?? acpTerminalId(update)
   const acp = {
     ...(tool.steps.size === 0 ? {} : { steps: [...tool.steps.values()] }),
     ...(diffs.length === 0 ? {} : { diffs }),
+    ...(terminalId ? { terminalId } : {}),
   }
   return Object.keys(acp).length === 0 ? {} : { providerMetadata: { acp } }
 }

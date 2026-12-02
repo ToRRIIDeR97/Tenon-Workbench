@@ -89,6 +89,7 @@ export interface Interface {
   readonly create: (input: CreateOptions) => Effect.Effect<Info, SpawnError>
   readonly output: (id: PtyID) => Effect.Effect<{ info: Info; output: string }, NotFoundError>
   readonly update: (id: PtyID, input: UpdateInput) => Effect.Effect<Info, NotFoundError>
+  readonly kill: (id: PtyID) => Effect.Effect<void, NotFoundError>
   readonly remove: (id: PtyID) => Effect.Effect<void, NotFoundError>
   readonly write: (id: PtyID, data: string) => Effect.Effect<void, NotFoundError>
   readonly attach: (id: PtyID, input: AttachInput) => Effect.Effect<Attachment, NotFoundError | ExitedError>
@@ -154,6 +155,15 @@ const layer = Layer.effect(
       yield* Effect.logInfo("removing session", { id })
       teardown(session)
       yield* events.publish(Event.Deleted, { id: session.info.id })
+    })
+
+    const kill = Effect.fn("Pty.kill")(function* (id: PtyID) {
+      const session = yield* requireSession(id)
+      if (session.info.status === "running") {
+        try {
+          session.process.kill()
+        } catch {}
+      }
     })
 
     const remove = Effect.fn("Pty.remove")(function* (id: PtyID) {
@@ -340,7 +350,7 @@ const layer = Layer.effect(
       }
     })
 
-    return Service.of({ list, get, create, output, update, remove, write, attach })
+    return Service.of({ list, get, create, output, update, kill, remove, write, attach })
   }),
 )
 
