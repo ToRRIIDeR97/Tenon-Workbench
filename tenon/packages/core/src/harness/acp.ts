@@ -11,6 +11,7 @@ import { ConfigHarness } from "../config/harness"
 import type { AppProcess } from "../process"
 import type { QuestionV2 } from "../question"
 import { harnessEnvironment } from "./env"
+import { toStdioMcpServers } from "./mcp-stdio-bridge"
 import { HarnessPids } from "./pids"
 import {
   make as makeClient,
@@ -383,11 +384,11 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     }),
   )
   const capabilities = isRecord(initialize.agentCapabilities) ? initialize.agentCapabilities : {}
-  const http = isRecord(capabilities.mcpCapabilities) && capabilities.mcpCapabilities.http === true
   const promptCapabilities = isRecord(capabilities.promptCapabilities) ? capabilities.promptCapabilities : {}
+  const rawMcpServers = input.mcpServers ?? []
   const params = {
     cwd: input.directory,
-    mcpServers: (input.mcpServers ?? []).filter((server) => http || !("type" in server)),
+    mcpServers: toStdioMcpServers(rawMcpServers),
   }
   const loaded =
     input.continuation && capabilities.loadSession === true
@@ -659,7 +660,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
   return {
     sessionId: session.sessionId,
     resumed: loaded !== undefined,
-    mcpAttached: params.mcpServers.some((server) => "type" in server),
+    mcpAttached: rawMcpServers.some((server) => "type" in server),
     closed: client.closed,
     backgroundWorking: () => backgroundWorking(state.background, Date.now()),
     agent: agentInfo(initialize),
