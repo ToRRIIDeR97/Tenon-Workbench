@@ -51,6 +51,7 @@ import {
   type ServerRequest,
 } from "./harness/codex-app-server"
 import { HarnessAskUser } from "./harness/ask-user"
+import { HarnessCapabilities } from "./harness/capabilities"
 import { HarnessCatalogCache } from "./harness/catalog-cache"
 import { HarnessDelegation } from "./harness/delegation"
 import { HarnessForwardedMcp } from "./harness/forwarded-mcp"
@@ -547,7 +548,7 @@ const layer = Layer.effect(
         Effect.provideService(Scope.Scope, runtimeScope),
         Effect.provideService(Location.Service, location),
       )
-      const longWait = instance.id === Harness.OpenCodeAcp || instance.id === Harness.ClaudeCode
+      const longWait = HarnessCapabilities.forInstance(instance.id).askUserLongWait
       const delegation = yield* HarnessDelegation.endpoint(
         input.sessionID,
         (prompts, waitSeconds) =>

@@ -11,6 +11,7 @@ import { Location } from "../location"
 import { SkillV2 } from "../skill"
 import { SkillToggle } from "../skill/toggle"
 import { Glob } from "../util/glob"
+import { HarnessCapabilities } from "./capabilities"
 
 export type Harness = { id: string; driver: string; command?: string }
 export type Reported = ReadonlyArray<{ name: string; description?: string }>
@@ -172,17 +173,7 @@ export function tenonSkills(
 }
 
 export function locations(harness: Harness): { global: string[]; system?: string[]; project: string[] } | undefined {
-  if (harness.driver === "codex")
-    return { global: [".agents/skills", ".codex/skills"], system: ["/etc/codex/skills"], project: [".agents/skills"] }
-  if (harness.driver !== "acp") return undefined
-  const command = commandName(harness.command)
-  if (command.startsWith("opencode"))
-    return {
-      global: [".config/opencode/skills", ".config/opencode/skill", ".claude/skills", ".agents/skills"],
-      project: [".opencode/skills", ".opencode/skill", ".claude/skills", ".agents/skills"],
-    }
-  if (command.startsWith("claude")) return { global: [".claude/skills"], project: [".claude/skills"] }
-  return undefined
+  return HarnessCapabilities.skillLocations(harness)
 }
 
 const projectLevels = Effect.fn("HarnessSkills.projectLevels")(function* (directory: string) {
@@ -202,12 +193,6 @@ const projectLevels = Effect.fn("HarnessSkills.projectLevels")(function* (direct
     current = parent
   }
 })
-
-function commandName(command: string | undefined) {
-  const base = (command ?? "").trim().split(/[\\/]/).at(-1) ?? ""
-  const dot = base.lastIndexOf(".")
-  return (dot > 0 ? base.slice(0, dot) : base).toLowerCase()
-}
 
 function fromReport(harness: Harness, reported: Reported | undefined) {
   if (harness.driver !== "acp" || !reported?.length) return { source: "none" as Source, skills: [] as Skill[] }

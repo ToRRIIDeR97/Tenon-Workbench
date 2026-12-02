@@ -7,16 +7,16 @@ import path from "path"
 import { Harness } from "@tenon/schema/harness"
 import { which } from "../util/which"
 import type { McpServer } from "./acp"
+import { HarnessCapabilities } from "./capabilities"
 
 const FILE = "computer-use.json"
-const NATIVE = new Set<string>([Harness.Codex, Harness.ClaudeCode])
 
 export function serverFor(
   harness: Harness.InstanceID,
   enabled: boolean,
   driver: string | undefined,
 ): McpServer | undefined {
-  if (!enabled || !driver || NATIVE.has(harness)) return undefined
+  if (!enabled || !driver || HarnessCapabilities.forInstance(harness).nativeComputerUse) return undefined
   return { name: "computer", command: driver, args: ["mcp"], env: [] }
 }
 
