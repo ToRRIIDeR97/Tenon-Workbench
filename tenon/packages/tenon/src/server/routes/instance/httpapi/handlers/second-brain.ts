@@ -110,13 +110,17 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
           const resolved = yield* Effect.forEach(
             projects,
             (project) =>
-              BrainProject.threadDirectory(project, known, linked).pipe(Effect.map((thread) => ({ project, thread }))),
+              Effect.gen(function* () {
+                const thread = yield* BrainProject.threadDirectory(project, known, linked)
+                const folderMissing = yield* BrainProject.isFolderMissing(project, thread)
+                return { project, thread, folderMissing }
+              }),
             { concurrency: 8 },
           )
           const stats = yield* BrainProject.threadStats(resolved.map((item) => item.thread.directory)).pipe(
             Effect.provideService(Database.Service, database),
           )
-          return resolved.map(({ project, thread }): BrainProject.ThreadSummary => {
+          return resolved.map(({ project, thread, folderMissing }): BrainProject.ThreadSummary => {
             const stat = stats.get(thread.directory)
             return {
               project,
@@ -125,6 +129,7 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
               workspace: thread.workspace ?? null,
               rootSessionCount: stat?.count ?? 0,
               lastActivityAt: stat?.lastActivityAt ?? null,
+              folderMissing,
             }
           })
         }),

@@ -23,6 +23,7 @@ import { showToast } from "@/utils/toast"
 import { ViewSpaceProvider } from "@tenon/session-ui/context/view"
 import { absoluteFrom, useArtifacts } from "@/features/artifacts/artifacts"
 import { createViewRenderer } from "@/features/artifacts/view-renderer"
+import { nativeAbsolutePath, revealInFileManagerLabel } from "@/components/file-context-menu"
 
 export type FileReveal = { directory: string; path: string; start?: number; end?: number; folder?: boolean }
 
@@ -206,6 +207,53 @@ export function SessionFileReferences(props: ParentProps) {
   )
   onCleanup(clearFileReveal)
 
+  const onRevealFileReference = (reference: FileReference) => {
+    if (!platform.revealPath) return
+    const directory = sdk().directory
+    const revealPath = (target: string) =>
+      void platform.revealPath!(target).then(
+        (ok) => {
+          if (ok) return
+          showToast({
+            variant: "error",
+            title: language.t(
+              reference.kind === "folder"
+                ? "secondBrain.fileReference.folderMissing"
+                : "secondBrain.fileReference.missing",
+            ),
+            description: reference.path,
+          })
+        },
+        (cause: unknown) => {
+          showToast({
+            variant: "error",
+            title: language.t("common.requestFailed"),
+            description: cause instanceof Error ? cause.message : String(cause),
+          })
+        },
+      )
+    if (reference.outside) {
+      revealPath(nativeAbsolutePath("", reference.path))
+      return
+    }
+    void locate(reference).then((found) => {
+      if (sdk().directory !== directory) return
+      if (!found) {
+        showToast({
+          variant: "error",
+          title: language.t(
+            reference.kind === "folder"
+              ? "secondBrain.fileReference.folderMissing"
+              : "secondBrain.fileReference.missing",
+          ),
+          description: reference.path,
+        })
+        return
+      }
+      revealPath(nativeAbsolutePath(directory, found.path))
+    })
+  }
+
   const actions = {
     get directory() {
       return sdk().directory
@@ -213,6 +261,12 @@ export function SessionFileReferences(props: ParentProps) {
     readFileRange,
     entryType: listedEntry,
     onFileReference,
+    get onRevealFileReference() {
+      return platform.revealPath ? onRevealFileReference : undefined
+    },
+    get revealLabel() {
+      return revealInFileManagerLabel(language, platform.os)
+    },
   } satisfies FileReferenceActions
 
   const artifacts = useArtifacts()

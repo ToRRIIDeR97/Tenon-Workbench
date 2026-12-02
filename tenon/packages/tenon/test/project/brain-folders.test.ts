@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Cause, Effect, Exit } from "effect"
-import { mkdirSync, readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync } from "node:fs"
 import path from "node:path"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { FileMutation } from "@tenon/core/file-mutation"
@@ -103,5 +103,36 @@ describe("AC-13 ignore", () => {
     expect(await names(root, data)).toEqual(["Scratch"])
     const after = JSON.parse(readFileSync(path.join(root, ".tenon", "workspace.json"), "utf8"))
     expect(after.ignoredFolders ?? []).toEqual([])
+  })
+})
+
+describe("missing project folder detection", () => {
+  test("reports missing local and linked folders without dropping the project card", async () => {
+    await using tmp = await tmpdir()
+    const root = path.join(tmp.path, "Brain")
+    const data = path.join(tmp.path, "data")
+    const localFolder = path.join(root, "projects", "Alpha")
+    const externalFolder = path.join(tmp.path, "External")
+    mkdirSync(localFolder, { recursive: true })
+    mkdirSync(externalFolder, { recursive: true })
+    await run(root, data, BrainProject.scan())
+    await run(root, data, BrainProject.link({ folder: externalFolder }))
+
+    const check = async (name: string) => {
+      const projects = await run(root, data, BrainProject.list())
+      const project = projects.find((item) => item.name === name)!
+      const linked = await run(root, data, BrainProject.linkedFolders())
+      const thread = await run(root, data, BrainProject.threadDirectory(project, [], linked))
+      return await run(root, data, BrainProject.isFolderMissing(project, thread))
+    }
+
+    expect(await check("Alpha")).toBe(false)
+    expect(await check("External")).toBe(false)
+
+    rmSync(localFolder, { recursive: true, force: true })
+    rmSync(externalFolder, { recursive: true, force: true })
+
+    expect(await check("Alpha")).toBe(true)
+    expect(await check("External")).toBe(true)
   })
 })

@@ -90,7 +90,12 @@ Use `[font-weight:N]` when a weight must differ from the role.
   corners, `bg-layer-01`, a 32×30 button); there is no scan button. A folder
   that appears in the workspace's `projects/` folder is offered once per app
   session in a toast that stays until answered ("New folder in projects/",
-  Add and Ignore); Add drops the Project into the list.
+  Add and Ignore); Add drops the Project into the list. When a Project's folder
+  disappears from disk, its sidebar row swaps the leading chevron for a 20px
+  warning-tinted `folder-missing` badge (`bg-v2-state-fill-warning`,
+  `text-v2-state-fg-warning`), mutes the name, and shows a Resolve pill that
+  opens a dialog to relink (suggesting any unclaimed folder in `projects/`),
+  locate another folder, or archive the Project.
 - **Phone (below 600px wide):** the left shell becomes a bottom bar across
   the screen (`bg-layer-01`, a hairline on top, the bottom safe-area inset
   under it): Home, Projects, Calendar, Command Centre, Usage, Threads and

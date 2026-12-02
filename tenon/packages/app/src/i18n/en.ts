@@ -1586,6 +1586,13 @@ export const dict = {
   "secondBrain.sidebar.removeProject.description":
     "The project leaves this workspace's list and its card is archived. Its folder and files stay on disk.",
   "secondBrain.sidebar.removeProject.confirm": "Remove",
+  "secondBrain.sidebar.missingProject.resolve": "Resolve",
+  "secondBrain.sidebar.missingProject.title": "Resolve {{name}}",
+  "secondBrain.sidebar.missingProject.path": "Missing: {{path}}",
+  "secondBrain.sidebar.missingProject.movedTo": "Moved to {{path}}?",
+  "secondBrain.sidebar.missingProject.use": "Use it",
+  "secondBrain.sidebar.missingProject.locate": "Locate…",
+  "secondBrain.sidebar.missingProject.archive": "Archive",
   "secondBrain.sidebar.workspaceInstructions": "Workspace instructions",
   "secondBrain.sidebar.projectInstructions": "Instructions",
   "secondBrain.permissionMode.title": "Permissions",

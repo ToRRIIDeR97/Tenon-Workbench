@@ -106,20 +106,22 @@ export default function NewLayout(props: ParentProps) {
     <AgentWritesProvider>
       <FindProvider>
         <div
-          class="relative bg-v2-background-bg-deep flex-1 min-h-0 min-w-0 flex flex-col select-none [&_input]:select-text [&_textarea]:select-text [&_[contenteditable]]:select-text"
+          class="relative bg-v2-background-bg-deep flex-1 min-h-0 min-w-0 flex flex-col"
           style={{
             "padding-top": "env(safe-area-inset-top, 0px)",
             "padding-bottom": "env(safe-area-inset-bottom, 0px)",
           }}
         >
-          <Titlebar
-            update={update}
-            debugTools={
-              import.meta.env.DEV
-                ? { visible: state.debugTools, toggle: () => setState("debugTools", (value) => !value) }
-                : undefined
-            }
-          />
+          <div class="select-none">
+            <Titlebar
+              update={update}
+              debugTools={
+                import.meta.env.DEV
+                  ? { visible: state.debugTools, toggle: () => setState("debugTools", (value) => !value) }
+                  : undefined
+              }
+            />
+          </div>
           <CommandCentreProvider>
             <WorkflowsProvider>
               <SidebarControllerProvider>
@@ -127,7 +129,7 @@ export default function NewLayout(props: ParentProps) {
                   <SecondBrainSidebar />
                   <main
                     ref={setMainRoot}
-                    class="relative flex-1 min-h-0 min-w-0 overflow-x-hidden flex flex-col items-start contain-strict"
+                    class="relative flex-1 min-h-0 min-w-0 overflow-x-hidden flex flex-col items-start contain-strict select-text"
                   >
                     <PageFindTarget root={mainRoot} />
                     <CalendarReminders />

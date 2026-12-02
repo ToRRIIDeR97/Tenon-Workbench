@@ -69,7 +69,7 @@ import { createTimelineProjection } from "./projection"
 import { MessageComment, SummaryDiff, TimelineRow, TimelineRowMap } from "./rows"
 import { SelectionReply } from "./selection-reply"
 import { filterVirtualIndexes } from "./virtual-items"
-import { TurnStepsSummary, hasVisibleSteps, turnDuration } from "@/components/session/turn-steps-summary"
+import { TurnStepsSummary, hasVisibleSteps, stepsSpan } from "@/components/session/turn-steps-summary"
 import { useData } from "@tenon/session-ui/context"
 import { readPartText } from "@tenon/session-ui/message-part-text"
 import { AgentWritesDone, AgentWritesInline } from "@/features/agent-writes/cards"
@@ -838,15 +838,6 @@ export function MessageTimeline(props: {
     return text || undefined
   }
 
-  const turnDurationMs = (userMessageID: string) => {
-    const message = messageByID().get(userMessageID)
-    if (!message || message.role !== "user") return
-    return turnDuration(
-      message.time.created,
-      (assistantMessagesByParent().get(userMessageID) ?? emptyAssistantMessages).map((item) => item.time.completed),
-    )
-  }
-
   const assistantCopyPartID = (userMessageID: string) => {
     if (workingTurn(userMessageID)) return null
     const messages = assistantMessagesByParent().get(userMessageID) ?? emptyAssistantMessages
@@ -1132,6 +1123,12 @@ export function MessageTimeline(props: {
         const turnStepsRow = row as Accessor<TimelineRowByTag<"TurnSteps">>
         const parts = createMemo(() => collectParts(turnStepsRow().steps))
         const working = () => workingTurn(turnStepsRow().userMessageID)
+        const span = createMemo(() =>
+          stepsSpan(
+            parts(),
+            turnStepsRow().segment === 0 ? userMessageCreated(turnStepsRow().userMessageID) : undefined,
+          ),
+        )
         const visible = () =>
           working() || hasVisibleSteps(parts(), (part) => readPartText(data.store.part_text_accum_delta, part))
         return (
@@ -1139,13 +1136,13 @@ export function MessageTimeline(props: {
             <div
               data-slot="session-turn-message-container"
               class="w-full px-4 md:px-5"
-              classList={{ "pb-2": !turnStepsRow().settled && visible(), hidden: !visible() }}
+              classList={{ "pt-1.5 pb-3": visible(), hidden: !visible() }}
             >
               <TurnStepsSummary
                 parts={parts()}
                 working={working() && !turnStepsRow().settled}
-                startedAt={userMessageCreated(turnStepsRow().userMessageID)}
-                durationMs={working() ? undefined : turnDurationMs(turnStepsRow().userMessageID)}
+                startedAt={span().start}
+                durationMs={working() && !turnStepsRow().settled ? undefined : span().durationMs}
                 open={turnStepsOpen(turnStepsRow())}
                 layout={settings.general.workSteps()}
                 onOpenSubagent={
