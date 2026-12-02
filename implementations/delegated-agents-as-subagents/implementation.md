@@ -107,4 +107,8 @@ Then the repository checks: `bun run typecheck`, `bun run lint`, `bun run format
 - Engine tests (`bun run test:engine`):
   - `@tenon/core`: 1682 pass, 2 pre-existing Windows ACL SID failures (`harness-setup.test.ts`, `device-file`), all ACP/delegation tests pass
   - `tenon`: 3072 pass, 57 skip, 2 pre-existing Windows PowerShell quoting failures (`test/tool/shell.test.ts`)
-- Manual visual check (live app screenshot of lanes, rows, and thread cards): not run in this terminal verification pass.
+- Manual visual check (live dev Electron app via computer use + Playwright on `codex` in Command Centre):
+  - Verified live delegated subagent lane: `[OpenAI logo] Quick visual check` under `Subagents` with logo before name and animated progress bar while running.
+  - Verified Tenon tool prefix: `Calling Tenon · list_agents` in ticker and `Called Tenon · list_agents` in expanded rows.
+  - Verified expanded delegated row: `[OpenAI logo] Quick visual check` with logo before name and duration (`5s`).
+  - Verified Command Centre thread card: `Started thread · Testing lead · Failed` rendered directly below the turn summary bar on error (AC-11).
