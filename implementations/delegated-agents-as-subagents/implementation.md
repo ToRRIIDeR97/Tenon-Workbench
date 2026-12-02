@@ -87,4 +87,24 @@ Then the repository checks: `bun run typecheck`, `bun run lint`, `bun run format
 
 ## Completion evidence
 
-To be filled after verification.
+- Base SHA: `8d423e9f` on branch `codex/delegated-agents-as-subagents`
+- Authorship note: one agent authored the plan, tests, and code (review panel skipped per user request; self-verified in reviewer mode).
+- Defect found and fixed during self-verification in `tenon/packages/app/src/components/session/subagent-tab.tsx`:
+  - Unwrapped Codex `mcp_tool_call` task prompts via `tenonCall(part().tool, part().state.input)?.args.task`.
+  - Passed `sync().data.session` to `taskSessionID` so an in-progress delegated child is found by title in the Agents panel (AC-9).
+  - Checked `sync().data.session_status[id]?.type` in `finished()` so delegated tasks that outlive `wait_seconds` stay marked running until the child finishes.
+- Acceptance & verification tests (all 37 pass, 0 fail):
+  - `core`: `acp-tenon-tools.test.ts` + `verify-core-and-steps.test.ts` — 11 pass, 0 fail
+  - `session-ui`: `step-kind.test.ts` — 8 pass, 0 fail
+  - `app`: `lanes.test.ts` + `threads.test.ts` + `verify-app.test.ts` — 18 pass, 0 fail
+- Repository checks (`bun run check`):
+  - `check:generated`: pass
+  - `typecheck`: pass (18/18 packages)
+  - `lint`: pass (0 errors)
+  - `format:check`: pass
+  - `test`: pass
+  - `build`: pass
+- Engine tests (`bun run test:engine`):
+  - `@tenon/core`: 1682 pass, 2 pre-existing Windows ACL SID failures (`harness-setup.test.ts`, `device-file`), all ACP/delegation tests pass
+  - `tenon`: 3072 pass, 57 skip, 2 pre-existing Windows PowerShell quoting failures (`test/tool/shell.test.ts`)
+- Manual visual check (live app screenshot of lanes, rows, and thread cards): not run in this terminal verification pass.
