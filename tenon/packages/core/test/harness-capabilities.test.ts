@@ -56,7 +56,7 @@ describe("HarnessCapabilities", () => {
 })
 
 describe("resolveBridgeRuntime", () => {
-  test("uses execPath outside Electron and resolves bun/node on PATH inside Electron", () => {
+  test("uses execPath outside Electron and prefers native node/bun binaries over Windows shims inside Electron", () => {
     expect(resolveBridgeRuntime({ execPath: "/opt/bun/bin/bun", isElectron: false, find: () => null })).toBe(
       "/opt/bun/bin/bun",
     )
@@ -64,16 +64,17 @@ describe("resolveBridgeRuntime", () => {
       resolveBridgeRuntime({
         execPath: "C:\\Program Files\\Tenon Workbench\\Tenon Workbench.exe",
         isElectron: true,
-        find: (cmd) => (cmd === "bun" ? "C:\\Users\\dev\\.bun\\bin\\bun.exe" : null),
+        find: (cmd) =>
+          cmd === "bun" ? "C:\\Users\\dev\\AppData\\Roaming\\npm\\bun.CMD" : "C:\\Program Files\\nodejs\\node.EXE",
       }),
-    ).toBe("C:\\Users\\dev\\.bun\\bin\\bun.exe")
+    ).toBe("C:\\Program Files\\nodejs\\node.EXE")
     expect(
       resolveBridgeRuntime({
         execPath: "/Applications/Tenon Workbench.app/Contents/MacOS/Tenon Workbench",
         isElectron: true,
-        find: (cmd) => (cmd === "node" ? "/usr/local/bin/node" : null),
+        find: (cmd) => (cmd === "bun" ? "/usr/local/bin/bun" : null),
       }),
-    ).toBe("/usr/local/bin/node")
+    ).toBe("/usr/local/bin/bun")
     expect(
       resolveBridgeRuntime({
         execPath: "/Applications/Tenon Workbench.app/Contents/MacOS/Tenon Workbench",

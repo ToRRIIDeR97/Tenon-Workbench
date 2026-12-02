@@ -10,12 +10,17 @@ export interface BridgeRuntimeOptions {
   readonly find?: (command: string) => string | null
 }
 
+function isNativeBinary(candidate: string | null): candidate is string {
+  return Boolean(candidate && !/\.(cmd|bat|ps1)$/i.test(candidate))
+}
+
 export function resolveBridgeRuntime(options?: BridgeRuntimeOptions): string {
   const execPath = options?.execPath ?? process.execPath
   const isElectron = options?.isElectron ?? Boolean(process.versions?.electron)
   if (!isElectron) return execPath
   const find = options?.find ?? which
-  return find("bun") ?? find("node") ?? "node"
+  const candidates = [find("node"), find("bun")]
+  return candidates.find(isNativeBinary) ?? candidates.find(Boolean) ?? "node"
 }
 
 const BRIDGE_SCRIPT = [
