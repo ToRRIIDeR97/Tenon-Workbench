@@ -553,7 +553,7 @@ const layer = Layer.effect(
         input.sessionID,
         (prompts, waitSeconds) =>
           asker.ask(prompts, longWait ? waitSeconds : Math.min(waitSeconds, HarnessAskUser.SHORT_WAIT_SECONDS)),
-        HarnessComputerUse.serverFor(instance.id, true, "proxy")
+        HarnessComputerUse.serverFor(instance.id, "proxy")
           ? { directory: input.directory, harness: instance.name }
           : undefined,
       ).pipe(Effect.provideService(Scope.Scope, runtimeScope))

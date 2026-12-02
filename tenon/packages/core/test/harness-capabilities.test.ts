@@ -37,9 +37,9 @@ describe("HarnessCapabilities", () => {
 
   test("NATIVE_COMPACT and HarnessComputerUse.serverFor delegate to HarnessCapabilities", () => {
     expect([...NATIVE_COMPACT].sort()).toEqual([Harness.ClaudeCode, Harness.OpenCodeAcp].sort())
-    expect(HarnessComputerUse.serverFor(Harness.Codex, true, "cua-driver")).toBeUndefined()
-    expect(HarnessComputerUse.serverFor(Harness.ClaudeCode, true, "cua-driver")).toBeUndefined()
-    expect(HarnessComputerUse.serverFor(Harness.Antigravity, true, "cua-driver")).toBeDefined()
+    expect(HarnessComputerUse.serverFor(Harness.Codex, "cua-driver")).toBeUndefined()
+    expect(HarnessComputerUse.serverFor(Harness.ClaudeCode, "cua-driver")).toBeUndefined()
+    expect(HarnessComputerUse.serverFor(Harness.Antigravity, "cua-driver")).toBeDefined()
   })
 
   test("resolves Antigravity skill locations on Windows and POSIX paths", () => {

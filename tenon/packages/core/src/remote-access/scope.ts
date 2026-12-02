@@ -195,7 +195,6 @@ export const denied: ReadonlyArray<Route> = [
   ["PUT", "/api/harness/setup/:id/api-key"],
   ["DELETE", "/api/harness/setup/:id/api-key"],
   ["GET", "/api/computer-use"],
-  ["POST", "/api/computer-use"],
   ["GET", "/api/agent"],
   ["GET", "/api/location"],
   ["GET", "/api/skill"],

@@ -243,14 +243,6 @@ export async function getComputerUse(input: HarnessServer, folder: string) {
   return (body as { data: import("@/features/second-brain/project-computer-use-model").ComputerUseState }).data
 }
 
-export async function setComputerUse(input: HarnessServer, folder: string, enabled: boolean) {
-  const body = await locationRequest(input, folder, "/api/computer-use", "Computer use request failed", {
-    method: "POST",
-    body: JSON.stringify({ enabled }),
-  })
-  return (body as { data: import("@/features/second-brain/project-computer-use-model").ComputerUseState }).data
-}
-
 export async function projectGithubWork(
   input: HarnessServer,
   folder: string,

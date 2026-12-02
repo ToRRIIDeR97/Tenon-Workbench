@@ -143,8 +143,6 @@ import type {
   GithubWorkOutput,
   ComputerUseGetInput,
   ComputerUseGetOutput,
-  ComputerUseSetInput,
-  ComputerUseSetOutput,
   ThreadSyncStatusOutput,
   ThreadSyncConfigureInput,
   ThreadSyncConfigureOutput,
@@ -1247,19 +1245,6 @@ export function make(options: ClientOptions) {
             method: "GET",
             path: `/api/computer-use`,
             query: { location: input?.["location"] },
-            successStatus: 200,
-            declaredStatuses: [401, 400],
-            empty: false,
-          },
-          requestOptions,
-        ),
-      set: (input: ComputerUseSetInput, requestOptions?: RequestOptions) =>
-        request<ComputerUseSetOutput>(
-          {
-            method: "POST",
-            path: `/api/computer-use`,
-            query: { location: input["location"] },
-            body: { enabled: input["enabled"] },
             successStatus: 200,
             declaredStatuses: [401, 400],
             empty: false,

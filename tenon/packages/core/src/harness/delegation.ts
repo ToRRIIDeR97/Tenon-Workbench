@@ -373,7 +373,7 @@ export async function handleMessage(message: Message, caller: Caller, handler: H
         ...(HarnessBrowserTools.available() ? HarnessBrowserTools.TOOLS : []),
         ...(await HarnessAppTools.list(caller)),
         ...(caller.computer
-          ? (await HarnessComputerProxy.shared.tools(caller.computer)).map((tool) => ({
+          ? (await HarnessComputerProxy.shared.tools()).map((tool) => ({
               ...tool,
               name: `${COMPUTER_PREFIX}${tool.name}`,
             }))
