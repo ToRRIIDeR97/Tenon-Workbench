@@ -1,7 +1,18 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { messageDurationMs, stoppedComputerUse, toolDurationMs } from "./message-duration"
+import { finishedAgo, messageDurationMs, stoppedComputerUse, toolDurationMs } from "./message-duration"
+
+describe("a finished reply says how long ago it finished", () => {
+  const done = 1_000_000_000
+  test("counts the largest whole unit since it finished", () => {
+    expect(finishedAgo(done, done + 20_000, "en")).toBe("now")
+    expect(finishedAgo(done, done + 5 * 60_000 + 59_000, "en")).toBe("5 minutes ago")
+    expect(finishedAgo(done, done + 3 * 3_600_000, "en")).toBe("3 hours ago")
+    expect(finishedAgo(done, done + 86_400_000, "en")).toBe("yesterday")
+    expect(finishedAgo(done, done - 5_000, "en")).toBe("now")
+  })
+})
 
 describe("AC-3 each assistant row shows its own time", () => {
   test("a finished message's duration is its own created-to-completed span", () => {

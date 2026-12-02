@@ -12,8 +12,8 @@ import {
   stepKeys,
   subagentLanes,
   tickerStep,
+  stepsSpan,
   toolDetail,
-  turnDuration,
 } from "./turn-steps-summary"
 import { editDiffs } from "./step-diff"
 
@@ -127,16 +127,33 @@ describe("foldDuration", () => {
   })
 })
 
-describe("turnDuration", () => {
-  test("runs from the user's message to the last assistant completion", () => {
-    expect(turnDuration(1_000, [5_000, 24_000, undefined])).toBe(23_000)
+describe("stepsSpan", () => {
+  const timed = (id: string, start: number, end?: number) =>
+    ({
+      id,
+      type: "tool",
+      tool: "read",
+      state: end === undefined ? { status: "running", time: { start } } : { status: "completed", time: { start, end } },
+    }) as unknown as Part
+  const thought = (id: string, start: number, end?: number) =>
+    ({ id, type: "reasoning", text: "", time: { start, end } }) as unknown as Part
+
+  test("runs from a card's first step to its last, so cards in one turn differ", () => {
+    expect(stepsSpan([timed("a", 2_000, 5_000), thought("r", 6_000, 9_000)])).toEqual({
+      start: 2_000,
+      durationMs: 7_000,
+    })
+    expect(stepsSpan([timed("b", 40_000, 41_000), timed("c", 42_000, 52_000)]).durationMs).toBe(12_000)
   })
 
-  test("is unknown until an assistant message completes, or without a start", () => {
-    expect(turnDuration(1_000, [undefined])).toBeUndefined()
-    expect(turnDuration(1_000, [])).toBeUndefined()
-    expect(turnDuration(undefined, [5_000])).toBeUndefined()
-    expect(turnDuration(10_000, [5_000])).toBeUndefined()
+  test("can start at the user's message for the turn's first card", () => {
+    expect(stepsSpan([timed("a", 2_000, 5_000)], 1_000)).toEqual({ start: 1_000, durationMs: 4_000 })
+  })
+
+  test("has no duration until a step ends, or without timed steps", () => {
+    expect(stepsSpan([timed("a", 2_000)]).durationMs).toBeUndefined()
+    expect(stepsSpan([tool("p", "pending")])).toEqual({ start: undefined, durationMs: undefined })
+    expect(stepsSpan([timed("a", 2_000, 3_000)], 9_000).durationMs).toBeUndefined()
   })
 })
 

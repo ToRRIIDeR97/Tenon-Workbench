@@ -2,7 +2,9 @@ import { FileIcon } from "@tenon/ui/file-icon"
 import "@tenon/ui/v2/file-tree-v2.css"
 import { getDirectory, getFilename } from "@tenon/core/util/path"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createFileContextMenu } from "@/components/file-context-menu"
 import { kindChange, kindLabel, type Kind } from "@/components/file-tree-v2"
+import { useSDK } from "@/context/sdk"
 import { normalizePath } from "@/pages/session/v2/review-diff-kinds"
 import { createVirtualizer, defaultRangeExtractor } from "@tanstack/solid-virtual"
 import { virtualScrollElement } from "@/components/virtual-scroll-element"
@@ -43,6 +45,8 @@ export function SessionFileListV2(props: {
   onFileClick: (path: string) => void
   onFileDoubleClick?: (path: string) => void
 }) {
+  const sdk = useSDK()
+  const contextMenu = createFileContextMenu()
   const active = () => normalizePath(props.active ?? "")
   const highlighted = () => normalizePath(props.highlighted ?? "")
   const normalized = createMemo(() => props.files.map(normalizePath))
@@ -128,6 +132,13 @@ export function SessionFileListV2(props: {
                     onBlur={() => setFocused(undefined)}
                     onClick={() => props.onFileClick(path)}
                     onDblClick={() => props.onFileDoubleClick?.(path)}
+                    onContextMenu={(event) =>
+                      contextMenu.open(event, {
+                        directory: sdk().directory,
+                        path,
+                        onOpen: () => props.onFileClick(path),
+                      })
+                    }
                   >
                     <span class="filetree-iconpair size-4">
                       <FileIcon node={{ path, type: "file" }} class="size-4 filetree-icon filetree-icon--color" />
@@ -157,6 +168,7 @@ export function SessionFileListV2(props: {
           )
         }}
       </For>
+      <contextMenu.Menu />
     </div>
   )
 }

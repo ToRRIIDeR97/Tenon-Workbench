@@ -77,12 +77,14 @@ import { useQueryValue } from "@/utils/query-value"
 import { isCommandThread } from "@/features/command-centre/command-centre"
 import { sessionOrigin } from "@/features/command-centre/hub-model"
 import { folderName, NEW_FOLDER_CHECK_MS, newFolderPrompts } from "@/components/sidebar/new-folders"
+import { isAbsoluteFolder, relocatedLocation } from "@/components/sidebar/missing-project"
 import { downloadSessionExport, fetchSessionExport, sessionExportFilename } from "@/utils/session-export"
 
 export type SidebarProjectItem = {
   id: string
   name: string
   threadDirectory: string
+  folderMissing: boolean
   entry: ProjectThreads
 }
 
@@ -167,6 +169,7 @@ export function createSidebarController() {
         id: entry.project.id,
         name: entry.project.name,
         threadDirectory: entry.threadDirectory,
+        folderMissing: entry.folderMissing === true,
         entry,
       }))
       .sort((a, b) => a.name.localeCompare(b.name)),
@@ -175,9 +178,11 @@ export function createSidebarController() {
 
   createEffect(() => {
     const unsubscribe = serverSDK().event.listen((e) => {
-      const event = e.details as { type: string; properties?: { phase?: string } }
-      if (event.type === "agent.write" && event.properties?.phase === "done")
+      const event = e.details as { type: string; properties?: { phase?: string; kind?: string } }
+      if (event.type === "agent.write" && event.properties?.phase === "done") {
         void invalidateVaultPages(queryClient, server.key)
+        if (event.properties.kind === "project") void refreshProjects()
+      }
     })
     onCleanup(unsubscribe)
   })
@@ -232,8 +237,10 @@ export function createSidebarController() {
   }
   const checkFolders = (directory: string) =>
     scanProjects(client(directory)).then(async (result) => {
-      if (result.created > 0) await refreshProjects()
-      offerNewFolders(directory, result.pending ?? [])
+      const pending = result.pending ?? []
+      setLocal("pendingFolders", pending)
+      if (result.created > 0 || (result.missing?.length ?? 0) > 0 || projects().length > 0) await refreshProjects()
+      offerNewFolders(directory, pending)
     })
   createEffect(() => {
     const directory = brainDirectory()
@@ -284,11 +291,34 @@ export function createSidebarController() {
   const removeProject = (project: SidebarProjectItem) =>
     isLinked(project) ? unlinkProject(project) : archiveProject(project)
 
+  const relocateProject = async (project: SidebarProjectItem, folder: string) => {
+    const directory = brainDirectory()
+    if (!directory) return
+    const next = relocatedLocation(directory, folder)
+    if (!next) return
+    const previous = project.entry.project.location?.path
+    await updateProject(client(directory), project.id, {
+      location: { displayPath: next.displayPath, path: next.path },
+      expectedUpdatedAt: project.entry.project.updatedAt,
+    })
+    if (next.external) await linkProjectFolder(client(directory), next.path)
+    if (previous && isAbsoluteFolder(previous) && pathKey(previous) !== pathKey(next.path)) {
+      await unlinkProjectFolder(client(directory), previous).catch(() => undefined)
+    }
+    await checkFolders(directory)
+    await refreshProjects()
+  }
+
+  const refreshFolders = () => {
+    const directory = brainDirectory()
+    return directory ? checkFolders(directory) : Promise.resolve()
+  }
+
   const directories = createMemo(() => {
     const brain = brainDirectory()
     const all = [
       ...projects()
-        .filter((project) => state.expanded[project.id])
+        .filter((project) => state.expanded[project.id] && !project.folderMissing)
         .map((project) => project.threadDirectory),
       ...(brain && state.expanded[BRAIN_GROUP] ? [brain] : []),
     ]
@@ -330,6 +360,7 @@ export function createSidebarController() {
     undoPending: 0,
     childrenOpen: {} as Record<string, boolean>,
     fetched: {} as Record<string, string[]>,
+    pendingFolders: [] as string[],
   })
   const sessions = createMemo<Session[]>(() => {
     const fetched = Object.values(local.fetched)
@@ -929,6 +960,9 @@ export function createSidebarController() {
     addProject,
     isLinked,
     removeProject,
+    relocateProject,
+    refreshFolders,
+    pendingFolders: () => local.pendingFolders,
     projects,
     groups,
     cards,

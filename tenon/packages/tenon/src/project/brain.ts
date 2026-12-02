@@ -132,6 +132,7 @@ export const ThreadSummary = Schema.Struct({
   workspace: Schema.NullOr(Workspace),
   rootSessionCount: Schema.Number,
   lastActivityAt: Schema.NullOr(Schema.Number),
+  folderMissing: Schema.optional(Schema.Boolean),
 })
 export type ThreadSummary = typeof ThreadSummary.Type
 
@@ -790,6 +791,23 @@ export const threadDirectory = Effect.fn("BrainProject.threadDirectory")(functio
     yield* files.write({ target, content: "" })
   }
   return { kind: "folder" as const, directory, workspace: undefined }
+})
+
+export const isFolderMissing = Effect.fn("BrainProject.isFolderMissing")(function* (
+  project: Info,
+  thread: { readonly kind: ThreadDirectoryKind; readonly directory: string },
+) {
+  const location = yield* Location.Service
+  const fs = yield* FSUtil.Service
+  const configured = project.location?.path
+  if (configured) {
+    const resolved = path.isAbsolute(configured)
+      ? path.resolve(configured)
+      : path.resolve(location.directory, configured)
+    return !(yield* fs.isDir(resolved))
+  }
+  if (thread.kind === "workspace") return !(yield* fs.isDir(thread.directory))
+  return false
 })
 
 function projectFolder(root: string, folder: string | undefined, linked: ReadonlyArray<string>) {

@@ -62,11 +62,18 @@ function stepCountPhrase(language: ReturnType<typeof useLanguage>, kind: StepKin
   return language.plural(`secondBrain.turnSteps.${kind}`, count, { count: count.toLocaleString(language.intl()) })
 }
 
-export function turnDuration(created: number | undefined, completed: readonly (number | undefined)[]) {
-  const ends = completed.filter((value): value is number => typeof value === "number")
-  if (created === undefined || ends.length === 0) return undefined
-  const end = Math.max(...ends)
-  return end < created ? undefined : end - created
+export function stepsSpan(parts: readonly Part[], from?: number) {
+  const times = parts.flatMap((part) => {
+    if (part.type === "reasoning") return [part.time]
+    if (part.type === "tool" && part.state.status !== "pending") return [part.state.time]
+    return []
+  })
+  const starts = times.map((time) => time.start)
+  const ends = times.flatMap((time) => ("end" in time && typeof time.end === "number" ? [time.end] : []))
+  const start = from ?? (starts.length ? Math.min(...starts) : undefined)
+  const end = ends.length ? Math.max(...ends) : undefined
+  const durationMs = start === undefined || end === undefined || end < start ? undefined : end - start
+  return { start, durationMs }
 }
 
 export function hasVisibleSteps(parts: readonly Part[], text: (part: ReasoningPart) => string | undefined) {
@@ -618,7 +625,7 @@ export function TurnStepsSummary(props: {
       data-slot="turn-steps"
       data-layout={props.layout ?? "grouped"}
       data-transcript={transcript() ? "" : undefined}
-      class="flex w-full min-w-0 flex-col rounded-[16px] transition-colors motion-reduce:transition-none"
+      class="flex w-full min-w-0 flex-col rounded-[10px] transition-colors motion-reduce:transition-none"
       classList={{
         "bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]": !transcript(),
       }}
@@ -629,7 +636,7 @@ export function TurnStepsSummary(props: {
         data-state={props.open ? "open" : "closed"}
         data-working={props.working ? "" : undefined}
         aria-expanded={props.open}
-        class="flex h-9 w-full min-w-0 items-center gap-2 rounded-[16px] px-3 text-left text-[14px] leading-5 text-v2-text-text-base"
+        class="flex h-[26px] w-full min-w-0 items-center gap-2 rounded-[10px] px-2.5 text-left text-[12px] leading-4 text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base motion-reduce:transition-none"
         onClick={(event) => {
           keepInPlace(event.currentTarget)
           props.onToggle(!props.open)
@@ -637,24 +644,27 @@ export function TurnStepsSummary(props: {
       >
         <Show
           when={props.working}
-          fallback={<Icon name="check" size="small" class="shrink-0 text-v2-text-text-muted" />}
+          fallback={<Icon name="check" size="small" class="size-3 shrink-0 text-v2-text-text-muted" />}
         >
-          <span class="flex size-3.5 shrink-0 items-center justify-center" data-slot="turn-steps-running">
-            <span class="size-2 rounded-full bg-v2-icon-icon-accent running-pulse" />
+          <span class="flex size-3 shrink-0 items-center justify-center" data-slot="turn-steps-running">
+            <span class="size-1.5 rounded-full bg-v2-icon-icon-accent running-pulse" />
           </span>
         </Show>
-        <span data-slot="turn-steps-title" class="shrink-0 [font-weight:500] tabular-nums">
+        <span data-slot="turn-steps-title" class="shrink-0 [font-weight:500] tabular-nums text-v2-text-text-base">
           <TextShimmer text={title()} active={props.working} />
         </span>
-        <span data-slot="turn-steps-counts" class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <Show when={counts().length > 0}>
+          <span class="h-[11px] w-px shrink-0 bg-v2-border-border-muted" aria-hidden="true" />
+        </Show>
+        <span data-slot="turn-steps-counts" class="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
           <For each={counts()}>
             {(item) => (
               <TooltipV2 placement="top" class="shrink-0" value={stepCountPhrase(language, item.kind, item.count)}>
                 <span
                   data-slot="turn-steps-count"
-                  class="flex h-5 shrink-0 items-center gap-1 rounded-full bg-v2-background-bg-base px-2 text-[12px] tabular-nums text-v2-text-text-muted"
+                  class="flex shrink-0 items-center gap-1 text-[11.5px] tabular-nums text-v2-text-text-muted"
                 >
-                  <StepIcon name={stepIcon(item.kind)} size="small" aria-hidden="true" />
+                  <StepIcon name={stepIcon(item.kind)} size="small" class="size-3" aria-hidden="true" />
                   <span aria-hidden="true">{item.count.toLocaleString(language.intl())}</span>
                   <span class="sr-only">{stepCountPhrase(language, item.kind, item.count)}</span>
                 </span>
@@ -663,14 +673,14 @@ export function TurnStepsSummary(props: {
           </For>
         </span>
         <Show when={summary().failed > 0}>
-          <span data-slot="turn-steps-failed" class="shrink-0 text-[13px] text-v2-text-text-critical">
+          <span data-slot="turn-steps-failed" class="shrink-0 text-[11.5px] text-v2-text-text-critical">
             {language.plural("secondBrain.turnSteps.failed", summary().failed, {
               count: summary().failed.toLocaleString(language.intl()),
             })}
           </span>
         </Show>
         <Show when={summary().declined > 0}>
-          <span data-slot="turn-steps-declined" class="shrink-0 text-[13px] text-v2-text-text-muted">
+          <span data-slot="turn-steps-declined" class="shrink-0 text-[11.5px] text-v2-text-text-muted">
             {language.plural("secondBrain.turnSteps.declined", summary().declined, {
               count: summary().declined.toLocaleString(language.intl()),
             })}
@@ -679,7 +689,7 @@ export function TurnStepsSummary(props: {
         <Icon
           name="chevron-right"
           size="small"
-          class="shrink-0 text-v2-text-text-muted transition-transform motion-reduce:transition-none"
+          class="size-3 shrink-0 text-v2-text-text-muted transition-transform motion-reduce:transition-none"
           classList={{ "rotate-90 rtl:-rotate-90": props.open }}
         />
       </button>

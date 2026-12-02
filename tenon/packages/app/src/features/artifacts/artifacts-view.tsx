@@ -7,6 +7,7 @@ import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
+import { createFileContextMenu } from "@/components/file-context-menu"
 import { useLanguage } from "@/context/language"
 import { usePrompt } from "@/context/prompt"
 import { useSDK } from "@/context/sdk"
@@ -35,6 +36,7 @@ export function PinnedArtifacts() {
   const sdk = useSDK()
   const artifacts = useArtifacts()
   const opener = useOpenArtifact()
+  const contextMenu = createFileContextMenu()
   const list = () => artifacts.list(sdk().directory)
   const base = () => artifacts.base(sdk().directory)
   const folder = (path: string) => path.split("/").slice(0, -1).join("/")
@@ -55,6 +57,13 @@ export function PinnedArtifacts() {
                   title={artifact.path}
                   class={`${rowClass} pr-10`}
                   onClick={() => opener.open(absolute(base(), artifact.path))}
+                  onContextMenu={(event) =>
+                    contextMenu.open(event, {
+                      directory: base(),
+                      path: artifact.path,
+                      onOpen: () => opener.open(absolute(base(), artifact.path)),
+                    })
+                  }
                 >
                   <Icon name="pin" class="shrink-0 text-v2-icon-icon-muted" />
                   <span class="flex min-w-0 flex-1 flex-col">
@@ -82,6 +91,7 @@ export function PinnedArtifacts() {
             )}
           </For>
         </ul>
+        <contextMenu.Menu />
       </section>
     </Show>
   )
