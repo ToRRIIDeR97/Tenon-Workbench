@@ -6,6 +6,8 @@ export type WorkflowRole = {
   job: string
   harnessID: string
   modelID?: string
+  reasoningEffort?: string
+  maxConcurrent?: number
   may: RoleMay
 }
 
@@ -63,6 +65,43 @@ export const DEFAULT_WORKFLOWS: Workflow[] = [
     ],
     maxRounds: 3,
   },
+  {
+    id: "deepseek-v4-1-flash-team",
+    name: "DeepSeek V4.1 Flash (Max, up to 4 implementors)",
+    description:
+      "A director plans and coordinates, up to 4 parallel implementors build in separate tasks, and a reviewer verifies the result — all on DeepSeek V4.1 Flash at max reasoning.",
+    roles: [
+      {
+        id: "director",
+        name: "Director",
+        job: "Break the brief into independent steps, delegate implementation work (up to 4 implementors in parallel when tasks do not conflict), review results with the Reviewer, and decide whether to send work back or approve it.",
+        harnessID: "opencode-acp",
+        modelID: "opencode/deepseek-v4.1-flash-free",
+        reasoningEffort: "max",
+        may: "direct",
+      },
+      {
+        id: "implementor",
+        name: "Implementor",
+        job: "Make the change the director asks for and run its tests.",
+        harnessID: "opencode-acp",
+        modelID: "opencode/deepseek-v4.1-flash-free",
+        reasoningEffort: "max",
+        maxConcurrent: 4,
+        may: "edit",
+      },
+      {
+        id: "reviewer",
+        name: "Reviewer",
+        job: "Read the change and run its tests, then say what is wrong or approve it.",
+        harnessID: "opencode-acp",
+        modelID: "opencode/deepseek-v4.1-flash-free",
+        reasoningEffort: "max",
+        may: "read",
+      },
+    ],
+    maxRounds: 3,
+  },
 ]
 
 export function validateWorkflow(workflow: Workflow): WorkflowProblem[] {
@@ -89,7 +128,10 @@ export function directorBrief(workflow: Workflow, brief: string): string {
   const roles = workflow.roles.map((role, index) =>
     [
       `${index + 1}. ${role.name}${role.may === "direct" ? " (you)" : ""}: ${role.job}`,
-      `   Harness ID: ${role.harnessID}${role.modelID ? `. Model ID: ${role.modelID}` : ""}.`,
+      `   Harness ID: ${role.harnessID}${role.modelID ? `. Model ID: ${role.modelID}` : ""}${role.reasoningEffort ? `. Reasoning effort: ${role.reasoningEffort}` : ""}.`,
+      ...(role.maxConcurrent && role.maxConcurrent > 1
+        ? [`   Up to ${role.maxConcurrent} agents of this role may be spawned in parallel.`]
+        : []),
       `   This role ${MAY[role.may]}.`,
     ].join("\n"),
   )
@@ -101,7 +143,7 @@ export function directorBrief(workflow: Workflow, brief: string): string {
     ...roles,
     "",
     "How to run it:",
-    "- Hand each role's work to that role's harness and model with the delegate_task tool: set agent to the role's harness ID, model to its model ID when one is listed (leave model out otherwise), task to complete instructions (the role does not see this conversation, so give it the goal, the files and what to report back) and title to a short title. Use wait_seconds to wait for the result; if the task is still running, collect it later with task_result and the task_id it returned.",
+    "- Hand each role's work to that role's harness and model with the delegate_task tool: set agent to the role's harness ID, model to its model ID when one is listed (leave model out otherwise), reasoning_effort when a reasoning effort is listed, task to complete instructions (the role does not see this conversation, so give it the goal, the files and what to report back) and title to a short title. Use wait_seconds to wait for the result; if the task is still running, collect it later with task_result and the task_id it returned.",
     "- Work in rounds. In each round, hand out the work, read what comes back and decide whether it is approved or must be sent back.",
     "- You orchestrate first, but you may edit files yourself when a step is small or quicker to do than to hand off. Say so in that round's report.",
     "- A role that is stuck asks you with ask_orchestrator: a [Tenon] notice arrives, or task_result shows its question. Answer it with message_task and the role's task_id.",
