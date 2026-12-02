@@ -16,6 +16,7 @@ import { Prompt } from "../../src/session/prompt"
 import { SessionProjector } from "../../src/session/projector"
 import { SessionStore } from "../../src/session/store"
 import { ThreadSync } from "../../src/thread-sync"
+import { limitedDriveStore } from "../../src/thread-sync/drive"
 import { tmpdir } from "../fixture/tmpdir"
 import { testEffect } from "../lib/effect"
 import { fakeDrive } from "./drive-fake"
@@ -62,12 +63,23 @@ const settle = (promise: Promise<unknown>) =>
     (error: { code?: string }) => error.code,
   )
 
+const fastLimits = {
+  requestTimeoutMs: 5_000,
+  readBackDelaysMs: [1, 2, 4],
+  backoffMs: 1,
+  retryBudgetMs: 250,
+  minAttemptMs: 1,
+}
+
 const storeOn = (drive: FakeDrive, folder?: string) =>
-  ThreadSync.driveStore({
-    endpoint: drive.endpoint,
-    token: async () => drive.token,
-    ...(folder === undefined ? {} : { folder }),
-  })
+  limitedDriveStore(
+    {
+      endpoint: drive.endpoint,
+      token: async () => drive.token,
+      ...(folder === undefined ? {} : { folder }),
+    },
+    fastLimits,
+  )
 
 const withDrive = async (run: (drive: FakeDrive) => Promise<void>, options: { pageSize?: number } = {}) => {
   const drive = fakeDrive(options)

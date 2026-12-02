@@ -18,7 +18,7 @@ test("a stop that never answers times out, and the next start spawns a fresh eng
     command: process.execPath,
     args: [engine],
     log: () => {},
-    transcribeTimeout: 200,
+    transcribeTimeout: 60,
   })
   try {
     await dictation.start()
@@ -49,7 +49,7 @@ test("cancelling a transcription settles stop, and repeated cancels are not cras
 })
 
 test("a recording that reaches the limit stops itself and stop collects the transcript", async () => {
-  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {}, maxRecording: 100 })
+  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {}, maxRecording: 30 })
   const limit = new Promise<void>((resolve) => dictation.onLimit(resolve))
   await dictation.start()
   await limit
@@ -64,11 +64,11 @@ test("an unused engine exits after the idle timeout, and the next start respawns
     command: process.execPath,
     args: [engine],
     log: (message) => messages.push(message),
-    idleTimeout: 100,
+    idleTimeout: 30,
   })
   await dictation.start()
   await dictation.stop()
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  await new Promise((resolve) => setTimeout(resolve, 120))
   expect(messages).toContain("dictation engine stopped")
   await dictation.start()
   expect(await dictation.stop()).toBe("hello from the fake engine")
@@ -89,7 +89,7 @@ const withEnv = async (values: Record<string, string>, body: () => Promise<void>
 test("warm loads the model in the background once, and a start during the load waits for it", async () => {
   const log = join(mkdtempSync(join(tmpdir(), "tenon-dictation-")), "spawns.log")
   await withEnv(
-    { FAKE_DICTATION_SPAWN_LOG: log, FAKE_DICTATION_LOAD_MS: "150", FAKE_DICTATION_NEEDS_LOAD: "1" },
+    { FAKE_DICTATION_SPAWN_LOG: log, FAKE_DICTATION_LOAD_MS: "40", FAKE_DICTATION_NEEDS_LOAD: "1" },
     async () => {
       const dictation = createDictation({
         command: process.execPath,
@@ -129,7 +129,7 @@ test("without an idle timeout a warmed engine stays loaded", async () => {
   await dictation.warm()
   await dictation.start()
   await dictation.stop()
-  await new Promise((resolve) => setTimeout(resolve, 300))
+  await new Promise((resolve) => setTimeout(resolve, 100))
   expect(messages).not.toContain("dictation engine stopped")
   dictation.dispose()
 })
