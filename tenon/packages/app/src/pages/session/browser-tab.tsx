@@ -46,17 +46,23 @@ export function SessionBrowserTab() {
   let stageEl: HTMLDivElement | undefined
   let canvas: HTMLCanvasElement | undefined
 
-  const [covered, setCovered] = createSignal(false)
+  let coverFrame = 0
+  let lastShown: string | undefined
   const place = () => {
     if (!browser || !stageEl) return
     const rect = stageEl.getBoundingClientRect()
     const hidden =
       annotate.active ||
-      covered() ||
+      browserCovered(document, rect) ||
       !!stageEl.closest("[inert]") ||
       stage() !== "page" ||
       rect.width < 2 ||
       rect.height < 2
+    const next = hidden
+      ? "hidden"
+      : `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`
+    if (next === lastShown) return
+    lastShown = next
     void browser.show(hidden ? undefined : { x: rect.left, y: rect.top, width: rect.width, height: rect.height })
   }
 
@@ -64,10 +70,10 @@ export function SessionBrowserTab() {
     if (!browser || !stageEl) return
     const resize = new ResizeObserver(place)
     resize.observe(stageEl)
-    setCovered(browserCovered(document))
     const unwatchCover = watchBrowserCover(document, () => {
-      setCovered(browserCovered(document))
       place()
+      cancelAnimationFrame(coverFrame)
+      if (browserCovered(document)) coverFrame = requestAnimationFrame(place)
     })
     window.addEventListener("resize", place)
     const offState = browser.onState((state) => {
@@ -81,11 +87,13 @@ export function SessionBrowserTab() {
     )
     place()
     onCleanup(() => {
+      cancelAnimationFrame(coverFrame)
       resize.disconnect()
       unwatchCover()
       window.removeEventListener("resize", place)
       offState()
       offAgent()
+      lastShown = "hidden"
       void browser.show(undefined)
     })
   })
@@ -318,7 +326,7 @@ export function SessionBrowserTab() {
         </div>
         <div
           ref={stageEl}
-          class="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-v2-border-border-base bg-[#fff]"
+          class="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-v2-border-border-base bg-v2-background-bg-base"
         >
           <Show when={stage() !== "page" && !annotate.active}>
             <div

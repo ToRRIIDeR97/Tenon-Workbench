@@ -44,3 +44,26 @@
     display: flex;
   }
 }
+
+@container prompt-input-controls (max-width: 360px) {
+  [data-action="prompt-model-pill"],
+  [data-action="prompt-model-pill-effort"],
+  [data-action="permission-mode"] {
+    width: 30px;
+    min-width: 30px;
+    padding-inline: 0;
+    justify-content: center;
+  }
+
+  [data-component="prompt-model-pill"] [data-slot="pill-label"],
+  [data-component="prompt-model-pill"] [data-slot="pill-chevron"],
+  [data-action="permission-mode"] [data-slot="pill-label"],
+  [data-action="permission-mode"] [data-slot="pill-chevron"] {
+    display: none;
+  }
+
+  [data-component="prompt-model-pill"] [data-slot="pill-icon"],
+  [data-action="permission-mode"] [data-slot="pill-icon"] {
+    display: flex;
+  }
+}

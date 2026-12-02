@@ -250,6 +250,7 @@ describe("v2 session reducer: session.next events", () => {
         assistantMessageID,
         agent: "build",
         model: { id: "gpt-5.6", providerID: "codex" },
+        harnessInstanceID: "codex",
       })?.touched,
     ).toEqual([assistantMessageID])
 
@@ -257,6 +258,7 @@ describe("v2 session reducer: session.next events", () => {
     expect(
       normalizeSessionMessages("ses_1", messages).messages.find((item) => item.id === assistantMessageID),
     ).toMatchObject({
+      harnessInstanceID: "codex",
       contextUsed: 4200,
       contextWindow: 200000,
     })

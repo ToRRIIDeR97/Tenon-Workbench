@@ -31,6 +31,20 @@ describe("AC-9 running external turn", () => {
     expect(context?.usage).toBe(15)
   })
 
+  test("a mid-turn report without a window size inherits the harness's previous window", () => {
+    const context = getSessionContext(
+      [
+        assistant("a1", { harness: "antigravity", contextUsed: 173_022, contextWindow: 1_048_576 }),
+        assistant("a2", { harness: "antigravity", contextUsed: 185_000 }),
+      ],
+      [],
+    )
+    expect(context?.reported).toBe(true)
+    expect(context?.total).toBe(185_000)
+    expect(context?.limit).toBe(1_048_576)
+    expect(context?.usage).toBe(18)
+  })
+
   test("a first turn with no report yet stays not reported", () => {
     const context = getSessionContext([assistant("a1", { harness: "opencode-acp" })], [])
     expect(context?.reported).toBe(false)
