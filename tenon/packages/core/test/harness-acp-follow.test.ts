@@ -41,6 +41,20 @@ describe("following an OpenCode agent's own turns", () => {
     expect(next.idle).toBe(true)
   })
 
+  test("names each child that just ended, once, with how it ended", () => {
+    const pending = new Set(["ses_a", "ses_b"])
+    const first = AcpHarness.followProgress([notice("m2", "ses_a", "cancelled")], new Set(), pending)
+    expect(first.ended).toEqual([{ child: "ses_a", state: "stopped" }])
+    const next = AcpHarness.followProgress(
+      [notice("m3", "ses_b", "error"), notice("m2", "ses_a", "cancelled")],
+      new Set(),
+      pending,
+    )
+    expect(next.ended).toEqual([{ child: "ses_b", state: "failed" }])
+    expect(AcpHarness.childOutcome("succeeded")).toBe("completed")
+    expect(AcpHarness.childOutcome(undefined)).toBe("completed")
+  })
+
   test("leaves a reply that is still streaming for a later read", () => {
     const seen = new Set<string>()
     const pending = new Set<string>()

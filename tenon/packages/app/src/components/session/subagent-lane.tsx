@@ -22,7 +22,15 @@ export interface Lane {
 }
 
 export const isSubagentPart = (part: Part): part is ToolPart => part.type === "tool" && stepOf(part).kind === "subagent"
-export const subagentRunning = (part: ToolPart) => part.state.status === "pending" || part.state.status === "running"
+export const subagentRunning = (part: ToolPart) =>
+  part.state.status === "pending" || part.state.status === "running" || workingInBackground(part)
+const workingInBackground = (part: ToolPart) => {
+  if (part.state.status !== "completed") return false
+  const background: unknown = part.state.metadata?.background
+  return (
+    typeof background === "object" && background !== null && "state" in background && background.state === "running"
+  )
+}
 export const QUIET_MS = 5 * 60_000
 
 export function laneQuiet(running: boolean, now: number, lastChange: number) {
@@ -129,7 +137,7 @@ export function laneElapsed(part: ToolPart, now: number) {
   const state = part.state
   if (state.status === "pending") return undefined
   const time = state.time as { start: number; end?: number }
-  return Math.max(0, (time.end ?? now) - time.start)
+  return Math.max(0, (workingInBackground(part) ? now : (time.end ?? now)) - time.start)
 }
 
 export function laneTokens(part: ToolPart, child?: Pick<Session, "tokens">) {

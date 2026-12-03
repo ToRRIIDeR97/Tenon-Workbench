@@ -2387,7 +2387,13 @@ new, at the one-hour background limit, or when the agent process exits. A new
 message ends the wait without `session/cancel`, which would stop the subagents
 too; the next turn picks up the ones still out. Stop cancels the session,
 subagents included. A subagent counts as out until its notice is seen or the
-hour passes (`state.background`), not until another turn ends. The harness
+hour passes (`state.background`), not until another turn ends. Its launch
+call returns at once, so the tool result carries `background: running` and
+the subagent lane and Background tasks keep it running; when its notice or
+`childReport` shows the child ended (`followProgress` names it with its state,
+`childOutcome`), or the hour passes (stopped), the harness publishes
+`session.next.tool.background` for that call (`AcpBackground` `finish`), which
+ends the lane as done, failed or stopped. The harness
 environment passes `XDG_STATE_HOME`, where OpenCode records its managed
 service, so `opencode api` reaches the same OpenCode as the agent. Codex's
 `item/tool/requestUserInput` goes through the same asker as `ask_user`, so the

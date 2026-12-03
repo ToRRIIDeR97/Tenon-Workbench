@@ -438,11 +438,13 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     sessionCost?: number
     prompt?: Deferred.Deferred<void>
     readonly background: Map<string, number>
+    readonly calls: Map<string, string>
   } = {
     currentModel: selector.current,
     effort: selector.effort,
     sessionCost: baseline,
     background: new Map(),
+    calls: new Map(),
   }
   const readEffort = (response: unknown) =>
     Effect.sync(() => {
@@ -567,6 +569,16 @@ export const open = Effect.fn("AcpHarness.open")(function* (
           }),
         )
         const follow = { active: false, leave: yield* Deferred.make<void>(), reported: new Set<string>() }
+        const callOf = (child: string) =>
+          [...parser.tools].find(([, tool]) => tool.background === child)?.[0] ?? state.calls.get(child)
+        const endChildren = (ended: ReadonlyArray<{ child: string; state: AcpBackground.State }>) =>
+          reportEnded(
+            ended.flatMap((item) => {
+              const call = callOf(item.child)
+              state.calls.delete(item.child)
+              return call ? commands.finish(call, { state: item.state }) : []
+            }),
+          )
         const followBackground = (exit: Exit.Exit<unknown, ProtocolError>) =>
           Stream.unwrap(
             Effect.gen(function* () {
@@ -600,6 +612,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
                   const report = childReport(yield* messageLookup(child, 5))
                   if (!report) continue
                   pending.delete(child)
+                  yield* endChildren([{ child, state: childOutcome(report.outcome) }])
                   const heading = `${labels.get(child) ?? "Subagent"}: ${report.outcome}`
                   updates.push({
                     sessionUpdate: "agent_thought_chunk",
@@ -613,7 +626,8 @@ export const open = Effect.fn("AcpHarness.open")(function* (
                 Effect.gen(function* () {
                   yield* Effect.sleep(FOLLOW_INTERVAL)
                   const read = yield* messageLookup(session.sessionId)
-                  const progress = read ? followProgress(read, seen, pending) : { fresh: [], idle: false }
+                  const progress = read ? followProgress(read, seen, pending) : { fresh: [], idle: false, ended: [] }
+                  yield* endChildren(progress.ended)
                   const reported = yield* childUpdates
                   const events = [...progress.fresh.flatMap(openCodeMessageUpdates), ...reported].flatMap((update) =>
                     parseAcpNotification(
@@ -685,15 +699,26 @@ export const open = Effect.fn("AcpHarness.open")(function* (
           Stream.ensuring(
             Effect.suspend(() => {
               if (parser.sessionCost !== undefined) state.sessionCost = parser.sessionCost
-              for (const tool of parser.tools.values())
-                if (tool.background && !state.background.has(tool.background))
+              for (const [id, tool] of parser.tools)
+                if (
+                  tool.background &&
+                  !state.background.has(tool.background) &&
+                  !follow.reported.has(tool.background)
+                ) {
                   state.background.set(tool.background, Date.now())
+                  state.calls.set(tool.background, id)
+                }
               for (const child of follow.reported) state.background.delete(child)
-              for (const [child, started] of state.background)
-                if (Date.now() - started >= BACKGROUND_LIMIT) state.background.delete(child)
-              return parser.finished
+              const expired = [...state.background].flatMap(([child, started]) =>
+                Date.now() - started >= BACKGROUND_LIMIT ? [child] : [],
+              )
+              for (const child of expired) state.background.delete(child)
+              const cancel = parser.finished
                 ? Effect.void
                 : client.notify("session/cancel", { sessionId: session.sessionId }).pipe(Effect.ignore)
+              return endChildren(expired.map((child) => ({ child, state: "stopped" as const }))).pipe(
+                Effect.andThen(cancel),
+              )
             }),
           ),
         )
@@ -1460,16 +1485,23 @@ export function followProgress(
   seen: Set<string>,
   pending: Set<string>,
 ) {
+  const ended: { child: string; state: AcpBackground.State }[] = []
   for (const message of messages) {
-    const child =
-      isRecord(message.metadata) && message.metadata.source === "subagent"
-        ? string(message.metadata.childID)
-        : undefined
-    if (child) pending.delete(child)
+    const metadata = isRecord(message.metadata) && message.metadata.source === "subagent" ? message.metadata : undefined
+    const child = metadata ? string(metadata.childID) : undefined
+    if (!child || !pending.delete(child)) continue
+    ended.push({ child, state: childOutcome(string(metadata?.state)) })
   }
   const fresh = messages.filter((message) => !seen.has(String(message.id)) && !streaming(message)).reverse()
   for (const message of fresh) seen.add(String(message.id))
-  return { fresh, idle: pending.size === 0 && messages[0]?.type === "idle" }
+  return { fresh, idle: pending.size === 0 && messages[0]?.type === "idle", ended }
+}
+
+export function childOutcome(raw: string | undefined): AcpBackground.State {
+  const value = raw?.toLowerCase()
+  if (value === "cancelled" || value === "canceled" || value === "aborted" || value === "interrupted") return "stopped"
+  if (value === "error" || value === "failed") return "failed"
+  return "completed"
 }
 
 function streaming(message: Record<string, unknown>) {
@@ -1749,7 +1781,13 @@ function displayOutput(update: Record<string, unknown>, previous: string | undef
 }
 
 function resultMetadata(tool: AcpTool, update: Record<string, unknown>) {
-  if (tool.name === "acp_subagent") return { providerMetadata: { acp: subagentSnapshot(tool) } }
+  if (tool.name === "acp_subagent")
+    return {
+      providerMetadata: {
+        acp: subagentSnapshot(tool),
+        ...(tool.background ? { background: { state: "running" } } : {}),
+      },
+    }
   const diffs = acpDiffs(update)
   const terminalId = tool.terminalId ?? acpTerminalId(update, tool.display)
   const acp = {

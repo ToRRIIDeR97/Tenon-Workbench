@@ -167,3 +167,15 @@ describe("AcpBackground owners", () => {
     expect(owners.end(ended)).toBeUndefined()
   })
 })
+
+describe("a background subagent's end", () => {
+  test("is reported once for a claimed call and never again at close", () => {
+    const tracker = AcpBackground.make()
+    expect(tracker.claim("call_1")).toBeUndefined()
+    expect(tracker.finish("call_1", { state: "completed" })).toEqual([
+      { callID: "call_1", outcome: { state: "completed" } },
+    ])
+    expect(tracker.finish("call_1", { state: "failed" })).toEqual([])
+    expect(tracker.close()).toEqual([])
+  })
+})

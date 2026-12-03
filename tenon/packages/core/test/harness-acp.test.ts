@@ -278,7 +278,7 @@ describe("ACP harness", () => {
       undefined,
     )
     const state = AcpHarness.acpState()
-    ;[
+    const launch = [
       update({ sessionUpdate: "tool_call", toolCallId: "bg", name: "subagent", kind: "think", status: "pending" }),
       update({
         sessionUpdate: "tool_call_update",
@@ -287,9 +287,12 @@ describe("ACP harness", () => {
         rawInput: { agent: "general", description: "Build", prompt: "Build it", background: true },
         content: [{ type: "content", content: { type: "text", text } }],
       }),
-    ].flatMap((n) => AcpHarness.parseAcpNotification(n, "s1", state))
+    ]
+    const events = launch.flatMap((n) => AcpHarness.parseAcpNotification(n, "s1", state))
     expect(state.tools.get("bg")?.background).toBe("ses_bg1")
     expect(state.tools.get("bg")?.childSession).toBeUndefined()
+    const result = events.find((event) => event.type === "tool-result")
+    expect(result?.providerMetadata?.background).toEqual({ state: "running" })
 
     const launched = new Map([["ses_bg1", 1_000]])
     expect(AcpHarness.backgroundWorking(launched, 1_000 + 30 * 60_000)).toBe(true)
