@@ -2183,10 +2183,15 @@ Other harness output is mapped onto the built-in views:
 - ACP `plan` updates and Codex `turn/plan/updated` become provider-executed
   `todowrite` calls (`planEvents`; Codex `inProgress` → `in_progress`). The
   tool never runs for them, so the session runner saves each one through
-  `SessionTodo.update` (`SessionTodo.planFromToolCall`), which sends `todo.updated` and
-  opens the composer's task list as the built-in tool does. OpenCode over ACP
+  `SessionTodo.update` (`SessionTodo.planFromToolCall`), which sends `todo.updated` as
+  the built-in tool does. OpenCode over ACP
   sends its `todowrite` as a `tool_call` of kind `other` (`acp_other`) with the
-  tool's name as the input's `title`; that call is read as a plan too.
+  tool's name as the input's `title`; that call is read as a plan too. The thread
+  shows each plan call as one task-update line, not as a step: the timeline
+  reads every plan call of the session in order (`planOf`, which mirrors
+  `planFromToolCall`), compares it with the one before (`planChange`) and draws
+  what finished, started or was planned, with "N of M" and the full list on
+  click. There is no task list above the composer.
   `todo.updated` is live-only (not durable), so an update sent while the app's
   event stream was down is never replayed. The app therefore re-reads the
   checklist instead of trusting the stream alone: the reconnect resync calls
@@ -2372,7 +2377,11 @@ messages with `opencode api GET /api/session/:id/message`
 (`openCodeMessageLookup`), turns each new completed reply into the ACP updates
 OpenCode would have sent live (`openCodeMessageUpdates`: reasoning, text,
 finished tool calls, and a subagent's `<subagent …>` notice as a short note)
-and parses them like any other. It ends once every child has reported and the
+and parses them like any other. Every 30 seconds it also reads each child still
+out (`limit=5`): once a child's newest message is `idle`, its last reply is shown
+as a note under the subagent's description and the child counts as reported
+(`childReport`), so a parent turn that stalls (OpenCode then leaves the other
+results queued in its inbox) can't hide them. It ends once every child has reported and the
 agent is idle (`followProgress`), 30 seconds after the last report with nothing
 new, at the one-hour background limit, or when the agent process exits. A new
 message ends the wait without `session/cancel`, which would stop the subagents

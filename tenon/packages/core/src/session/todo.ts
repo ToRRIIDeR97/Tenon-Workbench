@@ -58,11 +58,19 @@ export const fromPlan = (input: unknown): Info[] | undefined => {
   })
 }
 
+const isPlanTool = (raw: string) => {
+  const name = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^run\s+/, "")
+  return planTools.has(name) || planTools.has(name.split("__").at(-1) ?? name)
+}
+
 export const planFromToolCall = (name: string, input: unknown): Info[] | undefined => {
-  if (planTools.has(name.toLowerCase())) return fromPlan(input)
+  if (isPlanTool(name)) return fromPlan(input)
   if (typeof input !== "object" || input === null || !("title" in input) || typeof input.title !== "string")
     return undefined
-  if (!planTools.has(input.title.toLowerCase())) return undefined
+  if (!isPlanTool(input.title)) return undefined
   return fromPlan(input)
 }
 

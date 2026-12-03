@@ -406,17 +406,17 @@ Use `[font-weight:N]` when a weight must differ from the role.
 - **Free-text answers in a choice card** (the question dock's "Other"): no ring
   on the text box itself; while it has focus the option's edge becomes a 1.5px
   line in the focus colour, and the caret does the rest.
-- **Agent task list** (`session-todo-dock.tsx`, `SessionTodoTray`): part of
-  the composer's tray, the layer-02 tab inset 18px that holds the folder and
-  branch, never a card of its own. While an agent runs, the tray grows a 36px
-  row above the where row: the run's mark (`LoaderV2` in accent, a check when
-  done), the step in progress (weight 500), "N of M" and a chevron that points
-  up while collapsed; a 2px accent line on the row's bottom edge fills as steps
-  finish. Expanding unfolds the steps above the row inside the same tray; each
-  step has a 16px mark, a filled check for done (text dimmed), `LoaderV2` for
-  the step in progress (weight 500) and a dashed circle for steps to come.
-  Status is carried by the mark's shape. The section opens and closes with the
-  run (300 ms spring), clipped from the top so the row leads.
+- **Agent task updates** (`task-update-line.tsx`): no checklist above the
+  composer. Each time the agent changes its task list, the thread shows one
+  line where it happened, below that stretch's steps card: a 14px mark (a
+  muted check that draws itself for a finished task, a 7px accent dot
+  otherwise), what changed ("Completed **task**", "Planned 5 tasks",
+  "Started **task**"; the task in weight 500 and base text, the verb muted,
+  12.5px), "N of M" in tabular figures and a chevron. Clicking the line unfolds
+  the whole list as it stood then (the steps card's grid reveal): a muted check
+  and dimmed text for done, the accent dot and weight 500 for the task in
+  progress, a hollow ring for tasks to come, struck through when cancelled. An
+  update that repeats the previous list shows nothing.
 - **Reply to a passage** (`selection-reply.tsx`): the selection pill grows
   into a 400px floating card (radius 20px, floating elevation, ~74px tall):
   the pill's own "↩ Reply" label, one faint truncated line of the passage and

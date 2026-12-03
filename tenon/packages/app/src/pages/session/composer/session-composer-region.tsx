@@ -10,7 +10,6 @@ import { SessionPermissionDock } from "@/pages/session/composer/session-permissi
 import { SessionQuestionDock } from "@/pages/session/composer/session-question-dock"
 import { SessionFollowupDock } from "@/pages/session/composer/session-followup-dock"
 import { SessionRevertTray } from "@/pages/session/composer/session-revert-dock"
-import { SessionTodoDock } from "@/pages/session/composer/session-todo-dock"
 import { setCommandStripAnchor } from "@/features/command-centre/command-strip-anchor"
 import type { SessionComposerFollowupDock } from "./session-composer-region-controller"
 import type { SessionComposerRegionController } from "./session-composer-region-controller"
@@ -183,29 +182,5 @@ export function SessionComposerRegion(props: {
         </div>
       </div>
     </div>
-  )
-}
-
-export function SessionTodoTray(props: { controller: SessionComposerRegionController }) {
-  const language = useLanguage()
-  return (
-    <Show when={props.controller.dock()}>
-      <div
-        class="flex flex-col justify-end overflow-hidden"
-        classList={{ "pointer-events-none": props.controller.dockProgress() < 0.98 }}
-        style={{ "max-height": `${props.controller.dockHeight() * props.controller.dockProgress()}px` }}
-      >
-        <div ref={props.controller.setDockBodyRef} class="shrink-0">
-          <SessionTodoDock
-            todos={props.controller.state.todos()}
-            collapsed={props.controller.todo.collapsed()}
-            onToggle={props.controller.todo.onToggle}
-            collapseLabel={language.t("session.todo.collapse")}
-            expandLabel={language.t("session.todo.expand")}
-            dockProgress={props.controller.dockProgress()}
-          />
-        </div>
-      </div>
-    </Show>
   )
 }

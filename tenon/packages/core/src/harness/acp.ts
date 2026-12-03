@@ -586,22 +586,44 @@ export const open = Effect.fn("AcpHarness.open")(function* (
               const seen = new Set(first.map((message) => String(message.id)))
               followProgress(first, new Set(seen), pending)
               const started = Date.now()
+              const labels = new Map(
+                [...parser.tools.values()].flatMap((tool) =>
+                  tool.background ? [[tool.background, string(tool.input.description) ?? "Subagent"] as const] : [],
+                ),
+              )
+              let polls = 0
+              const childUpdates = Effect.gen(function* () {
+                polls += 1
+                if (pending.size === 0 || polls % CHILD_POLL_EVERY !== 0) return []
+                const updates: Record<string, unknown>[] = []
+                for (const child of [...pending]) {
+                  const report = childReport(yield* messageLookup(child, 5))
+                  if (!report) continue
+                  pending.delete(child)
+                  const heading = `${labels.get(child) ?? "Subagent"}: ${report.outcome}`
+                  updates.push({
+                    sessionUpdate: "agent_thought_chunk",
+                    messageId: `child-${child}`,
+                    content: { type: "text", text: report.text ? `${heading}\n\n${report.text}` : heading },
+                  })
+                }
+                return updates
+              })
               const step = (settled: number | undefined) =>
                 Effect.gen(function* () {
                   yield* Effect.sleep(FOLLOW_INTERVAL)
                   const read = yield* messageLookup(session.sessionId)
                   const progress = read ? followProgress(read, seen, pending) : { fresh: [], idle: false }
-                  const events = progress.fresh.flatMap((message) =>
-                    openCodeMessageUpdates(message).flatMap((update) =>
-                      parseAcpNotification(
-                        { method: "session/update", params: { sessionId: session.sessionId, update } },
-                        session.sessionId,
-                        parser,
-                      ),
+                  const reported = yield* childUpdates
+                  const events = [...progress.fresh.flatMap(openCodeMessageUpdates), ...reported].flatMap((update) =>
+                    parseAcpNotification(
+                      { method: "session/update", params: { sessionId: session.sessionId, update } },
+                      session.sessionId,
+                      parser,
                     ),
                   )
                   const now = Date.now()
-                  const quiet = pending.size === 0 ? (progress.fresh.length > 0 ? now : (settled ?? now)) : undefined
+                  const quiet = pending.size === 0 ? (events.length > 0 ? now : (settled ?? now)) : undefined
                   const over =
                     progress.idle ||
                     (quiet !== undefined && now - quiet >= FOLLOW_SETTLE) ||
@@ -1376,20 +1398,42 @@ export function openCodeSessionUsage(text: string): AcpUsage | undefined {
 
 export const FOLLOW_INTERVAL = "3 seconds"
 export const FOLLOW_SETTLE = 30_000
+export const CHILD_POLL_EVERY = 10
+export const CHILD_REPORT_CHARS = 4_000
+
+export function childReport(messages: ReadonlyArray<Record<string, unknown>> | undefined) {
+  if (!messages || messages[0]?.type !== "idle") return undefined
+  const reply = messages.find(
+    (message) => message.type === "assistant" && Array.isArray(message.content) && !streaming(message),
+  )
+  const texts = Array.isArray(reply?.content)
+    ? reply.content.filter(isRecord).flatMap((part) => {
+        const text = part.type === "text" ? string(part.text) : undefined
+        return text ? [text] : []
+      })
+    : []
+  const text = texts.at(-1)?.trim() ?? ""
+  return {
+    outcome: string(messages[0].outcome) ?? "finished",
+    text: text.length > CHILD_REPORT_CHARS ? `${text.slice(0, CHILD_REPORT_CHARS)}\n…` : text,
+  }
+}
 
 export function openCodeMessageLookup(
   process: Partial<Pick<AppProcess.Interface, "run">>,
   settings: Settings,
   directory: string,
-): ((sessionID: string) => Effect.Effect<ReadonlyArray<Record<string, unknown>> | undefined>) | undefined {
+):
+  | ((sessionID: string, limit?: number) => Effect.Effect<ReadonlyArray<Record<string, unknown>> | undefined>)
+  | undefined {
   const at = settings.args.lastIndexOf("acp")
   const run = process.run
   if (at < 0 || !run) return undefined
-  return (sessionID) =>
+  return (sessionID, limit = 50) =>
     run(
       ChildProcess.make(
         settings.command,
-        [...settings.args.slice(0, at), "api", "GET", `/api/session/${sessionID}/message?limit=50`],
+        [...settings.args.slice(0, at), "api", "GET", `/api/session/${sessionID}/message?limit=${limit}`],
         { cwd: directory, env: harnessEnvironment(settings.env), extendEnv: false, stdin: "ignore" },
       ),
       { timeout: "15 seconds", maxOutputBytes: 4_000_000 },

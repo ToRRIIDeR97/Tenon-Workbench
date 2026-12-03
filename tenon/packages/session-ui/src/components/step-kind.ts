@@ -98,6 +98,7 @@ export function stepOf(part: ToolPart, options?: Options): Step {
 export function toolStep(tool: string, input: Record<string, unknown> | undefined, options?: Options): Step {
   const call = tenonCall(tool, input)
   if (call) return tenonStep(call)
+  if (isPlanCall(tool, input)) return { kind: "todo" }
   const kind = KINDS[tool] ?? (Array.isArray(input?.questions) ? "question" : undefined)
   if (kind) return withTarget(kind, targetOf(kind, input ?? {}))
   const server = options?.mcpServers?.find((name) => tool.startsWith(`${sanitize(name)}_`))
@@ -124,6 +125,77 @@ export function stepVerbKey(kind: StepKind, running = false) {
 
 export function stepIcon(kind: StepKind) {
   return ICONS[kind]
+}
+
+export type PlanStatus = "pending" | "in_progress" | "completed" | "cancelled"
+export type PlanTask = { content: string; status: PlanStatus }
+export type PlanChange = {
+  kind: "planned" | "completed" | "started" | "updated"
+  tasks: string[]
+  done: number
+  total: number
+}
+
+const PLAN_TOOLS = new Set(["todowrite", "update_steps", "write_todos", "update_plan"])
+
+export function planOf(part: ToolPart): PlanTask[] | undefined {
+  if (!isPlanCall(part.tool, part.state.input)) return undefined
+  const input = part.state.input ?? {}
+  const list = [input.todos, input.steps, input.plan].find(Array.isArray)
+  if (!list) return undefined
+  const tasks = list.flatMap((item: unknown): PlanTask[] => {
+    if (!isRecord(item)) return []
+    const content = text(item.content, item.title, item.description, item.step)
+    return content ? [{ content, status: planStatus(item.status) }] : []
+  })
+  return tasks.length > 0 ? tasks : undefined
+}
+
+export function planChange(previous: readonly PlanTask[] | undefined, next: readonly PlanTask[]): PlanChange {
+  const done = next.filter((task) => task.status === "completed").length
+  const change = (kind: PlanChange["kind"], tasks: PlanTask[] = []) => ({
+    kind,
+    tasks: tasks.map((task) => task.content),
+    done,
+    total: next.length,
+  })
+  const before = new Map(previous?.map((task) => [task.content, task.status] as const))
+  if (!previous || next.every((task) => !before.has(task.content))) return change("planned")
+  const completed = next.filter((task) => task.status === "completed" && before.get(task.content) !== "completed")
+  if (completed.length > 0) return change("completed", completed)
+  const started = next.filter((task) => task.status === "in_progress" && before.get(task.content) !== "in_progress")
+  if (started.length > 0) return change("started", started)
+  return change("updated")
+}
+
+export function samePlan(a: readonly PlanTask[] | undefined, b: readonly PlanTask[]) {
+  return (
+    !!a &&
+    a.length === b.length &&
+    a.every((task, index) => task.content === b[index]?.content && task.status === b[index]?.status)
+  )
+}
+
+function isPlanCall(tool: string, input: Record<string, unknown> | undefined) {
+  return isPlanName(tool) || (tool.startsWith("acp_") && isPlanName(text(input?.title)))
+}
+
+function isPlanName(raw: string | undefined) {
+  if (!raw) return false
+  const name = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^run\s+/, "")
+  return PLAN_TOOLS.has(name) || PLAN_TOOLS.has(name.split("__").at(-1) ?? name)
+}
+
+function planStatus(raw: unknown): PlanStatus {
+  const value = typeof raw === "string" ? raw.toLowerCase() : ""
+  if (value === "completed" || value === "done" || value === "complete") return "completed"
+  if (value === "in_progress" || value === "inprogress" || value === "in-progress" || value === "doing")
+    return "in_progress"
+  if (value === "cancelled" || value === "canceled" || value === "skipped" || value === "failed") return "cancelled"
+  return "pending"
 }
 
 export type TenonCall = { name: string; args: Record<string, unknown> }

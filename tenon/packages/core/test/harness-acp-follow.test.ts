@@ -50,6 +50,25 @@ describe("following an OpenCode agent's own turns", () => {
     ])
   })
 
+  test("reads a finished child's own reply, so a stalled parent can't hide it", () => {
+    expect(
+      AcpHarness.childReport([
+        idle("c3"),
+        assistant("c2", [
+          { type: "text", text: "Checking." },
+          { type: "text", text: "  H3 is a clean negative.  " },
+        ]),
+        assistant("c1", [{ type: "text", text: "Starting." }]),
+      ]),
+    ).toEqual({ outcome: "succeeded", text: "H3 is a clean negative." })
+    expect(AcpHarness.childReport([assistant("c2", [{ type: "text", text: "Working." }], null)])).toBeUndefined()
+    expect(AcpHarness.childReport(undefined)).toBeUndefined()
+    expect(AcpHarness.childReport([idle("c1")])).toEqual({ outcome: "succeeded", text: "" })
+    expect(
+      AcpHarness.childReport([idle("c2"), assistant("c1", [{ type: "text", text: "x".repeat(5000) }])])?.text.length,
+    ).toBe(AcpHarness.CHILD_REPORT_CHARS + 2)
+  })
+
   test("is not idle while a child is out, even when the agent is", () => {
     expect(AcpHarness.followProgress([idle("m2")], new Set(), new Set(["ses_a"])).idle).toBe(false)
   })

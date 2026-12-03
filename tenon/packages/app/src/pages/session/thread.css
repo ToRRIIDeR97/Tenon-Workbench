@@ -203,36 +203,6 @@
   padding: 0;
 }
 
-[data-component="session-todo-dock"]
-  [data-slot="checkbox-v2"][data-in-progress]
-  [data-slot="checkbox-v2-control"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--v2-background-bg-accent);
-  opacity: 0;
-  pointer-events: none;
-  animation: thread-pulse 1.6s var(--v2-ease-standard) infinite;
-}
-
-@keyframes thread-pulse {
-  0% {
-    transform: scale(1);
-    opacity: 0.45;
-  }
-  100% {
-    transform: scale(1.667);
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-component="session-todo-dock"] [data-slot="checkbox-v2-control"]::after {
-    animation: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .thread-tabs [data-slot="tabs-v2-trigger-wrapper"],
   .thread-tabs [data-slot="tabs-v2-close-button"],
@@ -241,8 +211,7 @@
     transition: none !important;
   }
 
-  .thread-collapsibles [data-component="accordion-v2-content"],
-  [data-component="session-todo-dock"] [data-slot="checkbox-v2-control"] {
+  .thread-collapsibles [data-component="accordion-v2-content"] {
     animation: none !important;
   }
 }
