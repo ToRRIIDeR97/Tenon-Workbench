@@ -7,13 +7,17 @@ import { SessionV2 } from "@tenon/core/session"
 
 const calls: Array<{ readonly sessionID: string; readonly input: HarnessDelegation.DelegateInput }> = []
 const leads: Array<{ readonly sessionID: string; readonly input: HarnessDelegation.LeadInput }> = []
+const results: Array<{ readonly sessionID: string; readonly taskID: string; readonly waitSeconds: number }> = []
 const handler: HarnessDelegation.Handler = {
   listAgents: async () => [{ id: "codex", name: "Codex", status: "available", current: false, models: [] }],
   delegate: async (sessionID, input) => {
     calls.push({ sessionID, input })
     return { taskID: "ses_child", agent: input.agent, status: "completed", output: `done: ${input.task}` }
   },
-  result: async (_sessionID, taskID) => ({ taskID, agent: "codex", status: "running" }),
+  result: async (sessionID, taskID, waitSeconds) => {
+    results.push({ sessionID, taskID, waitSeconds })
+    return { taskID, agent: "codex", status: "running" }
+  },
   cancel: async () => Promise.reject(new Error("No delegated task ses_x belongs to this thread.")),
   message: async (_sessionID, taskID) => ({ taskID, sent: true }),
   ask: async () => ({ answered: false, note: "No answer yet." }),
@@ -72,6 +76,7 @@ describe("harness delegation MCP protocol", () => {
     )
     expect(toolNames(tools)).toEqual([
       "list_agents",
+      "list_tasks",
       "delegate_task",
       "delegate_to_project",
       "project_lead",
@@ -80,6 +85,22 @@ describe("harness delegation MCP protocol", () => {
       "ask_orchestrator",
       "message_task",
     ])
+  })
+
+  test("defaults delegate_task to 30s and task_result to 0s", async () => {
+    calls.length = 0
+    await call("delegate_task", { agent: "codex", task: "Check status" })
+    expect(calls[0]).toMatchObject({
+      sessionID: "ses_parent",
+      input: { waitSeconds: HarnessDelegation.DEFAULT_DELEGATE_WAIT_SECONDS },
+    })
+    results.length = 0
+    await call("task_result", { task_id: "ses_child" })
+    expect(results[0]).toEqual({
+      sessionID: "ses_parent",
+      taskID: "ses_child",
+      waitSeconds: 0,
+    })
   })
 
   test("ignores notifications and rejects unknown methods", async () => {
@@ -164,6 +185,7 @@ describe("harness delegation MCP protocol", () => {
     expect(await list(asking({ type: "open" }), handler)).toEqual([
       "ask_user",
       "list_agents",
+      "list_tasks",
       "delegate_task",
       "delegate_to_project",
       "project_lead",
