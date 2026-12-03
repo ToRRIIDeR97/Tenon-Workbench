@@ -10,8 +10,10 @@ const parent = { id: "ses_parent", location: { directory: "/work" }, harnessInst
 let created = 0
 const sessions = Layer.succeed(SessionV2.Service, {
   get: (id: string) => Effect.succeed(id === parent.id ? parent : { ...parent, id, parentID: parent.id }),
-  create: (input: { parentID: string }) =>
-    Effect.sleep("20 millis").pipe(Effect.as({ ...parent, id: `ses_child_${++created}`, parentID: input.parentID })),
+  create: (input: { parentID: string; title: string }) =>
+    Effect.sleep("20 millis").pipe(
+      Effect.as({ ...parent, id: `ses_child_${++created}`, parentID: input.parentID, title: input.title }),
+    ),
   prompt: () => Effect.void,
   resume: () => Effect.never,
   interrupt: () => Effect.void,
@@ -42,6 +44,44 @@ test("a batch of delegate calls can't start more tasks than the limit", async ()
         const outcomes = yield* Effect.promise(() => Promise.all(batch))
         expect(outcomes.filter((outcome) => outcome === "started")).toHaveLength(HarnessDelegationTasks.MAX_RUNNING)
         expect(created).toBe(HarnessDelegationTasks.MAX_RUNNING)
+      }),
+    ),
+  )
+})
+
+test("retrying an active delegation returns the existing task and list_tasks reports it", async () => {
+  created = 0
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(HarnessDelegationTasks.layer.pipe(Layer.provide(Layer.mergeAll(sessions, locations))))
+        const first = (yield* Effect.promise(() =>
+          HarnessDelegation.invoke(
+            "delegate_task",
+            { agent: "codex", title: "Review PR", task: "Check diff", wait_seconds: 0 },
+            parent.id,
+          ),
+        )) as HarnessDelegation.TaskResult
+        const second = (yield* Effect.promise(() =>
+          HarnessDelegation.invoke(
+            "delegate_task",
+            { agent: "codex", title: "Review PR", task: "Check diff again", wait_seconds: 0 },
+            parent.id,
+          ),
+        )) as HarnessDelegation.TaskResult
+        expect(second.taskID).toBe(first.taskID)
+        expect(created).toBe(1)
+        const tasks = (yield* Effect.promise(() =>
+          HarnessDelegation.invoke("list_tasks", {}, parent.id),
+        )) as ReadonlyArray<HarnessDelegation.TaskSummary>
+        expect(tasks).toEqual([
+          expect.objectContaining({
+            taskID: first.taskID,
+            title: "Review PR",
+            agent: "codex",
+            status: "running",
+          }),
+        ])
       }),
     ),
   )

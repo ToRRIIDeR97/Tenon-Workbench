@@ -22,6 +22,7 @@ const task = {
 
 const inputs = {
   list_agents: Schema.Struct({}),
+  list_tasks: Schema.Struct({}),
   delegate_task: Schema.Struct(task),
   delegate_to_project: Schema.Struct({
     project_id: Schema.String.annotate({
@@ -71,7 +72,7 @@ const layer = Layer.effectDiscard(
               toModelOutput: ({ output }) => [{ type: "text", text: output.output }],
               execute: (input, context) =>
                 Effect.gen(function* () {
-                  if (!["list_agents", "task_result", "ask_orchestrator"].includes(tool.name))
+                  if (!["list_agents", "list_tasks", "task_result", "ask_orchestrator"].includes(tool.name))
                     yield* permission.assert({
                       action: "delegate",
                       resources: [
