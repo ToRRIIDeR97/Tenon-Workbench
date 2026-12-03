@@ -74,23 +74,36 @@ export function threadBackgroundTasks(
   })
 }
 
+export function commandBackground(part: ToolPart) {
+  const state = part.state as { metadata?: Record<string, unknown> }
+  const background = record(state.metadata?.background)
+  return typeof background?.state === "string"
+    ? { state: background.state, exit: typeof background.exit === "number" ? background.exit : undefined }
+    : undefined
+}
+
 export function commandExit(part: ToolPart) {
   const state = part.state as { metadata?: Record<string, unknown>; structured?: Record<string, unknown> }
-  return [state.metadata?.exit, state.structured?.exit].find(
+  return [state.metadata?.exit, state.structured?.exit, commandBackground(part)?.exit].find(
     (value): value is number => typeof value === "number" && Number.isFinite(value),
   )
 }
 
 export function taskStatus(part: ToolPart, live?: ReadonlySet<string>): TaskStatus {
   if (subagentRunning(part)) return "running"
-  if (isStopped(part)) return "stopped"
-  if (part.state.status === "error") return "failed"
+  const background = commandBackground(part)?.state
+  if (background === "running") return "running"
+  if (background === "stopped" || isStopped(part)) return "stopped"
+  if (background === "failed" || part.state.status === "error") return "failed"
   if (isSubagentPart(part)) return "done"
-  if (isTerminalTask(part)) return live?.has(terminalID(part) ?? "") ? "running" : "done"
+  if (live?.has(terminalID(part) ?? "")) return "running"
+  if (isTerminalTask(part)) return "done"
   return (commandExit(part) ?? 0) === 0 ? "done" : "failed"
 }
 
 export function taskElapsed(part: ToolPart, now: number, live?: ReadonlySet<string>) {
+  if (commandBackground(part)?.state === "running" && part.state.status === "completed")
+    return Math.max(0, now - part.state.time.start)
   if (!isTerminalTask(part) || part.state.status !== "completed") return laneElapsed(part, now)
   if (taskStatus(part, live) !== "running") return undefined
   return Math.max(0, now - part.state.time.start)
@@ -151,6 +164,7 @@ export function stopTarget(
   const terminal = terminalID(task.part)
   if (terminal && (isTerminalTask(task.part) || live?.has(terminal)))
     return { terminalID: terminal, scope: "terminal" as const }
+  if (commandBackground(task.part)) return undefined
   const child = taskSessionID(task.part)
   if (child) return { sessionID: child, scope: "task" as const }
   return threadSessionID ? { sessionID: threadSessionID, scope: "turn" as const } : undefined

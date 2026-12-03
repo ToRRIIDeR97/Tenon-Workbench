@@ -13,6 +13,7 @@ import {
 } from "@tenon/llm"
 import { Harness } from "@tenon/schema/harness"
 import { SessionEvent } from "@tenon/schema/session-event"
+import { SessionMessage } from "@tenon/schema/session-message"
 import { SessionID } from "@tenon/schema/session-id"
 import {
   Cause,
@@ -44,6 +45,7 @@ import { EventV2 } from "./event"
 import { Global } from "./global"
 import { AcpHarness } from "./harness/acp"
 import { AcpTerminal } from "./harness/acp-terminal"
+import { AcpBackground } from "./harness/acp-background"
 import {
   make as makeCodexClient,
   ProtocolError,
@@ -176,6 +178,8 @@ interface AcpRuntime {
   readonly beginTurn: () => void
   readonly waiting: () => boolean
   readonly blocked: Map<string, Blocked>
+  readonly backgroundOwners: AcpBackground.Owners<string>
+  readonly publishBackground: (owner: string, ended: AcpBackground.Ended) => Effect.Effect<void>
   handoff: Handoff
 }
 
@@ -565,6 +569,18 @@ const layer = Layer.effect(
         sessionID: input.sessionID,
         directory: input.directory,
       }).pipe(Effect.provideService(Scope.Scope, runtimeScope))
+      const backgroundOwners = AcpBackground.owners<string>()
+      const publishBackground = (owner: string, ended: AcpBackground.Ended) =>
+        Effect.gen(function* () {
+          yield* events.publish(SessionEvent.Tool.Background, {
+            sessionID: input.sessionID,
+            timestamp: yield* DateTime.now,
+            assistantMessageID: SessionMessage.ID.make(owner),
+            callID: ended.callID,
+            state: ended.outcome.state,
+            ...(ended.outcome.exit === undefined ? {} : { exit: ended.outcome.exit }),
+          })
+        }).pipe(Effect.ignore)
       const session = yield* AcpHarness.open(process, {
         settings,
         directory: input.directory,
@@ -575,6 +591,11 @@ const layer = Layer.effect(
         ],
         ask: askInDock(asker),
         terminal,
+        onBackground: (ended) =>
+          Effect.suspend(() => {
+            const paired = backgroundOwners.end(ended)
+            return paired ? publishBackground(paired.owner, paired.ended) : Effect.void
+          }),
         onCommands: (reported) =>
           Effect.sync(() => {
             commands.set(instance.id, reported)
@@ -640,6 +661,8 @@ const layer = Layer.effect(
         },
         waiting: () => gate.pending() || asker.pending(),
         blocked,
+        backgroundOwners,
+        publishBackground,
         handoff: session.resumed && continuation ? continuation.handoff : "full",
       } satisfies AcpRuntime
     })
@@ -689,6 +712,7 @@ const layer = Layer.effect(
                 })
                 .pipe(
                   Stream.map((event) => markBlocked(event, runtime.blocked)),
+                  Stream.tap((event) => ownBackground(event, input, runtime)),
                   Stream.ensuring(runtime.endTurn),
                   Stream.catch((error) =>
                     Stream.unwrap(discardAcpRuntime(instance, input, runtime).pipe(Effect.as(Stream.fail(error)))),
@@ -2254,6 +2278,17 @@ export function markBlocked(event: LLMEvent, blocked: ReadonlyMap<string, Blocke
     },
     providerMetadata: { ...event.providerMetadata, tenon: { blocked: found } },
   }
+}
+
+function ownBackground(event: LLMEvent, input: StreamInput, runtime: AcpRuntime) {
+  if (event.type !== "tool-result" || event.providerMetadata?.background?.state !== "running") return Effect.void
+  return permissionSource(input, event.id).pipe(
+    Effect.flatMap((source) => {
+      if (!source) return Effect.void
+      const early = runtime.backgroundOwners.own(event.id, source.messageID)
+      return early ? runtime.publishBackground(source.messageID, early) : Effect.void
+    }),
+  )
 }
 
 function permissionSource(input: StreamInput, callID: string | undefined) {

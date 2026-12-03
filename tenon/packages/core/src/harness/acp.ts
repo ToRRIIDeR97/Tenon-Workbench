@@ -12,6 +12,7 @@ import type { AppProcess } from "../process"
 import type { QuestionV2 } from "../question"
 import { harnessEnvironment } from "./env"
 import type { AcpTerminal } from "./acp-terminal"
+import { AcpBackground } from "./acp-background"
 import { toStdioMcpServers } from "./mcp-stdio-bridge"
 import { HarnessPids } from "./pids"
 import {
@@ -51,6 +52,7 @@ export interface OpenInput {
   ) => Effect.Effect<ReadonlyArray<QuestionV2.Answer> | undefined>
   readonly terminal?: AcpTerminal.Handler
   readonly onCommands?: (commands: ReadonlyArray<AcpCommand>) => Effect.Effect<void>
+  readonly onBackground?: (ended: AcpBackground.Ended) => Effect.Effect<void>
 }
 
 export interface AcpCommand {
@@ -216,11 +218,7 @@ function connect(
     })
     const initialize = yield* client.request("initialize", {
       protocolVersion,
-      clientCapabilities: {
-        fs: { readTextFile: false, writeTextFile: false },
-        terminal: options.terminal === true,
-        ...(options.elicitation ? { elicitation: { form: {} } } : {}),
-      },
+      clientCapabilities: clientCapabilities(options),
       clientInfo: { name: "second_brain_os", title: "Tenon Workbench", version: "0.1.0" },
     })
     const info = isRecord(initialize) ? initialize : {}
@@ -230,6 +228,15 @@ function connect(
       )
     return { client, initialize: info }
   })
+}
+
+export function clientCapabilities(options: { readonly terminal?: boolean; readonly elicitation?: boolean }) {
+  return {
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: options.terminal === true,
+    ...(options.elicitation ? { elicitation: { form: {} } } : {}),
+    _meta: { terminal_output: true },
+  }
 }
 
 export function startError(command: string, cause: PlatformError) {
@@ -370,13 +377,21 @@ export const open = Effect.fn("AcpHarness.open")(function* (
   const usageLookup = openCodeUsageLookup(process, input.settings, input.directory)
   const messageLookup = openCodeMessageLookup(process, input.settings, input.directory)
   const items = yield* Queue.unbounded<Item>()
+  const commands = AcpBackground.make()
+  const reportEnded = (ended: ReadonlyArray<AcpBackground.Ended>) =>
+    input.onBackground ? Effect.forEach(ended, input.onBackground, { discard: true }) : Effect.void
+  yield* Scope.addFinalizer(
+    scope,
+    Effect.suspend(() => reportEnded(commands.close())),
+  )
   const { client, initialize } = yield* connect(process, input.settings, input.directory, {
     handleRequest: (request) => handleRequest(request, input.approve, input.ask, input.terminal),
     elicitation: input.ask !== undefined,
     terminal: input.terminal !== undefined,
     onNotification: (notification) => {
-      const commands = input.onCommands ? reportedCommands(notification) : undefined
-      return (commands ? input.onCommands!(commands) : Effect.void).pipe(
+      const reported = input.onCommands ? reportedCommands(notification) : undefined
+      return (reported ? input.onCommands!(reported) : Effect.void).pipe(
+        Effect.andThen(reportEnded(observedEnds(notification, commands))),
         Effect.andThen(Queue.offer(items, { type: "update", notification })),
         Effect.asVoid,
       )
@@ -615,7 +630,9 @@ export const open = Effect.fn("AcpHarness.open")(function* (
                   Stream.flatMap((each) => Stream.fromIterable(each)),
                 )
               if (item.type !== "done")
-                return events(parseAcpNotification(item.notification, session.sessionId, parser))
+                return events(
+                  claimBackground(parseAcpNotification(item.notification, session.sessionId, parser), commands),
+                )
               return Stream.concat(
                 followBackground(item.exit),
                 Stream.suspend(() => events(finishAcpTurn(item.exit, parser))),
@@ -721,6 +738,10 @@ export interface AcpTool {
   childSession?: string
   background?: string
   terminalId?: string
+  display?: string
+  output?: string
+  exit?: AcpBackground.Outcome
+  childOutput?: Map<string, string>
 }
 
 export interface AcpStep {
@@ -832,7 +853,8 @@ export function parseAcpNotification(
       chars: 0,
     }
     state.tools.set(id, tool)
-    const contentTerminal = acpTerminalId(update)
+    readDisplayTerminal(tool, update)
+    const contentTerminal = acpTerminalId(update, tool.display)
     if (contentTerminal) tool.terminalId = contentTerminal
     if (!tool.called) {
       tool.input = toolInput(tool.name, update, tool.input)
@@ -856,7 +878,7 @@ export function parseAcpNotification(
       tool.held = { failed: status === "failed", update }
       return [...closed, ...start]
     }
-    const value = toolOutput(update)
+    const value = tool.output === undefined ? toolOutput(update) : clipToolOutput(tool.output)
     return [
       ...closed,
       ...start,
@@ -1246,8 +1268,11 @@ function recordChild(
   }
   if (step.title) entry.title = step.title
   entry.status = step.status
+  const streamed = displayOutput(update, parent.childOutput?.get(id))
+  if (streamed !== undefined) (parent.childOutput ??= new Map()).set(id, streamed)
   if ((step.status === "completed" || step.status === "failed") && entry.output === undefined) {
-    const output = withinBudget(parent, toolOutput(update))
+    const output = withinBudget(parent, parent.childOutput?.get(id) ?? toolOutput(update))
+    parent.childOutput?.delete(id)
     if (output) entry.output = output
   }
   if (previous === `${step.status}:${step.title}`) return []
@@ -1651,26 +1676,65 @@ function acpDiffs(update: Record<string, unknown>) {
   })
 }
 
-function acpTerminalId(update: Record<string, unknown>) {
+function acpTerminalId(update: Record<string, unknown>, display?: string) {
   const content = Array.isArray(update.content) ? update.content.filter(isRecord) : []
   for (const item of content) {
     if (item.type !== "terminal") continue
     const id = string(item.terminalId)
-    if (id) return id
+    if (id && id !== display) return id
   }
   return undefined
+}
+
+function readDisplayTerminal(tool: AcpTool, update: Record<string, unknown>) {
+  const meta = isRecord(update._meta) ? update._meta : undefined
+  if (!meta) return
+  const info = isRecord(meta.terminal_info) ? string(meta.terminal_info.terminal_id) : undefined
+  if (info) tool.display = info
+  tool.output = displayOutput(update, tool.output) ?? tool.output
+  const exit = AcpBackground.terminalExit(update)
+  if (exit) tool.exit = AcpBackground.outcome(exit)
+}
+
+function displayOutput(update: Record<string, unknown>, previous: string | undefined) {
+  const meta = isRecord(update._meta) ? update._meta : undefined
+  const whole = isRecord(meta?.terminal_output) ? meta.terminal_output.data : undefined
+  const delta = isRecord(meta?.terminal_output_delta) ? meta.terminal_output_delta.data : undefined
+  if (typeof delta === "string") return (typeof whole === "string" ? whole : (previous ?? "")) + delta
+  return typeof whole === "string" ? whole : undefined
 }
 
 function resultMetadata(tool: AcpTool, update: Record<string, unknown>) {
   if (tool.name === "acp_subagent") return { providerMetadata: { acp: subagentSnapshot(tool) } }
   const diffs = acpDiffs(update)
-  const terminalId = tool.terminalId ?? acpTerminalId(update)
+  const terminalId = tool.terminalId ?? acpTerminalId(update, tool.display)
   const acp = {
     ...(tool.steps.size === 0 ? {} : { steps: [...tool.steps.values()] }),
     ...(diffs.length === 0 ? {} : { diffs }),
     ...(terminalId ? { terminalId } : {}),
+    ...(tool.exit?.exit === undefined ? {} : { exit: tool.exit.exit }),
   }
-  return Object.keys(acp).length === 0 ? {} : { providerMetadata: { acp } }
+  const background = tool.display && !tool.exit && string(update.status) === "completed"
+  const providerMetadata = {
+    ...(Object.keys(acp).length === 0 ? {} : { acp }),
+    ...(background ? { background: { state: "running" } } : {}),
+  }
+  return Object.keys(providerMetadata).length === 0 ? {} : { providerMetadata }
+}
+
+function observedEnds(notification: Notification, commands: AcpBackground.Tracker) {
+  if (notification.method !== "session/update") return []
+  const params = isRecord(notification.params) ? notification.params : {}
+  return isRecord(params.update) ? commands.observe(params.update) : []
+}
+
+export function claimBackground(events: ReadonlyArray<LLMEvent>, commands: AcpBackground.Tracker) {
+  return events.map((event) => {
+    if (event.type !== "tool-result" || event.providerMetadata?.background?.state !== "running") return event
+    const ended = commands.claim(event.id)
+    if (!ended) return event
+    return LLMEvent.toolResult({ ...event, providerMetadata: { ...event.providerMetadata, background: { ...ended } } })
+  })
 }
 
 function finishReason(stopReason: string | undefined): FinishReason {

@@ -2805,6 +2805,40 @@ several threads share a folder.
   Stop, and Open PTY action are visible in one place; **Show terminal** in
   Background tasks jumps to the live PTY tab when backed by one, or to that
   command inside the Terminal panel's Commands tab otherwise.
+- **Background commands from ACP harnesses.** A harness can detach a command
+  (Claude Code's Bash `run_in_background`); its tool call completes while the
+  command runs on. Tenon learns this from two harness-neutral signals:
+  - The upstream ACP terminal extension. `initialize` declares
+    `clientCapabilities._meta.terminal_output`
+    (`AcpHarness.clientCapabilities`), so an adapter that supports it reports a
+    command's display terminal (`_meta.terminal_info`), output
+    (`terminal_output` / `terminal_output_delta`) and exit (`terminal_exit`).
+    The parser takes command output and exit codes from these, and keeps the
+    display terminal ID out of `acp.terminalId` (it is not a Tenon PTY). A tool
+    call that completes while its display terminal has not exited gets
+    `providerMetadata.background = { state: "running" }`.
+  - Tenon-hosted terminals (`terminal/create`): a harness command whose PTY is
+    still live shows as running in the panel.
+
+  `AcpBackground` (`core/src/harness/acp-background.ts`) watches every ACP
+  update for the life of the harness runtime, during and between turns, since
+  `Queue.clear` drops between-turn updates before the next turn's parser sees
+  them. When a running command's `terminal_exit` arrives, or the runtime closes
+  (`stopped`), `core/src/harness.ts` pairs the end with the tool's assistant
+  message and publishes the durable `session.next.tool.background` event
+  (`state`, `exit`). Core's message updater and the app's V2 reducer store it as
+  `provider.resultMetadata.background`; a later tool success that still says
+  `running` keeps an ended state, so the two events may arrive in either
+  order. `utils/session-message.ts` exposes it as the part's
+  `metadata.background` and `metadata.exit`, and `background-tasks.ts` shows
+  running, done, failed or stopped. ACP has no standard way to stop a
+  harness-run background command, so it has no Stop. The pairing of a command
+  with its assistant message lives in memory, so a command still running when
+  the server process dies without closing the runtime keeps showing as
+  running. A subagent's command output is read from the same extension
+  (`recordChild`). JetBrains AIR
+  `asyncTasks` is not declared: it switches the Claude adapter's whole output
+  format. Codex (`codex app-server`) is not covered.
 
 ### Thread documents
 
