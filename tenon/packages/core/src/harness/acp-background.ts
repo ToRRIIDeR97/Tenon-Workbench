@@ -15,6 +15,7 @@ export interface Ended {
 export interface Tracker {
   readonly observe: (update: Record<string, unknown>) => ReadonlyArray<Ended>
   readonly claim: (callID: string) => Outcome | undefined
+  readonly finish: (callID: string, outcome: Outcome) => ReadonlyArray<Ended>
   readonly close: () => ReadonlyArray<Ended>
 }
 
@@ -47,17 +48,21 @@ export function terminalExit(update: Record<string, unknown>) {
 export function make(): Tracker {
   const exits = new Map<string, Outcome>()
   const claimed = new Set<string>()
+  const finish = (callID: string, ended: Outcome): ReadonlyArray<Ended> => {
+    if (exits.has(callID)) return []
+    exits.set(callID, ended)
+    if (exits.size > EXIT_LIMIT) exits.delete(exits.keys().next().value!)
+    if (!claimed.delete(callID)) return []
+    return [{ callID, outcome: ended }]
+  }
   return {
     observe: (update) => {
       const callID = typeof update.toolCallId === "string" ? update.toolCallId : undefined
       const exit = callID ? terminalExit(update) : undefined
-      if (!callID || !exit || exits.has(callID)) return []
-      const ended = outcome(exit)
-      exits.set(callID, ended)
-      if (exits.size > EXIT_LIMIT) exits.delete(exits.keys().next().value!)
-      if (!claimed.delete(callID)) return []
-      return [{ callID, outcome: ended }]
+      if (!callID || !exit) return []
+      return finish(callID, outcome(exit))
     },
+    finish,
     claim: (callID) => {
       const ended = exits.get(callID)
       if (ended) return ended

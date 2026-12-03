@@ -790,6 +790,45 @@ describe("SessionProjector", () => {
     }),
   )
 
+  it.effect("saves the end of a background tool on its projected call", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const events = yield* EventV2.Service
+      yield* seedSession
+      const assistantMessageID = SessionMessage.ID.make("msg_background")
+      yield* db.insert(SessionMessageTable).values(assistantRow(assistantMessageID, 0)).run().pipe(Effect.orDie)
+      const at = (ms: number) => ({ sessionID, assistantMessageID, timestamp: DateTime.makeUnsafe(ms) })
+      yield* events.publish(SessionEvent.Tool.Input.Started, { ...at(1), callID: "call_bg", name: "acp_subagent" })
+      yield* events.publish(SessionEvent.Tool.Called, {
+        ...at(2),
+        callID: "call_bg",
+        tool: "acp_subagent",
+        input: { description: "Count to sixty", background: true },
+        provider: { executed: true },
+      })
+      yield* events.publish(SessionEvent.Tool.Success, {
+        ...at(3),
+        callID: "call_bg",
+        structured: {},
+        content: [{ type: "text", text: "The subagent is working in the background (sessionID: ses_child)." }],
+        provider: { executed: true, metadata: { background: { state: "running" } } },
+      })
+      yield* events.publish(SessionEvent.Tool.Background, { ...at(4), callID: "call_bg", state: "completed" })
+
+      const row = yield* db
+        .select()
+        .from(SessionMessageTable)
+        .where(eq(SessionMessageTable.id, assistantMessageID))
+        .get()
+        .pipe(Effect.orDie)
+      const message = Schema.decodeUnknownSync(SessionMessage.Message)({ ...row!.data, id: row!.id, type: row!.type })
+      const tool = message.type === "assistant" ? message.content.find((item) => item.type === "tool") : undefined
+      expect(tool?.type === "tool" ? tool.provider?.resultMetadata : undefined).toEqual({
+        background: { state: "completed" },
+      })
+    }),
+  )
+
   it.effect("updates only the newest incomplete assistant projection", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
