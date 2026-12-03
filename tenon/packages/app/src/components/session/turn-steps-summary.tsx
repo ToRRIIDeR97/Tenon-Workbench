@@ -31,6 +31,7 @@ import { editDiffs } from "./step-diff"
 import { workspaceRelative } from "./step-path"
 import {
   SubagentLane,
+  subagentRunning,
   childLaneSteps,
   laneHarness,
   laneTokens,
@@ -105,7 +106,7 @@ export function foldDuration(height: number) {
 }
 
 const GROUPED = new Set<StepKind>(["read", "search", "edit", "run", "fetch"])
-const isRunning = (part: ToolPart) => part.state.status === "pending" || part.state.status === "running"
+const isRunning = subagentRunning
 const isFailed = (part: ToolPart) => part.state.status === "error" && !isDeclined(part) && !isStopped(part)
 
 export function blockedNote(part: ToolPart) {

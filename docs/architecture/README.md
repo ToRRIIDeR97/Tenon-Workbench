@@ -2373,8 +2373,10 @@ background, then takes up each result in a turn of its own on the parent, which
 it never sends over ACP. So an ACP turn with background subagents out (its own,
 or ones an earlier turn left) stays open after the prompt is answered
 (`followBackground` in `acp.ts`): every 3 seconds it reads the parent's newest
-messages with `opencode api GET /api/session/:id/message`
-(`openCodeMessageLookup`), turns each new completed reply into the ACP updates
+messages with `opencode api --standalone GET /api/session/:id/message`
+(`openCodeMessageLookup`; `--standalone` runs a private server, because the
+shared background service fails whenever another OpenCode holds its port, and
+a plain `api` call is the fallback for an OpenCode without the flag), turns each new completed reply into the ACP updates
 OpenCode would have sent live (`openCodeMessageUpdates`: reasoning, text,
 finished tool calls, and a subagent's `<subagent …>` notice as a short note)
 and parses them like any other. Every 30 seconds it also reads each child still

@@ -1373,27 +1373,42 @@ export function openCodeUsageLookup(
   settings: Settings,
   directory: string,
 ): ((sessionID: string) => Effect.Effect<AcpUsage | undefined>) | undefined {
-  const at = settings.args.lastIndexOf("acp")
+  const api = openCodeApi(process, settings, directory)
+  if (!api) return undefined
+  return (sessionID) =>
+    OPENCODE_ID.test(sessionID)
+      ? api(`/api/session/${encodeURIComponent(sessionID)}`, openCodeSessionUsage, {
+          timeout: "10 seconds",
+          maxOutputBytes: 1_000_000,
+        })
+      : Effect.succeed(undefined)
+}
+
+const OPENCODE_ID = /^[A-Za-z0-9_-]{1,128}$/
+
+export function openCodeApiArgs(args: ReadonlyArray<string>, path: string, standalone: boolean) {
+  const at = args.lastIndexOf("acp")
+  return [...args.slice(0, at), "api", ...(standalone ? ["--standalone"] : []), "GET", path]
+}
+
+function openCodeApi(process: Partial<Pick<AppProcess.Interface, "run">>, settings: Settings, directory: string) {
   const run = process.run
-  if (at < 0 || !run) return undefined
-  return (sessionID) => {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionID)) return Effect.succeed(undefined)
-    return run(
-      ChildProcess.make(
-        settings.command,
-        [...settings.args.slice(0, at), "api", "GET", `/api/session/${encodeURIComponent(sessionID)}`],
-        {
+  if (settings.args.lastIndexOf("acp") < 0 || !run) return undefined
+  return <A>(path: string, read: (text: string) => A | undefined, limits: AppProcess.RunOptions) => {
+    const attempt = (standalone: boolean) =>
+      run(
+        ChildProcess.make(settings.command, openCodeApiArgs(settings.args, path, standalone), {
           cwd: directory,
           env: harnessEnvironment(settings.env),
           extendEnv: false,
           stdin: "ignore",
-        },
-      ),
-      { timeout: "10 seconds", maxOutputBytes: 1_000_000 },
-    ).pipe(
-      Effect.map((result) => openCodeSessionUsage(result.stdout.toString())),
-      Effect.catch(() => Effect.succeed(undefined)),
-    )
+        }),
+        limits,
+      ).pipe(
+        Effect.map((result) => read(result.stdout.toString())),
+        Effect.catch(() => Effect.succeed(undefined)),
+      )
+    return attempt(true).pipe(Effect.flatMap((value) => (value === undefined ? attempt(false) : Effect.succeed(value))))
   }
 }
 
@@ -1451,21 +1466,15 @@ export function openCodeMessageLookup(
 ):
   | ((sessionID: string, limit?: number) => Effect.Effect<ReadonlyArray<Record<string, unknown>> | undefined>)
   | undefined {
-  const at = settings.args.lastIndexOf("acp")
-  const run = process.run
-  if (at < 0 || !run) return undefined
+  const api = openCodeApi(process, settings, directory)
+  if (!api) return undefined
   return (sessionID, limit = 50) =>
-    run(
-      ChildProcess.make(
-        settings.command,
-        [...settings.args.slice(0, at), "api", "GET", `/api/session/${sessionID}/message?limit=${limit}`],
-        { cwd: directory, env: harnessEnvironment(settings.env), extendEnv: false, stdin: "ignore" },
-      ),
-      { timeout: "15 seconds", maxOutputBytes: 4_000_000 },
-    ).pipe(
-      Effect.map((result) => openCodeMessages(result.stdout.toString())),
-      Effect.catch(() => Effect.succeed(undefined)),
-    )
+    OPENCODE_ID.test(sessionID)
+      ? api(`/api/session/${sessionID}/message?limit=${Math.max(1, Math.floor(limit))}`, openCodeMessages, {
+          timeout: "15 seconds",
+          maxOutputBytes: 4_000_000,
+        })
+      : Effect.succeed(undefined)
 }
 
 export function openCodeMessages(text: string): ReadonlyArray<Record<string, unknown>> | undefined {

@@ -83,6 +83,21 @@ describe("following an OpenCode agent's own turns", () => {
     ).toBe(AcpHarness.CHILD_REPORT_CHARS + 2)
   })
 
+  test("reads OpenCode through a private server, so another app's background service can't block it", () => {
+    expect(AcpHarness.openCodeApiArgs(["--pure", "acp"], "/api/session/ses_a/message?limit=5", true)).toEqual([
+      "--pure",
+      "api",
+      "--standalone",
+      "GET",
+      "/api/session/ses_a/message?limit=5",
+    ])
+    expect(AcpHarness.openCodeApiArgs(["acp"], "/api/session/ses_a", false)).toEqual([
+      "api",
+      "GET",
+      "/api/session/ses_a",
+    ])
+  })
+
   test("is not idle while a child is out, even when the agent is", () => {
     expect(AcpHarness.followProgress([idle("m2")], new Set(), new Set(["ses_a"])).idle).toBe(false)
   })

@@ -24,12 +24,14 @@ export interface Lane {
 export const isSubagentPart = (part: Part): part is ToolPart => part.type === "tool" && stepOf(part).kind === "subagent"
 export const subagentRunning = (part: ToolPart) =>
   part.state.status === "pending" || part.state.status === "running" || workingInBackground(part)
-const workingInBackground = (part: ToolPart) => {
+export const BACKGROUND_LIMIT_MS = 60 * 60_000
+
+export const workingInBackground = (part: ToolPart, now = Date.now()) => {
   if (part.state.status !== "completed") return false
   const background: unknown = part.state.metadata?.background
-  return (
-    typeof background === "object" && background !== null && "state" in background && background.state === "running"
-  )
+  if (typeof background !== "object" || background === null || !("state" in background)) return false
+  const start: unknown = (part.state.time as { start?: unknown } | undefined)?.start
+  return background.state === "running" && (typeof start !== "number" || now - start < BACKGROUND_LIMIT_MS)
 }
 export const QUIET_MS = 5 * 60_000
 
@@ -100,7 +102,9 @@ export function subagentLanes(
 }
 
 export function visibleLanes(lanes: readonly Lane[], live: boolean) {
-  return live ? [...lanes] : lanes.filter((lane) => lane.running && laneHarness(lane.part) !== undefined)
+  return live
+    ? [...lanes]
+    : lanes.filter((lane) => lane.running && (laneHarness(lane.part) !== undefined || workingInBackground(lane.part)))
 }
 
 export function steadyStep(previous: LaneStep | undefined, next: LaneStep | undefined) {
