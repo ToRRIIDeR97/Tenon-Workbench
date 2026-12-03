@@ -2372,7 +2372,11 @@ messages with `opencode api GET /api/session/:id/message`
 (`openCodeMessageLookup`), turns each new completed reply into the ACP updates
 OpenCode would have sent live (`openCodeMessageUpdates`: reasoning, text,
 finished tool calls, and a subagent's `<subagent …>` notice as a short note)
-and parses them like any other. It ends once every child has reported and the
+and parses them like any other. Every 30 seconds it also reads each child still
+out (`limit=5`): once a child's newest message is `idle`, its last reply is shown
+as a note under the subagent's description and the child counts as reported
+(`childReport`), so a parent turn that stalls (OpenCode then leaves the other
+results queued in its inbox) can't hide them. It ends once every child has reported and the
 agent is idle (`followProgress`), 30 seconds after the last report with nothing
 new, at the one-hour background limit, or when the agent process exits. A new
 message ends the wait without `session/cancel`, which would stop the subagents
