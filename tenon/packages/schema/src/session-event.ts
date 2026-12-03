@@ -424,6 +424,20 @@ export namespace Tool {
     },
   })
   export type Failed = typeof Failed.Type
+
+  export const BackgroundState = Schema.Literals(["running", "completed", "failed", "stopped"])
+  export type BackgroundState = typeof BackgroundState.Type
+
+  export const Background = Event.define({
+    type: "session.next.tool.background",
+    ...options,
+    schema: {
+      ...ToolBase,
+      state: BackgroundState,
+      exit: Schema.Finite.pipe(optional),
+    },
+  })
+  export type Background = typeof Background.Type
 }
 
 export const RetryError = Schema.Struct({
@@ -525,6 +539,7 @@ export const DurableDefinitions = Event.inventory(
   Tool.Progress,
   Tool.Success,
   Tool.Failed,
+  Tool.Background,
   Reasoning.Started,
   Reasoning.Ended,
   Retried,
@@ -567,6 +582,7 @@ export const Definitions = Event.inventory(
   Tool.Progress,
   Tool.Success,
   Tool.Failed,
+  Tool.Background,
   Retried,
   Compaction.Started,
   Compaction.Delta,

@@ -315,7 +315,7 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
             match.provider = {
               executed: event.data.provider.executed || match.provider?.executed === true,
               metadata: match.provider?.metadata,
-              resultMetadata: event.data.provider.metadata,
+              resultMetadata: keepEndedBackground(event.data.provider.metadata, match.provider?.resultMetadata),
             }
             match.time.completed = event.data.timestamp
             match.state = castDraft(
@@ -328,6 +328,21 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
                 result: event.data.result,
               }),
             )
+          }
+        })
+      },
+      "session.next.tool.background": (event) => {
+        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
+          const match = latestTool(draft, event.data.callID)
+          if (!match) return
+          const background = {
+            state: event.data.state,
+            ...(event.data.exit === undefined ? {} : { exit: event.data.exit }),
+          }
+          match.provider = {
+            executed: match.provider?.executed === true,
+            metadata: match.provider?.metadata,
+            resultMetadata: { ...match.provider?.resultMetadata, background },
           }
         })
       },
@@ -406,6 +421,14 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
       "session.next.revert.committed": () => Effect.void,
     })
   })
+}
+
+type ResultMetadata = Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined
+
+export function keepEndedBackground(next: ResultMetadata, previous: ResultMetadata) {
+  const ended = previous?.background
+  if (!ended || ended.state === "running") return next
+  return { ...next, background: ended }
 }
 
 export * as SessionMessageUpdater from "./message-updater"

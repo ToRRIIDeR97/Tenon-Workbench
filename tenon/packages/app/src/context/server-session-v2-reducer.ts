@@ -471,6 +471,8 @@ type NextData = {
   files: string[]
   contextWindow?: number
   contextUsed?: number
+  state: string
+  exit?: number
 }
 type NextEvent = { type: string; metadata?: Assistant["metadata"]; data: NextData }
 type Tool = Extract<Assistant["content"][number], { type: "tool" }>
@@ -625,7 +627,7 @@ function reduceNext(
               provider: {
                 ...item.provider,
                 executed: item.provider?.executed === true,
-                resultMetadata: data.provider.metadata,
+                resultMetadata: keepEndedBackground(data.provider.metadata, item.provider?.resultMetadata),
               },
               state: {
                 status: "completed",
@@ -638,6 +640,18 @@ function reduceNext(
             }
           : item,
       )
+    case "session.next.tool.background":
+      return tool((item) => ({
+        ...item,
+        provider: {
+          ...item.provider,
+          executed: item.provider?.executed === true,
+          resultMetadata: {
+            ...record(item.provider?.resultMetadata),
+            background: { state: data.state, ...(data.exit === undefined ? {} : { exit: data.exit }) },
+          },
+        },
+      }))
     case "session.next.tool.failed":
       return tool((item) =>
         item.state.status === "streaming" || item.state.status === "running"
@@ -655,6 +669,16 @@ function reduceNext(
           : item,
       )
   }
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function keepEndedBackground(next: unknown, previous: unknown) {
+  const ended = record(record(previous).background)
+  if (!ended.state || ended.state === "running") return next
+  return { ...record(next), background: ended }
 }
 
 function key(sessionID: string, inputID: string) {
