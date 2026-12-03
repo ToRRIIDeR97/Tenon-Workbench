@@ -1,0 +1,80 @@
+[data-slot="task-update"] {
+  animation: turn-steps-enter var(--v2-duration-medium) var(--v2-ease-emphasized-decelerate) both;
+}
+
+[data-slot="task-update-line"] {
+  cursor: pointer;
+}
+
+[data-slot="task-update-dot"],
+[data-slot="task-update-ring"] {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+[data-slot="task-update-dot"] {
+  background: var(--v2-icon-icon-accent);
+}
+
+[data-slot="task-update-ring"] {
+  box-shadow: inset 0 0 0 1.2px var(--v2-icon-icon-muted);
+}
+
+[data-slot="task-update-check"] {
+  color: var(--v2-icon-icon-muted);
+
+  path {
+    stroke-dasharray: 12;
+    stroke-dashoffset: 0;
+  }
+
+  &[data-draw] path {
+    animation: task-update-draw 420ms var(--v2-ease-emphasized-decelerate) both;
+  }
+}
+
+@keyframes task-update-draw {
+  from {
+    stroke-dashoffset: 12;
+  }
+}
+
+[data-slot="task-update-item"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 2px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+
+  [data-slot="task-update-mark"] {
+    margin-top: 1px;
+  }
+
+  &[data-state="completed"],
+  &[data-state="cancelled"] {
+    color: var(--v2-text-text-muted);
+  }
+
+  &[data-state="cancelled"] > span:last-child {
+    text-decoration: line-through;
+  }
+
+  &[data-state="in_progress"] {
+    color: var(--v2-text-text-base);
+    font-weight: 500;
+  }
+
+  &[data-state="pending"] {
+    color: var(--v2-text-text-subtle, var(--v2-text-text-muted));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="task-update"],
+  [data-slot="task-update-check"][data-draw] path {
+    animation: none;
+  }
+}

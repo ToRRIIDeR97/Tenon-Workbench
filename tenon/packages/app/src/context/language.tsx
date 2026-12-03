@@ -57,6 +57,8 @@ type PluralKey =
   | "secondBrain.turnSteps.failed"
   | "secondBrain.turnSteps.declined"
   | "secondBrain.turnSteps.laneSteps"
+  | "secondBrain.taskUpdate.planned"
+  | "secondBrain.taskUpdate.completedMany"
   | "secondBrain.vault.moved"
   | "secondBrain.projects.detail.pages"
   | "secondBrain.projects.detail.threads"
