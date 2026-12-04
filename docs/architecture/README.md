@@ -2178,6 +2178,34 @@ forwards a subagent's updates under the parent session ID, marked with
 `_meta.claudeCode.parentToolUseId`, and its subagent tool is named `Task` or
 `Agent` (matched in any case). Those updates never reach the parent turn.
 
+Each harness shapes a subagent differently (checked against the live CLIs,
+2026-12-04):
+
+- OpenCode: a `subagent`/`task` call; child updates carry
+  `_meta["opencode/child-session"]`.
+- Claude Code (`claude-agent-acp` 0.114): an `Agent`/`Task` call; child updates
+  carry `_meta.claudeCode.parentToolUseId`. The subagent hands its report back
+  through a child `SubagentHandback` call whose `rawInput.message` is the whole
+  report, and the `Agent` call then ends with a placeholder ("This agent's
+  report was delivered to you as a message…"). The handback is kept as the
+  subagent's result and is not drawn as a step (`claudeHandback`).
+- Command Code (`command-code acp` 1.94): a call with no `name` or `_meta`,
+  titled `agent`, whose `rawInput` has `subagent_type` or `prompt`
+  (`commandCodeAgent`). Its child steps arrive only as `tool_call_update`
+  content lines such as `read_file(notes.txt)`; each new line becomes a step
+  (`contentStep`) and the earlier one is marked completed. The final
+  `completed` content is the report.
+- Antigravity (`agy acp` 1.5.23): an `invoke_subagent` call with `Role`
+  (description), `Prompt` and `TypeName`/`Model` (agent type). The call ends
+  after about a second while the subagent keeps working, and the subagent's
+  own tool calls (and permission requests) arrive on the same session with
+  ids prefixed by its conversation UUID (`<uuid>:call_…`). Those calls are
+  routed into the open `invoke_subagent` lane as steps (`antigravityChild`).
+  Nothing marks the subagent's end, so the call's result is held and the lane
+  stays running until the main turn ends (`finishAcpTurn` releases it); the
+  main agent writes the subagent's findings in its own reply.
+- Codex: see the app-server notes below; it does not use ACP.
+
 Other harness output is mapped onto the built-in views:
 
 - ACP `plan` updates and Codex `turn/plan/updated` become provider-executed
