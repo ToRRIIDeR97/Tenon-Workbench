@@ -1,0 +1,140 @@
+export * as Native from "./native"
+
+import { createRequire } from "node:module"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { diffLines, formatPatch, structuredPatch } from "diff"
+
+export interface NativeDiffItem {
+  fileName: string
+  oldText: string
+  newText: string
+  contextLines: number
+}
+
+export interface NativeDiffResult {
+  patch: string
+  additions: number
+  deletions: number
+}
+
+export interface NativeDiffBatchResult extends NativeDiffResult {
+  fileName: string
+}
+
+export interface NativeWorkspaceIndex {
+  files: string[]
+  directories: string[]
+}
+
+export interface NativeFuzzyHit {
+  text: string
+  score: number
+}
+
+export interface NativeAddon {
+  diffUnified(fileName: string, oldText: string, newText: string, contextLines: number): NativeDiffResult
+  diffBatch(items: NativeDiffItem[]): NativeDiffBatchResult[]
+  indexWorkspace(basePath: string, limit?: number): NativeWorkspaceIndex
+  fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[]
+}
+
+const require = createRequire(import.meta.url)
+const DEFAULT_CONTEXT_LINES = 4
+
+const candidatePaths = () => {
+  const candidates: string[] = []
+  const explicit = process.env.TENON_NATIVE_ADDON
+  if (explicit) candidates.push(explicit)
+  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
+  if (resources) candidates.push(path.join(resources, "native", "tenon_native.node"))
+  candidates.push(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../native/tenon_native.node"))
+  return candidates
+}
+
+let addon: NativeAddon | null | undefined
+
+const load = (): NativeAddon | undefined => {
+  if (addon !== undefined) return addon ?? undefined
+  if (process.env.TENON_DISABLE_NATIVE === "true") {
+    addon = null
+    return undefined
+  }
+  addon =
+    candidatePaths().reduce<NativeAddon | undefined>((found, candidate) => {
+      if (found) return found
+      try {
+        const value = require(candidate) as NativeAddon
+        return typeof value?.diffUnified === "function" ? value : undefined
+      } catch {
+        return undefined
+      }
+    }, undefined) ?? null
+  return addon ?? undefined
+}
+
+const fallbackDiff = (fileName: string, oldText: string, newText: string, contextLines: number): NativeDiffResult => {
+  const counts = diffLines(oldText, newText).reduce(
+    (result, item) => ({
+      additions: result.additions + (item.added ? (item.count ?? 0) : 0),
+      deletions: result.deletions + (item.removed ? (item.count ?? 0) : 0),
+    }),
+    { additions: 0, deletions: 0 },
+  )
+  return {
+    patch: formatPatch(
+      structuredPatch(fileName, fileName, oldText, newText, undefined, undefined, { context: contextLines }),
+    ),
+    ...counts,
+  }
+}
+
+export const available = (): boolean => load() !== undefined
+
+export function diffUnified(
+  fileName: string,
+  oldText: string,
+  newText: string,
+  contextLines = DEFAULT_CONTEXT_LINES,
+): NativeDiffResult {
+  const native = load()
+  if (native) {
+    try {
+      return native.diffUnified(fileName, oldText, newText, contextLines)
+    } catch {}
+  }
+  return fallbackDiff(fileName, oldText, newText, contextLines)
+}
+
+export function diffBatch(items: NativeDiffItem[]): NativeDiffBatchResult[] {
+  const native = load()
+  if (native) {
+    try {
+      return native.diffBatch(items)
+    } catch {}
+  }
+  return items.map((item) => ({
+    fileName: item.fileName,
+    ...fallbackDiff(item.fileName, item.oldText, item.newText, item.contextLines),
+  }))
+}
+
+export function indexWorkspace(basePath: string, limit?: number): NativeWorkspaceIndex | undefined {
+  const native = load()
+  if (!native) return undefined
+  try {
+    return native.indexWorkspace(basePath, limit)
+  } catch {
+    return undefined
+  }
+}
+
+export function fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[] | undefined {
+  const native = load()
+  if (!native) return undefined
+  try {
+    return native.fuzzyFilter(query, candidates, limit)
+  } catch {
+    return undefined
+  }
+}

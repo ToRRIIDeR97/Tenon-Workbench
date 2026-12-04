@@ -1,8 +1,8 @@
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { Cause, Duration, Effect, Layer, Schedule, Schema, Semaphore, Context } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { formatPatch, structuredPatch } from "diff"
 import path from "path"
+import { Native } from "@tenon/core/native"
 import { AppProcess } from "@tenon/core/process"
 import { InstanceState } from "@/effect/instance-state"
 import { FSUtil } from "@tenon/core/fs-util"
@@ -717,19 +717,38 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
               }
 
               const step = 100
-              const patch = (file: string, before: string, after: string) =>
-                formatPatch(structuredPatch(file, file, before, after, "", "", { context: Number.MAX_SAFE_INTEGER }))
+              const fullContextLines = 2_147_483_647
 
               for (let i = 0; i < rows.length; i += step) {
                 const run = rows.slice(i, i + step)
                 const text = yield* load(run)
+                const pending: Array<{ row: Row; before: string; after: string }> = []
 
                 for (const row of run) {
                   const hit = text?.get(row.file) ?? { before: "", after: "" }
                   const [before, after] = row.binary ? ["", ""] : text ? [hit.before, hit.after] : yield* show(row)
+                  pending.push({ row, before, after })
+                }
+
+                const patches = new Map(
+                  Native.diffBatch(
+                    pending
+                      .filter((item) => !item.row.binary)
+                      .map((item) => ({
+                        fileName: item.row.file,
+                        oldText: item.before,
+                        newText: item.after,
+                        contextLines: fullContextLines,
+                      })),
+                  ).map((item) => [item.fileName, item.patch]),
+                )
+
+                for (const { row, before, after } of pending) {
                   result.push({
                     file: row.file,
-                    patch: row.binary ? "" : patch(row.file, before, after),
+                    patch: row.binary
+                      ? ""
+                      : (patches.get(row.file) ?? Native.diffUnified(row.file, before, after, fullContextLines).patch),
                     additions: row.additions,
                     deletions: row.deletions,
                     status: row.status,

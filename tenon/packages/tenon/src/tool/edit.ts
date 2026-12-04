@@ -2,8 +2,8 @@ import * as path from "path"
 import { Effect, Schema, Semaphore } from "effect"
 import * as Tool from "./tool"
 import { LSP } from "@/lsp/lsp"
-import { createTwoFilesPatch, diffLines } from "diff"
 import DESCRIPTION from "./edit.txt"
+import { Native } from "@tenon/core/native"
 import { FileSystem } from "@tenon/core/filesystem"
 import { Watcher } from "@tenon/core/filesystem/watcher"
 import { EventV2Bridge } from "@/event-v2-bridge"
@@ -93,7 +93,7 @@ export const EditTool = Tool.define(
                 const desiredBom = next.bom
                 contentOld = ""
                 contentNew = next.text
-                diff = trimDiff(createTwoFilesPatch(filePath, filePath, contentOld, contentNew))
+                diff = trimDiff(Native.diffUnified(filePath, contentOld, contentNew).patch)
                 yield* ctx.ask({
                   permission: "edit",
                   patterns: [path.relative(instance.worktree, filePath)],
@@ -130,12 +130,7 @@ export const EditTool = Tool.define(
               contentNew = next.text
 
               diff = trimDiff(
-                createTwoFilesPatch(
-                  filePath,
-                  filePath,
-                  normalizeLineEndings(contentOld),
-                  normalizeLineEndings(contentNew),
-                ),
+                Native.diffUnified(filePath, normalizeLineEndings(contentOld), normalizeLineEndings(contentNew)).patch,
               )
               yield* ctx.ask({
                 permission: "edit",
@@ -156,23 +151,17 @@ export const EditTool = Tool.define(
                 file: filePath,
                 event: "change",
               })
-              diff = trimDiff(
-                createTwoFilesPatch(
-                  filePath,
-                  filePath,
-                  normalizeLineEndings(contentOld),
-                  normalizeLineEndings(contentNew),
-                ),
-              )
             }).pipe(Effect.orDie),
           )
 
-          let additions = 0
-          let deletions = 0
-          for (const change of diffLines(contentOld, contentNew)) {
-            if (change.added) additions += change.count || 0
-            if (change.removed) deletions += change.count || 0
-          }
+          const final = Native.diffUnified(
+            filePath,
+            params.oldString === "" ? contentOld : normalizeLineEndings(contentOld),
+            params.oldString === "" ? contentNew : normalizeLineEndings(contentNew),
+          )
+          diff = trimDiff(final.patch)
+          const additions = final.additions
+          const deletions = final.deletions
           const filediff: Snapshot.FileDiff = {
             file: filePath,
             patch: diff,
@@ -218,17 +207,19 @@ function levenshtein(a: string, b: string): number {
   if (a === "" || b === "") {
     return Math.max(a.length, b.length)
   }
-  const matrix = Array.from({ length: a.length + 1 }, (_, i) =>
-    Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
-  )
+  const previous = new Uint32Array(b.length + 1)
+  const current = new Uint32Array(b.length + 1)
+  for (let j = 0; j <= b.length; j++) previous[j] = j
 
   for (let i = 1; i <= a.length; i++) {
+    current[0] = i
     for (let j = 1; j <= b.length; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      matrix[i][j] = Math.min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1, matrix[i - 1][j - 1] + cost)
+      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + cost)
     }
+    previous.set(current)
   }
-  return matrix[a.length][b.length]
+  return previous[b.length]
 }
 
 export const SimpleReplacer: Replacer = function* (_content, find) {
