@@ -8,6 +8,7 @@ import fuzzysort from "fuzzysort"
 import { FileSystem } from "../filesystem"
 import { FSUtil } from "../fs-util"
 import { Location } from "../location"
+import { Native } from "../native"
 import { Ripgrep } from "../ripgrep"
 import { RelativePath } from "../schema"
 import { Flag } from "../flag/flag"
@@ -29,18 +30,27 @@ export const ripgrepLayer = Layer.effect(
     const location = yield* Location.Service
     const ripgrep = yield* Ripgrep.Service
     const listing = yield* Effect.cachedWithTTL(
-      ripgrep.find({ cwd: location.directory, pattern: "*", limit: 100_000 }).pipe(
-        Effect.orDie,
-        Effect.map((entries) => {
-          const files = entries.map((entry) => entry.path)
-          const directories = new Set<string>()
-          for (const file of files) {
-            const parts = file.replaceAll("\\", "/").split("/")
-            parts.slice(0, -1).forEach((_, index) => directories.add(parts.slice(0, index + 1).join("/") + path.sep))
+      Effect.gen(function* () {
+        const indexed = Native.indexWorkspace(location.directory, 100_000)
+        if (indexed) {
+          return {
+            files: indexed.files.map((file) => file.replaceAll("\\", "/")),
+            directories: indexed.directories.map(
+              (directory) => `${directory.replaceAll("\\", "/").replace(/\/+$/, "")}${path.sep}`,
+            ),
           }
-          return { files, directories: [...directories] }
-        }),
-      ),
+        }
+        const entries = yield* ripgrep
+          .find({ cwd: location.directory, pattern: "*", limit: 100_000 })
+          .pipe(Effect.orDie)
+        const files = entries.map((entry) => entry.path)
+        const directories = new Set<string>()
+        for (const file of files) {
+          const parts = file.replaceAll("\\", "/").split("/")
+          parts.slice(0, -1).forEach((_, index) => directories.add(parts.slice(0, index + 1).join("/") + path.sep))
+        }
+        return { files, directories: [...directories] }
+      }),
       LISTING_TTL,
     )
     const resolveContained = Effect.fnUntraced(function* (inputPath: string | undefined) {
@@ -116,8 +126,11 @@ export const ripgrepLayer = Layer.effect(
               : input.type === "directory"
                 ? state.directories
                 : [...state.files, ...state.directories]
-          return fuzzysort.go(input.query, items, { limit: input.limit ?? 50 }).map((item) => {
-            const relative = item.target
+          const matches = items.length >= 50_000 ? Native.fuzzyFilter(input.query, items, input.limit ?? 50) : undefined
+          const selected = matches
+            ? matches.map((item) => item.text)
+            : fuzzysort.go(input.query, items, { limit: input.limit ?? 50 }).map((item) => item.target)
+          return selected.map((relative) => {
             const type = relative.endsWith(path.sep) ? ("directory" as const) : ("file" as const)
             return FileSystem.Entry.make({
               path: RelativePath.make(relative),
