@@ -789,6 +789,8 @@ export interface AcpTool {
   output?: string
   exit?: AcpBackground.Outcome
   childOutput?: Map<string, string>
+  contentSteps?: boolean
+  detached?: boolean
 }
 
 export interface AcpStep {
@@ -863,9 +865,19 @@ export function parseAcpNotification(
   if (child && child.id !== sessionId) return recordChild(state, child, kind, update)
   const claudeParent = claudeSubagent(update, state)
   if (claudeParent) {
+    const report = claudeHandback(update)
+    if (report !== undefined) {
+      state.tools.get(claudeParent)!.output = report
+      return []
+    }
     const id = `claude:${claudeParent}`
     state.children.set(id, claudeParent)
     return recordChild(state, { id }, kind, update)
+  }
+  const antigravity = antigravityChild(update, state)
+  if (antigravity) {
+    state.children.set(antigravity.id, antigravity.parent)
+    return recordChild(state, { id: antigravity.id }, kind, update)
   }
   if (kind === "plan") {
     const entries = Array.isArray(update.entries) ? update.entries.filter(isRecord) : []
@@ -898,6 +910,8 @@ export function parseAcpNotification(
       transcript: [],
       entries: new Map(),
       chars: 0,
+      ...(commandCodeAgent(update) ? { contentSteps: true } : {}),
+      ...(string(update.name) === "invoke_subagent" ? { detached: true } : {}),
     }
     state.tools.set(id, tool)
     readDisplayTerminal(tool, update)
@@ -915,7 +929,12 @@ export function parseAcpNotification(
     const reported = tool.name === "acp_subagent" ? claudeSubagentUsage(update) : undefined
     if (reported) tool.usage = { ...tool.usage, ...reported }
     if (reported && tool.held) return [...closed, ...start, ...releaseHeld(id, tool)]
-    if (tool.done || !terminal) return [...closed, ...start]
+    const stepped = tool.contentSteps && !tool.done ? contentStep(id, tool, update, terminal ? status : undefined) : []
+    if (tool.done || !terminal) return [...closed, ...start, ...stepped]
+    if (tool.detached) {
+      tool.held ??= { failed: status === "failed", update }
+      return [...closed, ...start]
+    }
     tool.done = true
     if (tool.name === "acp_subagent") {
       tool.childSession ??= /<subagent sessionID="([^"]+)"/.exec(toolOutput(update))?.[1]
@@ -1222,7 +1241,8 @@ function permissionResources(tool: Record<string, unknown>, title: string) {
 function toolName(update: Record<string, unknown>) {
   const claude = isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : undefined
   const name = (string(update.name) ?? string(claude?.toolName))?.toLowerCase()
-  if (name === "subagent" || name === "task" || name === "agent") return "acp_subagent"
+  if (name === "subagent" || name === "task" || name === "agent" || name === "invoke_subagent") return "acp_subagent"
+  if (commandCodeAgent(update)) return "acp_subagent"
   const tenon = [claude?.toolName, update.name, update.title].map(tenonToolName).find(Boolean)
   if (tenon) return `tenon_${tenon}`
   const kind = string(update.kind)
@@ -1251,7 +1271,55 @@ function toolInput(name: string, update: Record<string, unknown>, previous: Reco
     ...(title && raw.title === undefined ? { title } : {}),
     ...(path && input.path === undefined ? { path } : {}),
     ...(name === "acp_subagent" && typeof raw.agent === "string" ? { subagent_type: raw.agent } : {}),
+    ...(name === "acp_subagent" && typeof raw.Prompt === "string"
+      ? {
+          prompt: raw.Prompt,
+          ...(string(raw.Role) ? { description: raw.Role } : {}),
+          ...((string(raw.TypeName) ?? string(raw.Model)) ? { subagent_type: string(raw.TypeName) ?? raw.Model } : {}),
+        }
+      : {}),
   }
+}
+
+function commandCodeAgent(update: Record<string, unknown>) {
+  const raw = isRecord(update.rawInput) ? update.rawInput : {}
+  return (
+    !update.name &&
+    string(update.title)?.toLowerCase() === "agent" &&
+    (string(raw.subagent_type) !== undefined || string(raw.prompt) !== undefined)
+  )
+}
+
+function contentStep(id: string, tool: AcpTool, update: Record<string, unknown>, ended: string | undefined) {
+  const settle = (status: string) =>
+    tool.steps.forEach((step, key) => {
+      if (step.status !== "in_progress") return
+      step.status = status
+      const entry = tool.entries.get(key)
+      if (entry) entry.status = status
+    })
+  if (ended) {
+    settle(ended)
+    return []
+  }
+  const content = Array.isArray(update.content) ? update.content.filter(isRecord) : []
+  const line = content
+    .flatMap((item) =>
+      item.type === "content" && isRecord(item.content) && item.content.type === "text"
+        ? [string(item.content.text)?.trim()]
+        : [],
+    )
+    .find(Boolean)
+  if (!line || tool.steps.has(line)) return []
+  settle("completed")
+  const call = /^([A-Za-z_][\w-]*)\((.*)\)$/s.exec(line)
+  const step = { tool: call?.[1] ?? "acp_tool", title: call?.[2] ?? line, status: "in_progress" }
+  const entry = { type: "tool" as const, ...step }
+  tool.steps.set(line, step)
+  tool.entries.set(line, entry)
+  tool.transcript.push(entry)
+  tool.block = undefined
+  return progress(id, tool)
 }
 
 function childSession(update: Record<string, unknown>) {
@@ -1271,7 +1339,7 @@ function recordChild(
   const parentId = state.children.get(child.id) ?? subagentFor(state, description)
   const parent = parentId === undefined ? undefined : state.tools.get(parentId)
   if (parentId === undefined || !parent) return []
-  if (!child.id.startsWith("claude:")) parent.childSession ??= child.id
+  if (!/^(claude|antigravity):/.test(child.id)) parent.childSession ??= child.id
   if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
     state.children.set(child.id, parentId)
     const content = isRecord(update.content) ? update.content : undefined
@@ -1620,7 +1688,8 @@ function releaseHeld(id: string, tool: AcpTool): ReadonlyArray<LLMEvent> {
   const held = tool.held
   if (!held) return []
   tool.held = undefined
-  const value = toolOutput(held.update)
+  tool.done = true
+  const value = tool.output === undefined ? toolOutput(held.update) : clipToolOutput(tool.output)
   return [
     LLMEvent.toolResult({
       id,
@@ -1748,6 +1817,26 @@ function claudeSubagent(update: Record<string, unknown>, state: AcpState) {
   const meta = isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : undefined
   const parent = string(meta?.parentToolUseId)
   return parent && state.tools.get(parent)?.name === "acp_subagent" ? parent : undefined
+}
+
+function claudeHandback(update: Record<string, unknown>) {
+  const meta = isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : undefined
+  if ((string(update.name) ?? string(meta?.toolName)) !== "SubagentHandback") return undefined
+  return isRecord(update.rawInput) ? string(update.rawInput.message) : undefined
+}
+
+const ANTIGRAVITY_CHILD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):./i
+
+function antigravityChild(update: Record<string, unknown>, state: AcpState) {
+  const conversation = ANTIGRAVITY_CHILD.exec(string(update.toolCallId) ?? "")?.[1]
+  if (!conversation) return undefined
+  const id = `antigravity:${conversation}`
+  const known = state.children.get(id)
+  if (known && !state.tools.get(known)?.done) return { id, parent: known }
+  const claimed = new Set(state.children.values())
+  const open = [...state.tools].filter((entry) => entry[1].detached && !entry[1].done)
+  const parent = (open.find((entry) => !claimed.has(entry[0])) ?? open.at(-1))?.[0]
+  return parent ? { id, parent } : undefined
 }
 
 function acpDiffs(update: Record<string, unknown>) {
