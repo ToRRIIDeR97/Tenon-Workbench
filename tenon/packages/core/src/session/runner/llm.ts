@@ -53,6 +53,7 @@ import { Snapshot } from "../../snapshot"
 import { makeLocationNode } from "../../effect/app-node"
 import { llmClient } from "../../effect/app-node-platform"
 import { HarnessRuntime } from "../../harness"
+import { HarnessCapabilities } from "../../harness/capabilities"
 
 const harnessRequestModel = (session: SessionSchema.Info) =>
   Model.make({
@@ -599,12 +600,27 @@ const layer = Layer.effect(
       )
     })
 
+    const agentHoldsThread = (sessionID: SessionSchema.ID, instanceID: Harness.InstanceID, revision = 0) =>
+      db
+        .select({ metadata: SessionTable.metadata })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, sessionID))
+        .get()
+        .pipe(
+          Effect.orDie,
+          Effect.map((row) => HarnessRuntime.agentHoldsThread(row?.metadata, instanceID, revision)),
+        )
+
     const compact = Effect.fn("SessionRunner.compact")(
       function* (input: { readonly sessionID: SessionSchema.ID; readonly model?: Harness.ModelSelection }) {
         const session = yield* getSession(input.sessionID)
         const driver = harnesses.driver(session.harnessInstanceID)
-        if (driver === Harness.CodexDriver) return { status: "native" } as const
-        if (driver === Harness.AcpDriver && harnesses.reportedCommands(session.harnessInstanceID)?.some(isCompact))
+        const takesCompact =
+          driver === Harness.CodexDriver ||
+          (driver === Harness.AcpDriver &&
+            (HarnessCapabilities.forInstance(session.harnessInstanceID).nativeCompact ||
+              harnesses.reportedCommands(session.harnessInstanceID)?.some(isCompact) === true))
+        if (takesCompact && (yield* agentHoldsThread(session.id, session.harnessInstanceID, session.harnessRevision)))
           return { status: "native" } as const
         const agent = yield* agents.select(session.agent)
         const system =

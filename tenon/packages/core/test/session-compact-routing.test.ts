@@ -69,12 +69,19 @@ const haiku = Harness.ModelSelection.make({ id: "haiku" })
 const answered = (sessionID: SessionV2.ID) =>
   Effect.gen(function* () {
     const events = yield* EventV2.Service
+    const assistantMessageID = SessionMessage.ID.create()
     yield* events.publish(SessionEvent.Step.Started, {
       sessionID,
-      assistantMessageID: SessionMessage.ID.create(),
+      assistantMessageID,
       timestamp: yield* DateTime.now,
       agent: "build",
       model: { id: ModelV2.ID.make("model"), providerID: ProviderV2.ID.make("provider") },
+    })
+    yield* events.publish(SessionEvent.Text.Started, {
+      sessionID,
+      assistantMessageID,
+      timestamp: yield* DateTime.now,
+      textID: "reply",
     })
   })
 
@@ -117,6 +124,7 @@ describe("SessionV2.compact routing", () => {
       const session = yield* SessionV2.Service
       const codex = yield* session.create({ location, harnessInstanceID: Harness.Codex })
       yield* answered(codex.id)
+      outcomes.set(codex.id, { status: "native" })
       yield* session.compact({ sessionID: codex.id })
       const admitted = yield* session.events({ sessionID: codex.id }).pipe(
         Stream.filter((event) => event.type === "session.next.prompt.admitted"),
@@ -126,7 +134,6 @@ describe("SessionV2.compact routing", () => {
       expect(Array.from(admitted).map((event) => (event.data as { prompt: { text: string } }).prompt.text)).toEqual([
         "/compact",
       ])
-      expect(asked.map((entry) => entry.sessionID)).not.toContain(codex.id)
     }),
   )
 
@@ -140,6 +147,23 @@ describe("SessionV2.compact routing", () => {
         expect(yield* SessionInput.hasPending(database.db, empty.id, "steer")).toBe(false)
         expect(asked.map((entry) => entry.sessionID)).not.toContain(empty.id)
       }
+    }),
+  )
+
+  it.effect("a thread whose only reply came back empty has nothing to compact either", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionV2.Service
+      const events = yield* EventV2.Service
+      const crashed = yield* session.create({ location, harnessInstanceID: Harness.OpenCodeAcp })
+      yield* events.publish(SessionEvent.Step.Started, {
+        sessionID: crashed.id,
+        assistantMessageID: SessionMessage.ID.create(),
+        timestamp: yield* DateTime.now,
+        agent: "build",
+        model: { id: ModelV2.ID.make("model"), providerID: ProviderV2.ID.make("provider") },
+      })
+      expect(yield* failure(session.compact({ sessionID: crashed.id }))).toBe("unavailable")
+      expect(asked.map((entry) => entry.sessionID)).not.toContain(crashed.id)
     }),
   )
 

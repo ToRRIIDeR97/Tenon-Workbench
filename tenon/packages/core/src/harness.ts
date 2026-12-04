@@ -696,8 +696,9 @@ const layer = Layer.effect(
         getAcpRuntime(instance, settings, input).pipe(
           Effect.map((runtime) => {
             const handoff = runtime.handoff
-            const text = renderHarnessPrompt(input.request, handoff, runtime)
-            runtime.handoff = "none"
+            const compacting = AcpHarness.isCompactPrompt(renderCodexPrompt(input.request))
+            const text = compacting ? "/compact" : renderHarnessPrompt(input.request, handoff, runtime)
+            if (!compacting) runtime.handoff = "none"
             runtime.beginTurn()
             return onTurnSuccess(
               runtime.session
@@ -717,7 +718,7 @@ const layer = Layer.effect(
                     Stream.unwrap(discardAcpRuntime(instance, input, runtime).pipe(Effect.as(Stream.fail(error)))),
                   ),
                 ),
-              markSeen(instance, input, runtime.session.sessionId),
+              compacting ? Effect.void : markSeen(instance, input, runtime.session.sessionId),
               Effect.sync(() => {
                 runtime.handoff = handoff
               }),
@@ -2459,6 +2460,15 @@ export function continuationFor(
   const legacyRevision = typeof legacy?.revision === "number" ? legacy.revision : 0
   const value = legacy?.instanceID === instanceID && legacyRevision === revision ? string(legacy.value) : undefined
   return value ? { nativeID: value, handoff: "none" } : undefined
+}
+
+export function agentHoldsThread(
+  metadata: Record<string, unknown> | null | undefined,
+  instanceID: Harness.InstanceID,
+  revision: number,
+) {
+  const continuation = continuationFor(metadata, instanceID, revision)
+  return continuation !== undefined && continuation.handoff !== "full"
 }
 
 export function renderCodexInstructions(request: LLMRequest) {

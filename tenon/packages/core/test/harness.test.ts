@@ -5,6 +5,7 @@ import { route } from "@tenon/llm/protocols/openai-chat"
 import { Harness } from "@tenon/schema/harness"
 import { SessionID } from "@tenon/schema/session-id"
 import {
+  agentHoldsThread,
   codexInputItems,
   codexState,
   codexStream,
@@ -521,5 +522,20 @@ describe("Harness handoff history", () => {
     expect(continuationFor(legacy, codex, 2)).toEqual({ nativeID: "thread-0", handoff: "none" })
     expect(continuationFor(legacy, codex, 3)).toBeUndefined()
     expect(continuationFor(legacy, custom, 2)).toBeUndefined()
+  })
+
+  test("an agent holds the thread only once it finished a turn in its native session", () => {
+    const codex = Harness.InstanceID.make("codex")
+    const custom = Harness.InstanceID.make("custom-agent")
+    const metadata = {
+      harnessContinuations: {
+        codex: { nativeID: "thread-1", lastSeenMessageID: "u1" },
+        "custom-agent": { nativeID: "session-2" },
+      },
+    }
+    expect(agentHoldsThread(metadata, codex, 0)).toBe(true)
+    expect(agentHoldsThread(metadata, custom, 0)).toBe(false)
+    expect(agentHoldsThread(undefined, codex, 0)).toBe(false)
+    expect(agentHoldsThread({ harnessContinuation: { instanceID: "codex", value: "thread-0" } }, codex, 0)).toBe(true)
   })
 })
