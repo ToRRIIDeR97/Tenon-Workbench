@@ -578,6 +578,17 @@ describe("ACP harness", () => {
     expect(cancelled.map((event) => event.type)).toEqual(["step-finish", "finish"])
   })
 
+  test("a /compact turn may end without a reply, as OpenCode's does once it has compacted", () => {
+    const empty = { stopReason: "end_turn", usage: { totalTokens: 0, inputTokens: 0, outputTokens: 0 } }
+    const state = AcpHarness.acpState()
+    state.compact = AcpHarness.isCompactPrompt("  /compact\n")
+    const finish = AcpHarness.finishAcpTurn(Exit.succeed(empty), state)
+
+    expect(finish.map((event) => event.type)).toEqual(["step-finish", "finish"])
+    expect(finish[1]).toMatchObject({ reason: "stop" })
+    expect(AcpHarness.isCompactPrompt("/compact the notes")).toBe(false)
+  })
+
   test("counts a parent usage update for the turn while a child's stays on the subagent", () => {
     const state = AcpHarness.acpState()
     const child = { "opencode/child-session": { id: "c1", parentID: "s1", depth: 1, title: "Read" } }

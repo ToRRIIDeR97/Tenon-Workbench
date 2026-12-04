@@ -5,7 +5,9 @@ import { Database } from "@tenon/core/database/database"
 import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { EventV2 } from "@tenon/core/event"
-import { codexCompact, type CodexRuntime } from "@tenon/core/harness"
+import { codexCompact, codexCompactTurn, type CodexRuntime } from "@tenon/core/harness"
+import { ModelV2 } from "@tenon/core/model"
+import { ProviderV2 } from "@tenon/core/provider"
 import { Location } from "@tenon/core/location"
 import { ProjectV2 } from "@tenon/core/project"
 import { AbsolutePath } from "@tenon/core/schema"
@@ -13,6 +15,7 @@ import { SessionV2 } from "@tenon/core/session"
 import { SessionCompaction } from "@tenon/core/session/compaction"
 import { SessionEvent } from "@tenon/core/session/event"
 import { SessionExecution } from "@tenon/core/session/execution"
+import { SessionInput } from "@tenon/core/session/input"
 import { SessionMessage } from "@tenon/core/session/message"
 import { SessionProjector } from "@tenon/core/session/projector"
 import type { SessionRunner } from "@tenon/core/session/runner"
@@ -63,6 +66,18 @@ const it = testEffect(
 const location = Location.Ref.make({ directory: AbsolutePath.make("/project") })
 const haiku = Harness.ModelSelection.make({ id: "haiku" })
 
+const answered = (sessionID: SessionV2.ID) =>
+  Effect.gen(function* () {
+    const events = yield* EventV2.Service
+    yield* events.publish(SessionEvent.Step.Started, {
+      sessionID,
+      assistantMessageID: SessionMessage.ID.create(),
+      timestamp: yield* DateTime.now,
+      agent: "build",
+      model: { id: ModelV2.ID.make("model"), providerID: ProviderV2.ID.make("provider") },
+    })
+  })
+
 const failure = (effect: Effect.Effect<void, unknown>) =>
   effect.pipe(
     Effect.flip,
@@ -76,30 +91,63 @@ const failure = (effect: Effect.Effect<void, unknown>) =>
   )
 
 describe("SessionV2.compact routing", () => {
-  it.effect("a Codex or custom-harness thread goes to the runner, with the cold-cache model", () =>
+  it.effect("a custom-harness thread goes to the runner, with the cold-cache model", () =>
     Effect.gen(function* () {
       const session = yield* SessionV2.Service
-      const codex = yield* session.create({ location, harnessInstanceID: Harness.Codex })
+      const summarised = yield* session.create({ location, harnessInstanceID: Harness.InstanceID.make("gemini") })
       const custom = yield* session.create({ location, harnessInstanceID: Harness.InstanceID.make("gemini") })
-      const broken = yield* session.create({ location, harnessInstanceID: Harness.Codex })
-      outcomes.set(codex.id, { status: "done" })
-      outcomes.set(broken.id, { status: "failed", message: "Codex is signed out." })
+      const broken = yield* session.create({ location, harnessInstanceID: Harness.InstanceID.make("gemini") })
+      for (const id of [summarised.id, custom.id, broken.id]) yield* answered(id)
+      outcomes.set(summarised.id, { status: "done" })
+      outcomes.set(broken.id, { status: "failed", message: "The agent is signed out." })
 
-      yield* session.compact({ sessionID: codex.id })
+      yield* session.compact({ sessionID: summarised.id })
       expect(yield* failure(session.compact({ sessionID: custom.id, model: haiku }))).toBe("unavailable")
-      expect(yield* failure(session.compact({ sessionID: broken.id }))).toBe("failed: Codex is signed out.")
+      expect(yield* failure(session.compact({ sessionID: broken.id }))).toBe("failed: The agent is signed out.")
       expect(asked).toEqual([
-        { sessionID: codex.id, model: undefined },
+        { sessionID: summarised.id, model: undefined },
         { sessionID: custom.id, model: "haiku" },
         { sessionID: broken.id, model: undefined },
       ])
     }),
   )
 
-  it.live("a message sent during a Codex compaction waits for it, then runs", () =>
+  it.effect("a Codex thread compacts through a /compact turn, like the ACP agents", () =>
     Effect.gen(function* () {
       const session = yield* SessionV2.Service
-      yield* session.create({ id: gatedID, location, harnessInstanceID: Harness.Codex })
+      const codex = yield* session.create({ location, harnessInstanceID: Harness.Codex })
+      yield* answered(codex.id)
+      yield* session.compact({ sessionID: codex.id })
+      const admitted = yield* session.events({ sessionID: codex.id }).pipe(
+        Stream.filter((event) => event.type === "session.next.prompt.admitted"),
+        Stream.take(1),
+        Stream.runCollect,
+      )
+      expect(Array.from(admitted).map((event) => (event.data as { prompt: { text: string } }).prompt.text)).toEqual([
+        "/compact",
+      ])
+      expect(asked.map((entry) => entry.sessionID)).not.toContain(codex.id)
+    }),
+  )
+
+  it.effect("a thread with no reply yet has nothing to compact, and sends no /compact", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionV2.Service
+      const database = yield* Database.Service
+      for (const harnessInstanceID of [Harness.ClaudeCode, Harness.Codex, Harness.InstanceID.make("gemini")]) {
+        const empty = yield* session.create({ location, harnessInstanceID })
+        expect(yield* failure(session.compact({ sessionID: empty.id }))).toBe("unavailable")
+        expect(yield* SessionInput.hasPending(database.db, empty.id, "steer")).toBe(false)
+        expect(asked.map((entry) => entry.sessionID)).not.toContain(empty.id)
+      }
+    }),
+  )
+
+  it.live("a message sent during a compaction on the runner waits for it, then runs", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionV2.Service
+      yield* session.create({ id: gatedID, location, harnessInstanceID: Harness.InstanceID.make("gemini") })
+      yield* answered(gatedID)
       outcomes.set(gatedID, { status: "done" })
       const running = yield* Effect.forkChild(session.compact({ sessionID: gatedID }))
       yield* Effect.sleep("20 millis")
@@ -116,6 +164,7 @@ describe("SessionV2.compact routing", () => {
     Effect.gen(function* () {
       const session = yield* SessionV2.Service
       const agent = yield* session.create({ location, harnessInstanceID: Harness.InstanceID.make("goose") })
+      yield* answered(agent.id)
       outcomes.set(agent.id, { status: "native" })
       yield* session.compact({ sessionID: agent.id })
       const admitted = yield* session.events({ sessionID: agent.id }).pipe(
@@ -260,5 +309,33 @@ describe("codexCompact", () => {
     } as unknown as CodexRuntime
     const error = await Effect.runPromise(Effect.flip(codexCompact(Effect.succeed(runtime))))
     expect(error.message).toContain("not signed in")
+  })
+})
+
+describe("codexCompactTurn", () => {
+  const runtime = (request: (method: string) => Effect.Effect<unknown, Error>) =>
+    ({
+      threadID: "thr_1",
+      client: {
+        request,
+        notifications: Stream.make({ method: "turn/completed", params: { threadId: "thr_1" } }),
+      },
+    }) as unknown as CodexRuntime
+
+  test("a finished compaction is one quiet step that stops", async () => {
+    const events = await Effect.runPromise(
+      Stream.runCollect(codexCompactTurn(Effect.succeed(runtime(() => Effect.succeed({}))))),
+    )
+    expect(Array.from(events).map((event) => event.type)).toEqual(["step-start", "step-finish", "finish"])
+  })
+
+  test("a refused compaction ends the step with Codex's reason", async () => {
+    const events = Array.from(
+      await Effect.runPromise(
+        Stream.runCollect(codexCompactTurn(Effect.succeed(runtime(() => Effect.fail(new Error("not signed in")))))),
+      ),
+    )
+    expect(events.map((event) => event.type)).toEqual(["step-start", "provider-error", "step-finish", "finish"])
+    expect(JSON.stringify(events[1])).toContain("not signed in")
   })
 })

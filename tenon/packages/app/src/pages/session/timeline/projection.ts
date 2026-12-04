@@ -41,7 +41,7 @@ export function createTimelineProjection(input: {
     ),
   )
   const activeMessageID = createMemo(() => turns().at(-1)?.user.id)
-  const observed = createMemo(() => observedCompactions(input.sessionMessages() as never))
+  const observed = createMemo(() => observedCompactions(input.sessionMessages()))
   const before = createMemo(
     () => new Map(input.sessionMessages().map((message, index) => [message.id, index] as const)),
   )
