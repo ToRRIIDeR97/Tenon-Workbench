@@ -87,7 +87,6 @@ export interface Driver {
   readonly snapshot: Effect.Effect<Harness.Instance>
   readonly stream: (input: StreamInput) => Stream.Stream<LLMEvent, LLMError>
   readonly complete?: (input: CompleteInput) => Effect.Effect<string, LLMError>
-  readonly compact?: (input: StreamInput) => Effect.Effect<void, LLMError>
 }
 
 export interface CompleteInput {
@@ -121,9 +120,6 @@ export interface Interface {
   readonly complete: (
     input: CompleteInput & { readonly instanceID: Harness.InstanceID },
   ) => Effect.Effect<string, LLMError>
-  readonly compact: (
-    input: StreamInput & { readonly instanceID: Harness.InstanceID },
-  ) => Effect.Effect<boolean, LLMError>
   readonly titleAgent: () => Effect.Effect<Harness.InstanceID | undefined>
   readonly setTitleAgent: (id: Harness.InstanceID | undefined) => Effect.Effect<void, HarnessRegistry.RegisterError>
   readonly settings: () => Effect.Effect<ReadonlyArray<Harness.SettingsEntry>>
@@ -598,7 +594,10 @@ const layer = Layer.effect(
           }),
         onCommands: (reported) =>
           Effect.sync(() => {
-            commands.set(instance.id, reported)
+            commands.set(
+              instance.id,
+              HarnessCapabilities.withoutNoopCompact({ id: instance.id, command: settings.command }, reported),
+            )
           }),
         approve: (request) =>
           gate
@@ -819,19 +818,17 @@ const layer = Layer.effect(
             instance.enabled
               ? tracked(
                   `${instance.id}:${input.sessionID}:${input.revision ?? 0}`,
-                  codexStream(
-                    getRuntime(instance, input),
-                    input,
-                    (runtime) => discardRuntime(instance, input, runtime),
-                    (runtime) => markSeen(instance, input, runtime.threadID),
-                  ),
+                  AcpHarness.isCompactPrompt(renderCodexPrompt(input.request))
+                    ? codexCompactTurn(getRuntime(instance, input))
+                    : codexStream(
+                        getRuntime(instance, input),
+                        input,
+                        (runtime) => discardRuntime(instance, input, runtime),
+                        (runtime) => markSeen(instance, input, runtime.threadID),
+                      ),
                 )
               : Stream.fail(llmError("CodexHarness", "stream", `${instance.name} is disabled.`)),
           complete: (input) => codexComplete(settings, input),
-          compact: (input) =>
-            instance.enabled
-              ? codexCompact(getRuntime(instance, input))
-              : Effect.fail(llmError("CodexHarness", "compact", `${instance.name} is disabled.`)),
         }
       }
       if (instance.driver === Harness.AcpDriver) {
@@ -1248,14 +1245,6 @@ const layer = Layer.effect(
           ),
         )
       },
-      compact: (input) =>
-        instances.pipe(
-          Effect.flatMap((current) => {
-            const instance = current.find((item) => item.id === input.instanceID)
-            const compact = instance ? driverFor(instance).compact : undefined
-            return compact ? compact(input).pipe(Effect.as(true)) : Effect.succeed(false)
-          }),
-        ),
       complete: (input) =>
         instances.pipe(
           Effect.flatMap((current) => {
@@ -2375,6 +2364,32 @@ export function closeOnRevertCommit(events: EventV2.Interface, close: (sessionID
       ? close(SessionID.make(sessionID))
       : Effect.void
   })
+}
+
+export function codexCompactTurn(runtime: Effect.Effect<CodexRuntime, unknown>) {
+  return Stream.unwrap(
+    codexCompact(runtime).pipe(
+      Effect.exit,
+      Effect.map((exit) =>
+        Stream.fromIterable(
+          Exit.isSuccess(exit)
+            ? [
+                LLMEvent.stepStart({ index: 0 }),
+                LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+                LLMEvent.finish({ reason: "stop" }),
+              ]
+            : [
+                LLMEvent.stepStart({ index: 0 }),
+                LLMEvent.providerError({
+                  message: Option.getOrUndefined(Exit.findErrorOption(exit))?.message ?? "Codex could not compact.",
+                }),
+                LLMEvent.stepFinish({ index: 0, reason: "error" }),
+                LLMEvent.finish({ reason: "error" }),
+              ],
+        ),
+      ),
+    ),
+  )
 }
 
 export function codexCompact(runtime: Effect.Effect<CodexRuntime, unknown>) {

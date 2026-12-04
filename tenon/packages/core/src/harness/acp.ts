@@ -537,6 +537,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
         yield* setEffort(turnInput.reasoningEffort)
         yield* Queue.clear(items)
         const parser = acpState(state.sessionCost)
+        parser.compact = isCompactPrompt(turnInput.text)
         const settled = yield* Deferred.make<void>()
         state.prompt = settled
         yield* client
@@ -840,6 +841,7 @@ export interface AcpState {
   sessionCost?: number
   commands?: AcpCommand[]
   plans: number
+  compact?: boolean
 }
 
 export const acpState = (previousCost?: number): AcpState => ({
@@ -999,6 +1001,10 @@ export function replayedCost(notifications: ReadonlyArray<Notification>) {
     .at(-1)
 }
 
+export function isCompactPrompt(text: string) {
+  return text.trim() === "/compact"
+}
+
 export function finishAcpTurn(exit: Exit.Exit<unknown, ProtocolError>, state: AcpState): ReadonlyArray<LLMEvent> {
   state.finished = true
   const held = [...state.tools].flatMap(([id, tool]) => (tool.held ? releaseHeld(id, tool) : []))
@@ -1016,7 +1022,11 @@ export function finishAcpTurn(exit: Exit.Exit<unknown, ProtocolError>, state: Ac
   const harness = harnessUsage(state)
   const usage = normalizeUsage(isRecord(response.usage) ? response.usage : undefined, harness)
   const empty =
-    response.stopReason !== "cancelled" && state.blocks === 0 && state.tools.size === 0 && !usage?.outputTokens
+    !state.compact &&
+    response.stopReason !== "cancelled" &&
+    state.blocks === 0 &&
+    state.tools.size === 0 &&
+    !usage?.outputTokens
   if (empty)
     return [
       ...closed,

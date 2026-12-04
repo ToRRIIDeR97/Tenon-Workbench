@@ -39,7 +39,7 @@ const BUILTIN_CAPABILITIES: Readonly<Record<string, CapabilitySet>> = {
   },
   [Harness.Codex]: {
     askUserLongWait: false,
-    nativeCompact: false,
+    nativeCompact: true,
     nativeComputerUse: true,
   },
 }
@@ -56,10 +56,24 @@ export function nativeCompactIds(): ReadonlySet<string> {
   )
 }
 
+const COMMAND_CODE = "command-code"
+
 function commandName(command: string | undefined) {
   if (!command) return ""
   const base = path.win32.basename(command.replace(/\//g, "\\")).toLowerCase()
   return base.replace(/\.(exe|cmd|bat|ps1)$/, "")
+}
+
+export function compactCommandIsNoop(harness: { readonly id: string; readonly command?: string }) {
+  return harness.id === COMMAND_CODE || commandName(harness.command).startsWith(COMMAND_CODE)
+}
+
+export function withoutNoopCompact<T extends { readonly name: string }>(
+  harness: { readonly id: string; readonly command?: string },
+  commands: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  if (!compactCommandIsNoop(harness)) return commands
+  return commands.filter((command) => command.name.replace(/^\//, "") !== "compact")
 }
 
 export function skillLocations(harness: {

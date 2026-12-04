@@ -90,6 +90,7 @@ type CompactInput = {
 }
 
 export const NATIVE_COMPACT = HarnessCapabilities.nativeCompactIds()
+const COMPACT_HISTORY_PROBE = 50
 
 export class CompactFailedError extends Schema.TaggedError<CompactFailedError>()("Session.CompactFailedError", {
   sessionID: SessionSchema.ID,
@@ -589,6 +590,11 @@ const layer = Layer.effect(
         const session = yield* result.get(input.sessionID)
         if ((yield* execution.active).has(input.sessionID) || compacting.has(input.sessionID))
           return yield* new OperationUnavailableError({ operation: "compact", busy: true })
+        const recent = yield* result
+          .messages({ sessionID: input.sessionID, order: "desc", limit: COMPACT_HISTORY_PROBE })
+          .pipe(Effect.orElseSucceed(() => []))
+        if (!recent.some((message) => message.type === "assistant"))
+          return yield* new OperationUnavailableError({ operation: "compact" })
         const original = session.harnessModel
         const swap =
           input.model !== undefined &&

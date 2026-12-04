@@ -1905,15 +1905,25 @@ refused with `OperationUnavailable`. Every view applies the server's
 next turn runs on even when the switch came from elsewhere.
 
 `/compact` posts `/api/session/:id/compact` with an optional `model`
-(`compactHarnessForServer`); `SessionV2.compact` refuses a running thread (503)
-and picks how by harness:
+(`compactHarnessForServer`); `SessionV2.compact` refuses a running thread and a
+thread with no reply yet (503, before any harness sees a `/compact`) and picks
+how by harness:
 
-- Claude Code and OpenCode over ACP (`NATIVE_COMPACT`), and any ACP agent that
-  reported a `compact` command (`HarnessRuntime.reportedCommands`): the harness's
-  own `/compact`, switched to the given model for that turn and back afterwards.
-- Codex: `SessionRunner.compact` → `HarnessRuntime.compact` → `codexCompact`,
-  which sends `thread/compact/start` and waits for that thread's `turn/completed`.
-  Codex compacts on the thread's own model.
+- Claude Code, OpenCode over ACP and Codex (`NATIVE_COMPACT`), and any ACP agent
+  that reported a `compact` command (`HarnessRuntime.reportedCommands`): a
+  `/compact` turn, switched to the given model for that turn and back afterwards.
+  ACP agents get the harness's own `/compact`; a turn whose prompt is `/compact`
+  (`isCompactPrompt`) may end with no reply, which OpenCode does once it has
+  compacted, without counting as a failed turn (`finishAcpTurn`). Codex's driver
+  runs `codexCompactTurn` for that turn instead of `turn/start`: `codexCompact`
+  sends `thread/compact/start`, waits for that thread's `turn/completed`, and the
+  turn ends as one quiet step (or with Codex's error). So every native compaction
+  shows in the thread as `/compact` followed by a "Thread compacted" divider.
+- Command Code reports a `compact` command, but its `/compact` over ACP (1.94)
+  only compacts by its own rules and answers "Nothing to compact yet." even on an
+  8-turn, 66k-token thread. `HarnessCapabilities.withoutNoopCompact` drops that
+  command (matched by instance ID or the `command-code` executable on Windows and
+  POSIX), so it takes the Tenon-side summary below.
 - The built-in agent: the runner's `SessionCompaction.compactAfterOverflow` with
   reason `manual`.
 - Any other harness: `SessionCompaction.record` writes the summary as a one-off
@@ -1922,6 +1932,15 @@ and picks how by harness:
   `harnessContinuations` (projector) and closes its runtimes
   (`closeOnRevertCommit`), so the next turn opens a fresh native session whose
   handoff carries the summary and the recent turns.
+
+A harness can also compact on its own (Claude Code near its window). The
+timeline marks that turn "<harness> compacted … → …" when an assistant message's
+`contextUsed` drops sharply from the previous one on the same harness
+(`observedCompactions`, `pages/session/timeline/harness-compaction.ts`; at least
+20k before, at most 60% kept, at least 15k freed), keyed by the turn's user
+message in the v2 `session_message` list. A Tenon compaction message or a
+finished `/compact` turn resets the comparison, so a compaction the thread
+already shows is not marked again on the next turn.
 
 Tenon-side compaction keeps the newest turns (`compaction.keep.tokens`, default
 8,000) verbatim, so a short thread answers "Nothing to compact yet". Settings →

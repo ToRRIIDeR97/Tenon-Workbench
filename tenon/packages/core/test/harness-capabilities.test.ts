@@ -25,7 +25,7 @@ describe("HarnessCapabilities", () => {
     })
     expect(HarnessCapabilities.forInstance(Harness.Codex)).toEqual({
       askUserLongWait: false,
-      nativeCompact: false,
+      nativeCompact: true,
       nativeComputerUse: true,
     })
     expect(HarnessCapabilities.forInstance("custom-acp")).toEqual({
@@ -36,10 +36,20 @@ describe("HarnessCapabilities", () => {
   })
 
   test("NATIVE_COMPACT and HarnessComputerUse.serverFor delegate to HarnessCapabilities", () => {
-    expect([...NATIVE_COMPACT].sort()).toEqual([Harness.ClaudeCode, Harness.OpenCodeAcp].sort())
+    expect([...NATIVE_COMPACT].sort()).toEqual([Harness.ClaudeCode, Harness.Codex, Harness.OpenCodeAcp].sort())
     expect(HarnessComputerUse.serverFor(Harness.Codex, "cua-driver")).toBeUndefined()
     expect(HarnessComputerUse.serverFor(Harness.ClaudeCode, "cua-driver")).toBeUndefined()
     expect(HarnessComputerUse.serverFor(Harness.Antigravity, "cua-driver")).toBeDefined()
+  })
+
+  test("Command Code's reported /compact is dropped on Windows and POSIX, other agents keep theirs", () => {
+    const commands = [{ name: "compact" }, { name: "/review" }]
+    const windows = { id: "my-agent", command: String.raw`C:\Users\sense\AppData\Roaming\npm\command-code.CMD` }
+    const posix = { id: "my-agent", command: "/usr/local/bin/command-code" }
+    expect(HarnessCapabilities.withoutNoopCompact(windows, commands)).toEqual([{ name: "/review" }])
+    expect(HarnessCapabilities.withoutNoopCompact(posix, [{ name: "/compact" }])).toEqual([])
+    expect(HarnessCapabilities.withoutNoopCompact({ id: "command-code" }, commands)).toEqual([{ name: "/review" }])
+    expect(HarnessCapabilities.withoutNoopCompact({ id: Harness.Antigravity, command: "agy" }, commands)).toBe(commands)
   })
 
   test("resolves Antigravity skill locations on Windows and POSIX paths", () => {
