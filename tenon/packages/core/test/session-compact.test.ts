@@ -24,6 +24,7 @@ const failingID = SessionV2.ID.create()
 const gatedID = SessionV2.ID.create()
 const resumed: string[] = []
 const woken: string[] = []
+const summarizedOnly = new Set<string>()
 let release: () => void = () => {}
 const gate = new Promise<void>((resolve) => (release = resolve))
 const projects = Layer.succeed(
@@ -46,7 +47,10 @@ const execution = Layer.succeed(
           : Effect.sync(() => void resumed.push(sessionID)),
     wake: (sessionID) => Effect.sync(() => void woken.push(sessionID)),
     interrupt: () => Effect.void,
-    compact: () => Effect.succeed({ status: "unavailable" as const }),
+    compact: (input) =>
+      Effect.succeed(
+        summarizedOnly.has(input.sessionID) ? { status: "unavailable" as const } : { status: "native" as const },
+      ),
   }),
 )
 const it = testEffect(
@@ -65,12 +69,19 @@ const haiku = Harness.ModelSelection.make({ id: "haiku" })
 const answered = (sessionID: SessionV2.ID) =>
   Effect.gen(function* () {
     const events = yield* EventV2.Service
+    const assistantMessageID = SessionMessage.ID.create()
     yield* events.publish(SessionEvent.Step.Started, {
       sessionID,
-      assistantMessageID: SessionMessage.ID.create(),
+      assistantMessageID,
       timestamp: yield* DateTime.now,
       agent: "build",
       model: { id: ModelV2.ID.make("model"), providerID: ProviderV2.ID.make("provider") },
+    })
+    yield* events.publish(SessionEvent.Text.Started, {
+      sessionID,
+      assistantMessageID,
+      timestamp: yield* DateTime.now,
+      textID: "reply",
     })
   })
 
@@ -122,6 +133,7 @@ describe("SessionV2.compact", () => {
       const session = yield* SessionV2.Service
       const custom = yield* session.create({ location, harnessInstanceID: Harness.InstanceID.make("gemini") })
       yield* answered(custom.id)
+      summarizedOnly.add(custom.id)
       const busy = yield* session.create({ id: busyID, location, harnessInstanceID: Harness.ClaudeCode })
       const operation = (sessionID: SessionV2.ID) =>
         session.compact({ sessionID, model: haiku }).pipe(

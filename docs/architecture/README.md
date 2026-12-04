@@ -1906,13 +1906,21 @@ next turn runs on even when the switch came from elsewhere.
 
 `/compact` posts `/api/session/:id/compact` with an optional `model`
 (`compactHarnessForServer`); `SessionV2.compact` refuses a running thread and a
-thread with no reply yet (503, before any harness sees a `/compact`) and picks
-how by harness:
+thread with no reply that has content yet (503, before any harness sees a
+`/compact`; an agent that crashed on its first turn leaves only an empty reply),
+then asks the runner (`SessionRunner.compact`), which picks how by harness:
 
 - Claude Code, OpenCode over ACP and Codex (`NATIVE_COMPACT`), and any ACP agent
-  that reported a `compact` command (`HarnessRuntime.reportedCommands`): a
-  `/compact` turn, switched to the given model for that turn and back afterwards.
-  ACP agents get the harness's own `/compact`; a turn whose prompt is `/compact`
+  that reported a `compact` command (`HarnessRuntime.reportedCommands`), when the
+  agent holds the thread (`agentHoldsThread`: its native session has finished a
+  turn, so the continuation has a `lastSeenMessageID`): a `/compact` turn,
+  switched to the given model for that turn and back afterwards. An agent that
+  does not hold the thread yet (just switched to, or restarted in a fresh session
+  after a crash) would only see the history as a handoff, so it takes the
+  Tenon-side summary below instead.
+  ACP agents get the harness's own `/compact`, sent bare: a pending handoff is
+  kept for the next turn rather than wrapped around it, and the turn does not
+  move `lastSeenMessageID`. A turn whose prompt is `/compact`
   (`isCompactPrompt`) may end with no reply, which OpenCode does once it has
   compacted, without counting as a failed turn (`finishAcpTurn`). Codex's driver
   runs `codexCompactTurn` for that turn instead of `turn/start`: `codexCompact`

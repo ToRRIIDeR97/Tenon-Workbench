@@ -593,7 +593,7 @@ const layer = Layer.effect(
         const recent = yield* result
           .messages({ sessionID: input.sessionID, order: "desc", limit: COMPACT_HISTORY_PROBE })
           .pipe(Effect.orElseSucceed(() => []))
-        if (!recent.some((message) => message.type === "assistant"))
+        if (!recent.some((message) => message.type === "assistant" && message.content.length > 0))
           return yield* new OperationUnavailableError({ operation: "compact" })
         const original = session.harnessModel
         const swap =
@@ -629,10 +629,8 @@ const layer = Layer.effect(
         }).pipe(Effect.ensuring(swap ? switchTo(original).pipe(Effect.orDie) : Effect.void))
         compacting.add(input.sessionID)
         const outcome = yield* Effect.gen(function* () {
-          if (!NATIVE_COMPACT.has(session.harnessInstanceID)) {
-            const ran = yield* execution.compact({ sessionID: input.sessionID, model: input.model })
-            if (ran.status !== "native") return ran
-          }
+          const ran = yield* execution.compact({ sessionID: input.sessionID, model: input.model })
+          if (ran.status !== "native") return ran
           const failure = yield* native
           return failure ? { status: "failed" as const, message: failure } : { status: "done" as const }
         }).pipe(
