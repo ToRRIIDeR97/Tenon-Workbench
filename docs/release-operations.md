@@ -491,7 +491,9 @@ or recovery archives. The one exception is the Google Desktop OAuth client: when
 `MAIN_VITE_GOOGLE_CLIENT_SECRET` (see `.env.example`), the build compiles both
 values into the main process so the Calendar page offers one-click Google
 sign-in. Without them the page asks for the user's own client. The same
-Google client signs in Gmail accounts (Settings › Accounts). For Outlook mail,
+Google client signs in Gmail accounts (Settings › Accounts) and Google's MCP
+servers (Drive, Docs; its Cloud project needs those APIs turned on); without
+it, those MCP servers use the client of a connected Google Calendar account. For Outlook mail,
 `MAIN_VITE_MICROSOFT_CLIENT_ID` names a public Microsoft identity client
 (no secret; platform "Mobile and desktop applications" with the redirect
 `http://localhost`); without it the Outlook button is disabled and IMAP

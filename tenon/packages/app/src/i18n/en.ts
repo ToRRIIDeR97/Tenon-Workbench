@@ -1755,6 +1755,12 @@ export const dict = {
   "secondBrain.mcp.secretValue": "{{name}} = ••••",
   "secondBrain.mcp.editKeeps": "Saved values stay as they are: {{names}}. Add one with the same name to replace it.",
   "secondBrain.mcp.state.needsAuth": "Needs sign-in",
+  "secondBrain.mcp.state.needsClient": "Needs sign-in · add your OAuth client first",
+  "secondBrain.mcp.client.hint":
+    "This provider doesn't hand out sign-in clients automatically. Create an OAuth client of type Desktop app in its developer console (for Google: Google Cloud › APIs & Services › Credentials, with the Drive or Docs API turned on), then paste its ID and secret here.",
+  "secondBrain.mcp.client.id": "Client ID",
+  "secondBrain.mcp.client.secret": "Client secret",
+  "secondBrain.mcp.client.save": "Save and sign in",
   "secondBrain.mcp.state.pending": "Connecting…",
   "secondBrain.mcp.state.failed": "Failed: {{error}}",
   "secondBrain.mcp.state.failedPlain": "Failed to connect",

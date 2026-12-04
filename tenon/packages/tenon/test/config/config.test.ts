@@ -6,6 +6,7 @@ import { Cause, Effect, Exit, Layer, Option } from "effect"
 import { NamedError } from "@tenon/core/util/error"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { Config } from "@/config/config"
+import { ConfigLiveReload } from "@/config/live-reload"
 import { ConfigManaged } from "@/config/managed"
 import { ConfigParse } from "../../src/config/parse"
 import { Npm } from "@tenon/core/npm"
@@ -469,6 +470,38 @@ it.effect("AC-9 renames an MCP server and clears its folder in place, keeping se
     )
   }),
 )
+
+it.effect("an MCP server written into the global config by another program is picked up without a restart", () =>
+  withGlobalConfig({ config: { model: "test/model" }, name: "opencode.jsonc" }, ({ dir }) =>
+    Effect.gen(function* () {
+      expect((yield* Config.use.getGlobal()).mcp).toBeUndefined()
+      expect(yield* ConfigLiveReload.refresh()).toBe(false)
+      yield* Effect.promise(() =>
+        fs.writeFile(
+          path.join(dir, "opencode.jsonc"),
+          JSON.stringify({
+            model: "test/model",
+            mcp: { "google-drive": { type: "remote", url: "https://drivemcp.googleapis.com/mcp/v1" } },
+          }),
+        ),
+      )
+      expect(yield* ConfigLiveReload.refresh()).toBe(true)
+      expect((yield* Config.use.getGlobal()).mcp).toMatchObject({
+        "google-drive": { type: "remote", url: "https://drivemcp.googleapis.com/mcp/v1" },
+      })
+      expect(yield* ConfigLiveReload.refresh()).toBe(false)
+    }),
+  ),
+)
+
+test("only Tenon's global config files trigger a reload", () => {
+  expect(ConfigLiveReload.watched("opencode.jsonc")).toBe(true)
+  expect(ConfigLiveReload.watched("tenon.json")).toBe(true)
+  expect(ConfigLiveReload.watched("config.json")).toBe(true)
+  expect(ConfigLiveReload.watched("opencode.jsonc.tmp")).toBe(false)
+  expect(ConfigLiveReload.watched("mcp-auth.json")).toBe(false)
+  expect(ConfigLiveReload.watched(null)).toBe(false)
+})
 
 it.effect("updates global config and omits empty shell key in jsonc", () =>
   withGlobalConfig({ config: { shell: "bash", model: "test/model" }, name: "opencode.jsonc" }, ({ dir }) =>

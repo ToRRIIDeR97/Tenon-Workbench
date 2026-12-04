@@ -669,6 +669,11 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
         eventType === "project.directories.updated"
       )
         bootstrap.refetch()
+      if (eventType === "global.disposed")
+        for (const directory of Object.keys(children.children)) {
+          void queryClient.invalidateQueries(queryOptionsApi.mcp(directoryKey(directory)))
+          void queryClient.invalidateQueries(queryOptionsApi.mcpResources(directoryKey(directory)))
+        }
       if (eventType === "server.connected" || eventType === "global.disposed") {
         if (recent) return
         for (const directory of Object.keys(children.children)) {
