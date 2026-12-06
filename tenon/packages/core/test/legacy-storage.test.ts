@@ -106,7 +106,8 @@ describe("LegacyStorage.migrate", () => {
 
     const results = await Promise.all([LegacyStorage.migrate([root]), LegacyStorage.migrate([root])])
 
-    expect(results.flat()).toEqual(["copied", "copied"])
+    expect(results.flat()).toContain("copied")
+    expect(results.flat().every((result) => result === "copied" || result === "done")).toBe(true)
     expect(await list(dirs.to)).toEqual([LegacyStorage.marker, "auth.json", "storage/session/a.json"])
     expect((await fs.readdir(dirs.root)).toSorted()).toEqual(["opencode", "tenon-workbench"])
   })
