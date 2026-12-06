@@ -632,6 +632,10 @@ editing audio files.
   `:focus-visible` only. A surface that opens moves focus inside it without
   ringing its first control.
 - Icon-only buttons have an `aria-label` and a tooltip.
+- `TooltipV2` builds its tooltip only when it first opens, so an unhovered
+  trigger costs one `div`. It opens on pointer hover after the shared delay
+  (`tooltip-delay.ts`), points `aria-describedby` at its content while open,
+  and closes on leave, press, Escape or a scroll of an ancestor.
 
 ## Text
 
