@@ -3,18 +3,11 @@ import { pathToFileURL } from "node:url"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { ConfigV1 } from "@tenon/core/v1/config/config"
 import { serviceUse } from "@tenon/core/effect/service-use"
-import { Client, type ClientOptions } from "@modelcontextprotocol/sdk/client/index.js"
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js"
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js"
-import {
-  ListRootsRequestSchema,
-  type LoggingMessageNotification,
-  LoggingMessageNotificationSchema,
-  type Tool as MCPToolDef,
-  ToolListChangedNotificationSchema,
-} from "@modelcontextprotocol/sdk/types.js"
+import type { Client, ClientOptions } from "@modelcontextprotocol/sdk/client/index.js"
+import type { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
+import type { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js"
+import type { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
+import type { LoggingMessageNotification, Tool as MCPToolDef } from "@modelcontextprotocol/sdk/types.js"
 import { Config } from "@/config/config"
 import { ConfigMCPV1 } from "@tenon/core/v1/config/mcp"
 import { NamedError } from "@tenon/core/util/error"
@@ -68,9 +61,12 @@ export class NotFoundError extends Schema.TaggedError<NotFoundError>()("MCP.NotF
 
 type MCPClient = Client
 
-function createClient(directory: string) {
-  const client = new Client({ name: "tenon", version: InstallationVersion }, CLIENT_OPTIONS)
-  client.setRequestHandler(ListRootsRequestSchema, () =>
+type Sdk = typeof import("./sdk")
+const loadSdk = Effect.promise((): Promise<Sdk> => import("./sdk"))
+
+function createClient(sdk: Sdk, directory: string) {
+  const client = new sdk.Client({ name: "tenon", version: InstallationVersion }, CLIENT_OPTIONS)
+  client.setRequestHandler(sdk.ListRootsRequestSchema, () =>
     Promise.resolve({ roots: [{ uri: pathToFileURL(directory).href }] }),
   )
   return client
@@ -214,12 +210,13 @@ const layer = Layer.effect(
 
     const connectTransport = Effect.fn("MCP.connectTransport")(function* (transport: Transport, timeout: number) {
       const directory = yield* InstanceState.directory
+      const sdk = yield* loadSdk
       return yield* Effect.acquireUseRelease(
         Effect.succeed(transport),
         (t) =>
           Effect.tryPromise({
             try: () => {
-              const client = createClient(directory)
+              const client = createClient(sdk, directory)
               return withTimeout(client.connect(t), timeout).then(() => client)
             },
             catch: (e) => (e instanceof Error ? e : new Error(String(e))),
@@ -243,6 +240,7 @@ const layer = Layer.effect(
           status: { status: "failed" as const, error: `Invalid MCP URL for "${key}"` },
         }
       }
+      const sdk = yield* loadSdk
       let authProvider: McpOAuthProvider | undefined
 
       if (!oauthDisabled) {
@@ -266,14 +264,14 @@ const layer = Layer.effect(
       const transports: Array<{ name: string; transport: TransportWithAuth }> = [
         {
           name: "StreamableHTTP",
-          transport: new StreamableHTTPClientTransport(url, {
+          transport: new sdk.StreamableHTTPClientTransport(url, {
             authProvider,
             requestInit: mcp.headers ? { headers: mcp.headers } : undefined,
           }),
         },
         {
           name: "SSE",
-          transport: new SSEClientTransport(url, {
+          transport: new sdk.SSEClientTransport(url, {
             authProvider,
             requestInit: mcp.headers ? { headers: mcp.headers } : undefined,
           }),
@@ -289,7 +287,7 @@ const layer = Layer.effect(
           Effect.catch((error) => {
             const lastError = error instanceof Error ? error : new Error(String(error))
             const isAuthError =
-              error instanceof UnauthorizedError || (authProvider && lastError.message.includes("OAuth"))
+              error instanceof sdk.UnauthorizedError || (authProvider && lastError.message.includes("OAuth"))
 
             if (isAuthError) {
               if (lastError.message.includes("registration") || lastError.message.includes("client_id")) {
@@ -349,7 +347,8 @@ const layer = Layer.effect(
       if (!command) {
         return { client: undefined, status: { status: "failed", error: `Command not found on PATH: ${cmd}` } as Status }
       }
-      const transport = new StdioClientTransport({
+      const sdk = yield* loadSdk
+      const transport = new sdk.StdioClientTransport({
         stderr: "pipe",
         command,
         args,
@@ -440,7 +439,7 @@ const layer = Layer.effect(
       Effect.catch(() => Effect.succeed([] as number[])),
     )
 
-    function watch(s: State, name: string, client: MCPClient, bridge: EffectBridge.Shape, timeout?: number) {
+    function watch(sdk: Sdk, s: State, name: string, client: MCPClient, bridge: EffectBridge.Shape, timeout?: number) {
       client.onclose = () => {
         if (s.clients[name] !== client) return
         delete s.clients[name]
@@ -455,12 +454,12 @@ const layer = Layer.effect(
         )
       }
 
-      client.setNotificationHandler(LoggingMessageNotificationSchema, (notification) =>
+      client.setNotificationHandler(sdk.LoggingMessageNotificationSchema, (notification) =>
         bridge.promise(serverLog(name, notification.params)),
       )
 
       if (!client.getServerCapabilities()?.tools) return
-      client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+      client.setNotificationHandler(sdk.ToolListChangedNotificationSchema, async () => {
         if (s.clients[name] !== client || s.status[name]?.status !== "connected") return
 
         const listed = await bridge.promise(McpCatalog.defs(client, timeout))
@@ -523,7 +522,7 @@ const layer = Layer.effect(
                 s.clients[key] = result.mcpClient
                 s.defs[key] = result.defs!
                 if (result.instructions) s.instructions[key] = result.instructions
-                watch(s, key, result.mcpClient, bridge, mcp.timeout)
+                watch(yield* loadSdk, s, key, result.mcpClient, bridge, mcp.timeout)
               }
             }),
           { concurrency: "unbounded" },
@@ -539,6 +538,7 @@ const layer = Layer.effect(
               clients,
               (client) =>
                 Effect.gen(function* () {
+                  const { StdioClientTransport } = yield* loadSdk
                   const pid = client.transport instanceof StdioClientTransport ? client.transport.pid : null
                   if (typeof pid === "number") {
                     const pids = yield* descendants(pid)
@@ -584,7 +584,7 @@ const layer = Layer.effect(
       s.defs[name] = listed
       if (instructions) s.instructions[name] = instructions
       else delete s.instructions[name]
-      watch(s, name, client, bridge, timeout)
+      watch(yield* loadSdk, s, name, client, bridge, timeout)
       if (previous) yield* Effect.tryPromise(() => previous.close()).pipe(Effect.ignore)
       return s.status[name]
     })
@@ -850,7 +850,8 @@ const layer = Layer.effect(
         auth,
       )
 
-      const transport = new StreamableHTTPClientTransport(url, {
+      const sdk = yield* loadSdk
+      const transport = new sdk.StreamableHTTPClientTransport(url, {
         authProvider,
         requestInit: mcpConfig.headers ? { headers: mcpConfig.headers } : undefined,
       })
@@ -858,7 +859,7 @@ const layer = Layer.effect(
 
       return yield* Effect.tryPromise({
         try: () => {
-          const client = createClient(directory)
+          const client = createClient(sdk, directory)
           return client.connect(transport).then(async () => {
             await authProvider.commit()
             return { authorizationUrl: "", oauthState, client } satisfies AuthResult
@@ -867,7 +868,7 @@ const layer = Layer.effect(
         catch: (error) => error,
       }).pipe(
         Effect.catch((error) => {
-          if (error instanceof UnauthorizedError && capturedUrl) {
+          if (error instanceof sdk.UnauthorizedError && capturedUrl) {
             pendingOAuthTransports.set(mcpName, { transport, provider: authProvider })
             return Effect.succeed({ authorizationUrl: capturedUrl.toString(), oauthState } satisfies AuthResult)
           }

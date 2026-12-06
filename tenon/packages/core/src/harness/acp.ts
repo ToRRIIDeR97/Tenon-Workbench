@@ -266,20 +266,32 @@ export function agentInfo(initialize: Record<string, unknown>) {
   return { name: string(agent?.title) ?? string(agent?.name), version: string(agent?.version) }
 }
 
-export const handshake = (process: Process, settings: Settings, directory: string) =>
-  Effect.scoped(connect(process, settings, directory)).pipe(
+export type AgentInfo = ReturnType<typeof agentInfo>
+
+export const withHandshakeTimeout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
     Effect.timeoutOrElse({
       duration: "8 seconds",
       orElse: () =>
         Effect.fail(new ProtocolError("The ACP agent did not answer initialize within 8 seconds.", { timedOut: true })),
     }),
+  )
+
+export const handshake = (process: Process, settings: Settings, directory: string) =>
+  withHandshakeTimeout(Effect.scoped(connect(process, settings, directory))).pipe(
     Effect.map(({ initialize }) => agentInfo(initialize)),
   )
 
-export const discover = (process: Process, settings: Settings, directory: string) =>
+export const discover = (
+  process: Process,
+  settings: Settings,
+  directory: string,
+  connected?: (agent: AgentInfo) => Effect.Effect<unknown>,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const { client, initialize } = yield* connect(process, settings, directory)
+      if (connected) yield* connected(agentInfo(initialize))
       const session = yield* createSession(client, { cwd: directory, mcpServers: [] })
       const selector = sessionModels(session.response)
       const configId = selector.configId
@@ -333,9 +345,10 @@ export function probe(
   settings: Settings,
   directory: string,
   known?: ReadonlyArray<Harness.Model>,
+  agent: Effect.Effect<AgentInfo, unknown> = handshake(process, settings, directory),
 ): Effect.Effect<{ readonly instance: Harness.Instance; readonly discovered?: ReadonlyArray<Harness.Model> }> {
   const base = { id: instance.id, driver: instance.driver, name: instance.name }
-  return handshake(process, settings, directory).pipe(
+  return agent.pipe(
     Effect.map((agent) => ({
       instance: Harness.Instance.make({
         ...base,

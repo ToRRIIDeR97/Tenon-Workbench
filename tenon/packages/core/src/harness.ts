@@ -292,19 +292,25 @@ const layer = Layer.effect(
     const discovering = shared.discovering
     const discoverAcpModels = (instance: InstanceConfig, settings: AcpHarness.Settings) => {
       const key = instanceKey(instance)
-      if (discovering.has(key)) return Effect.void
+      if (discovering.has(key)) return Effect.succeed(undefined)
       discovering.add(key)
-      return discoverModels(instance, settings).pipe(
+      const connected = Deferred.makeUnsafe<AcpHarness.AgentInfo, unknown>()
+      return discoverModels(instance, settings, (agent) => Deferred.succeed(connected, agent)).pipe(
+        Effect.tapCause((cause) => Deferred.fail(connected, Cause.squash(cause))),
         Effect.ignore,
         Effect.ensuring(Effect.sync(() => discovering.delete(key))),
         Effect.forkIn(layerScope),
-        Effect.asVoid,
+        Effect.as(connected),
       )
     }
-    const discoverModels = (instance: InstanceConfig, settings: AcpHarness.Settings) => {
+    const discoverModels = (
+      instance: InstanceConfig,
+      settings: AcpHarness.Settings,
+      connected?: (agent: AcpHarness.AgentInfo) => Effect.Effect<unknown>,
+    ) => {
       const key = instanceKey(instance)
       const started = Date.now()
-      return AcpHarness.discover(process, settings, discoveryDirectory).pipe(
+      return AcpHarness.discover(process, settings, discoveryDirectory, connected).pipe(
         Effect.tap((agent) =>
           Effect.logInfo("harness model discovery", {
             instanceID: instance.id,
@@ -314,7 +320,16 @@ const layer = Layer.effect(
           }),
         ),
         Effect.tap((agent) =>
-          setCatalog(key, agent.models).pipe(Effect.andThen(Effect.sync(() => probes.delete(key)))),
+          setCatalog(key, agent.models).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                const cached = probes.get(key)
+                if (!cached) return
+                const models = AcpHarness.withConfigured(agent.models, settings.models)
+                probes.set(key, { ...cached, instance: Harness.Instance.make({ ...cached.instance, models }) })
+              }),
+            ),
+          ),
         ),
       )
     }
@@ -846,17 +861,19 @@ const layer = Layer.effect(
           kind: instance.driver,
           snapshot: instance.enabled
             ? cachedProbe(instance, (known, rediscover) =>
-                (known && !rediscover ? Effect.void : discoverAcpModels(instance, settings)).pipe(
-                  Effect.andThen(AcpHarness.probe(process, instance, settings, location.directory, known)),
-                  Effect.flatMap((result) =>
-                    acpSignIn(instance).pipe(
-                      Effect.map((authenticated) => ({
-                        ...result,
-                        instance: Harness.Instance.make({ ...result.instance, authenticated }),
-                      })),
-                    ),
-                  ),
-                ),
+                Effect.gen(function* () {
+                  const connected = known && !rediscover ? undefined : yield* discoverAcpModels(instance, settings)
+                  const result = yield* AcpHarness.probe(
+                    process,
+                    instance,
+                    settings,
+                    location.directory,
+                    known,
+                    connected && AcpHarness.withHandshakeTimeout(Deferred.await(connected)),
+                  )
+                  const authenticated = yield* acpSignIn(instance)
+                  return { ...result, instance: Harness.Instance.make({ ...result.instance, authenticated }) }
+                }),
               )
             : unavailable(instance, "Disabled in configuration.", AcpHarness.configuredModels(settings.models)),
           stream: (input) =>
