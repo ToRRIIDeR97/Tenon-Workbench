@@ -3,6 +3,7 @@ export * as ThreadSearch from "./thread-search"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import { Database } from "./database/database"
+import { ThreadSearchIndex } from "./database/thread-search-index"
 import { PartTable, SessionMessageTable, SessionTable } from "./session/sql"
 
 export type Hit = { id: string; title: string; directory: string; snippet: string; updated: number }
@@ -65,6 +66,7 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
     .orderBy(desc(SessionTable.time_updated))
     .limit(ROW_LIMIT)
     .all()
+  const indexed = [...needle].length >= ThreadSearchIndex.MIN_INDEXED_QUERY && (yield* ThreadSearchIndex.available(db))
   const v2 = yield* db
     .select({ ...sessionFields, type: SessionMessageTable.type, data: SessionMessageTable.data })
     .from(SessionMessageTable)
@@ -73,7 +75,9 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
       and(
         live,
         inArray(SessionMessageTable.type, ["user", "assistant"] as never[]),
-        sql`${SessionMessageTable.data} LIKE ${pattern} ESCAPE '\\'`,
+        indexed
+          ? sql`${SessionMessageTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.MESSAGE_TEXT_TABLE, needle)})`
+          : sql`${SessionMessageTable.data} LIKE ${pattern} ESCAPE '\\'`,
       ),
     )
     .orderBy(desc(SessionMessageTable.time_created))
@@ -83,7 +87,14 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
     .select({ ...sessionFields, data: PartTable.data })
     .from(PartTable)
     .innerJoin(SessionTable, eq(SessionTable.id, PartTable.session_id))
-    .where(and(live, sql`${PartTable.data} LIKE ${pattern} ESCAPE '\\'`))
+    .where(
+      and(
+        live,
+        indexed
+          ? sql`${PartTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.PART_TEXT_TABLE, needle)})`
+          : sql`${PartTable.data} LIKE ${pattern} ESCAPE '\\'`,
+      ),
+    )
     .orderBy(desc(PartTable.time_created))
     .limit(ROW_LIMIT)
     .all()

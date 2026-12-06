@@ -90,6 +90,8 @@ const layer = Layer.effect(
           progress: false,
           savePrefix: "",
           ignoreScripts: true,
+          audit: false,
+          fund: false,
         })
         return yield* Effect.tryPromise({
           try: () =>

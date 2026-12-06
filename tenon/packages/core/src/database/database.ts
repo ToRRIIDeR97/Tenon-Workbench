@@ -9,6 +9,7 @@ import { existsSync, renameSync } from "fs"
 import { chmod } from "fs/promises"
 import { basename, dirname, isAbsolute, join } from "path"
 import { DatabaseMigration } from "./migration"
+import { ThreadSearchIndex } from "./thread-search-index"
 import { InstallationChannel } from "../installation/version"
 import { makeGlobalNode } from "../effect/app-node"
 
@@ -36,6 +37,7 @@ const layer = (filename: string) =>
       yield* db.run("PRAGMA wal_checkpoint(PASSIVE)")
       yield* restrictPermissions(filename)
       yield* DatabaseMigration.apply(db)
+      yield* ThreadSearchIndex.ensure(db)
       yield* db.run("PRAGMA analysis_limit = 1000")
       yield* db.run("PRAGMA optimize = 0x10002").pipe(Effect.ignore)
 
