@@ -76,7 +76,10 @@ const make = (options: Config) =>
         } catch (cause) {
           return Effect.fail(
             new SqlError({
-              reason: classifySqliteError(cause, { message: "Failed to execute statement", operation: "execute" }),
+              reason: classifySqliteError(withErrno(cause), {
+                message: "Failed to execute statement",
+                operation: "execute",
+              }),
             }),
           )
         }
@@ -94,7 +97,10 @@ const make = (options: Config) =>
         } catch (cause) {
           return Effect.fail(
             new SqlError({
-              reason: classifySqliteError(cause, { message: "Failed to execute statement", operation: "execute" }),
+              reason: classifySqliteError(withErrno(cause), {
+                message: "Failed to execute statement",
+                operation: "execute",
+              }),
             }),
           )
         }
@@ -124,7 +130,10 @@ const make = (options: Config) =>
           try: () => native.loadExtension(path),
           catch: (cause) =>
             new SqlError({
-              reason: classifySqliteError(cause, { message: "Failed to load extension", operation: "loadExtension" }),
+              reason: classifySqliteError(withErrno(cause), {
+                message: "Failed to load extension",
+                operation: "loadExtension",
+              }),
             }),
         }),
     })
@@ -188,6 +197,11 @@ const drizzleLayer = Layer.effect(
   }),
 )
 
+export function withErrno(cause: unknown): unknown {
+  if (typeof cause !== "object" || cause === null || "errno" in cause) return cause
+  if (!("errcode" in cause) || typeof cause.errcode !== "number") return cause
+  return Object.assign(cause, { errno: cause.errcode })
+}
 export const layer = (config: Config) => {
   const native = nativeLayer(config)
   return Layer.merge(native, Layer.merge(sqliteLayer(config), drizzleLayer).pipe(Layer.provide(native))).pipe(

@@ -13,7 +13,7 @@ later, 64-bit (x64/arm64) only; Electron 44 dropped macOS 12 and 32-bit Windows.
 
 ## Local checks
 
-Use Bun 1.3.14 and Node.js 24. Install with `bun install --frozen-lockfile`
+Use Bun 1.4.4 and Node.js 24. Install with `bun install --frozen-lockfile`
 inside `tenon/`, then run these commands from the repository root:
 
 ```sh

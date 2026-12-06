@@ -17,3 +17,16 @@ package manifests. Workspace dependencies and patches live in
 `tenon/package.json`, `tenon/bun.lock`, and `tenon/patches/`.
 Update these together and run the relevant checks from the root command table.
 The archive's SQL files are reference material, not active migrations.
+
+## Test sharding
+
+`core` and `tenon` run their suites through
+`tenon/packages/script/src/run-test-shards.ts`. It starts one shard per CPU
+core (`--shards <n>` overrides this) and balances files by the durations of
+the last run, which it keeps in `node_modules/.cache/test-timings.json` in each
+package. Without that file, for example on a fresh CI runner, it weighs files
+by size. Delete the file to reset the balance.
+
+When updating Bun, regenerate any patch in `tenon/patches/` that no longer
+applies: newer Bun versions reject patch context lines whose whitespace does not
+match the package file exactly.

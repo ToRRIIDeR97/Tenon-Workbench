@@ -137,6 +137,8 @@ declare const TENON_MODELS_DEV: string | undefined
 
 const REMOVED_PACKAGES = new Set(["gitlab-ai-provider"])
 
+let diskCatalog: { readonly key: string; readonly providers: Record<string, Provider> } | undefined
+
 export function supported(providers: Record<string, Provider>) {
   return Object.fromEntries(
     Object.entries(providers).filter(([, provider]) => !provider.npm || !REMOVED_PACKAGES.has(provider.npm)),
@@ -189,15 +191,26 @@ const layer = Layer.effect(
       )
     })
 
-    const loadFromDisk = fs.readJson(Flag.TENON_MODELS_PATH ?? filepath).pipe(
-      Effect.catch((error) => {
-        if (Flag.TENON_MODELS_PATH === undefined && error._tag === "FileSystemError" && error.method === "readJson") {
-          return fs.remove(filepath, { force: true }).pipe(Effect.ignore, Effect.as(undefined))
-        }
-        return Effect.succeed(undefined)
-      }),
-      Effect.map((v) => v as Record<string, Provider> | undefined),
-    )
+    const readFromDisk = (file: string) =>
+      fs.readJson(file).pipe(
+        Effect.catch((error) => {
+          if (Flag.TENON_MODELS_PATH === undefined && error._tag === "FileSystemError" && error.method === "readJson") {
+            return fs.remove(filepath, { force: true }).pipe(Effect.ignore, Effect.as(undefined))
+          }
+          return Effect.succeed(undefined)
+        }),
+        Effect.map((v) => (v === undefined ? undefined : supported(v as Record<string, Provider>))),
+      )
+
+    const loadFromDisk = Effect.gen(function* () {
+      const file = Flag.TENON_MODELS_PATH ?? filepath
+      const stat = yield* fs.stat(file).pipe(Effect.catch(() => Effect.succeed(undefined)))
+      const key = stat ? `${file}:${Option.getOrElse(stat.mtime, () => new Date(0)).getTime()}:${stat.size}` : undefined
+      if (key !== undefined && diskCatalog?.key === key) return diskCatalog.providers
+      const providers = yield* readFromDisk(file)
+      if (key !== undefined && providers) diskCatalog = { key, providers }
+      return providers
+    })
 
     const loadSnapshot = Effect.sync(() =>
       typeof TENON_MODELS_DEV === "undefined" ? undefined : (JSON.parse(TENON_MODELS_DEV) as Record<string, Provider>),
@@ -222,7 +235,7 @@ const layer = Layer.effect(
       const fromDisk = yield* loadFromDisk
       if (fromDisk) return fromDisk
       const snapshot = yield* loadSnapshot
-      if (snapshot) return snapshot
+      if (snapshot) return supported(snapshot)
       if (Flag.TENON_DISABLE_MODELS_FETCH) return {}
       const text = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -230,8 +243,8 @@ const layer = Layer.effect(
           return yield* fetchAndWrite()
         }),
       )
-      return JSON.parse(text) as Record<string, Provider>
-    }).pipe(Effect.map(supported), Effect.withSpan("ModelsDev.populate"), Effect.orDie)
+      return supported(JSON.parse(text) as Record<string, Provider>)
+    }).pipe(Effect.withSpan("ModelsDev.populate"), Effect.orDie)
 
     const [cachedGet, invalidate] = yield* Effect.cachedInvalidateWithTTL(populate, Duration.infinity)
 

@@ -77,9 +77,10 @@ const layer = Layer.effect(
     const fs = yield* FileSystem.FileSystem
     const flock = yield* EffectFlock.Service
     const directory = (pkg: string) => path.join(global.cache, "packages", sanitize(pkg))
-    const reify = (input: { dir: string; add?: string[] }) =>
+    const reify = (input: { dir: string; add?: string[]; needed: Effect.Effect<boolean> }) =>
       Effect.gen(function* () {
         yield* flock.acquire(`npm-install:${input.dir}`)
+        if (!(yield* input.needed)) return undefined
         const { Arborist } = yield* Effect.promise(() => import("@npmcli/arborist"))
         const add = input.add ?? []
         const npmOptions = yield* NpmConfig.load(input.dir)
@@ -110,7 +111,7 @@ const layer = Layer.effect(
         }) as Effect.Effect<ArboristTree, InstallFailedError>
       }).pipe(
         Effect.withSpan("Npm.reify", {
-          attributes: input,
+          attributes: { dir: input.dir, add: input.add },
         }),
       )
 
@@ -124,12 +125,13 @@ const layer = Layer.effect(
         }
       })()
 
-      if (yield* afs.existsSafe(path.join(dir, "node_modules", name))) {
+      const installed = afs.existsSafe(path.join(dir, "node_modules", name))
+      if (yield* installed) {
         return resolveEntryPoint(name, path.join(dir, "node_modules", name))
       }
 
-      const tree = yield* reify({ dir, add: [pkg] })
-      const first = tree.edgesOut.values().next().value?.to
+      const tree = yield* reify({ dir, add: [pkg], needed: Effect.map(installed, (found) => !found) })
+      const first = tree?.edgesOut.values().next().value?.to
       if (!first) {
         const result = resolveEntryPoint(name, path.join(dir, "node_modules", name))
         if (result.entrypoint) return result
@@ -146,19 +148,8 @@ const layer = Layer.effect(
       if (!canWrite) return
 
       const add = input?.add.map((pkg) => [pkg.name, pkg.version].filter(Boolean).join("@")) ?? []
-      if (
-        yield* Effect.gen(function* () {
-          const nodeModulesExists = yield* afs.existsSafe(path.join(dir, "node_modules"))
-          if (!nodeModulesExists) {
-            yield* reify({ add, dir })
-            return true
-          }
-          return false
-        }).pipe(Effect.withSpan("Npm.checkNodeModules"))
-      )
-        return
-
-      yield* Effect.gen(function* () {
+      const needed = Effect.gen(function* () {
+        if (!(yield* afs.existsSafe(path.join(dir, "node_modules")))) return true
         const pkg = yield* afs.readJson(path.join(dir, "package.json")).pipe(Effect.orElseSucceed(() => ({})))
         const lock = yield* afs.readJson(path.join(dir, "package-lock.json")).pipe(Effect.orElseSucceed(() => ({})))
 
@@ -180,15 +171,10 @@ const layer = Layer.effect(
           ...Object.keys(root?.optionalDependencies || {}),
         ])
 
-        for (const name of declared) {
-          if (!locked.has(name)) {
-            yield* reify({ dir, add })
-            return
-          }
-        }
+        return [...declared].some((name) => !locked.has(name))
       }).pipe(Effect.withSpan("Npm.checkDirty"))
 
-      return
+      if (yield* needed) yield* reify({ dir, add, needed })
     }, Effect.scoped)
 
     const which = Effect.fn("Npm.which")(function* (pkg: string, bin?: string) {

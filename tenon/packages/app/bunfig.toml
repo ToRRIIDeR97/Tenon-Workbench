@@ -1,3 +1,5 @@
+jsx = "react"
+
 [test]
 root = "./src"
 preload = ["./happydom.ts"]
