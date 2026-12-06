@@ -1,7 +1,7 @@
 # Test baseline, 2026-11-26
 
 A run of every existing suite on commit `e125392b`, before any phase of the
-[mobile, thread sync and test pass programme](../../implementations/mobile-sync-programme/implementation.md)
+mobile, thread sync and test pass programme
 changed code. Nothing was fixed; failures are listed with the
 [feature test matrix](feature-test-matrix.md) ID they belong to.
 

@@ -1,6 +1,6 @@
 # App e2e: first-wave time-outs and other flaky tests (2026-11-27)
 
-Programme phase P0 ([plan](../../implementations/mobile-sync-programme/implementation.md#p0-first-wave-e2e-time-outs)).
+Programme phase P0 (plan).
 Base: `9538b1f6` (main). Windows 11, 20 logical processors, Playwright's default worker count (10), ports
 `PLAYWRIGHT_PORT=3105 PLAYWRIGHT_SERVER_PORT=4105`, one run at a time, nothing else running except where
 noted. Each run started its own Vite dev server (`reuseExistingServer` found none).

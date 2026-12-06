@@ -80,8 +80,9 @@ file to use instead; otherwise the build downloads the catalog, saves it to
 fails, falls back to that copy with a warning. Only a first build with neither
 stops.
 Packaged builds leave out `.map` files from `node_modules`, `effect/src`, and
-the Chromium language packs that no app locale can detect (`electronLanguages`
-in `electron-builder.config.ts`, checked against `DESKTOP_NATIVE_LOCALE_TAGS`).
+the Chromium language packs that no app locale can detect, which leaves only
+English (`electronLanguages` in `electron-builder.config.ts`, checked against
+`DESKTOP_NATIVE_LOCALE_TAGS`).
 Do not trim drizzle's dialect folders: `_relations.js` imports `pg-core` at
 runtime under the SQLite driver too.
 The renderer is minified with `keepNames`. The candidate workflow uploads no

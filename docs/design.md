@@ -635,6 +635,6 @@ editing audio files.
 
 ## Text
 
-- UI text goes through i18n (`tenon/packages/app/src/i18n/en.ts`); new
-  `secondBrain.*` keys may be English-only.
+- UI text goes through i18n (`tenon/packages/app/src/i18n/en.ts`). English is
+  the only shipped locale; the locale machinery stays so one can be added.
 - Use sentence case, short labels and "Tenon" as the product name.

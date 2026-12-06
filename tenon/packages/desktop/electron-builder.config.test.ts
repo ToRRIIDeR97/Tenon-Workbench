@@ -61,13 +61,8 @@ test("keeps exactly the Chromium languages an app locale can detect", async () =
   const module = await import("./electron-builder.config.ts?locales")
   const config = module.default as Configuration
   const kept = config.electronLanguages as string[]
-  const trimmed = ["af", "fil", "gu", "he", "kn", "ml", "mr", "sw", "ta", "te"]
 
-  expect(kept).toHaveLength(45)
-  expect(kept).toContain("en-US")
-  for (const locale of kept.filter((locale) => !locale.startsWith("en-"))) {
-    expect([locale, detectDesktopNativeLocale([locale])]).not.toEqual([locale, "en"])
-  }
-  for (const locale of trimmed) expect(detectDesktopNativeLocale([locale])).toBe("en")
-  expect(config.mac?.electronLanguages).toEqual(expect.arrayContaining(["en", "pt_BR", "zh_TW", "es_419"]))
+  expect(kept).toEqual(["en-GB", "en-US"])
+  for (const locale of ["fr", "pt-BR", "zh-TW"]) expect(detectDesktopNativeLocale([locale])).toBe("en")
+  expect(config.mac?.electronLanguages).toEqual(["en", "en_GB", "en_US"])
 })

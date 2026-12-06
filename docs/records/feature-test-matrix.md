@@ -2,7 +2,7 @@
 
 Refreshed on 2026-11-27 (P3c: every `gap` row tested or moved to `manual` with its reason; notes of
 rows repaired in P3a and P3b updated). Recorded 2026-11-26 on commit `e125392b` for phase P1 of the
-[mobile, thread sync and test pass programme](../../implementations/mobile-sync-programme/implementation.md).
+mobile, thread sync and test pass programme.
 The baseline run of every suite is in [test-baseline-2026-11-26.md](test-baseline-2026-11-26.md).
 
 Each row is one feature a user or an agent can reach. `Source` names the route, IPC channel, HTTP

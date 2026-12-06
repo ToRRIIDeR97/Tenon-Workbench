@@ -5,7 +5,7 @@ import type { ProjectRecord, VaultPage } from "../../src/features/second-brain/c
 
 type Writes = { path: string; body: Record<string, unknown> }[]
 
-async function setup(page: Page, spanish = false) {
+async function setup(page: Page) {
   await mockTenonServer(page, {
     sessions: [],
     provider: fixture.provider,
@@ -22,15 +22,14 @@ async function setup(page: Page, spanish = false) {
     }),
   )
   await page.addInitScript(
-    ({ directory, spanish }) => {
+    ({ directory }) => {
       localStorage.setItem("settings.v3", JSON.stringify({ general: {} }))
       localStorage.setItem(
         "tenon.global.dat:server",
         JSON.stringify({ projects: { local: [{ worktree: directory, expanded: true }] } }),
       )
-      if (spanish) localStorage.setItem("tenon.global.dat:language", JSON.stringify({ locale: "es" }))
     },
-    { directory: fixture.directory, spanish },
+    { directory: fixture.directory },
   )
   const date = new Date().toLocaleDateString("en-CA")
   const project: ProjectRecord = {
@@ -249,18 +248,6 @@ test("an archived Project restores from the Archived fold and its Pages open", a
     .getByRole("link", { name: /Beta Updated/ })
     .click()
   await expect(page.getByRole("heading", { name: "Beta body" })).toBeVisible()
-})
-
-test("Spanish Brain navigation and harness names are localized", async ({ page }, testInfo) => {
-  await setup(page, true)
-  await page.goto("/")
-  await expect(page.getByRole("heading", { name: "Inicio", exact: true })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Proyectos", exact: true })).toBeVisible()
-  const pill = page.locator('main [data-component="prompt-input-v2"] [data-action="prompt-model-pill"]')
-  await expect(pill).toHaveText("Claude Opus 4.6")
-  await pill.click()
-  await expect(page.getByText("Motor de agente", { exact: true })).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath("spanish-home.png"), fullPage: true })
 })
 
 test("settings switches have names and Escape cancels shortcut recording before closing settings", async ({
