@@ -1,10 +1,15 @@
-import { EventStreamCodec } from "@smithy/eventstream-codec"
-import { fromUtf8, toUtf8 } from "@smithy/util-utf8"
+import type { EventStreamCodec } from "@smithy/eventstream-codec"
 import { Effect, Stream } from "effect"
 import type { Framing } from "../route/framing"
 import { ProviderShared } from "./shared"
 
-const eventCodec = new EventStreamCodec(toUtf8, fromUtf8)
+let codec: Promise<EventStreamCodec> | undefined
+const loadCodec = Effect.promise(
+  () =>
+    (codec ??= Promise.all([import("@smithy/eventstream-codec"), import("@smithy/util-utf8")]).then(
+      ([{ EventStreamCodec }, { fromUtf8, toUtf8 }]) => new EventStreamCodec(toUtf8, fromUtf8),
+    )),
+)
 const utf8 = new TextDecoder()
 
 interface FrameBufferState {
@@ -24,6 +29,7 @@ const appendChunk = (state: FrameBufferState, chunk: Uint8Array): FrameBufferSta
 
 const consumeFrames = (route: string) => (state: FrameBufferState, chunk: Uint8Array) =>
   Effect.gen(function* () {
+    const eventCodec = yield* loadCodec
     let cursor = appendChunk(state, chunk)
     const out: object[] = []
     while (cursor.buffer.length - cursor.offset >= 4) {
