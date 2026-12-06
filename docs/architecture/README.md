@@ -35,6 +35,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   `.tenon` file wins and the old one is left alone.
 - The Electron main process also supervises `tenon-dictation`, the local
   speech-to-text engine (see [Local dictation](#local-dictation)).
+- The server loads `tenon_native.node`, a Rust N-API addon, for diffs, the
+  workspace walk, fuzzy filtering and snapshot `git` runs, with JavaScript
+  fallbacks (see [release operations](../release-operations.md#native-addon-rust)).
 - Former Rust policy and release documents are historical requirements, not
   evidence of controls in the active desktop runtime.
 

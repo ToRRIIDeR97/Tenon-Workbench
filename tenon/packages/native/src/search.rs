@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, WalkState};
 use napi_derive::napi;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -24,40 +26,13 @@ pub struct FuzzyHit {
 pub fn index_workspace(base_path: &str, limit: Option<u32>) -> WorkspaceIndex {
     let file_limit = limit.unwrap_or(DEFAULT_FILE_LIMIT) as usize;
     let root = Path::new(base_path);
-    let mut files = Vec::new();
-
-    if file_limit > 0 {
-        let mut builder = WalkBuilder::new(root);
-        builder
-            .hidden(true)
-            .git_ignore(true)
-            .git_global(false)
-            .git_exclude(false)
-            .require_git(false)
-            .follow_links(false)
-            .sort_by_file_path(|left, right| left.cmp(right));
-
-        for entry in builder.build().flatten() {
-            if files.len() >= file_limit {
-                break;
-            }
-            let Some(file_type) = entry.file_type() else {
-                continue;
-            };
-            if !file_type.is_file() {
-                continue;
-            }
-            let Ok(relative) = entry.path().strip_prefix(root) else {
-                continue;
-            };
-            if relative.as_os_str().is_empty() {
-                continue;
-            }
-            files.push(normalize(relative));
-        }
-    }
-
+    let mut files = if file_limit > 0 {
+        walk_files(root, file_limit)
+    } else {
+        Vec::new()
+    };
     files.sort();
+    files.truncate(file_limit);
 
     let mut directories = BTreeSet::new();
     for file in &files {
@@ -70,6 +45,72 @@ pub fn index_workspace(base_path: &str, limit: Option<u32>) -> WorkspaceIndex {
     WorkspaceIndex {
         files,
         directories: directories.into_iter().collect(),
+    }
+}
+
+fn walk_files(root: &Path, file_limit: usize) -> Vec<String> {
+    let found = Mutex::new(Vec::new());
+    let count = AtomicUsize::new(0);
+    WalkBuilder::new(root)
+        .hidden(true)
+        .git_ignore(true)
+        .git_global(false)
+        .git_exclude(false)
+        .require_git(false)
+        .follow_links(false)
+        .build_parallel()
+        .run(|| {
+            let mut batch = Batch {
+                local: Vec::new(),
+                found: &found,
+            };
+            let count = &count;
+            Box::new(move |entry| {
+                if count.load(Ordering::Relaxed) >= file_limit {
+                    return WalkState::Quit;
+                }
+                let Ok(entry) = entry else {
+                    return WalkState::Continue;
+                };
+                if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+                    return WalkState::Continue;
+                }
+                let Ok(relative) = entry.path().strip_prefix(root) else {
+                    return WalkState::Continue;
+                };
+                if relative.as_os_str().is_empty() {
+                    return WalkState::Continue;
+                }
+                batch.local.push(normalize(relative));
+                count.fetch_add(1, Ordering::Relaxed);
+                if batch.local.len() >= 256 {
+                    batch.flush();
+                }
+                WalkState::Continue
+            })
+        });
+    found.into_inner().unwrap_or_default()
+}
+
+struct Batch<'a> {
+    local: Vec<String>,
+    found: &'a Mutex<Vec<String>>,
+}
+
+impl Batch<'_> {
+    fn flush(&mut self) {
+        if self.local.is_empty() {
+            return;
+        }
+        if let Ok(mut shared) = self.found.lock() {
+            shared.append(&mut self.local);
+        }
+    }
+}
+
+impl Drop for Batch<'_> {
+    fn drop(&mut self) {
+        self.flush();
     }
 }
 

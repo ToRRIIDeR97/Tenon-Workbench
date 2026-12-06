@@ -4,6 +4,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import path from "path"
 import { Native } from "@tenon/core/native"
 import { AppProcess } from "@tenon/core/process"
+import { ChildEnv } from "@tenon/core/child-env"
 import { InstanceState } from "@/effect/instance-state"
 import { FSUtil } from "@tenon/core/fs-util"
 import { Hash } from "@tenon/core/util/hash"
@@ -25,6 +26,13 @@ const limit = 2 * 1024 * 1024
 const core = ["-c", "core.longpaths=true", "-c", "core.symlinks=true"]
 const cfg = ["-c", "core.autocrlf=false", ...core]
 const quote = [...cfg, "-c", "core.quotepath=false"]
+const nativeEnv = (extra?: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(ChildEnv.from({ ...process.env, ...extra })).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  )
+
 interface GitResult {
   readonly code: ChildProcessSpawner.ExitCode
   readonly text: string
@@ -80,6 +88,20 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
 
         const git = Effect.fnUntraced(
           function* (cmd: string[], opts?: { cwd?: string; env?: Record<string, string>; stdin?: string }) {
+            if (Native.canRunProcess()) {
+              const native = yield* Effect.tryPromise(() =>
+                Native.runProcess("git", cmd, {
+                  cwd: opts?.cwd,
+                  env: nativeEnv(opts?.env),
+                  stdin: opts?.stdin === undefined ? undefined : Buffer.from(opts.stdin, "utf8"),
+                }),
+              )
+              return {
+                code: ChildProcessSpawner.ExitCode(native.code),
+                text: native.stdout.toString("utf8"),
+                stderr: native.stderr.toString("utf8"),
+              } satisfies GitResult
+            }
             const result = yield* appProcess.run(
               ChildProcess.make("git", cmd, { cwd: opts?.cwd, env: opts?.env, extendEnv: true }),
               { stdin: opts?.stdin },

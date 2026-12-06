@@ -32,11 +32,24 @@ export interface NativeFuzzyHit {
   score: number
 }
 
+export interface NativeProcessOptions {
+  cwd?: string
+  env?: Record<string, string>
+  stdin?: Buffer
+}
+
+export interface NativeProcessResult {
+  code: number
+  stdout: Buffer
+  stderr: Buffer
+}
+
 export interface NativeAddon {
   diffUnified(fileName: string, oldText: string, newText: string, contextLines: number): NativeDiffResult
   diffBatch(items: NativeDiffItem[]): NativeDiffBatchResult[]
-  indexWorkspace(basePath: string, limit?: number): NativeWorkspaceIndex
+  indexWorkspace(basePath: string, limit?: number): Promise<NativeWorkspaceIndex>
   fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[]
+  runProcess?(command: string, args: string[], options?: NativeProcessOptions): Promise<NativeProcessResult>
 }
 
 const require = createRequire(import.meta.url)
@@ -119,14 +132,12 @@ export function diffBatch(items: NativeDiffItem[]): NativeDiffBatchResult[] {
   }))
 }
 
-export function indexWorkspace(basePath: string, limit?: number): NativeWorkspaceIndex | undefined {
+export function indexWorkspace(basePath: string, limit?: number): Promise<NativeWorkspaceIndex | undefined> {
   const native = load()
-  if (!native) return undefined
-  try {
-    return native.indexWorkspace(basePath, limit)
-  } catch {
-    return undefined
-  }
+  if (!native) return Promise.resolve(undefined)
+  return Promise.resolve()
+    .then(() => native.indexWorkspace(basePath, limit))
+    .catch(() => undefined)
 }
 
 export function fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[] | undefined {
@@ -137,4 +148,16 @@ export function fuzzyFilter(query: string, candidates: string[], limit?: number)
   } catch {
     return undefined
   }
+}
+
+export const canRunProcess = (): boolean => !process.versions.bun && typeof load()?.runProcess === "function"
+
+export function runProcess(
+  command: string,
+  args: string[],
+  options?: NativeProcessOptions,
+): Promise<NativeProcessResult> {
+  const run = load()?.runProcess
+  if (!run) return Promise.reject(new Error("native process runner unavailable"))
+  return Promise.resolve().then(() => run(command, args, options))
 }

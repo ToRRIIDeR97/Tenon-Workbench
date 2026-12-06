@@ -158,6 +158,31 @@ checked against their SHA-256) into `<userData>/dictation/models/`. Downloads us
 Electron's `net.fetch`, so they follow the system proxy. An interrupted download
 leaves `<model>.part` there and the next attempt resumes it.
 
+## Native addon (Rust)
+
+`tenon/packages/native` builds `tenon_native.node`, an N-API addon (napi 2) for
+the server: unified diffs for the write, edit and apply-patch tools
+(`imara-diff`), the parallel, `.gitignore`-aware workspace walk behind file
+search (`ignore`, async on a worker thread), fuzzy filtering (`nucleo-matcher`),
+and `runProcess`, which runs snapshot `git` commands from a Rust thread so the
+Node sidecar's main thread no longer blocks while a large process forks.
+`runProcess` is used only under Node; under Bun (development) snapshots keep
+`Bun.spawn`, which is already cheap there.
+
+Run `bun run --cwd tenon/packages/desktop build:native` before packaging. It
+runs `cargo build --release` for the host (or `$CARGO_TARGET_DIR`) and copies
+the library to `tenon/packages/native/tenon_native.node`. `electron-builder.config.ts`
+copies that file into the app's `resources/native/` folder and warns when it is
+missing. Packaged builds set `TENON_NATIVE_ADDON` to it; development loads the
+copy in `packages/native`. Run `cargo test` inside `tenon/packages/native` for
+the Rust tests.
+
+Every caller has a JavaScript fallback (`diff`, the ripgrep walk, the fuzzy
+scorer, `AppProcess`), so a missing or broken addon only costs speed.
+`TENON_DISABLE_NATIVE=true` forces the fallbacks. The addon is built for the
+build machine's architecture; a macOS universal build needs both slices built
+and joined with `lipo` (not yet scripted). On macOS it is signed with the app.
+
 ## Bundled ripgrep
 
 `desktop/scripts/prebuild.ts` downloads the pinned ripgrep release for the build
