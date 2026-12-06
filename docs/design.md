@@ -600,6 +600,12 @@ app:
   `@tenon/ui/v2/*`. Don't hand-roll a show/hide without motion.
 - Animate only transform, opacity and colour. The virtualized timeline
   expands and collapses instantly.
+- Never put a universal compound to the right of a sibling combinator
+  (`> * + *`, `> *:not(…) + *:not(…)`): Chrome then checks the rule on every
+  element and restyles a timeline row's whole subtree each time a row mounts
+  or unmounts, which tripled style cost while scrolling. Name the siblings
+  (`[role="option"] + [role="option"]`) or use `> :not(:first-child)`.
+  `css-selector-cost.test.ts` in `tenon/packages/app` enforces it.
 - Under `prefers-reduced-motion`, show the end state at once.
 - The one text animation: the Project page's numbers count up over
   `--v2-duration-long` (JS, `motionDuration`); nothing else animates text.
