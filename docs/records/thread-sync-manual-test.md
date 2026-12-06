@@ -1,7 +1,7 @@
 # Thread sync: manual test with a real Google account
 
 Two assumptions behind thread sync cannot be checked without a real Google account and two computers
-(see the [plan](../../implementations/mobile-sync-programme/implementation.md), P4b and P5b, and the
+(see the plan, P4b and P5b, and the
 [architecture](../architecture/README.md#thread-sync)):
 
 1. **Cross-computer visibility under `drive.file`.** Two Tenon installations signed in with the same OAuth

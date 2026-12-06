@@ -1,6 +1,6 @@
 # End-to-end repair, thread view, 2026-11-26
 
-Part P3a of the [mobile, thread sync and test pass programme](../../implementations/mobile-sync-programme/implementation.md):
+Part P3a of the mobile, thread sync and test pass programme:
 the 39 thread-view failures of the [test baseline](test-baseline-2026-11-26.md) (`bun run test:e2e`
 table), each decided as `spec drifted`, `app regressed` or `feature removed`. Base commit `57ec14e9`.
 Every end-to-end run used `PLAYWRIGHT_PORT=3101 PLAYWRIGHT_SERVER_PORT=4101`; the benchmark runs used

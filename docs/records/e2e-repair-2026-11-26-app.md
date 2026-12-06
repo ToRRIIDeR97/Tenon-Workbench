@@ -1,6 +1,6 @@
 # End-to-end and engine repair, 2026-11-26 (app part)
 
-Part P3b of the [mobile, thread sync and test pass programme](../../implementations/mobile-sync-programme/implementation.md).
+Part P3b of the mobile, thread sync and test pass programme.
 Each row is one failure from the [test baseline](test-baseline-2026-11-26.md), decided as `spec drifted` (the app is
 right and the spec now asserts what it is meant to do), `app regressed` (the spec is right and the app was fixed) or
 `feature removed`. Spec paths are under `tenon/packages/app/`. The thread-view failures are recorded by part P3a in

@@ -1,6 +1,6 @@
 # Mobile and sync programme: what remains (2026-11-27)
 
-Every phase of the [mobile and sync programme](../../implementations/mobile-sync-programme/implementation.md)
+Every phase of the mobile and sync programme
 is merged into `main` (PRs #367–#384), and `bun run check` exits 0 on `main` at
 `9c75230e`. This note lists what was not done or not proven, and what each item needs.
 

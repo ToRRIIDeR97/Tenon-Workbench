@@ -28,6 +28,7 @@ import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { LayerNodePlatform } from "@tenon/core/effect/app-node-platform"
 import { ProviderError } from "@/provider/error"
+import { largePng } from "../fixture/image"
 
 type ConfigModel = NonNullable<NonNullable<ConfigV1.Info["provider"]>[string]["models"]>[string]
 
@@ -1711,11 +1712,7 @@ describe("session.llm.stream", () => {
           },
         ]
         const request = waitRequest("/responses", createEventResponse(chunks, true))
-        const image = `data:image/png;base64,${Buffer.from(
-          yield* Effect.promise(() =>
-            Bun.file(path.join(import.meta.dir, "../tool/fixtures/large-image.png")).arrayBuffer(),
-          ),
-        ).toString("base64")}`
+        const image = `data:image/png;base64,${(yield* Effect.promise(largePng)).toString("base64")}`
 
         const resolved = yield* Provider.use.getModel(ProviderV2.ID.openai, ModelV2.ID.make(model.id))
         const sessionID = SessionID.make("session-test-data-url")

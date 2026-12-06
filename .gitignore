@@ -16,8 +16,6 @@ target/
 /handover files/2026-09-26-second-brain-main-merge-handover.md
 .commandcode/
 
-# Local test-resolution links created by implementations/*/implementation.md setup
-implementations/*/node_modules
 
 # Local tool, app and agent output at the repository root
 /.claude/
