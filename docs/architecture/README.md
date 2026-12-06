@@ -35,6 +35,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   `.tenon` file wins and the old one is left alone.
 - The Electron main process also supervises `tenon-dictation`, the local
   speech-to-text engine (see [Local dictation](#local-dictation)).
+- The server loads `tenon_native.node`, a Rust N-API addon, for diffs, the
+  workspace walk, fuzzy filtering and snapshot `git` runs, with JavaScript
+  fallbacks (see [release operations](../release-operations.md#native-addon-rust)).
 - Former Rust policy and release documents are historical requirements, not
   evidence of controls in the active desktop runtime.
 
@@ -1159,9 +1162,26 @@ or workspace (`{ error: "inside_workspace" }`).
   and would no longer resolve, each of those pages saving a version first.
 - `GET /second-brain/search?q=` (2+ characters) answers pages (title and body),
   this workspace's tasks and events, and threads (`core/src/thread-search.ts`):
-  bounded `LIKE` scans over `session_message.data` and `part.data`, kept only
-  when the user's or assistant's visible text holds the query, archived threads
-  left out. No full-text index yet ([deferred work](../deferred-work.md)).
+  a query of 3+ characters matches the SQLite FTS5 trigram indexes
+  `thread_search_v1_session_message` and `thread_search_v1_part` (substring,
+  case-insensitive), takes the 2,000 most recently indexed matches per store
+  and keeps the 400 newest live ones; a 2-character query, or a database whose
+  SQLite lacks FTS5 trigram or contentless delete (3.43+), falls back to
+  bounded `LIKE` scans over `session_message.data` and `part.data`. Either way
+  a row is kept only when the user's or assistant's visible text holds the
+  query, archived threads left out. The index
+  (`core/src/database/thread-search-index.ts`) holds only visible text: user
+  and assistant `session_message` text and v1 `text` parts that are neither
+  synthetic nor ignored. Its FTS tables are contentless (the text is not stored
+  twice), `thread_search_v1_doc` maps each indexed row id to an FTS row id, and
+  insert, update and delete triggers on both tables keep it current (text
+  deltas are not stored, so streaming does not fire them; a write costs about
+  0.1 ms more). It is a rebuildable cache: after migrations, opening the
+  database creates it and backfills it when any of its tables or triggers is
+  missing, for example after a migration rebuilt `session_message` or `part`
+  (about 5 s per 100k messages, once); a failure to build it is logged and
+  search keeps the scan. On disk it takes roughly 0.8 times the size of the
+  message rows it covers.
   The three sources run concurrently. Page search and backlinks read pages
   through the vault's page cache (`knowledge/vault.ts`), which keeps each
   page's parsed info and body keyed by its modification time and size and is

@@ -57,6 +57,12 @@ const dictationResources = existsSync(path.join(dictationDir, dictationEngine))
   ? [{ from: dictationDir, to: "dictation", filter: [dictationEngine] }]
   : (console.warn(`tenon-dictation not found in ${dictationDir}; the package will have no dictation engine`), [])
 
+const nativeAddonDir = path.join(packageDir, "..", "native")
+const nativeAddonResources = existsSync(path.join(nativeAddonDir, "tenon_native.node"))
+  ? [{ from: nativeAddonDir, to: "native", filter: ["tenon_native.node"] }]
+  : (console.warn(`tenon_native.node not found in ${nativeAddonDir}; the package will use the JavaScript fallbacks`),
+    [])
+
 const ripgrepResources = existsSync(path.join(packageDir, "resources", "ripgrep"))
   ? [{ from: "resources/ripgrep", to: "ripgrep", filter: ["rg", "rg.exe"] }]
   : (console.warn("ripgrep not found in resources/ripgrep; the package will download it on first search"), [])
@@ -102,6 +108,7 @@ const getBase = (appId: string): Configuration => ({
   },
   extraResources: [
     ...dictationResources,
+    ...nativeAddonResources,
     ...ripgrepResources,
     ...cuaDriverResources,
     ...(channel === "dev" && process.env.TENON_BUNDLE_CLI === "1"

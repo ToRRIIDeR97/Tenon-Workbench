@@ -31,7 +31,7 @@ export const ripgrepLayer = Layer.effect(
     const ripgrep = yield* Ripgrep.Service
     const listing = yield* Effect.cachedWithTTL(
       Effect.gen(function* () {
-        const indexed = Native.indexWorkspace(location.directory, 100_000)
+        const indexed = yield* Effect.promise(() => Native.indexWorkspace(location.directory, 100_000))
         if (indexed) {
           return {
             files: indexed.files.map((file) => file.replaceAll("\\", "/")),

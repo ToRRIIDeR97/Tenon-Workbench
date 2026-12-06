@@ -60,6 +60,8 @@ export async function preferAppEnv(userDataPath: string) {
     process.env.PATH = windowsPath(process.env.PATH ?? "", await readRegistryPaths(), process.env)
   const database = stableDatabaseName(CHANNEL, app.isPackaged)
   if (!process.env.TENON_DB && database) process.env.TENON_DB = database
+  if (app.isPackaged && !process.env.TENON_NATIVE_ADDON)
+    process.env.TENON_NATIVE_ADDON = join(process.resourcesPath, "native", "tenon_native.node")
   if (app.isPackaged)
     process.env.TENON_RIPGREP_PATH = join(
       process.resourcesPath,
