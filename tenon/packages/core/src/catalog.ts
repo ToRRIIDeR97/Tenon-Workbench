@@ -1,7 +1,7 @@
 export * as Catalog from "./catalog"
 
 import { makeLocationNode } from "./effect/app-node"
-import { Array, Context, Effect, Layer, Option, Order, pipe, Schema } from "effect"
+import { Array, Context, Deferred, Effect, Layer, Option, Order, pipe, Schema } from "effect"
 import { Catalog } from "@tenon/schema/catalog"
 import { ModelV2 } from "./model"
 import { ProviderV2 } from "./provider"
@@ -45,6 +45,7 @@ export type Draft = {
 }
 
 export interface Interface extends State.Transformable<Draft> {
+  readonly booting: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   readonly provider: {
     readonly get: (providerID: ProviderV2.ID) => Effect.Effect<ProviderV2.Info | undefined>
     readonly all: () => Effect.Effect<ProviderV2.Info[]>
@@ -180,20 +181,39 @@ const layer = Layer.effect(
         Array.sortWith((item) => item.time.released, Order.flip(Order.Number)),
       )
 
+    let boot: Deferred.Deferred<void> | undefined
+    const settled = Effect.suspend(() => (boot ? Deferred.await(boot) : Effect.void))
+
     const result: Interface = {
       transform: state.transform,
       reload: state.reload,
+      booting: (effect) =>
+        Effect.suspend(() => {
+          const gate = Deferred.makeUnsafe<void>()
+          boot = gate
+          return effect.pipe(
+            Effect.ensuring(
+              Effect.suspend(() => {
+                if (boot === gate) boot = undefined
+                return Deferred.succeed(gate, undefined)
+              }),
+            ),
+          )
+        }),
 
       provider: {
         get: Effect.fn("CatalogV2.provider.get")(function* (providerID) {
+          yield* settled
           return state.get().providers.get(providerID)?.provider
         }),
 
         all: Effect.fn("CatalogV2.provider.all")(function* () {
+          yield* settled
           return Array.fromIterable(state.get().providers.values()).map((record) => record.provider)
         }),
 
         available: Effect.fn("CatalogV2.provider.available")(function* () {
+          yield* settled
           const active = new Map((yield* integrations.list()).map((integration) => [integration.id, integration]))
           return (yield* result.provider.all()).filter((provider) =>
             available(provider, active.get(provider.integrationID ?? Integration.ID.make(provider.id))),
@@ -203,6 +223,7 @@ const layer = Layer.effect(
 
       model: {
         get: Effect.fn("CatalogV2.model.get")(function* (providerID, modelID) {
+          yield* settled
           const record = state.get().providers.get(providerID)
           if (!record) return
           const model = record.models.get(modelID)
@@ -210,15 +231,18 @@ const layer = Layer.effect(
         }),
 
         all: Effect.fn("CatalogV2.model.all")(function* () {
+          yield* settled
           return projectModels(() => true)
         }),
 
         available: Effect.fn("CatalogV2.model.available")(function* () {
+          yield* settled
           const providers = new Set((yield* result.provider.available()).map((provider) => provider.id))
           return projectModels((providerID, model) => providers.has(providerID) && model.enabled)
         }),
 
         getAvailable: Effect.fn("CatalogV2.model.getAvailable")(function* (providerID, modelID) {
+          yield* settled
           const record = state.get().providers.get(providerID)
           const model = record?.models.get(modelID)
           if (!record || !model?.enabled) return
@@ -228,6 +252,7 @@ const layer = Layer.effect(
         }),
 
         default: Effect.fn("CatalogV2.model.default")(function* () {
+          yield* settled
           const defaultModel = state.get().defaultModel
           if (defaultModel) {
             const model = yield* result.model.getAvailable(defaultModel.providerID, defaultModel.modelID)
@@ -245,6 +270,7 @@ const layer = Layer.effect(
         }),
 
         small: Effect.fn("CatalogV2.model.small")(function* (providerID) {
+          yield* settled
           const record = state.get().providers.get(providerID)
           if (!record) return
           const provider = record.provider

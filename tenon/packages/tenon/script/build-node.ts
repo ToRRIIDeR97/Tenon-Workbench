@@ -11,6 +11,8 @@ process.chdir(dir)
 
 const generated = await import("./generate.ts")
 
+const MODELS_SNAPSHOT_FILE = "models-snapshot.json"
+
 await Bun.build({
   target: "node",
   entrypoints: ["./src/node.ts"],
@@ -19,7 +21,7 @@ await Bun.build({
   sourcemap: "linked",
   external: ["jsonc-parser", "@lydell/node-pty"],
   define: {
-    TENON_MODELS_DEV: JSON.stringify(generated.modelsData),
+    TENON_MODELS_DEV_FILE: JSON.stringify(MODELS_SNAPSHOT_FILE),
     TENON_VERSION: `'${Script.version}'`,
     TENON_CHANNEL: `'${Script.channel}'`,
   },
@@ -27,5 +29,7 @@ await Bun.build({
     "tenon-web-ui.gen.ts": "",
   },
 })
+
+await Bun.write(path.join("./dist/node", MODELS_SNAPSHOT_FILE), generated.modelsData)
 
 console.log("Build complete")

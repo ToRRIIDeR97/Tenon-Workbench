@@ -1,4 +1,5 @@
 import path from "path"
+import { fileURLToPath } from "url"
 import { Context, Duration, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { ModelsDev } from "@tenon/schema/models-dev"
@@ -133,7 +134,7 @@ export type Provider = Schema.Schema.Type<typeof Provider>
 
 export const Event = ModelsDev.Event
 
-declare const TENON_MODELS_DEV: string | undefined
+declare const TENON_MODELS_DEV_FILE: string | undefined
 
 const REMOVED_PACKAGES = new Set(["gitlab-ai-provider"])
 
@@ -212,9 +213,13 @@ const layer = Layer.effect(
       return providers
     })
 
-    const loadSnapshot = Effect.sync(() =>
-      typeof TENON_MODELS_DEV === "undefined" ? undefined : (JSON.parse(TENON_MODELS_DEV) as Record<string, Provider>),
-    )
+    const loadSnapshot =
+      typeof TENON_MODELS_DEV_FILE === "undefined"
+        ? Effect.succeed(undefined)
+        : fs.readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), TENON_MODELS_DEV_FILE)).pipe(
+            Effect.map((value) => value as Record<string, Provider>),
+            Effect.orElseSucceed(() => undefined),
+          )
 
     const fetchAndWrite = Effect.fn("ModelsDev.fetchAndWrite")(function* () {
       const text = yield* fetchApi()

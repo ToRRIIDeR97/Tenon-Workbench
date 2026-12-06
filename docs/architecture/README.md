@@ -3512,7 +3512,12 @@ the renderer sends `x-tenon-skip-sync-events: 1` and the server leaves
 those copies out of its stream. `/api/event`
 skips bus events outside its served schema, such as TUI events. `GET /provider`
 caches its projection until models.dev data, config, provider state, or stored
-credentials change, and answers a matching `If-None-Match` with 304.
+credentials change, and answers a matching `If-None-Match` with 304. A request with
+`x-tenon-provider-models: connected` gets the same providers but leaves the
+models.dev models out of providers that are not connected; the renderer's v2
+bootstrap sends it. The ETag includes that scope. Catalog reads
+(`/api/provider`, `/api/model`) wait until the internal plugin boot that fills
+the catalog has finished (`Catalog.booting`).
 
 Archive, unarchive, and pin go through the legacy
 `PATCH /session/:sessionID` route. `time.archived: <ms>` archives and

@@ -86,6 +86,7 @@ const languageBaseURL = (language: unknown) => (language as { config: { baseURL:
 
 const it = testEffect(LayerNode.compile(LayerNode.group([Provider.node, Env.node, Plugin.node])))
 const experimentalModels = testEffect(providerLayer({ enableExperimentalModels: true }))
+const withModelsDev = testEffect(providerLayer())
 
 const alphaProviderConfig = {
   provider: {
@@ -159,6 +160,23 @@ it.instance(
     const models = Object.keys(providers[ProviderV2.ID.anthropic].models)
     expect(models).toContain("claude-sonnet-4-6")
     expect(models.length).toBe(1)
+  }),
+  { config: { provider: { anthropic: { whitelist: ["claude-sonnet-4-6"] } } } },
+)
+
+withModelsDev.instance(
+  "loading providers leaves the shared models.dev catalog untouched",
+  Effect.gen(function* () {
+    yield* setProcessEnv("ANTHROPIC_API_KEY", "test-api-key")
+    yield* setProcessEnv("OPENAI_API_KEY", "test-openai-key")
+    const shared = Provider.fromModelsDev(yield* ModelsDev.Service.use((s) => s.get()))
+    const before = JSON.stringify([shared.database[ProviderV2.ID.anthropic], shared.database[ProviderV2.ID.openai]])
+    const providers = yield* list
+    expect(Object.keys(providers[ProviderV2.ID.anthropic].models)).toEqual(["claude-sonnet-4-6"])
+    expect(providers[ProviderV2.ID.openai]).toBeDefined()
+    expect(JSON.stringify([shared.database[ProviderV2.ID.anthropic], shared.database[ProviderV2.ID.openai]])).toBe(
+      before,
+    )
   }),
   { config: { provider: { anthropic: { whitelist: ["claude-sonnet-4-6"] } } } },
 )

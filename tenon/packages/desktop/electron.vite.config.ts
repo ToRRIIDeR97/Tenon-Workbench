@@ -66,7 +66,7 @@ const require = __cjs_mod__.createRequire(import.meta.url);
         name: "opencode:copy-server-assets",
         async writeBundle() {
           for (const l of await fs.readdir(TENON_SERVER_DIST)) {
-            if (!l.endsWith(".wasm")) continue
+            if (!l.endsWith(".wasm") && l !== "models-snapshot.json") continue
             await fs.writeFile(`./out/main/chunks/${l}`, await fs.readFile(`${TENON_SERVER_DIST}/${l}`))
           }
         },

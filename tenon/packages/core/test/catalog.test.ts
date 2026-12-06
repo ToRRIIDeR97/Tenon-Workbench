@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { Effect, Fiber, Layer, Stream } from "effect"
+import { Deferred, Effect, Fiber, Layer, Stream } from "effect"
 import { Catalog } from "@tenon/core/catalog"
 import { Integration } from "@tenon/core/integration"
 import { Credential } from "@tenon/core/credential"
@@ -12,6 +12,7 @@ import { Policy } from "@tenon/core/policy"
 import { ProviderV2 } from "@tenon/core/provider"
 import { AbsolutePath } from "@tenon/core/schema"
 import { SessionV2 } from "@tenon/core/session"
+import { State } from "@tenon/core/state"
 import { SessionRunnerModel } from "@tenon/core/session/runner/model"
 import { location } from "./fixture/location"
 import { testEffect } from "./lib/effect"
@@ -32,6 +33,32 @@ const catalogLayer = AppNodeBuilder.build(
 const it = testEffect(catalogLayer)
 
 describe("CatalogV2", () => {
+  it.effect("holds reads until the plugin boot that is filling the catalog finishes", () =>
+    Effect.gen(function* () {
+      const catalog = yield* Catalog.Service
+      const release = yield* Deferred.make<void>()
+      const providerID = ProviderV2.ID.make("booting")
+      const boot = yield* catalog
+        .booting(
+          State.batch(
+            Effect.gen(function* () {
+              yield* catalog.transform((editor) => editor.provider.update(providerID, () => {})).pipe(Effect.forkScoped)
+              yield* Deferred.await(release)
+            }),
+          ),
+        )
+        .pipe(Effect.forkScoped({ startImmediately: true }))
+      const read = yield* catalog.provider.all().pipe(Effect.forkScoped({ startImmediately: true }))
+      yield* Effect.yieldNow
+      expect(read.pollUnsafe()).toBeUndefined()
+
+      yield* Deferred.succeed(release, undefined)
+      yield* Fiber.join(boot)
+      expect((yield* Fiber.join(read)).map((provider) => provider.id)).toContain(providerID)
+      expect((yield* catalog.provider.all()).map((provider) => provider.id)).toContain(providerID)
+    }),
+  )
+
   it.effect("publishes an updated event after catalog changes", () =>
     Effect.gen(function* () {
       const catalog = yield* Catalog.Service

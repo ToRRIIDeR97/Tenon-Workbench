@@ -237,6 +237,7 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
   // Opening the "/" menu re-reads the folders: a skill added since the last look shows up without a restart.
   const refreshSkills = () => void skillsQuery.refetch()
   const skillData = createMemo<[Skill.Catalog, Skill.Info[]] | undefined>(() => {
+    if (skillsQuery.status !== "success") return
     const data = skillsQuery.data
     return data && [data.catalog, [...data.skills]]
   })

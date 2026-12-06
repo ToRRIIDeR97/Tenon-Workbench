@@ -43,6 +43,21 @@ function encodeShared(info: Provider.Info) {
   return encoded
 }
 
+const encodedWithoutModels = new WeakMap<Provider.Info, unknown>()
+function encodeWithoutModels(info: Provider.Info) {
+  const cached = encodedWithoutModels.get(info)
+  if (cached) return cached
+  const encoded = encodeInfo({ ...info, models: {} })
+  encodedWithoutModels.set(info, encoded)
+  return encoded
+}
+
+export const PROVIDER_MODELS_HEADER = "x-tenon-provider-models"
+type ProviderModelScope = "all" | "connected"
+export function providerModelScope(header: string | undefined): ProviderModelScope {
+  return header?.trim().toLowerCase() === "connected" ? "connected" : "all"
+}
+
 function matchesEtag(header: string | undefined, etag: string) {
   if (!header) return false
   return header.split(",").some((value) => value.trim() === "*" || value.trim() === etag)
@@ -61,8 +76,9 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
           readonly config: unknown
           readonly connected: unknown
           readonly credentials: string
-          readonly etag: string
-          readonly body: string
+          readonly etagPrefix: string
+          readonly render: (scope: ProviderModelScope) => string
+          readonly bodies: Map<ProviderModelScope, string>
         }
       | undefined
     let version = 0
@@ -94,27 +110,37 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
           default: Provider.defaultModelIDs(providers),
           connected: Object.keys(providers).filter((id) => id in connected || credentials[id]),
         })
-        const result = {
-          all: Object.entries(providers).map(([id, item]) =>
-            id in connected ? encodeInfo(Provider.toRendererInfo(item)) : encodeShared(shared.database[id]),
-          ),
-          default: head.default,
-          connected: head.connected,
-        }
+        const usable = new Set(head.connected)
+        const entries = Object.entries(providers)
+        const render = (scope: ProviderModelScope) =>
+          JSON.stringify({
+            all: entries.map(([id, item]) => {
+              if (id in connected) return encodeInfo(Provider.toRendererInfo(item))
+              if (scope === "connected" && !usable.has(id)) return encodeWithoutModels(shared.database[id])
+              return encodeShared(shared.database[id])
+            }),
+            default: head.default,
+            connected: head.connected,
+          })
         version += 1
         cached = {
           all,
           config,
           connected,
           credentials: credentialIDs,
-          etag: `W/"${listEtagBoot}-${version}"`,
-          body: JSON.stringify(result),
+          etagPrefix: `W/"${listEtagBoot}-${version}`,
+          render,
+          bodies: new Map(),
         }
       }
-      const headers = { etag: cached.etag }
-      if (matchesEtag(ctx.request.headers["if-none-match"], cached.etag))
+      const scope = providerModelScope(ctx.request.headers[PROVIDER_MODELS_HEADER])
+      const etag = `${cached.etagPrefix}-${scope}"`
+      const headers = { etag, vary: PROVIDER_MODELS_HEADER }
+      if (matchesEtag(ctx.request.headers["if-none-match"], etag))
         return HttpServerResponse.empty({ status: 304, headers })
-      return HttpServerResponse.text(cached.body, { contentType: "application/json", headers })
+      const body = cached.bodies.get(scope) ?? cached.render(scope)
+      cached.bodies.set(scope, body)
+      return HttpServerResponse.text(body, { contentType: "application/json", headers })
     })
 
     const auth = Effect.fn("ProviderHttpApi.auth")(function* () {

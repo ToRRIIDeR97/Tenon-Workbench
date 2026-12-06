@@ -420,4 +420,39 @@ describe("provider HttpApi", () => {
     }),
     projectOptions,
   )
+
+  it.instance(
+    "drops catalog models of unconnected providers when asked for connected models only",
+    Effect.gen(function* () {
+      const directory = (yield* TestInstance).directory
+      const headers = { "x-opencode-directory": directory }
+      const full = yield* request("/provider", { headers })
+      const fullBody = yield* full.json
+      const trimmed = yield* request("/provider", { headers: { ...headers, "x-tenon-provider-models": "connected" } })
+      expect(trimmed.status).toBe(200)
+      expect(trimmed.headers["etag"]).not.toBe(full.headers["etag"])
+      const trimmedBody = yield* trimmed.json
+      if (!isRecord(fullBody) || !isRecord(trimmedBody)) throw new Error("provider list is not an object")
+      expect(trimmedBody.connected).toEqual(fullBody.connected)
+      expect(trimmedBody.default).toEqual(fullBody.default)
+      const connected = new Set(Array.isArray(fullBody.connected) ? fullBody.connected : [])
+      const fullProviders = providerList(fullBody, "all")
+      const trimmedProviders = providerList(trimmedBody, "all")
+      expect(trimmedProviders.map((item) => isRecord(item) && item.id)).toEqual(
+        fullProviders.map((item) => isRecord(item) && item.id),
+      )
+      for (const [index, item] of trimmedProviders.entries()) {
+        if (!isRecord(item)) throw new Error("provider is not an object")
+        if (connected.has(item.id)) expect(item).toEqual(fullProviders[index])
+        else expect(item.models).toEqual({})
+      }
+      expect(trimmedProviders.some((item) => isRecord(item) && !connected.has(item.id))).toBe(true)
+
+      const revalidated = yield* request("/provider", {
+        headers: { ...headers, "x-tenon-provider-models": "connected", "if-none-match": trimmed.headers["etag"] },
+      })
+      expect(revalidated.status).toBe(304)
+    }),
+    projectOptions,
+  )
 })

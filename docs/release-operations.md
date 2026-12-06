@@ -74,7 +74,10 @@ the build runs with `TENON_BUNDLE_CLI=1` on the development channel; a matching
 `resources/opencode-cli.version` skips copying it again. `bun run dev` also
 fetches it when `TENON_SIDECAR_V2=1` is set. When v2 is requested and the binary
 is missing, the app logs a warning and starts the normal v1 server.
-The server bundle embeds a models.dev snapshot. `MODELS_DEV_API_JSON` names a
+The server build writes a models.dev snapshot to
+`dist/node/models-snapshot.json`, read lazily at runtime when no
+`models.json` cache exists; the desktop build copies it next to the server
+chunk. `MODELS_DEV_API_JSON` names a
 file to use instead; otherwise the build downloads the catalog, saves it to
 `tenon/packages/tenon/dist/models-dev-snapshot.json` and, when the download
 fails, falls back to that copy with a warning. Only a first build with neither

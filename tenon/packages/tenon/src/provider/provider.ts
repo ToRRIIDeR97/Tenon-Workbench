@@ -919,19 +919,29 @@ export const ConfigProvidersResult = Schema.Struct({
 })
 export type ConfigProvidersResult = Types.DeepMutable<Schema.Schema.Type<typeof ConfigProvidersResult>>
 
+const isModel = Schema.is(Model)
+
+function publicJson(_: string, value: unknown) {
+  if (typeof value === "function" || typeof value === "symbol" || value === undefined) return undefined
+  if (typeof value === "bigint") return value.toString()
+  return value
+}
+
+function stringifyPublic(value: unknown) {
+  try {
+    return JSON.stringify(value)
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    return JSON.stringify(value, publicJson)
+  }
+}
+
 export function toPublicInfo(provider: Info): Info {
   return JSON.parse(
-    JSON.stringify(
-      {
-        ...provider,
-        models: Object.fromEntries(Object.entries(provider.models).filter(([, model]) => Schema.is(Model)(model))),
-      },
-      (_, value) => {
-        if (typeof value === "function" || typeof value === "symbol" || value === undefined) return undefined
-        if (typeof value === "bigint") return value.toString()
-        return value
-      },
-    ),
+    stringifyPublic({
+      ...provider,
+      models: Object.fromEntries(Object.entries(provider.models).filter(([, model]) => isModel(model))),
+    }),
   )
 }
 
@@ -1232,7 +1242,16 @@ const layer = Layer.effect(
         const modelsDev = yield* modelsDevSvc.get()
         const shared = fromModelsDev(modelsDev)
         const catalog = shared.catalog as Record<string, Info>
-        const database = structuredClone(shared.database) as Record<string, Info>
+        const database: Record<string, Info> = { ...shared.database }
+        const owned = new WeakSet<Info>()
+        const own = (providerID: string) => {
+          const value = database[providerID]
+          if (!value || owned.has(value)) return value
+          const copy = structuredClone(value)
+          owned.add(copy)
+          database[providerID] = copy
+          return copy
+        }
 
         const providers: Record<ProviderV2.ID, Info> = {} as Record<ProviderV2.ID, Info>
         const languages = new Map<string, LanguageModelV3>()
@@ -1257,7 +1276,7 @@ const layer = Layer.effect(
             providers[providerID] = mergeDeep(existing, provider)
             return
           }
-          const match = database[providerID]
+          const match = own(providerID)
           if (!match) return
           // @ts-expect-error
           providers[providerID] = mergeDeep(match, provider)
@@ -1283,7 +1302,7 @@ const layer = Layer.effect(
           const providerID = ProviderV2.ID.make(p.id)
           if (disabled.has(providerID)) continue
 
-          const provider = database[providerID]
+          const provider = own(providerID)
           if (!provider) continue
           const pluginAuth = yield* auth.get(providerID).pipe(Effect.orDie)
 
@@ -1303,7 +1322,7 @@ const layer = Layer.effect(
         }
 
         for (const [providerID, provider] of configProviders) {
-          const existing = database[providerID]
+          const existing = own(providerID)
           const parsed: Info = {
             id: ProviderV2.ID.make(providerID),
             name: provider.name ?? existing?.name ?? providerID,
@@ -1397,6 +1416,7 @@ const layer = Layer.effect(
             )
             parsed.models[modelID] = parsedModel
           }
+          owned.add(parsed)
           database[providerID] = parsed
         }
 
@@ -1447,7 +1467,7 @@ const layer = Layer.effect(
         for (const [id, fn] of Object.entries(custom(dep))) {
           const providerID = ProviderV2.ID.make(id)
           if (disabled.has(providerID)) continue
-          const data = database[providerID]
+          const data = own(providerID)
           if (!data) {
             continue
           }
