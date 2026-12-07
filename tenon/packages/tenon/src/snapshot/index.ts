@@ -1,5 +1,5 @@
 import { LayerNode } from "@tenon/core/effect/layer-node"
-import { Cause, Duration, Effect, Layer, Schedule, Schema, Semaphore, Context } from "effect"
+import { Cause, Duration, Effect, Layer, Option, Schedule, Schema, Semaphore, Context } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import path from "path"
 import { Native } from "@tenon/core/native"
@@ -24,6 +24,29 @@ export type FileDiff = typeof FileDiff.Type
 const prune = "7.days"
 const limit = 2 * 1024 * 1024
 const core = ["-c", "core.longpaths=true", "-c", "core.symlinks=true"]
+const indexReaders = new Set([
+  "write-tree",
+  "diff-files",
+  "ls-files",
+  "check-ignore",
+  "ls-tree",
+  "rev-parse",
+  "cat-file",
+])
+
+type Tree = { readonly hash: string; readonly stamp: string }
+
+export function gitSubcommand(cmd: readonly string[]) {
+  for (let i = 0; i < cmd.length; i++) {
+    const item = cmd[i]!
+    if (item === "-c" || item === "--git-dir" || item === "--work-tree") {
+      i++
+      continue
+    }
+    if (!item.startsWith("-")) return item
+  }
+  return undefined
+}
 const cfg = ["-c", "core.autocrlf=false", ...core]
 const quote = [...cfg, "-c", "core.quotepath=false"]
 const nativeEnv = (extra?: Record<string, string>) =>
@@ -45,7 +68,7 @@ export interface Interface {
   readonly init: () => Effect.Effect<void>
   readonly cleanup: () => Effect.Effect<void>
   readonly track: () => Effect.Effect<string | undefined>
-  readonly patch: (hash: string) => Effect.Effect<Patch>
+  readonly patch: (hash: string, to?: string) => Effect.Effect<Patch>
   readonly restore: (snapshot: string) => Effect.Effect<void>
   readonly revert: (patches: Patch[]) => Effect.Effect<void>
   readonly diff: (hash: string) => Effect.Effect<string>
@@ -61,6 +84,7 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
     const appProcess = yield* AppProcess.Service
     const config = yield* Config.Service
     const locks = new Map<string, Semaphore.Semaphore>()
+    const trees = new Map<string, Tree>()
 
     const lock = (key: string) => {
       const hit = locks.get(key)
@@ -88,6 +112,7 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
 
         const git = Effect.fnUntraced(
           function* (cmd: string[], opts?: { cwd?: string; env?: Record<string, string>; stdin?: string }) {
+            if (!indexReaders.has(gitSubcommand(cmd) ?? "")) trees.delete(state.gitdir)
             if (Native.canRunProcess()) {
               const native = yield* Effect.tryPromise(() =>
                 Native.runProcess("git", cmd, {
@@ -181,6 +206,13 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
         })
 
         const exists = (file: string) => fs.exists(file).pipe(Effect.orDie)
+        const indexStamp = () =>
+          fs.stat(path.join(state.gitdir, "index")).pipe(
+            Effect.map((info) =>
+              [Option.getOrUndefined(info.mtime)?.getTime(), Option.getOrUndefined(info.ino), info.size].join(":"),
+            ),
+            Effect.catch(() => Effect.succeed("")),
+          )
         const read = (file: string) => fs.readFileString(file).pipe(Effect.catch(() => Effect.succeed("")))
         const remove = (file: string) => fs.remove(file).pipe(Effect.catch(() => Effect.void))
         const locked = <A, E, R>(fx: Effect.Effect<A, E, R>) => lock(state.gitdir).withPermits(1)(fx)
@@ -351,20 +383,28 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
                 yield* Effect.logInfo("initialized")
               }
               yield* add()
+              const before = trees.get(state.gitdir)
+              if (before && before.stamp === (yield* indexStamp())) return before.hash
               const result = yield* git(args(["write-tree"]), { cwd: state.directory })
               const hash = result.text.trim()
+              if (result.code === 0 && hash) {
+                const stamp = yield* indexStamp()
+                if (stamp) trees.set(state.gitdir, { hash, stamp })
+              }
               yield* Effect.logInfo("tracking", { hash, cwd: state.directory, git: state.gitdir })
               return hash
             }),
           )
         })
 
-        const patch = Effect.fnUntraced(function* (hash: string) {
+        const patch = Effect.fnUntraced(function* (hash: string, to?: string) {
           return yield* locked(
             Effect.gen(function* () {
-              yield* add()
+              if (to === hash) return { hash, files: [] }
+              if (to === undefined) yield* add()
+              const range = to === undefined ? ["--cached", hash] : [hash, to]
               const result = yield* git(
-                [...quote, ...args(["diff", "--cached", "--no-ext-diff", "--name-only", hash, "--", "."])],
+                [...quote, ...args(["diff", "--no-ext-diff", "--name-only", ...range, "--", "."])],
                 {
                   cwd: state.directory,
                 },
@@ -808,8 +848,8 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
       track: Effect.fn("Snapshot.track")(function* () {
         return yield* InstanceState.useEffect(state, (s) => s.track())
       }),
-      patch: Effect.fn("Snapshot.patch")(function* (hash: string) {
-        return yield* InstanceState.useEffect(state, (s) => s.patch(hash))
+      patch: Effect.fn("Snapshot.patch")(function* (hash: string, to?: string) {
+        return yield* InstanceState.useEffect(state, (s) => s.patch(hash, to))
       }),
       restore: Effect.fn("Snapshot.restore")(function* (snapshot: string) {
         return yield* InstanceState.useEffect(state, (s) => s.restore(snapshot))

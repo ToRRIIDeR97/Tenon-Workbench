@@ -3550,6 +3550,16 @@ opened, because folder thread lists only load top-level threads.
 `GET /api/session/:sessionID/diff` compares the first and last assistant
 snapshots after the selected user prompt, stopping at the next user prompt.
 Snapshot capture discovers Git initialized after a workspace is already open.
+Each model step snapshots the worktree when the step starts and when it
+finishes (`tenon/src/snapshot/index.ts`, `track`). `track` stages changed files
+and then reuses the previous tree hash, without running `write-tree`, while
+the snapshot index is unchanged: no index-writing `git` command has run since,
+and the index file's mtime, inode and size still match. The step's `patch` part
+diffs its start and finish trees, without staging the worktree a third time.
+`test/session/agent-loop.bench.ts` (run explicitly with `bun test
+./test/session/agent-loop.bench.ts` from `tenon/packages/tenon`) times a long
+tool-calling run against the local test model and prints a digest of model
+inputs, snapshots, patches and tool outputs to compare against a baseline.
 Renderer Last turn review uses this endpoint; working-tree and branch review
 use the managed server's legacy Git routes. File search reuses the ripgrep
 fallback's file listing for 3 seconds (`LISTING_TTL` in

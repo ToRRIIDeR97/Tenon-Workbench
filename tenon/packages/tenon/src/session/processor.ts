@@ -450,7 +450,7 @@ const layer = Layer.effect(
             })
             yield* session.updateMessage(ctx.assistantMessage)
             if (ctx.snapshot) {
-              const patch = yield* snapshot.patch(ctx.snapshot)
+              const patch = yield* snapshot.patch(ctx.snapshot, completedSnapshot || undefined)
               if (patch.files.length) {
                 yield* session.updatePart({
                   id: PartID.ascending(),
