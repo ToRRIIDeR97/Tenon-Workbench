@@ -1662,6 +1662,21 @@ export type SessionsHistoryOutput = {
     | {
         readonly id: string
         readonly metadata?: { readonly [x: string]: JsonValue }
+        readonly type: "session.next.tool.background"
+        readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
+        readonly location?: { readonly directory: string; readonly workspaceID?: string }
+        readonly data: {
+          readonly timestamp: number
+          readonly sessionID: string
+          readonly assistantMessageID: string
+          readonly callID: string
+          readonly state: "running" | "completed" | "failed" | "stopped"
+          readonly exit?: number
+        }
+      }
+    | {
+        readonly id: string
+        readonly metadata?: { readonly [x: string]: JsonValue }
         readonly type: "session.next.reasoning.started"
         readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
         readonly location?: { readonly directory: string; readonly workspaceID?: string }
@@ -2355,6 +2370,21 @@ export type SessionsEventsOutput =
           readonly executed: boolean
           readonly metadata?: { readonly [x: string]: { readonly [x: string]: JsonValue } }
         }
+      }
+    }
+  | {
+      readonly id: string
+      readonly metadata?: { readonly [x: string]: JsonValue }
+      readonly type: "session.next.tool.background"
+      readonly durable?: { readonly aggregateID: string; readonly seq: number; readonly version: number }
+      readonly location?: { readonly directory: string; readonly workspaceID?: string }
+      readonly data: {
+        readonly timestamp: number
+        readonly sessionID: string
+        readonly assistantMessageID: string
+        readonly callID: string
+        readonly state: "running" | "completed" | "failed" | "stopped"
+        readonly exit?: number
       }
     }
   | {
@@ -4115,31 +4145,6 @@ export type ComputerUseGetOutput = {
     readonly project: { readonly id: string; readonly directory: string }
   }
   readonly data: {
-    readonly enabled: boolean
-    readonly installed: boolean
-    readonly permissions: "granted" | "missing" | "unknown"
-    readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null
-    readonly grantCommand?: string | null
-    readonly platform: string
-    readonly stopped?: number | "Infinity" | "-Infinity" | "NaN" | null
-  }
-}
-
-export type ComputerUseSetInput = {
-  readonly location?: {
-    readonly location?: { readonly directory?: string | undefined; readonly workspace?: string | undefined } | undefined
-  }["location"]
-  readonly enabled: { readonly enabled: boolean }["enabled"]
-}
-
-export type ComputerUseSetOutput = {
-  readonly location: {
-    readonly directory: string
-    readonly workspaceID?: string
-    readonly project: { readonly id: string; readonly directory: string }
-  }
-  readonly data: {
-    readonly enabled: boolean
     readonly installed: boolean
     readonly permissions: "granted" | "missing" | "unknown"
     readonly grants?: { readonly accessibility: boolean; readonly screen: boolean } | null

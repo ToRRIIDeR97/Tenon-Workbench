@@ -13,7 +13,7 @@ later, 64-bit (x64/arm64) only; Electron 44 dropped macOS 12 and 32-bit Windows.
 
 ## Local checks
 
-Use Bun 1.3.14 and Node.js 24. Install with `bun install --frozen-lockfile`
+Use Bun 1.4.4 and Node.js 24. Install with `bun install --frozen-lockfile`
 inside `tenon/`, then run these commands from the repository root:
 
 ```sh
@@ -74,14 +74,18 @@ the build runs with `TENON_BUNDLE_CLI=1` on the development channel; a matching
 `resources/opencode-cli.version` skips copying it again. `bun run dev` also
 fetches it when `TENON_SIDECAR_V2=1` is set. When v2 is requested and the binary
 is missing, the app logs a warning and starts the normal v1 server.
-The server bundle embeds a models.dev snapshot. `MODELS_DEV_API_JSON` names a
+The server build writes a models.dev snapshot to
+`dist/node/models-snapshot.json`, read lazily at runtime when no
+`models.json` cache exists; the desktop build copies it next to the server
+chunk. `MODELS_DEV_API_JSON` names a
 file to use instead; otherwise the build downloads the catalog, saves it to
 `tenon/packages/tenon/dist/models-dev-snapshot.json` and, when the download
 fails, falls back to that copy with a warning. Only a first build with neither
 stops.
 Packaged builds leave out `.map` files from `node_modules`, `effect/src`, and
-the Chromium language packs that no app locale can detect (`electronLanguages`
-in `electron-builder.config.ts`, checked against `DESKTOP_NATIVE_LOCALE_TAGS`).
+the Chromium language packs that no app locale can detect, which leaves only
+English (`electronLanguages` in `electron-builder.config.ts`, checked against
+`DESKTOP_NATIVE_LOCALE_TAGS`).
 Do not trim drizzle's dialect folders: `_relations.js` imports `pg-core` at
 runtime under the SQLite driver too.
 The renderer is minified with `keepNames`. The candidate workflow uploads no
@@ -153,10 +157,36 @@ whisper/ggml from source). Run `bun run --cwd tenon/packages/desktop build:dicta
   `NSMicrophoneUsageDescription` for the first microphone prompt.
 
 Speech models are not bundled. Settings › Dictation downloads Whisper Small,
-Whisper Turbo or Parakeet V3 (the GGUF files Handy uses, from Hugging Face,
-checked against their SHA-256) into `<userData>/dictation/models/`. Downloads use
+Whisper Turbo, Parakeet V3, Parakeet Ultra or Cohere Transcribe (the GGUF files
+Handy uses, from Hugging Face, checked against their SHA-256) into
+`<userData>/dictation/models/`. Downloads use
 Electron's `net.fetch`, so they follow the system proxy. An interrupted download
 leaves `<model>.part` there and the next attempt resumes it.
+
+## Native addon (Rust)
+
+`tenon/packages/native` builds `tenon_native.node`, an N-API addon (napi 2) for
+the server: unified diffs for the write, edit and apply-patch tools
+(`imara-diff`), the parallel, `.gitignore`-aware workspace walk behind file
+search (`ignore`, async on a worker thread), fuzzy filtering (`nucleo-matcher`),
+and `runProcess`, which runs snapshot `git` commands from a Rust thread so the
+Node sidecar's main thread no longer blocks while a large process forks.
+`runProcess` is used only under Node; under Bun (development) snapshots keep
+`Bun.spawn`, which is already cheap there.
+
+Run `bun run --cwd tenon/packages/desktop build:native` before packaging. It
+runs `cargo build --release` for the host (or `$CARGO_TARGET_DIR`) and copies
+the library to `tenon/packages/native/tenon_native.node`. `electron-builder.config.ts`
+copies that file into the app's `resources/native/` folder and warns when it is
+missing. Packaged builds set `TENON_NATIVE_ADDON` to it; development loads the
+copy in `packages/native`. Run `cargo test` inside `tenon/packages/native` for
+the Rust tests.
+
+Every caller has a JavaScript fallback (`diff`, the ripgrep walk, the fuzzy
+scorer, `AppProcess`), so a missing or broken addon only costs speed.
+`TENON_DISABLE_NATIVE=true` forces the fallbacks. The addon is built for the
+build machine's architecture; a macOS universal build needs both slices built
+and joined with `lipo` (not yet scripted). On macOS it is signed with the app.
 
 ## Bundled ripgrep
 

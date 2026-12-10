@@ -76,7 +76,6 @@ import {
   createSessionComposerController,
   createSessionComposerRegionController,
   SessionComposerRegion,
-  SessionTodoTray,
   SessionRevertTray,
 } from "@/pages/session/composer"
 import {
@@ -2225,10 +2224,6 @@ export default function Page() {
             prompt,
             ready: () => !store.deferRender && messagesReady(),
             centered,
-            todo: {
-              collapsed: () => view().todoCollapsed.get(),
-              onToggle: () => view().todoCollapsed.set(!view().todoCollapsed.get()),
-            },
             followup: () =>
               params.id && !isChildSession()
                 ? {
@@ -2300,7 +2295,6 @@ export default function Page() {
                     borderUnderlay
                     header={<SessionRevertTray dock={controller.revert} />}
                     boxHeader={commandThread() ? undefined : <ComposerWhereRow />}
-                    boxHeaderTop={<SessionTodoTray controller={controller} />}
                     trailing={<ComposerContextRing context={composerContext} harness={sessionHarness} />}
                   />
                 }
@@ -2449,7 +2443,10 @@ export default function Page() {
                       "opacity-0": !panelSettled(),
                     }}
                   >
-                    <TerminalPanelV2 stacked={desktopV2PanelLayout().stacked} />
+                    <TerminalPanelV2
+                      stacked={desktopV2PanelLayout().stacked}
+                      harnessName={(id) => sessionHarness.instances()?.find((item) => item.id === id)?.name}
+                    />
                   </div>
                 </Show>
               </div>

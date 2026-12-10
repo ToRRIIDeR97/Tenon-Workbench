@@ -10,7 +10,7 @@ process.env.TENON_PERFORMANCE_RUN_ID ??= `${new Date().toISOString().replace(/[:
 export default {
   ...config,
   testDir: ".",
-  testIgnore: "unit/**",
+  testIgnore: ["unit/**", "**/*.test.ts"],
   outputDir: "../test-results/performance",
   fullyParallel: false,
   workers: 1,

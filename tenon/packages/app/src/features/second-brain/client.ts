@@ -118,6 +118,7 @@ export type ProjectThreads = {
   workspace: ProjectWorkspace | null
   rootSessionCount: number
   lastActivityAt: number | null
+  folderMissing?: boolean
 }
 
 type Target = { directory?: string; workspace?: string; header?: boolean }

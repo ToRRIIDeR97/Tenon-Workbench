@@ -29,7 +29,7 @@ describe("the persisted store", () => {
       dispose()
       return result
     })
-    expect(saved).toEqual({ workflows: [builtIn.id, "mine"], runs: ["run_1"] })
+    expect(saved).toEqual({ workflows: [...DEFAULT_WORKFLOWS.map((item) => item.id), "mine"], runs: ["run_1"] })
     expect(
       Object.keys(localStorage)
         .filter((name) => name.endsWith(WORKFLOWS_STORAGE_KEY))
@@ -45,7 +45,7 @@ describe("the persisted store", () => {
       dispose()
       return result
     })
-    expect(restored.names).toEqual(["Edited", "mine"])
+    expect(restored.names).toEqual(["Edited", ...DEFAULT_WORKFLOWS.slice(1).map((item) => item.name), "mine"])
     expect(restored.runs).toEqual([["run_1", "running", []]])
   })
 

@@ -1,4 +1,4 @@
-import { messageDurationMs, stoppedComputerUse, toolDurationMs } from "./message-duration"
+import { finishedAgo, messageDurationMs, stoppedComputerUse, toolDurationMs } from "./message-duration"
 import {
   Component,
   createEffect,
@@ -1812,10 +1812,26 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
     })
   })
 
+  const completedAt = () =>
+    props.message.role === "assistant" ? (props.message as AssistantMessage).time.completed : undefined
+  const [now, setNow] = createSignal(Date.now())
+
+  const ago = createMemo(() => {
+    const completed = completedAt()
+    return typeof completed === "number" ? finishedAgo(completed, now(), i18n.locale()) : ""
+  })
+
   const meta = createMemo(() => {
     if (props.message.role !== "assistant") return ""
-    const items = [model(), duration(), interrupted() ? i18n.t("ui.message.interrupted") : ""]
+    const items = [model(), ago() || duration(), interrupted() ? i18n.t("ui.message.interrupted") : ""]
     return items.filter((x) => !!x).join(" \u00B7 ")
+  })
+
+  const metaTitle = createMemo(() => {
+    const completed = completedAt()
+    if (typeof completed !== "number") return undefined
+    const at = new Intl.DateTimeFormat(i18n.locale(), { dateStyle: "medium", timeStyle: "short" }).format(completed)
+    return [duration(), at].filter((x) => !!x).join(" \u00B7 ")
   })
 
   const streaming = createMemo(
@@ -1832,6 +1848,13 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
     return isLastTextPart()
   })
   const [copied, setCopied] = createSignal(false)
+
+  createEffect(() => {
+    if (!showCopy() || typeof completedAt() !== "number") return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    onCleanup(() => clearInterval(timer))
+  })
 
   const handleCopy = async () => {
     const content = text()
@@ -1865,7 +1888,11 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
               aria-label={copied() ? i18n.t("ui.message.copied") : i18n.t("ui.message.copyResponse")}
             />
             <Show when={meta()}>
-              <span data-slot="text-part-meta" class="text-[12px] text-v2-text-text-muted cursor-default">
+              <span
+                data-slot="text-part-meta"
+                title={metaTitle()}
+                class="text-[12px] text-v2-text-text-muted cursor-default"
+              >
                 {meta()}
               </span>
             </Show>

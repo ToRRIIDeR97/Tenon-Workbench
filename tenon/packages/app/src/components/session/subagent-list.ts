@@ -1,6 +1,6 @@
 import type { Message, Part, ToolPart } from "@opencode-ai/sdk/v2"
 import type { SubagentTranscriptEntry } from "./subagent-detail"
-import { isSubagentPart, subagentRunning } from "./subagent-lane"
+import { isSubagentPart, laneHarness, subagentRunning } from "./subagent-lane"
 import { stepOf } from "@tenon/session-ui/step-kind"
 
 export interface ThreadSubagent {
@@ -66,7 +66,7 @@ export function threadSubagents(
         ? { id: message.modelID, reasoning: text(message.variant) }
         : undefined
     for (const part of parts(message.id) ?? []) {
-      if (isSubagentPart(part)) group.items.push({ part, harness, parent })
+      if (isSubagentPart(part)) group.items.push({ part, harness: laneHarness(part) ?? harness, parent })
     }
   }
   return groups.filter((group) => group.items.length > 0).reverse()

@@ -215,6 +215,8 @@ function warmSessions(input: {
   ).then(() => undefined)
 }
 
+const connectedProviderModels = { "x-tenon-provider-models": "connected" }
+
 export const loadProvidersQuery = (
   scope: ServerScope,
   directory: string | null,
@@ -234,7 +236,7 @@ export const loadProvidersQuery = (
         const [providers, models, legacyProviders] = await Promise.all([
           sdk.provider.list(location),
           sdk.model.list(location),
-          legacy?.provider.list().catch(() => undefined),
+          legacy?.provider.list(undefined, { headers: connectedProviderModels }).catch(() => undefined),
         ])
         const current = normalizeProviderList(providers.data, models.data)
         if (!legacyProviders?.data) return current

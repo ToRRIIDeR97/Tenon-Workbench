@@ -832,17 +832,7 @@ type Endpoint15_0Input = { readonly location?: Endpoint15_0Request["query"]["loc
 const Endpoint15_0 = (raw: RawClient["server.computerUse"]) => (input?: Endpoint15_0Input) =>
   raw["computerUse.get"]({ query: { location: input?.["location"] } }).pipe(Effect.mapError(mapClientError))
 
-type Endpoint15_1Request = Parameters<RawClient["server.computerUse"]["computerUse.set"]>[0]
-type Endpoint15_1Input = {
-  readonly location?: Endpoint15_1Request["query"]["location"]
-  readonly enabled: Endpoint15_1Request["payload"]["enabled"]
-}
-const Endpoint15_1 = (raw: RawClient["server.computerUse"]) => (input: Endpoint15_1Input) =>
-  raw["computerUse.set"]({ query: { location: input["location"] }, payload: { enabled: input["enabled"] } }).pipe(
-    Effect.mapError(mapClientError),
-  )
-
-const adaptGroup15 = (raw: RawClient["server.computerUse"]) => ({ get: Endpoint15_0(raw), set: Endpoint15_1(raw) })
+const adaptGroup15 = (raw: RawClient["server.computerUse"]) => ({ get: Endpoint15_0(raw) })
 
 const Endpoint16_0 = (raw: RawClient["server.threadSync"]) => () =>
   raw["threadSync.status"]({}).pipe(Effect.mapError(mapClientError))

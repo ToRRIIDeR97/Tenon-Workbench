@@ -235,7 +235,11 @@ export function PromptModelPill(props: {
         data-component="prompt-model-pill"
         class="flex h-8 min-w-0 max-w-[320px] items-center rounded-full"
       >
-        <TooltipV2 placement="top" class="flex min-w-0" value={language.t("secondBrain.composer.modelPill.title")}>
+        <TooltipV2
+          placement="top"
+          class="flex min-w-0"
+          value={label() || language.t("secondBrain.composer.modelPill.title")}
+        >
           <button
             ref={modelButton}
             type="button"
@@ -252,11 +256,17 @@ export function PromptModelPill(props: {
             onClick={() => openPart("model")}
           >
             <HarnessIcon instance={view.instance()} />
-            <span class="min-w-0 truncate" title={modelName() !== label() ? label() || undefined : undefined}>
+            <span
+              data-slot="pill-label"
+              class="min-w-0 truncate"
+              title={modelName() !== label() ? label() || undefined : undefined}
+            >
               {modelLabel() || language.t("harness.checking")}
             </span>
             <Show when={!reasoning()}>
-              <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
+              <span data-slot="pill-chevron" class="flex shrink-0">
+                <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
+              </span>
             </Show>
           </button>
         </TooltipV2>
@@ -267,7 +277,7 @@ export function PromptModelPill(props: {
               <TooltipV2
                 placement="top"
                 class="flex shrink-0"
-                value={language.t("secondBrain.composer.modelPill.reasoning")}
+                value={`${language.t("secondBrain.composer.modelPill.reasoning")}: ${level()}`}
               >
                 <button
                   ref={effortButton}
@@ -281,8 +291,15 @@ export function PromptModelPill(props: {
                   class={`${partClass} shrink-0 rounded-r-full pl-2 pr-3`}
                   onClick={() => openPart("effort")}
                 >
-                  <span class="capitalize">{level()}</span>
-                  <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
+                  <span data-slot="pill-icon" class="hidden shrink-0">
+                    <Icon name="sliders" size="small" />
+                  </span>
+                  <span data-slot="pill-label" class="capitalize">
+                    {level()}
+                  </span>
+                  <span data-slot="pill-chevron" class="flex shrink-0">
+                    <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
+                  </span>
                 </button>
               </TooltipV2>
             </>

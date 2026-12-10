@@ -31,7 +31,7 @@ native plugin run `node scripts/cap.cjs sync android` (and `sync ios` on a Mac).
 
 ## Build for Android
 
-Needs: Bun 1.3.14, Node.js 22+, JDK 17 (Capacitor 6; Capacitor 7 needs JDK 21), the Android SDK with
+Needs: Bun 1.4.4, Node.js 22+, JDK 17 (Capacitor 6; Capacitor 7 needs JDK 21), the Android SDK with
 platform 35, and an emulator or a phone with USB debugging.
 
 ```sh

@@ -13,6 +13,7 @@ import {
 } from "@tenon/llm"
 import { Harness } from "@tenon/schema/harness"
 import { SessionEvent } from "@tenon/schema/session-event"
+import { SessionMessage } from "@tenon/schema/session-message"
 import { SessionID } from "@tenon/schema/session-id"
 import {
   Cause,
@@ -43,6 +44,8 @@ import { llmClient } from "./effect/app-node-platform"
 import { EventV2 } from "./event"
 import { Global } from "./global"
 import { AcpHarness } from "./harness/acp"
+import { AcpTerminal } from "./harness/acp-terminal"
+import { AcpBackground } from "./harness/acp-background"
 import {
   make as makeCodexClient,
   ProtocolError,
@@ -51,6 +54,7 @@ import {
   type ServerRequest,
 } from "./harness/codex-app-server"
 import { HarnessAskUser } from "./harness/ask-user"
+import { HarnessCapabilities } from "./harness/capabilities"
 import { HarnessCatalogCache } from "./harness/catalog-cache"
 import { HarnessDelegation } from "./harness/delegation"
 import { HarnessForwardedMcp } from "./harness/forwarded-mcp"
@@ -68,6 +72,7 @@ import { Location } from "./location"
 import { FSUtil } from "./fs-util"
 import { PermissionV2 } from "./permission"
 import { AppProcess } from "./process"
+import { Pty } from "./pty"
 import { QuestionV2 } from "./question"
 import { SessionTable } from "./session/sql"
 import { TenonContext } from "./tenon-context"
@@ -82,7 +87,6 @@ export interface Driver {
   readonly snapshot: Effect.Effect<Harness.Instance>
   readonly stream: (input: StreamInput) => Stream.Stream<LLMEvent, LLMError>
   readonly complete?: (input: CompleteInput) => Effect.Effect<string, LLMError>
-  readonly compact?: (input: StreamInput) => Effect.Effect<void, LLMError>
 }
 
 export interface CompleteInput {
@@ -116,9 +120,6 @@ export interface Interface {
   readonly complete: (
     input: CompleteInput & { readonly instanceID: Harness.InstanceID },
   ) => Effect.Effect<string, LLMError>
-  readonly compact: (
-    input: StreamInput & { readonly instanceID: Harness.InstanceID },
-  ) => Effect.Effect<boolean, LLMError>
   readonly titleAgent: () => Effect.Effect<Harness.InstanceID | undefined>
   readonly setTitleAgent: (id: Harness.InstanceID | undefined) => Effect.Effect<void, HarnessRegistry.RegisterError>
   readonly settings: () => Effect.Effect<ReadonlyArray<Harness.SettingsEntry>>
@@ -173,6 +174,8 @@ interface AcpRuntime {
   readonly beginTurn: () => void
   readonly waiting: () => boolean
   readonly blocked: Map<string, Blocked>
+  readonly backgroundOwners: AcpBackground.Owners<string>
+  readonly publishBackground: (owner: string, ended: AcpBackground.Ended) => Effect.Effect<void>
   handoff: Handoff
 }
 
@@ -204,6 +207,7 @@ const layer = Layer.effect(
     const global = yield* Global.Service
     const fsUtil = yield* FSUtil.Service
     const credentials = yield* Credential.Service
+    const pty = yield* Pty.Service
     const entries = yield* config.entries()
     const layerScope = yield* Effect.scope
     const load = Effect.all([
@@ -288,19 +292,25 @@ const layer = Layer.effect(
     const discovering = shared.discovering
     const discoverAcpModels = (instance: InstanceConfig, settings: AcpHarness.Settings) => {
       const key = instanceKey(instance)
-      if (discovering.has(key)) return Effect.void
+      if (discovering.has(key)) return Effect.succeed(undefined)
       discovering.add(key)
-      return discoverModels(instance, settings).pipe(
+      const connected = Deferred.makeUnsafe<AcpHarness.AgentInfo, unknown>()
+      return discoverModels(instance, settings, (agent) => Deferred.succeed(connected, agent)).pipe(
+        Effect.tapCause((cause) => Deferred.fail(connected, Cause.squash(cause))),
         Effect.ignore,
         Effect.ensuring(Effect.sync(() => discovering.delete(key))),
         Effect.forkIn(layerScope),
-        Effect.asVoid,
+        Effect.as(connected),
       )
     }
-    const discoverModels = (instance: InstanceConfig, settings: AcpHarness.Settings) => {
+    const discoverModels = (
+      instance: InstanceConfig,
+      settings: AcpHarness.Settings,
+      connected?: (agent: AcpHarness.AgentInfo) => Effect.Effect<unknown>,
+    ) => {
       const key = instanceKey(instance)
       const started = Date.now()
-      return AcpHarness.discover(process, settings, discoveryDirectory).pipe(
+      return AcpHarness.discover(process, settings, discoveryDirectory, connected).pipe(
         Effect.tap((agent) =>
           Effect.logInfo("harness model discovery", {
             instanceID: instance.id,
@@ -310,7 +320,16 @@ const layer = Layer.effect(
           }),
         ),
         Effect.tap((agent) =>
-          setCatalog(key, agent.models).pipe(Effect.andThen(Effect.sync(() => probes.delete(key)))),
+          setCatalog(key, agent.models).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                const cached = probes.get(key)
+                if (!cached) return
+                const models = AcpHarness.withConfigured(agent.models, settings.models)
+                probes.set(key, { ...cached, instance: Harness.Instance.make({ ...cached.instance, models }) })
+              }),
+            ),
+          ),
         ),
       )
     }
@@ -547,15 +566,32 @@ const layer = Layer.effect(
         Effect.provideService(Scope.Scope, runtimeScope),
         Effect.provideService(Location.Service, location),
       )
-      const longWait = instance.id === Harness.OpenCodeAcp || instance.id === Harness.ClaudeCode
+      const longWait = HarnessCapabilities.forInstance(instance.id).askUserLongWait
       const delegation = yield* HarnessDelegation.endpoint(
         input.sessionID,
         (prompts, waitSeconds) =>
           asker.ask(prompts, longWait ? waitSeconds : Math.min(waitSeconds, HarnessAskUser.SHORT_WAIT_SECONDS)),
-        HarnessComputerUse.serverFor(instance.id, true, "proxy")
+        HarnessComputerUse.serverFor(instance.id, "proxy")
           ? { directory: input.directory, harness: instance.name }
           : undefined,
       ).pipe(Effect.provideService(Scope.Scope, runtimeScope))
+      const terminal = yield* AcpTerminal.make({
+        pty,
+        sessionID: input.sessionID,
+        directory: input.directory,
+      }).pipe(Effect.provideService(Scope.Scope, runtimeScope))
+      const backgroundOwners = AcpBackground.owners<string>()
+      const publishBackground = (owner: string, ended: AcpBackground.Ended) =>
+        Effect.gen(function* () {
+          yield* events.publish(SessionEvent.Tool.Background, {
+            sessionID: input.sessionID,
+            timestamp: yield* DateTime.now,
+            assistantMessageID: SessionMessage.ID.make(owner),
+            callID: ended.callID,
+            state: ended.outcome.state,
+            ...(ended.outcome.exit === undefined ? {} : { exit: ended.outcome.exit }),
+          })
+        }).pipe(Effect.ignore)
       const session = yield* AcpHarness.open(process, {
         settings,
         directory: input.directory,
@@ -567,9 +603,18 @@ const layer = Layer.effect(
           ),
         ],
         ask: askInDock(asker),
+        terminal,
+        onBackground: (ended) =>
+          Effect.suspend(() => {
+            const paired = backgroundOwners.end(ended)
+            return paired ? publishBackground(paired.owner, paired.ended) : Effect.void
+          }),
         onCommands: (reported) =>
           Effect.sync(() => {
-            commands.set(instance.id, reported)
+            commands.set(
+              instance.id,
+              HarnessCapabilities.withoutNoopCompact({ id: instance.id, command: settings.command }, reported),
+            )
           }),
         approve: (request) =>
           gate
@@ -632,6 +677,8 @@ const layer = Layer.effect(
         },
         waiting: () => gate.pending() || asker.pending(),
         blocked,
+        backgroundOwners,
+        publishBackground,
         handoff: session.resumed && continuation ? continuation.handoff : "full",
       } satisfies AcpRuntime
     })
@@ -666,8 +713,9 @@ const layer = Layer.effect(
         getAcpRuntime(instance, settings, input).pipe(
           Effect.map((runtime) => {
             const handoff = runtime.handoff
-            const text = renderHarnessPrompt(input.request, handoff, runtime)
-            runtime.handoff = "none"
+            const compacting = AcpHarness.isCompactPrompt(renderCodexPrompt(input.request))
+            const text = compacting ? "/compact" : renderHarnessPrompt(input.request, handoff, runtime)
+            if (!compacting) runtime.handoff = "none"
             runtime.beginTurn()
             return onTurnSuccess(
               runtime.session
@@ -681,12 +729,13 @@ const layer = Layer.effect(
                 })
                 .pipe(
                   Stream.map((event) => markBlocked(event, runtime.blocked)),
+                  Stream.tap((event) => ownBackground(event, input, runtime)),
                   Stream.ensuring(runtime.endTurn),
                   Stream.catch((error) =>
                     Stream.unwrap(discardAcpRuntime(instance, input, runtime).pipe(Effect.as(Stream.fail(error)))),
                   ),
                 ),
-              markSeen(instance, input, runtime.session.sessionId),
+              compacting ? Effect.void : markSeen(instance, input, runtime.session.sessionId),
               Effect.sync(() => {
                 runtime.handoff = handoff
               }),
@@ -787,19 +836,17 @@ const layer = Layer.effect(
             instance.enabled
               ? tracked(
                   `${instance.id}:${input.sessionID}:${input.revision ?? 0}`,
-                  codexStream(
-                    getRuntime(instance, input),
-                    input,
-                    (runtime) => discardRuntime(instance, input, runtime),
-                    (runtime) => markSeen(instance, input, runtime.threadID),
-                  ),
+                  AcpHarness.isCompactPrompt(renderCodexPrompt(input.request))
+                    ? codexCompactTurn(getRuntime(instance, input))
+                    : codexStream(
+                        getRuntime(instance, input),
+                        input,
+                        (runtime) => discardRuntime(instance, input, runtime),
+                        (runtime) => markSeen(instance, input, runtime.threadID),
+                      ),
                 )
               : Stream.fail(llmError("CodexHarness", "stream", `${instance.name} is disabled.`)),
           complete: (input) => codexComplete(settings, input),
-          compact: (input) =>
-            instance.enabled
-              ? codexCompact(getRuntime(instance, input))
-              : Effect.fail(llmError("CodexHarness", "compact", `${instance.name} is disabled.`)),
         }
       }
       if (instance.driver === Harness.AcpDriver) {
@@ -816,17 +863,19 @@ const layer = Layer.effect(
           kind: instance.driver,
           snapshot: instance.enabled
             ? cachedProbe(instance, (known, rediscover) =>
-                (known && !rediscover ? Effect.void : discoverAcpModels(instance, settings)).pipe(
-                  Effect.andThen(AcpHarness.probe(process, instance, settings, location.directory, known)),
-                  Effect.flatMap((result) =>
-                    acpSignIn(instance).pipe(
-                      Effect.map((authenticated) => ({
-                        ...result,
-                        instance: Harness.Instance.make({ ...result.instance, authenticated }),
-                      })),
-                    ),
-                  ),
-                ),
+                Effect.gen(function* () {
+                  const connected = known && !rediscover ? undefined : yield* discoverAcpModels(instance, settings)
+                  const result = yield* AcpHarness.probe(
+                    process,
+                    instance,
+                    settings,
+                    location.directory,
+                    known,
+                    connected && AcpHarness.withHandshakeTimeout(Deferred.await(connected)),
+                  )
+                  const authenticated = yield* acpSignIn(instance)
+                  return { ...result, instance: Harness.Instance.make({ ...result.instance, authenticated }) }
+                }),
               )
             : unavailable(instance, "Disabled in configuration.", AcpHarness.configuredModels(settings.models)),
           stream: (input) =>
@@ -1216,14 +1265,6 @@ const layer = Layer.effect(
           ),
         )
       },
-      compact: (input) =>
-        instances.pipe(
-          Effect.flatMap((current) => {
-            const instance = current.find((item) => item.id === input.instanceID)
-            const compact = instance ? driverFor(instance).compact : undefined
-            return compact ? compact(input).pipe(Effect.as(true)) : Effect.succeed(false)
-          }),
-        ),
       complete: (input) =>
         instances.pipe(
           Effect.flatMap((current) => {
@@ -1304,6 +1345,7 @@ export const node = makeLocationNode({
     Global.node,
     FSUtil.node,
     Credential.node,
+    Pty.node,
   ],
 })
 
@@ -2247,6 +2289,17 @@ export function markBlocked(event: LLMEvent, blocked: ReadonlyMap<string, Blocke
   }
 }
 
+function ownBackground(event: LLMEvent, input: StreamInput, runtime: AcpRuntime) {
+  if (event.type !== "tool-result" || event.providerMetadata?.background?.state !== "running") return Effect.void
+  return permissionSource(input, event.id).pipe(
+    Effect.flatMap((source) => {
+      if (!source) return Effect.void
+      const early = runtime.backgroundOwners.own(event.id, source.messageID)
+      return early ? runtime.publishBackground(source.messageID, early) : Effect.void
+    }),
+  )
+}
+
 function permissionSource(input: StreamInput, callID: string | undefined) {
   return callID && input.permissionSource
     ? input.permissionSource(callID).pipe(Effect.map((source): PermissionV2.Source | undefined => source))
@@ -2333,6 +2386,32 @@ export function closeOnRevertCommit(events: EventV2.Interface, close: (sessionID
   })
 }
 
+export function codexCompactTurn(runtime: Effect.Effect<CodexRuntime, unknown>) {
+  return Stream.unwrap(
+    codexCompact(runtime).pipe(
+      Effect.exit,
+      Effect.map((exit) =>
+        Stream.fromIterable(
+          Exit.isSuccess(exit)
+            ? [
+                LLMEvent.stepStart({ index: 0 }),
+                LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+                LLMEvent.finish({ reason: "stop" }),
+              ]
+            : [
+                LLMEvent.stepStart({ index: 0 }),
+                LLMEvent.providerError({
+                  message: Option.getOrUndefined(Exit.findErrorOption(exit))?.message ?? "Codex could not compact.",
+                }),
+                LLMEvent.stepFinish({ index: 0, reason: "error" }),
+                LLMEvent.finish({ reason: "error" }),
+              ],
+        ),
+      ),
+    ),
+  )
+}
+
 export function codexCompact(runtime: Effect.Effect<CodexRuntime, unknown>) {
   return runtime.pipe(
     Effect.flatMap((runtime) =>
@@ -2400,6 +2479,15 @@ export function continuationFor(
   const legacyRevision = typeof legacy?.revision === "number" ? legacy.revision : 0
   const value = legacy?.instanceID === instanceID && legacyRevision === revision ? string(legacy.value) : undefined
   return value ? { nativeID: value, handoff: "none" } : undefined
+}
+
+export function agentHoldsThread(
+  metadata: Record<string, unknown> | null | undefined,
+  instanceID: Harness.InstanceID,
+  revision: number,
+) {
+  const continuation = continuationFor(metadata, instanceID, revision)
+  return continuation !== undefined && continuation.handoff !== "full"
 }
 
 export function renderCodexInstructions(request: LLMRequest) {

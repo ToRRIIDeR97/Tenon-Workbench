@@ -2,7 +2,7 @@
   "name": "tenon-workbench",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "bun@1.3.14",
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "dev": "bun run --cwd tenon dev:desktop",
     "desktop:dev": "bun run --cwd tenon dev:desktop",
@@ -22,8 +22,8 @@
     "test:second-brain:knowledge": "bun run --cwd tenon/packages/tenon test test/knowledge",
     "test:second-brain:planner": "bun run --cwd tenon/packages/tenon test test/planner",
     "test:second-brain:brain": "bun run --cwd tenon/packages/tenon test brain",
-    "test:second-brain": "bun tenon/packages/script/src/run-parallel.ts test:second-brain:knowledge test:second-brain:planner test:second-brain:brain",
+    "test:second-brain": "bun run --cwd tenon turbo run test:second-brain --filter=tenon",
     "test:routes": "bun run --cwd tenon/packages/app test:e2e e2e/regression/brain-home-routing.spec.ts e2e/regression/project-picker-recent-search.spec.ts e2e/regression/session-list-path-loading.spec.ts --workers=1",
-    "test:engine": "bun run --cwd tenon turbo run test --continue --concurrency=1 --filter=@tenon/core --filter=tenon"
+    "test:engine": "bun run --cwd tenon turbo run test --continue --filter=@tenon/core --filter=tenon"
   }
 }

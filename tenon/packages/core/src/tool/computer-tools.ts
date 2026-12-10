@@ -27,9 +27,7 @@ export const layer = Layer.effectDiscard(
     const permission = yield* PermissionV2.Service
     const location = yield* Location.Service
     if (!HarnessComputerUse.findDriver()) return
-    const list = Effect.promise(() =>
-      HarnessComputerProxy.shared.tools({ directory: location.directory }).catch(() => []),
-    )
+    const list = Effect.promise(() => HarnessComputerProxy.shared.tools())
     const register = (listed: Awaited<ReturnType<typeof HarnessComputerProxy.shared.tools>>) =>
       tools
         .register(

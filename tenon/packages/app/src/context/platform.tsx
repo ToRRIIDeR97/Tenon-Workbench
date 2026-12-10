@@ -35,7 +35,12 @@ export type DeviceInput =
   | { kind: "key"; key: "home" | "back" | "enter" }
 
 export type DictationFailure = { code: string; help?: { key: string; url: string } }
-export type DictationModelID = "whisper-small" | "whisper-turbo" | "parakeet-v3"
+export type DictationModelID =
+  | "whisper-small"
+  | "whisper-turbo"
+  | "parakeet-v3"
+  | "parakeet-ultra"
+  | "cohere-transcribe"
 export type DictationModelState = {
   folder: string
   active?: DictationModelID

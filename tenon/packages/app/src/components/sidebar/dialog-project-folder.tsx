@@ -4,15 +4,17 @@ import { Icon } from "@tenon/ui/v2/icon"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
 import { PathTooltip } from "@tenon/ui/v2/tooltip-v2"
 import { useDialog } from "@tenon/ui/context/dialog"
-import { createResource, For, Show } from "solid-js"
+import { createResource, For, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { getFilename } from "@tenon/core/util/path"
+import { useDirectoryPicker } from "@/components/directory-picker"
 import { createDirectorySearch } from "@/components/directory-picker-domain"
 import { directoryPickerKind } from "@/components/directory-picker-policy"
 import { useGlobal } from "@/context/global"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import type { ServerConnection } from "@/context/server"
+import { homeProjectDirectories } from "@/pages/layout/helpers"
 import { linkFolderErrorKey } from "./project-folder-error"
 
 export function DialogAddProject(props: { server: ServerConnection.Any; onAdd: (folder: string) => Promise<unknown> }) {
@@ -156,6 +158,108 @@ export function DialogRemoveProject(props: { name: string; onRemove: () => Promi
         <ButtonV2 variant="contrast" disabled={state.busy} onClick={remove}>
           {language.t("secondBrain.sidebar.removeProject.confirm")}
         </ButtonV2>
+      </DialogFooter>
+    </Dialog>
+  )
+}
+
+export function DialogResolveMissingProject(props: {
+  server: ServerConnection.Any
+  name: string
+  missingPath: string
+  suggestions: () => ReadonlyArray<string>
+  onRefresh: () => Promise<unknown>
+  onRelocate: (folder: string) => Promise<unknown>
+  onArchive: () => Promise<unknown>
+}) {
+  const dialog = useDialog()
+  const language = useLanguage()
+  const pickDirectory = useDirectoryPicker()
+  const [state, setState] = createStore({ busy: false, error: "" })
+
+  onMount(() => {
+    void props.onRefresh().catch(() => undefined)
+  })
+
+  const run = (work: () => Promise<unknown>) => {
+    if (state.busy) return
+    setState({ busy: true, error: "" })
+    void work()
+      .then(() => dialog.close())
+      .catch((cause: unknown) => setState("error", language.t(linkFolderErrorKey(cause))))
+      .finally(() => setState("busy", false))
+  }
+
+  const locate = () => {
+    if (state.busy) return
+    pickDirectory({
+      server: props.server,
+      title: language.t("secondBrain.sidebar.locateFolder"),
+      onSelect: (result) => {
+        const [folder] = homeProjectDirectories(result)
+        if (folder) run(() => props.onRelocate(folder))
+      },
+    })
+  }
+
+  return (
+    <Dialog fit>
+      <DialogHeader>
+        <div class="flex items-center gap-2.5">
+          <span class="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-v2-state-bg-warning text-v2-state-fg-warning">
+            <Icon name="folder-missing" size="small" />
+          </span>
+          <div class="min-w-0">
+            <DialogTitle>{language.t("secondBrain.sidebar.missingProject.title", { name: props.name })}</DialogTitle>
+            <p class="truncate font-mono text-[11px] text-v2-text-text-muted">
+              {language.t("secondBrain.sidebar.missingProject.path", { path: props.missingPath })}
+            </p>
+          </div>
+        </div>
+      </DialogHeader>
+      <DialogBody class="flex w-[min(460px,calc(100vw-32px))] flex-col gap-3 px-4 pb-2">
+        <Show when={props.suggestions().length > 0}>
+          <div class="flex flex-col gap-2">
+            <For each={props.suggestions()}>
+              {(folder) => (
+                <div class="flex items-center justify-between gap-2 rounded-[10px] bg-v2-background-bg-accent-container px-3 py-2">
+                  <span class="min-w-0 truncate type-body-compact text-v2-text-text-base">
+                    {language.t("secondBrain.sidebar.missingProject.movedTo", { path: folder })}
+                  </span>
+                  <ButtonV2
+                    type="button"
+                    variant="contrast"
+                    size="small"
+                    disabled={state.busy}
+                    onClick={() => run(() => props.onRelocate(folder))}
+                  >
+                    {language.t("secondBrain.sidebar.missingProject.use")}
+                  </ButtonV2>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={state.error}>
+          <p role="alert" class="type-meta text-v2-text-text-critical">
+            {state.error}
+          </p>
+        </Show>
+      </DialogBody>
+      <DialogFooter>
+        <div class="flex w-full items-center justify-between gap-2">
+          <ButtonV2 variant="danger" disabled={state.busy} onClick={() => run(props.onArchive)}>
+            {language.t("secondBrain.sidebar.missingProject.archive")}
+          </ButtonV2>
+          <div class="flex items-center gap-2">
+            <ButtonV2 variant="neutral" disabled={state.busy} onClick={locate}>
+              {language.t("secondBrain.sidebar.missingProject.locate")}
+            </ButtonV2>
+            <ButtonV2 variant="neutral" disabled={state.busy} onClick={() => dialog.close()}>
+              {language.t("common.cancel")}
+            </ButtonV2>
+          </div>
+        </div>
       </DialogFooter>
     </Dialog>
   )

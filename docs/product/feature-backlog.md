@@ -1,7 +1,7 @@
 # Feature backlog (2026-11-27)
 
 Ranked additions after the mobile and sync programme
-([plan](../../implementations/mobile-sync-programme/implementation.md), phase P9). Value is what the user
+(plan, phase P9). Value is what the user
 gains, cost the work (S under a day, M a few days, L a week or more), risk what can go wrong. "Needs you"
 names a decision or outside account only the user can supply; items without one can be built straight away.
 
@@ -45,7 +45,7 @@ the next to build.
 
 ## Built after the 28 Nov review
 
-From the [feature review](../../implementations/missing-features/implementation.md) (usage budgets, #5, left
+From the feature review (usage budgets, #5, left
 out on request):
 
 - **1. Phone notifications** (local half): a local notification when a thread needs you while the companion

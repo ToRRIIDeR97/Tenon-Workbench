@@ -21,12 +21,16 @@ const LATEST_LIMIT = 1_500
 
 interface Running {
   parentID: SessionSchema.ID
+  readonly child: SessionSchema.Info
   readonly agent: string
   readonly title: string
+  readonly task?: string
+  readonly projectId?: string
   readonly started: number
   readonly done: Promise<{ readonly error?: string }>
   cancelled: boolean
   finished: boolean
+  failed?: boolean
   waiting: number
   question?: { readonly text: string; readonly answer: (text: string) => void }
   readonly raised: Set<() => void>
@@ -208,15 +212,23 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
           return { target, from: instances.find((instance) => instance.id === session.harnessInstanceID) }
         })
 
-      const track = (parentID: SessionSchema.ID, child: SessionSchema.Info, agent: string) => {
+      const track = (
+        parentID: SessionSchema.ID,
+        child: SessionSchema.Info,
+        agent: string,
+        meta?: { readonly task?: string; readonly projectId?: string },
+      ) => {
         const done: Promise<{ readonly error?: string }> = run(sessions.resume(child.id)).then(
           () => ({}),
           (cause) => ({ error: cause instanceof Error ? cause.message : String(cause) }),
         )
         const entry: Running = {
           parentID,
+          child,
           agent,
           title: child.title,
+          task: meta?.task,
+          projectId: meta?.projectId,
           started: Date.now(),
           done,
           cancelled: false,
@@ -232,6 +244,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
           clearInterval(timer)
           timers.delete(timer)
           entry.finished = true
+          entry.failed = Boolean(outcome.error)
           setTimeout(() => {
             if (running.get(child.id) === entry) running.delete(child.id)
           }, FINISHED_RETENTION_MS).unref?.()
@@ -324,12 +337,48 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
               }))
             }),
           ),
+        listTasks: (sessionID) =>
+          run(
+            Effect.gen(function* () {
+              yield* caller(sessionID)
+              const now = Date.now()
+              return [...running.entries()]
+                .filter(([, entry]) => entry.parentID === sessionID)
+                .map(([taskID, entry]) => ({
+                  taskID,
+                  title: entry.title,
+                  agent: entry.agent,
+                  status: entry.cancelled
+                    ? ("cancelled" as const)
+                    : !entry.finished
+                      ? ("running" as const)
+                      : entry.failed
+                        ? ("failed" as const)
+                        : ("completed" as const),
+                  runningMinutes: Math.max(0, Math.round((now - entry.started) / 60_000)),
+                  ...(entry.question ? { question: entry.question.text } : {}),
+                }))
+            }),
+          ),
         delegate: (sessionID, input) =>
           run(
             Effect.gen(function* () {
               const session = yield* caller(sessionID)
               if ((yield* depth(session)) >= MAX_DEPTH)
                 return yield* Effect.fail(new Error("Delegated agents cannot delegate further from this thread."))
+              const { target, from } = yield* pick(session, input)
+              const normalizedTask = input.task.trim()
+              const explicitTitle = input.title?.slice(0, 120)
+              const existing = [...running.values()].find(
+                (entry) =>
+                  entry.parentID === sessionID &&
+                  !entry.finished &&
+                  !entry.cancelled &&
+                  entry.agent === target.id &&
+                  entry.projectId === input.projectId &&
+                  (entry.task === normalizedTask || (explicitTitle !== undefined && entry.title === explicitTitle)),
+              )
+              if (existing) return yield* settle(existing.child, input.waitSeconds)
               const active =
                 [...running.values()].filter((entry) => entry.parentID === sessionID && !entry.finished).length +
                 (starting.get(sessionID) ?? 0)
@@ -344,7 +393,6 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
                 else starting.delete(sessionID)
               })
               const child = yield* Effect.gen(function* () {
-                const { target, from } = yield* pick(session, input)
                 const project = input.projectId ? yield* projectFolder(session, input.projectId) : undefined
                 const child = yield* sessions.create({
                   ...(project
@@ -355,7 +403,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
                         },
                       }
                     : { parentID: session.id }),
-                  title: input.title?.slice(0, 120) ?? `${target.name}: ${input.task.split("\n")[0].slice(0, 80)}`,
+                  title: explicitTitle ?? `${target.name}: ${input.task.split("\n")[0].slice(0, 80)}`,
                   harnessInstanceID: target.id,
                   ...(input.model
                     ? {
@@ -374,7 +422,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
                   prompt: { text: framedTask(from?.name ?? "another agent", input.task) },
                   resume: false,
                 })
-                track(session.id, child, target.id)
+                track(session.id, child, target.id, { task: normalizedTask, projectId: input.projectId })
                 return child
               }).pipe(Effect.ensuring(release))
               return yield* settle(child, input.waitSeconds)

@@ -7,7 +7,7 @@ available through its Open workspace actions.
 
 ## Prerequisites
 
-- Bun 1.3.14
+- Bun 1.4.4
 - Node.js 24 for desktop tests and release tooling
 - The platform prerequisites required by Electron
 

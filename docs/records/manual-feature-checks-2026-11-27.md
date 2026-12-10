@@ -1,6 +1,6 @@
 # Manual feature checks (2026-11-27)
 
-Programme phase P3d ([plan](../../implementations/mobile-sync-programme/implementation.md#p3d-manual-feature-checks)).
+Programme phase P3d (plan).
 The desktop app ran from source (`TENON_TEST_ONBOARDING=1 bun run dev:desktop`: an isolated profile, an
 in-memory database) on Windows 11 and was driven over the DevTools protocol, calling the renderer's
 `window.api` (the same IPC the pages use) and opening Settings tabs. Screenshots are in

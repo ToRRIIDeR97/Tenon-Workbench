@@ -1,13 +1,13 @@
 import { Match, Switch } from "solid-js"
 import { Mark } from "@tenon/ui/logo"
 import { ProviderIcon } from "@tenon/ui/provider-icon"
-import { harnessLogo } from "./harness-logo"
+import { harnessBrandColor, harnessLogo } from "./harness-logo"
 import antigravity from "../assets/harness-logos/antigravity.png"
 import commandCode from "../assets/harness-logos/command-code.png"
 
 const BRAND_SRC = { antigravity, "command-code": commandCode }
 
-export function HarnessIcon(props: { instance?: { id: string; name: string }; class?: string }) {
+export function HarnessIcon(props: { instance?: { id: string; name: string }; class?: string; tone?: "brand" }) {
   const logo = () => (props.instance ? harnessLogo(props.instance) : undefined)
   const provider = () => {
     const current = logo()
@@ -22,13 +22,24 @@ export function HarnessIcon(props: { instance?: { id: string; name: string }; cl
     return current?.kind === "brand" ? BRAND_SRC[current.id] : undefined
   }
   const size = () => props.class ?? "size-4"
+  const brandColor = () => {
+    const current = logo()
+    return props.tone === "brand" && current ? harnessBrandColor(current) : undefined
+  }
   return (
     <Switch>
       <Match when={logo()?.kind === "tenon"}>
         <Mark class={`${size()} shrink-0`} />
       </Match>
       <Match when={provider()}>
-        {(id) => <ProviderIcon id={id()} class={`${size()} shrink-0 text-v2-icon-icon-base`} aria-hidden="true" />}
+        {(id) => (
+          <ProviderIcon
+            id={id()}
+            class={`${size()} shrink-0 text-v2-icon-icon-base`}
+            style={{ color: brandColor() }}
+            aria-hidden="true"
+          />
+        )}
       </Match>
       <Match when={brand()}>
         {(src) => (

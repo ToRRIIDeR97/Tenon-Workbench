@@ -57,6 +57,12 @@ const dictationResources = existsSync(path.join(dictationDir, dictationEngine))
   ? [{ from: dictationDir, to: "dictation", filter: [dictationEngine] }]
   : (console.warn(`tenon-dictation not found in ${dictationDir}; the package will have no dictation engine`), [])
 
+const nativeAddonDir = path.join(packageDir, "..", "native")
+const nativeAddonResources = existsSync(path.join(nativeAddonDir, "tenon_native.node"))
+  ? [{ from: nativeAddonDir, to: "native", filter: ["tenon_native.node"] }]
+  : (console.warn(`tenon_native.node not found in ${nativeAddonDir}; the package will use the JavaScript fallbacks`),
+    [])
+
 const ripgrepResources = existsSync(path.join(packageDir, "resources", "ripgrep"))
   ? [{ from: "resources/ripgrep", to: "ripgrep", filter: ["rg", "rg.exe"] }]
   : (console.warn("ripgrep not found in resources/ripgrep; the package will download it on first search"), [])
@@ -65,10 +71,7 @@ const cuaDriverResources = existsSync(path.join(packageDir, "resources", "cua-dr
   ? [{ from: "resources/cua-driver", to: "cua-driver", filter: ["**/*", "!.version"] }]
   : (console.warn("Cua Driver not found in resources/cua-driver; the package will have no computer use driver"), [])
 
-const CHROMIUM_LOCALES = [
-  ..."am ar bg bn ca cs da de el en-GB en-US es es-419 et fa fi fr hi hr hu id it ja ko lt lv ms nb nl pl".split(" "),
-  ..."pt-BR pt-PT ro ru sk sl sr sv th tr uk ur vi zh-CN zh-TW".split(" "),
-]
+const CHROMIUM_LOCALES = ["en-GB", "en-US"]
 
 const getBase = (appId: string): Configuration => ({
   artifactName: identity.artifactName,
@@ -102,6 +105,7 @@ const getBase = (appId: string): Configuration => ({
   },
   extraResources: [
     ...dictationResources,
+    ...nativeAddonResources,
     ...ripgrepResources,
     ...cuaDriverResources,
     ...(channel === "dev" && process.env.TENON_BUNDLE_CLI === "1"

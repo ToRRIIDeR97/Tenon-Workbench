@@ -32,6 +32,7 @@ import { LocationServiceMap } from "./location-service-map"
 import { MessageDecodeError } from "./session/error"
 import { SessionEvent } from "./session/event"
 import { SessionInput } from "./session/input"
+import { HarnessCapabilities } from "./harness/capabilities"
 import { Snapshot } from "./snapshot"
 import { SessionRevert } from "./session/revert"
 import { Revert } from "@tenon/schema/revert"
@@ -88,7 +89,8 @@ type CompactInput = {
   model?: Harness.ModelSelection
 }
 
-export const NATIVE_COMPACT = new Set<string>([Harness.ClaudeCode, "opencode-acp"])
+export const NATIVE_COMPACT = HarnessCapabilities.nativeCompactIds()
+const COMPACT_HISTORY_PROBE = 50
 
 export class CompactFailedError extends Schema.TaggedError<CompactFailedError>()("Session.CompactFailedError", {
   sessionID: SessionSchema.ID,
@@ -588,6 +590,11 @@ const layer = Layer.effect(
         const session = yield* result.get(input.sessionID)
         if ((yield* execution.active).has(input.sessionID) || compacting.has(input.sessionID))
           return yield* new OperationUnavailableError({ operation: "compact", busy: true })
+        const recent = yield* result
+          .messages({ sessionID: input.sessionID, order: "desc", limit: COMPACT_HISTORY_PROBE })
+          .pipe(Effect.orElseSucceed(() => []))
+        if (!recent.some((message) => message.type === "assistant" && message.content.length > 0))
+          return yield* new OperationUnavailableError({ operation: "compact" })
         const original = session.harnessModel
         const swap =
           input.model !== undefined &&
@@ -622,10 +629,8 @@ const layer = Layer.effect(
         }).pipe(Effect.ensuring(swap ? switchTo(original).pipe(Effect.orDie) : Effect.void))
         compacting.add(input.sessionID)
         const outcome = yield* Effect.gen(function* () {
-          if (!NATIVE_COMPACT.has(session.harnessInstanceID)) {
-            const ran = yield* execution.compact({ sessionID: input.sessionID, model: input.model })
-            if (ran.status !== "native") return ran
-          }
+          const ran = yield* execution.compact({ sessionID: input.sessionID, model: input.model })
+          if (ran.status !== "native") return ran
           const failure = yield* native
           return failure ? { status: "failed" as const, message: failure } : { status: "done" as const }
         }).pipe(

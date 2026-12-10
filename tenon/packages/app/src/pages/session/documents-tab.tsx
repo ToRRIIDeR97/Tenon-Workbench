@@ -1,6 +1,7 @@
 import { For, Show, createMemo } from "solid-js"
 import { useFileReferences } from "@tenon/session-ui/context"
 import { Icon } from "@tenon/ui/v2/icon"
+import { createFileContextMenu } from "@/components/file-context-menu"
 import { useLanguage } from "@/context/language"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
@@ -16,6 +17,7 @@ export function SessionDocumentsTab() {
   const sdk = useSDK()
   const layout = useSessionLayout()
   const references = useFileReferences()
+  const contextMenu = createFileContextMenu()
   const documents = createMemo(() => {
     const id = layout.params.id
     if (!id) return []
@@ -60,6 +62,18 @@ export function SessionDocumentsTab() {
                       ...(document.outside ? { outside: true } : {}),
                     })
                   }
+                  onContextMenu={(event) =>
+                    contextMenu.open(event, {
+                      directory: sdk().directory,
+                      path: document.path,
+                      outside: document.outside,
+                      onOpen: () =>
+                        references()?.onFileReference({
+                          path: document.path,
+                          ...(document.outside ? { outside: true } : {}),
+                        }),
+                    })
+                  }
                 >
                   <Icon name="document" class="shrink-0 text-v2-icon-icon-muted" />
                   <span class="flex min-w-0 flex-1 flex-col">
@@ -83,6 +97,7 @@ export function SessionDocumentsTab() {
             )}
           </For>
         </ul>
+        <contextMenu.Menu />
       </div>
     </Show>
   )

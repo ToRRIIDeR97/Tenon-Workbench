@@ -53,6 +53,7 @@ import { Snapshot } from "../../snapshot"
 import { makeLocationNode } from "../../effect/app-node"
 import { llmClient } from "../../effect/app-node-platform"
 import { HarnessRuntime } from "../../harness"
+import { HarnessCapabilities } from "../../harness/capabilities"
 
 const harnessRequestModel = (session: SessionSchema.Info) =>
   Model.make({
@@ -599,11 +600,27 @@ const layer = Layer.effect(
       )
     })
 
+    const agentHoldsThread = (sessionID: SessionSchema.ID, instanceID: Harness.InstanceID, revision = 0) =>
+      db
+        .select({ metadata: SessionTable.metadata })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, sessionID))
+        .get()
+        .pipe(
+          Effect.orDie,
+          Effect.map((row) => HarnessRuntime.agentHoldsThread(row?.metadata, instanceID, revision)),
+        )
+
     const compact = Effect.fn("SessionRunner.compact")(
       function* (input: { readonly sessionID: SessionSchema.ID; readonly model?: Harness.ModelSelection }) {
         const session = yield* getSession(input.sessionID)
         const driver = harnesses.driver(session.harnessInstanceID)
-        if (driver === Harness.AcpDriver && harnesses.reportedCommands(session.harnessInstanceID)?.some(isCompact))
+        const takesCompact =
+          driver === Harness.CodexDriver ||
+          (driver === Harness.AcpDriver &&
+            (HarnessCapabilities.forInstance(session.harnessInstanceID).nativeCompact ||
+              harnesses.reportedCommands(session.harnessInstanceID)?.some(isCompact) === true))
+        if (takesCompact && (yield* agentHoldsThread(session.id, session.harnessInstanceID, session.harnessRevision)))
           return { status: "native" } as const
         const agent = yield* agents.select(session.agent)
         const system =
@@ -612,25 +629,6 @@ const layer = Layer.effect(
         const systemParts = [agent.info?.system, system.baseline]
           .filter((part): part is string => part !== undefined && part.length > 0)
           .map(SystemPart.make)
-        if (driver === Harness.CodexDriver)
-          return yield* harnesses
-            .compact({
-              instanceID: session.harnessInstanceID,
-              sessionID: session.id,
-              directory: session.location.directory,
-              request: LLM.request({
-                model: harnessRequestModel(session),
-                system: systemParts,
-                messages: [],
-                tools: [],
-              }),
-              model: session.harnessModel,
-              revision: session.harnessRevision ?? 0,
-            })
-            .pipe(
-              Effect.map((done): CompactResult => (done ? { status: "done" } : { status: "unavailable" })),
-              Effect.catch((error) => Effect.succeed({ status: "failed" as const, message: error.message })),
-            )
         const entries = yield* SessionHistory.entriesForRunner(db, session.id, system.baselineSeq)
         if (driver === Harness.OpenCodeDriver) {
           const model = yield* models.resolve(session)

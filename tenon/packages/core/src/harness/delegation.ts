@@ -13,6 +13,7 @@ export const SERVER_NAME = "tenon"
 export const TOKEN_ENV = "TENON_DELEGATION_TOKEN"
 export const MAX_WAIT_SECONDS = 600
 export const DEFAULT_WAIT_SECONDS = 300
+export const DEFAULT_DELEGATE_WAIT_SECONDS = 30
 const BODY_LIMIT = 1_000_000
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
@@ -69,8 +70,18 @@ export interface TaskProgress {
   readonly latest?: string
 }
 
+export interface TaskSummary {
+  readonly taskID: string
+  readonly title: string
+  readonly agent: string
+  readonly status: "running" | "completed" | "failed" | "cancelled"
+  readonly runningMinutes: number
+  readonly question?: string
+}
+
 export interface Handler {
   readonly listAgents: (sessionID: string) => Promise<ReadonlyArray<Agent>>
+  readonly listTasks?: (sessionID: string) => Promise<ReadonlyArray<TaskSummary>>
   readonly delegate: (sessionID: string, input: DelegateInput) => Promise<TaskResult>
   readonly lead: (sessionID: string, input: LeadInput) => Promise<TaskResult>
   readonly result: (sessionID: string, taskID: string, waitSeconds: number) => Promise<TaskResult>
@@ -200,7 +211,7 @@ const TASK_PROPERTIES = {
     type: "integer",
     minimum: 0,
     maximum: MAX_WAIT_SECONDS,
-    description: `How long to wait for the result (default ${DEFAULT_WAIT_SECONDS}).`,
+    description: `How long to wait for the result (default ${DEFAULT_DELEGATE_WAIT_SECONDS}). Tenon wakes you automatically when the task checks in, asks a question, or finishes.`,
   },
 } as const
 
@@ -212,9 +223,15 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
+    name: "list_tasks",
+    description:
+      "List delegated tasks started by this thread (active and recently finished), with their task_id, title, status, and running time. Check this before retrying a delegation that may already be running.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "delegate_task",
     description:
-      "Hand a self-contained task to an agent in another harness, for example a model that is better at computer use or a different coding style. The agent runs as a child thread in the same folder, with its own tools and approvals, and does not see this conversation: describe the goal, the relevant files and what to report back. For work in a Project, use delegate_to_project instead. Waits up to wait_seconds for the result; if the task is still running, returns its task_id for task_result.",
+      "Hand a self-contained task to an agent in another harness, for example a model that is better at computer use or a different coding style. The agent runs as a child thread in the same folder, with its own tools and approvals, and does not see this conversation: describe the goal, the relevant files and what to report back. For work in a Project from the Command Centre, use project_lead instead; for a one-off Project thread outside Command Centre, use delegate_to_project. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically on check-ins, questions, and completion — end your turn instead of polling task_result in a loop.",
     inputSchema: {
       type: "object",
       properties: TASK_PROPERTIES,
@@ -225,7 +242,7 @@ export const TOOLS = [
   {
     name: "delegate_to_project",
     description:
-      "Like delegate_task, but the agent runs in a Project's folder as one of that Project's threads, where the user sees it. You still read, steer and stop it here with task_result, message_task and cancel_task. Get the Project's id from threads_overview's projects.",
+      "Like delegate_task, but the agent runs in a Project's folder as one of that Project's threads, where the user sees it. From the Command Centre, prefer project_lead so the Project's own lead/manager agent plans and delegates sub-tasks instead of spawning subagents directly. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically on check-ins, questions, and completion — end your turn instead of polling task_result in a loop. Get the Project's id from threads_overview's projects.",
     inputSchema: {
       type: "object",
       properties: {
@@ -242,7 +259,7 @@ export const TOOLS = [
   {
     name: "project_lead",
     description:
-      "For the Command Centre: give a goal to a Project's lead agent. Each Project has one lead thread in its folder. Tenon starts it on first use (on agent and model if given, else your own) and sends every later goal to the same lead. The lead plans the work, hands steps to its own delegates, checks their work and reports back to you; you don't manage its delegates. Returns the lead's task_id: read it with task_result, steer it with message_task, stop it with cancel_task.",
+      "For the Command Centre: give a goal to a Project's lead agent. Each Project has one lead thread in its folder. Tenon starts it on first use (on agent and model if given, else your own) and sends every later goal to the same lead. The lead plans the work, hands steps to its own delegates, checks their work and reports back to you; you don't manage its delegates. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically when the lead checks in, asks a question, or finishes — end your turn instead of polling.",
     inputSchema: {
       type: "object",
       properties: {
@@ -263,7 +280,7 @@ export const TOOLS = [
           type: "integer",
           minimum: 0,
           maximum: MAX_WAIT_SECONDS,
-          description: `How long to wait for the lead's report (default ${DEFAULT_WAIT_SECONDS}).`,
+          description: `How long to wait for the lead's report (default ${DEFAULT_DELEGATE_WAIT_SECONDS}).`,
         },
       },
       required: ["project_id", "goal"],
@@ -273,7 +290,7 @@ export const TOOLS = [
   {
     name: "task_result",
     description:
-      "Get the result of a delegated task, waiting up to wait_seconds while it is still running. A task still running reports its progress: its checklist, its latest note and how many minutes it has run.",
+      "Get the result of a delegated task, optionally waiting up to wait_seconds (default 0) while it is still running. A task still running reports its progress: its checklist, its latest note and how many minutes it has run. Prefer wait_seconds: 0 to check status; Tenon wakes you automatically when a task finishes, so end your turn instead of blocking in a polling loop.",
     inputSchema: {
       type: "object",
       properties: {
@@ -373,7 +390,7 @@ export async function handleMessage(message: Message, caller: Caller, handler: H
         ...(HarnessBrowserTools.available() ? HarnessBrowserTools.TOOLS : []),
         ...(await HarnessAppTools.list(caller)),
         ...(caller.computer
-          ? (await HarnessComputerProxy.shared.tools(caller.computer)).map((tool) => ({
+          ? (await HarnessComputerProxy.shared.tools()).map((tool) => ({
               ...tool,
               name: `${COMPUTER_PREFIX}${tool.name}`,
             }))
@@ -448,8 +465,8 @@ async function askUser(args: Record<string, unknown>, caller: Caller) {
 }
 
 function callTool(name: string, args: Record<string, unknown>, sessionID: string, handler: Handler): Promise<unknown> {
-  const wait = waitSeconds(args.wait_seconds)
   if (name === "list_agents") return handler.listAgents(sessionID)
+  if (name === "list_tasks") return handler.listTasks ? handler.listTasks(sessionID) : Promise.resolve([])
   if (name === "delegate_task" || name === "delegate_to_project") {
     const agent = text(args.agent)
     const task = text(args.task)
@@ -464,7 +481,7 @@ function callTool(name: string, args: Record<string, unknown>, sessionID: string
       reasoningEffort: text(args.reasoning_effort),
       title: text(args.title),
       projectId,
-      waitSeconds: wait,
+      waitSeconds: waitSeconds(args.wait_seconds, DEFAULT_DELEGATE_WAIT_SECONDS),
     })
   }
   if (name === "project_lead") {
@@ -478,17 +495,17 @@ function callTool(name: string, args: Record<string, unknown>, sessionID: string
       model: text(args.model),
       reasoningEffort: text(args.reasoning_effort),
       title: text(args.title),
-      waitSeconds: wait,
+      waitSeconds: waitSeconds(args.wait_seconds, DEFAULT_DELEGATE_WAIT_SECONDS),
     })
   }
   if (name === "ask_orchestrator") {
     const question = text(args.question)
     if (!question) return Promise.reject(new Error("ask_orchestrator needs a question."))
-    return handler.ask(sessionID, question, wait)
+    return handler.ask(sessionID, question, waitSeconds(args.wait_seconds, DEFAULT_WAIT_SECONDS))
   }
   const taskID = text(args.task_id)
   if (!taskID) return Promise.reject(new Error(`${name} needs a task_id.`))
-  if (name === "task_result") return handler.result(sessionID, taskID, wait)
+  if (name === "task_result") return handler.result(sessionID, taskID, waitSeconds(args.wait_seconds, 0))
   if (name === "cancel_task") return handler.cancel(sessionID, taskID)
   if (name === "message_task") {
     const message = text(args.text)
@@ -506,6 +523,8 @@ function listen() {
         response.end()
       })
     })
+    server.requestTimeout = 0
+    server.headersTimeout = 0
     server.once("error", (cause) => {
       state.listener = undefined
       reject(cause)
@@ -587,8 +606,8 @@ function resultText(value: unknown) {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2)
 }
 
-function waitSeconds(value: unknown) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_WAIT_SECONDS
+function waitSeconds(value: unknown, fallback = DEFAULT_WAIT_SECONDS) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback
   return Math.min(MAX_WAIT_SECONDS, Math.max(0, Math.floor(value)))
 }
 

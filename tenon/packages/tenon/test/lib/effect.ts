@@ -1,6 +1,6 @@
-import { test, type TestOptions } from "bun:test"
+import { afterAll, test, type TestOptions } from "bun:test"
 import { ConfigV1 } from "@tenon/core/v1/config/config"
-import { Cause, Duration, Effect, Exit, Layer } from "effect"
+import { Cause, Context, Duration, Effect, Exit, Layer } from "effect"
 import * as Scope from "effect/Scope"
 import * as TestClock from "effect/testing/TestClock"
 import * as TestConsole from "effect/testing/TestConsole"
@@ -135,6 +135,44 @@ export const testEffect = <R, E>(layer: Layer.Layer<R, E>) =>
 
 export const testEffectShared = <R, E>(layer: Layer.Layer<R, E>) =>
   make<R, E>(Layer.provideMerge(layer, testEnv), Layer.provideMerge(layer, liveEnv), sharedRun)
+
+export const testEffectOnce = <R, E>(layer: Layer.Layer<R, E>) => {
+  const scopes: Scope.Closeable[] = []
+  const contexts = new Map<unknown, Promise<Context.Context<unknown>>>()
+
+  afterAll(async () => {
+    const active = scopes.splice(0, scopes.length)
+    contexts.clear()
+    for (const scope of active) {
+      await Effect.runPromise(Scope.close(scope, Exit.void))
+    }
+  })
+
+  const runOnce: Runner = <A, E1, R1, E2>(value: Body<A, E1, R1 | Scope.Scope>, target: Layer.Layer<R1, E2>) =>
+    Effect.gen(function* () {
+      let pending = contexts.get(target)
+      if (!pending) {
+        pending = Effect.runPromise(
+          Effect.gen(function* () {
+            const scope = yield* Scope.make()
+            scopes.push(scope)
+            return yield* Layer.buildWithScope(target as Layer.Layer<unknown, unknown>, scope)
+          }),
+        )
+        contexts.set(target, pending)
+      }
+      const ctx = (yield* Effect.promise(() => pending)) as Context.Context<R1>
+      const exit = yield* body(value).pipe(Effect.scoped, Effect.provide(ctx), Effect.exit)
+      if (Exit.isFailure(exit)) {
+        for (const err of Cause.prettyErrors(exit.cause)) {
+          yield* Effect.logError(err)
+        }
+      }
+      return yield* exit
+    }).pipe(Effect.runPromise)
+
+  return make<R, E>(Layer.provideMerge(layer, testEnv), Layer.provideMerge(layer, liveEnv), runOnce)
+}
 
 export const awaitWithTimeout = <A, E, R>(
   self: Effect.Effect<A, E, R>,

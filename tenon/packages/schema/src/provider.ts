@@ -60,12 +60,11 @@ export const Info = Schema.Struct({
   .annotate({ identifier: "ProviderV2.Info" })
   .pipe(
     statics((schema) => ({
-      empty: (id: ID) =>
-        schema.make({
-          id,
-          name: id,
-          api: { type: "native", settings: {} },
-          request: { headers: {}, body: {} },
-        }),
+      empty: (id: ID): typeof schema.Type => ({
+        id,
+        name: id,
+        api: { type: "native", settings: {} },
+        request: { headers: {}, body: {} },
+      }),
     })),
   )

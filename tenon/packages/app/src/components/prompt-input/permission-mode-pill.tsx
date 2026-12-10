@@ -13,9 +13,24 @@ import { Choice } from "./model-pill"
 const MODE_ACTION = { "data-action": "permission-mode" }
 
 const MODES = [
-  { id: "ask", label: "secondBrain.permissionMode.ask", detail: "secondBrain.permissionMode.ask.detail" },
-  { id: "edit", label: "secondBrain.permissionMode.edit", detail: "secondBrain.permissionMode.edit.detail" },
-  { id: "full", label: "secondBrain.permissionMode.full", detail: "secondBrain.permissionMode.full.detail" },
+  {
+    id: "ask",
+    icon: "shield",
+    label: "secondBrain.permissionMode.ask",
+    detail: "secondBrain.permissionMode.ask.detail",
+  },
+  {
+    id: "edit",
+    icon: "edit",
+    label: "secondBrain.permissionMode.edit",
+    detail: "secondBrain.permissionMode.edit.detail",
+  },
+  {
+    id: "full",
+    icon: "circle-check",
+    label: "secondBrain.permissionMode.full",
+    detail: "secondBrain.permissionMode.full.detail",
+  },
 ] as const
 
 export function PermissionModePill() {
@@ -45,7 +60,7 @@ export function PermissionModeControl(props: {
   }
 
   return (
-    <TooltipV2 placement="top" value={label()}>
+    <TooltipV2 placement="top" value={`${label()}: ${language.t(current().label)}`}>
       <Popover
         open={state.open}
         onOpenChange={(open) => setState("open", open)}
@@ -58,12 +73,19 @@ export function PermissionModeControl(props: {
           ...MODE_ACTION,
           "aria-label": label(),
           class:
-            "flex h-8 items-center gap-1.5 rounded-full px-3 type-control text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base data-[expanded]:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none",
+            "flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 type-control text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base data-[expanded]:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none",
         }}
         trigger={
           <>
-            <span>{language.t(current().label)}</span>
-            <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
+            <span data-slot="pill-icon" class="hidden shrink-0">
+              <Icon name={current().icon} size="small" />
+            </span>
+            <span data-slot="pill-label" class="whitespace-nowrap">
+              {language.t(current().label)}
+            </span>
+            <span data-slot="pill-chevron" class="flex shrink-0">
+              <Icon name="chevron-down" size="small" class="shrink-0 text-v2-icon-icon-muted" />
+            </span>
           </>
         }
       >

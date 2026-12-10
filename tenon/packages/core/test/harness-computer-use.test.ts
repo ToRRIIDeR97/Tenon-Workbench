@@ -9,8 +9,8 @@ const root = await fs.mkdtemp(path.join(os.tmpdir(), "computer-use-"))
 afterAll(() => fs.rm(root, { recursive: true, force: true }))
 
 describe("AC-21 which threads get the Cua Driver", () => {
-  test("an ACP harness in a Project with computer use on gets `cua-driver mcp`", () => {
-    expect(HarnessComputerUse.serverFor(Harness.InstanceID.make("gemini"), true, "/u/.local/bin/cua-driver")).toEqual({
+  test("an ACP harness gets `cua-driver mcp`", () => {
+    expect(HarnessComputerUse.serverFor(Harness.InstanceID.make("gemini"), "/u/.local/bin/cua-driver")).toEqual({
       name: "computer",
       command: "/u/.local/bin/cua-driver",
       args: ["mcp"],
@@ -19,28 +19,16 @@ describe("AC-21 which threads get the Cua Driver", () => {
   })
 
   test("Codex and Claude Code keep their own computer use and are never given a second one", () => {
-    expect(HarnessComputerUse.serverFor(Harness.ClaudeCode, true, "cua-driver")).toBeUndefined()
-    expect(HarnessComputerUse.serverFor(Harness.Codex, true, "cua-driver")).toBeUndefined()
+    expect(HarnessComputerUse.serverFor(Harness.ClaudeCode, "cua-driver")).toBeUndefined()
+    expect(HarnessComputerUse.serverFor(Harness.Codex, "cua-driver")).toBeUndefined()
   })
 
-  test("nothing is added when the Project has it off or the driver isn't installed", () => {
-    expect(HarnessComputerUse.serverFor(Harness.InstanceID.make("gemini"), false, "cua-driver")).toBeUndefined()
-    expect(HarnessComputerUse.serverFor(Harness.InstanceID.make("gemini"), true, undefined)).toBeUndefined()
+  test("nothing is added when the driver isn't installed", () => {
+    expect(HarnessComputerUse.serverFor(Harness.InstanceID.make("gemini"), undefined)).toBeUndefined()
   })
 })
 
-describe("AC-21 the per-Project switch", () => {
-  test("off by default, on after switching, per folder, and off again", async () => {
-    const project = path.join(root, "app")
-    expect(await HarnessComputerUse.enabledFor(project, root)).toBe(false)
-    await HarnessComputerUse.setEnabled(project, true, root)
-    expect(await HarnessComputerUse.enabledFor(project, root)).toBe(true)
-    expect(await HarnessComputerUse.enabledFor(path.join(root, "other"), root)).toBe(false)
-    expect(await HarnessComputerUse.enabledFor(path.join(project, "nested"), root)).toBe(true)
-    await HarnessComputerUse.setEnabled(project, false, root)
-    expect(await HarnessComputerUse.enabledFor(project, root)).toBe(false)
-  })
-
+describe("AC-21 folders for the Stop note", () => {
   test("Windows folders match whatever their case or slashes", () => {
     expect(HarnessComputerUse.sameFolder("C:\\Users\\a\\App", "c:/users/a/app/", path.win32)).toBe(true)
     expect(HarnessComputerUse.sameFolder("/Users/a/App", "/Users/a/app", path.posix)).toBe(false)

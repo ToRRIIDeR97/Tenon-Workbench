@@ -69,7 +69,9 @@ import { createTimelineProjection } from "./projection"
 import { MessageComment, SummaryDiff, TimelineRow, TimelineRowMap } from "./rows"
 import { SelectionReply } from "./selection-reply"
 import { filterVirtualIndexes } from "./virtual-items"
-import { TurnStepsSummary, hasVisibleSteps, turnDuration } from "@/components/session/turn-steps-summary"
+import { TurnStepsSummary, hasVisibleSteps, stepsSpan } from "@/components/session/turn-steps-summary"
+import { TaskUpdateLine } from "@/components/session/task-update-line"
+import { planChange, planOf, samePlan, stepOf, type PlanChange, type PlanTask } from "@tenon/session-ui/step-kind"
 import { useData } from "@tenon/session-ui/context"
 import { readPartText } from "@tenon/session-ui/message-part-text"
 import { AgentWritesDone, AgentWritesInline } from "@/features/agent-writes/cards"
@@ -345,6 +347,22 @@ export function MessageTimeline(props: {
     }
     return out
   }
+  const taskUpdates = createMemo(() => {
+    const updates = new Map<string, { change: PlanChange; tasks: PlanTask[] }>()
+    const plans = sessionMessages()
+      .flatMap((message) => getMsgParts(message.id))
+      .flatMap((part) => {
+        if (part.type !== "tool") return []
+        const tasks = planOf(part)
+        return tasks ? [{ id: part.id, tasks }] : []
+      })
+    plans.reduce<PlanTask[] | undefined>((previous, plan) => {
+      if (samePlan(previous, plan.tasks)) return previous
+      updates.set(plan.id, { change: planChange(previous, plan.tasks), tasks: plan.tasks })
+      return plan.tasks
+    }, undefined)
+    return updates
+  })
   const childTaskDescription = createMemo(() => {
     const id = sessionID()
     if (!id) return
@@ -838,15 +856,6 @@ export function MessageTimeline(props: {
     return text || undefined
   }
 
-  const turnDurationMs = (userMessageID: string) => {
-    const message = messageByID().get(userMessageID)
-    if (!message || message.role !== "user") return
-    return turnDuration(
-      message.time.created,
-      (assistantMessagesByParent().get(userMessageID) ?? emptyAssistantMessages).map((item) => item.time.completed),
-    )
-  }
-
   const assistantCopyPartID = (userMessageID: string) => {
     if (workingTurn(userMessageID)) return null
     const messages = assistantMessagesByParent().get(userMessageID) ?? emptyAssistantMessages
@@ -1130,40 +1139,64 @@ export function MessageTimeline(props: {
       }
       case "TurnSteps": {
         const turnStepsRow = row as Accessor<TimelineRowByTag<"TurnSteps">>
-        const parts = createMemo(() => collectParts(turnStepsRow().steps))
+        const collected = createMemo(() => collectParts(turnStepsRow().steps))
+        const parts = createMemo(() =>
+          collected().filter((part) => part.type !== "tool" || stepOf(part).kind !== "todo"),
+        )
+        const updates = createMemo(() => collected().flatMap((part) => (taskUpdates().has(part.id) ? [part.id] : [])))
         const working = () => workingTurn(turnStepsRow().userMessageID)
-        const visible = () =>
+        const hasSteps = () =>
           working() || hasVisibleSteps(parts(), (part) => readPartText(data.store.part_text_accum_delta, part))
+        const span = createMemo(() =>
+          stepsSpan(
+            parts(),
+            turnStepsRow().segment === 0 ? userMessageCreated(turnStepsRow().userMessageID) : undefined,
+          ),
+        )
+        const visible = () => hasSteps() || updates().length > 0
         return (
           <TimelineRowFrame row={turnStepsRow}>
             <div
               data-slot="session-turn-message-container"
-              class="w-full px-4 md:px-5"
-              classList={{ "pb-2": !turnStepsRow().settled && visible(), hidden: !visible() }}
+              class="flex w-full flex-col gap-1 px-4 md:px-5"
+              classList={{ "pt-1.5 pb-3": visible(), hidden: !visible() }}
             >
-              <TurnStepsSummary
-                parts={parts()}
-                working={working() && !turnStepsRow().settled}
-                startedAt={userMessageCreated(turnStepsRow().userMessageID)}
-                durationMs={working() ? undefined : turnDurationMs(turnStepsRow().userMessageID)}
-                open={turnStepsOpen(turnStepsRow())}
-                layout={settings.general.workSteps()}
-                onOpenSubagent={
-                  data.openSubagent
-                    ? (part) =>
-                        data.openSubagent?.({
-                          sessionID: part?.sessionID ?? data.sessionID ?? "",
-                          partID: part?.id,
-                        })
-                    : undefined
-                }
-                onToggle={(open) => {
-                  holdBottom()
-                  setToolOpen(`turn:${turnStepsRow().userMessageID}:${turnStepsRow().segment}`, open)
-                  onSizeChange?.()
-                }}
-                onResize={holdBottom}
-              />
+              <Show when={hasSteps()}>
+                <TurnStepsSummary
+                  parts={parts()}
+                  working={working() && !turnStepsRow().settled}
+                  startedAt={span().start}
+                  durationMs={working() && !turnStepsRow().settled ? undefined : span().durationMs}
+                  open={turnStepsOpen(turnStepsRow())}
+                  layout={settings.general.workSteps()}
+                  onOpenSubagent={
+                    data.openSubagent
+                      ? (part) =>
+                          data.openSubagent?.({
+                            sessionID: part?.sessionID ?? data.sessionID ?? "",
+                            partID: part?.id,
+                          })
+                      : undefined
+                  }
+                  onToggle={(open) => {
+                    holdBottom()
+                    setToolOpen(`turn:${turnStepsRow().userMessageID}:${turnStepsRow().segment}`, open)
+                    onSizeChange?.()
+                  }}
+                  onResize={holdBottom}
+                />
+              </Show>
+              <For each={updates()}>
+                {(id) => (
+                  <TaskUpdateLine
+                    update={() => taskUpdates().get(id)}
+                    onResize={() => {
+                      holdBottom()
+                      onSizeChange?.()
+                    }}
+                  />
+                )}
+              </For>
             </div>
           </TimelineRowFrame>
         )

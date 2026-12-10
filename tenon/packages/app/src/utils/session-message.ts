@@ -402,12 +402,11 @@ function toolPart(sessionID: string, messageID: string, tool: SessionMessageAssi
         : normalizeToolInput(tool.name, tool.state.input),
       output: tool.state.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n"),
       title: tool.name,
-      metadata: edit
-        ? {
-            ...normalizeToolMetadata(tool.name, tool.state.metadata ?? {}),
-            filediff: { file: edit.path, before: edit.oldText, after: edit.newText },
-          }
-        : normalizeToolMetadata(tool.name, tool.state.metadata ?? {}),
+      metadata: {
+        ...normalizeToolMetadata(tool.name, tool.state.metadata ?? {}),
+        ...(edit ? { filediff: { file: edit.path, before: edit.oldText, after: edit.newText } } : {}),
+        ...commandOutcome(tool),
+      },
       time: { start, end: tool.time.completed ?? start },
       attachments: attachments.length ? attachments : undefined,
     }
@@ -465,6 +464,18 @@ function acpPick<T>(tool: SessionMessageAssistantTool, pick: (acp: Record<string
     from(record(loose.provider) ? loose.provider.resultMetadata : undefined) ??
     from(record(loose.state) ? loose.state.structured : undefined)
   )
+}
+
+function commandOutcome(tool: SessionMessageAssistantTool) {
+  const loose: unknown = tool
+  const metadata = record(loose) && record(loose.provider) ? loose.provider.resultMetadata : undefined
+  if (!record(metadata)) return {}
+  const background =
+    record(metadata.background) && typeof metadata.background.state === "string" ? metadata.background : undefined
+  const exit = [background?.exit, record(metadata.acp) ? metadata.acp.exit : undefined].find(
+    (value): value is number => typeof value === "number" && Number.isFinite(value),
+  )
+  return { ...(background ? { background } : {}), ...(exit === undefined ? {} : { exit }) }
 }
 
 function tenonBlocked(tool: SessionMessageAssistantTool) {

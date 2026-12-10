@@ -151,8 +151,10 @@ function attach(window: BrowserWindow) {
 export function showBrowser(window: BrowserWindow, bounds: Bounds | undefined) {
   const view = attach(window)
   state.visible = !!bounds
-  if (bounds) state.bounds = bounds
-  view.setBounds(bounds ? roundBounds(bounds, window) : { x: 0, y: 0, width: 0, height: 0 })
+  if (bounds) {
+    state.bounds = bounds
+    view.setBounds(roundBounds(bounds, window))
+  }
   view.setVisible(!!bounds)
   sendState()
 }

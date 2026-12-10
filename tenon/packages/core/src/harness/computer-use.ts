@@ -2,21 +2,14 @@ export * as HarnessComputerUse from "./computer-use"
 
 import { execFile } from "child_process"
 import { existsSync } from "fs"
-import fs from "fs/promises"
 import path from "path"
 import { Harness } from "@tenon/schema/harness"
 import { which } from "../util/which"
 import type { McpServer } from "./acp"
+import { HarnessCapabilities } from "./capabilities"
 
-const FILE = "computer-use.json"
-const NATIVE = new Set<string>([Harness.Codex, Harness.ClaudeCode])
-
-export function serverFor(
-  harness: Harness.InstanceID,
-  enabled: boolean,
-  driver: string | undefined,
-): McpServer | undefined {
-  if (!enabled || !driver || NATIVE.has(harness)) return undefined
+export function serverFor(harness: Harness.InstanceID, driver: string | undefined): McpServer | undefined {
+  if (!driver || HarnessCapabilities.forInstance(harness).nativeComputerUse) return undefined
   return { name: "computer", command: driver, args: ["mcp"], env: [] }
 }
 
@@ -35,17 +28,6 @@ export function sameFolder(a: string, b: string, api: Pick<typeof path, "resolve
   return normal(a) === normal(b)
 }
 
-async function folders(configDir: string) {
-  const text = await fs.readFile(path.join(configDir, FILE), "utf8").catch(() => "")
-  const value: unknown = text ? JSON.parse(text) : {}
-  const list = typeof value === "object" && value !== null ? (value as { folders?: unknown }).folders : undefined
-  return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []
-}
-
-export async function enabledFor(folder: string, configDir: string) {
-  return (await folders(configDir)).some((item) => sameFolder(item, folder) || inside(item, folder))
-}
-
 export function inside(
   parent: string,
   folder: string,
@@ -55,16 +37,6 @@ export function inside(
   const relative = api.relative(fold(parent), fold(folder))
   const leaves = relative === ".." || relative.startsWith(`..${api.sep}`)
   return !!relative && !leaves && !api.isAbsolute(relative)
-}
-
-export async function setEnabled(folder: string, enabled: boolean, configDir: string) {
-  const rest = (await folders(configDir)).filter((item) => !sameFolder(item, folder))
-  const next = enabled ? [...rest, path.resolve(folder)] : rest
-  await fs.mkdir(configDir, { recursive: true })
-  const file = path.join(configDir, FILE)
-  await fs.writeFile(`${file}.tmp`, JSON.stringify({ folders: next }, null, 2), { mode: 0o600 })
-  await fs.rename(`${file}.tmp`, file)
-  return enabled
 }
 
 export type Status = {

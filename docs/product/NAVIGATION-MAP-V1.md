@@ -2,7 +2,7 @@
 
 - Status: implemented (sidebar-only navigation, roadmap Phase 4)
 - Companion: [`PRODUCT-BRIEF-V1.md`](./PRODUCT-BRIEF-V1.md)
-- Roadmap: [`t3-parity-roadmap`](../../implementations/t3-parity-roadmap/implementation.md)
+- Roadmap: `t3-parity-roadmap`
 - Updated: 2026-10-30
 
 ## Navigation model

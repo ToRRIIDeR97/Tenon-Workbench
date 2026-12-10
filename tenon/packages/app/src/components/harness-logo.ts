@@ -32,3 +32,12 @@ export function harnessLogo(instance: { id: string; name: string }): HarnessLogo
   if (named) return { kind: "provider", id: named[1] }
   return { kind: "letter", letter: instance.name.trim().charAt(0).toUpperCase() || "?" }
 }
+
+const BRAND_COLORS: Readonly<Record<string, string>> = {
+  anthropic: "#D97757",
+  google: "#3186FF",
+}
+
+export function harnessBrandColor(logo: HarnessLogo) {
+  return logo.kind === "provider" ? BRAND_COLORS[logo.id] : undefined
+}

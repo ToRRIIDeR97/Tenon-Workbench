@@ -1,3 +1,4 @@
+import fs from "fs/promises"
 import path from "path"
 import { describe, expect } from "bun:test"
 import { Effect, Layer } from "effect"
@@ -15,6 +16,7 @@ import { ProviderV2 } from "@tenon/core/provider"
 import { SessionRunnerModel } from "@tenon/core/session/runner/model"
 import { AbsolutePath } from "@tenon/core/schema"
 import { location } from "../fixture/location"
+import { tmpdir } from "../fixture/tmpdir"
 import { testEffect } from "../lib/effect"
 import { catalogHost, host, integrationHost } from "./host"
 
@@ -218,5 +220,37 @@ describe("ModelsDevPlugin", () => {
           Flag.TENON_DISABLE_MODELS_FETCH = previous.disabled
         }),
     ),
+  )
+  it.effect("reuses the parsed catalog across services until the file changes", () =>
+    Effect.gen(function* () {
+      const dir = yield* Effect.acquireRelease(
+        Effect.promise(() => tmpdir()),
+        (dir) => Effect.promise(() => dir[Symbol.asyncDispose]()),
+      )
+      const file = path.join(dir.path, "models.json")
+      const write = (name: string) =>
+        Effect.promise(() => fs.writeFile(file, JSON.stringify({ acme: { id: "acme", name, env: [], models: {} } })))
+      const read = ModelsDev.Service.use((models) => models.get()).pipe(
+        Effect.provide(AppNodeBuilder.build(ModelsDev.node)),
+      )
+      const previous = { path: Flag.TENON_MODELS_PATH, disabled: Flag.TENON_DISABLE_MODELS_FETCH }
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          Flag.TENON_MODELS_PATH = previous.path
+          Flag.TENON_DISABLE_MODELS_FETCH = previous.disabled
+        }),
+      )
+      Flag.TENON_MODELS_PATH = file
+      Flag.TENON_DISABLE_MODELS_FETCH = true
+
+      yield* write("Acme")
+      const first = yield* read
+      expect(yield* read).toBe(first)
+
+      yield* write("Acme Renamed")
+      const changed = yield* read
+      expect(changed).not.toBe(first)
+      expect(changed.acme?.name).toBe("Acme Renamed")
+    }).pipe(Effect.scoped),
   )
 })

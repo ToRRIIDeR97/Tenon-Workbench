@@ -4,9 +4,9 @@ import { Cause, Effect, Exit } from "effect"
 import { Image } from "@/image/image"
 import { Config } from "@/config/config"
 import { MessageID, PartID, SessionID } from "@/session/schema"
-import path from "node:path"
 import { TestConfig } from "../fixture/config"
 import { testEffect } from "../lib/effect"
+import { noisyPng } from "../fixture/image"
 
 const it = testEffect(LayerNode.compile(Image.node, [[Config.node, TestConfig.layer()]]))
 const tiny = testEffect(
@@ -73,13 +73,11 @@ describe("Image", () => {
     }),
   )
 
-  it.effect("resizes the 5MB base64 picture fixture", () =>
+  it.effect("resizes a generated 5MB base64 picture", () =>
     Effect.gen(function* () {
       const photon = yield* Effect.promise(() => import("@silvia-odwyer/photon-node"))
-      const data = Buffer.from(
-        yield* Effect.promise(() =>
-          Bun.file(path.join(import.meta.dir, "fixtures", "picture-5mb-base64.png")).arrayBuffer(),
-        ),
+      const data = yield* Effect.promise(() =>
+        noisyPng({ width: 2964, height: 488, noisyRows: 300, bytes: (5 * 1024 * 1024 * 3) / 4 }),
       )
       const input = part("image/png", data.toString("base64"))
       const image = yield* Image.Service

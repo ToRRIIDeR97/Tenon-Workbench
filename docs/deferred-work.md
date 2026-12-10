@@ -97,11 +97,10 @@ external_directory approval before edit approval.
   each write lists the name twice; if that grows slow, keep a start page token
   from the Drive changes feed instead of listing again.
 
-- `thread-search.ts`: thread search scans `session_message.data` and
-  `part.data` with `LIKE` (400 rows per store) and filters the visible text in
-  memory; add an SQLite FTS5 index over user and assistant text once histories
-  grow, and match queries that contain quotes or span lines (JSON escapes them
-  in the stored data).
+- `thread-search.ts`: 2-character queries still scan `session_message.data`
+  and `part.data` with `LIKE`, where a query that holds quotes or spans lines
+  misses (JSON escapes them in the stored data); the FTS5 trigram index only
+  serves 3+ characters.
 
 ## Upstream engine (`tenon/packages/tenon/src`)
 

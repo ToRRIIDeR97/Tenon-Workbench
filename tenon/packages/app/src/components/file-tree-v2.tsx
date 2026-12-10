@@ -1,4 +1,6 @@
 import { useFile } from "@/context/file"
+import { useSDK } from "@/context/sdk"
+import { createFileContextMenu } from "@/components/file-context-menu"
 import { FileIcon } from "@tenon/ui/file-icon"
 import "@tenon/ui/v2/file-tree-v2.css"
 import {
@@ -136,6 +138,8 @@ export default function FileTreeV2(props: {
   onFileDoubleClick?: (file: FileNode) => void
 }) {
   const file = useFile()
+  const sdk = useSDK()
+  const contextMenu = createFileContextMenu()
   const live = () => props.allowed === undefined
   const draggable = () => props.draggable ?? true
   const active = () => normalizeFileTreeV2Path(props.active ?? "")
@@ -298,6 +302,13 @@ export default function FileTreeV2(props: {
                             onBlur={() => setFocused(undefined)}
                             onClick={() => selectFile(row().node, props.onFileClick)}
                             onDblClick={() => selectFile(row().node, props.onFileDoubleClick)}
+                            onContextMenu={(event: MouseEvent) =>
+                              contextMenu.open(event, {
+                                directory: sdk().directory,
+                                path: row().node.path,
+                                onOpen: () => selectFile(row().node, props.onFileClick),
+                              })
+                            }
                           >
                             <GuideLines level={row().level} />
                             <Show when={row().level > 0}>
@@ -326,6 +337,12 @@ export default function FileTreeV2(props: {
                           onBlur={() => setFocused(undefined)}
                           aria-expanded={expanded(row().node.path)}
                           onClick={() => toggleDirectory(row().node.path, row().node.originalPath)}
+                          onContextMenu={(event: MouseEvent) =>
+                            contextMenu.open(event, {
+                              directory: sdk().directory,
+                              path: row().node.path,
+                            })
+                          }
                         >
                           <GuideLines level={row().level} />
                           <div
@@ -345,6 +362,7 @@ export default function FileTreeV2(props: {
           )
         }}
       </For>
+      <contextMenu.Menu />
     </div>
   )
 }

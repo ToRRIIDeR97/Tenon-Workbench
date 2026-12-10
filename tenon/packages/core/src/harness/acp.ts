@@ -11,6 +11,9 @@ import { ConfigHarness } from "../config/harness"
 import type { AppProcess } from "../process"
 import type { QuestionV2 } from "../question"
 import { harnessEnvironment } from "./env"
+import type { AcpTerminal } from "./acp-terminal"
+import { AcpBackground } from "./acp-background"
+import { toStdioMcpServers } from "./mcp-stdio-bridge"
 import { HarnessPids } from "./pids"
 import {
   make as makeClient,
@@ -47,7 +50,9 @@ export interface OpenInput {
   readonly ask?: (
     questions: ReadonlyArray<QuestionV2.Prompt>,
   ) => Effect.Effect<ReadonlyArray<QuestionV2.Answer> | undefined>
+  readonly terminal?: AcpTerminal.Handler
   readonly onCommands?: (commands: ReadonlyArray<AcpCommand>) => Effect.Effect<void>
+  readonly onBackground?: (ended: AcpBackground.Ended) => Effect.Effect<void>
 }
 
 export interface AcpCommand {
@@ -186,6 +191,7 @@ function connect(
     readonly handleRequest?: (request: ServerRequest) => Effect.Effect<unknown, ProtocolError>
     readonly onNotification?: (notification: Notification) => Effect.Effect<void>
     readonly elicitation?: boolean
+    readonly terminal?: boolean
   } = {},
 ) {
   return Effect.gen(function* () {
@@ -212,11 +218,7 @@ function connect(
     })
     const initialize = yield* client.request("initialize", {
       protocolVersion,
-      clientCapabilities: {
-        fs: { readTextFile: false, writeTextFile: false },
-        terminal: false,
-        ...(options.elicitation ? { elicitation: { form: {} } } : {}),
-      },
+      clientCapabilities: clientCapabilities(options),
       clientInfo: { name: "second_brain_os", title: "Tenon Workbench", version: "0.1.0" },
     })
     const info = isRecord(initialize) ? initialize : {}
@@ -226,6 +228,15 @@ function connect(
       )
     return { client, initialize: info }
   })
+}
+
+export function clientCapabilities(options: { readonly terminal?: boolean; readonly elicitation?: boolean }) {
+  return {
+    fs: { readTextFile: false, writeTextFile: false },
+    terminal: options.terminal === true,
+    ...(options.elicitation ? { elicitation: { form: {} } } : {}),
+    _meta: { terminal_output: true },
+  }
 }
 
 export function startError(command: string, cause: PlatformError) {
@@ -255,20 +266,32 @@ export function agentInfo(initialize: Record<string, unknown>) {
   return { name: string(agent?.title) ?? string(agent?.name), version: string(agent?.version) }
 }
 
-export const handshake = (process: Process, settings: Settings, directory: string) =>
-  Effect.scoped(connect(process, settings, directory)).pipe(
+export type AgentInfo = ReturnType<typeof agentInfo>
+
+export const withHandshakeTimeout = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
     Effect.timeoutOrElse({
       duration: "8 seconds",
       orElse: () =>
         Effect.fail(new ProtocolError("The ACP agent did not answer initialize within 8 seconds.", { timedOut: true })),
     }),
+  )
+
+export const handshake = (process: Process, settings: Settings, directory: string) =>
+  withHandshakeTimeout(Effect.scoped(connect(process, settings, directory))).pipe(
     Effect.map(({ initialize }) => agentInfo(initialize)),
   )
 
-export const discover = (process: Process, settings: Settings, directory: string) =>
+export const discover = (
+  process: Process,
+  settings: Settings,
+  directory: string,
+  connected?: (agent: AgentInfo) => Effect.Effect<unknown>,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const { client, initialize } = yield* connect(process, settings, directory)
+      if (connected) yield* connected(agentInfo(initialize))
       const session = yield* createSession(client, { cwd: directory, mcpServers: [] })
       const selector = sessionModels(session.response)
       const configId = selector.configId
@@ -322,9 +345,10 @@ export function probe(
   settings: Settings,
   directory: string,
   known?: ReadonlyArray<Harness.Model>,
+  agent: Effect.Effect<AgentInfo, unknown> = handshake(process, settings, directory),
 ): Effect.Effect<{ readonly instance: Harness.Instance; readonly discovered?: ReadonlyArray<Harness.Model> }> {
   const base = { id: instance.id, driver: instance.driver, name: instance.name }
-  return handshake(process, settings, directory).pipe(
+  return agent.pipe(
     Effect.map((agent) => ({
       instance: Harness.Instance.make({
         ...base,
@@ -366,12 +390,21 @@ export const open = Effect.fn("AcpHarness.open")(function* (
   const usageLookup = openCodeUsageLookup(process, input.settings, input.directory)
   const messageLookup = openCodeMessageLookup(process, input.settings, input.directory)
   const items = yield* Queue.unbounded<Item>()
+  const commands = AcpBackground.make()
+  const reportEnded = (ended: ReadonlyArray<AcpBackground.Ended>) =>
+    input.onBackground ? Effect.forEach(ended, input.onBackground, { discard: true }) : Effect.void
+  yield* Scope.addFinalizer(
+    scope,
+    Effect.suspend(() => reportEnded(commands.close())),
+  )
   const { client, initialize } = yield* connect(process, input.settings, input.directory, {
-    handleRequest: (request) => handleRequest(request, input.approve, input.ask),
+    handleRequest: (request) => handleRequest(request, input.approve, input.ask, input.terminal),
     elicitation: input.ask !== undefined,
+    terminal: input.terminal !== undefined,
     onNotification: (notification) => {
-      const commands = input.onCommands ? reportedCommands(notification) : undefined
-      return (commands ? input.onCommands!(commands) : Effect.void).pipe(
+      const reported = input.onCommands ? reportedCommands(notification) : undefined
+      return (reported ? input.onCommands!(reported) : Effect.void).pipe(
+        Effect.andThen(reportEnded(observedEnds(notification, commands))),
         Effect.andThen(Queue.offer(items, { type: "update", notification })),
         Effect.asVoid,
       )
@@ -383,11 +416,11 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     }),
   )
   const capabilities = isRecord(initialize.agentCapabilities) ? initialize.agentCapabilities : {}
-  const http = isRecord(capabilities.mcpCapabilities) && capabilities.mcpCapabilities.http === true
   const promptCapabilities = isRecord(capabilities.promptCapabilities) ? capabilities.promptCapabilities : {}
+  const rawMcpServers = input.mcpServers ?? []
   const params = {
     cwd: input.directory,
-    mcpServers: (input.mcpServers ?? []).filter((server) => http || !("type" in server)),
+    mcpServers: toStdioMcpServers(rawMcpServers),
   }
   const loaded =
     input.continuation && capabilities.loadSession === true
@@ -418,11 +451,13 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     sessionCost?: number
     prompt?: Deferred.Deferred<void>
     readonly background: Map<string, number>
+    readonly calls: Map<string, string>
   } = {
     currentModel: selector.current,
     effort: selector.effort,
     sessionCost: baseline,
     background: new Map(),
+    calls: new Map(),
   }
   const readEffort = (response: unknown) =>
     Effect.sync(() => {
@@ -515,6 +550,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
         yield* setEffort(turnInput.reasoningEffort)
         yield* Queue.clear(items)
         const parser = acpState(state.sessionCost)
+        parser.compact = isCompactPrompt(turnInput.text)
         const settled = yield* Deferred.make<void>()
         state.prompt = settled
         yield* client
@@ -547,6 +583,16 @@ export const open = Effect.fn("AcpHarness.open")(function* (
           }),
         )
         const follow = { active: false, leave: yield* Deferred.make<void>(), reported: new Set<string>() }
+        const callOf = (child: string) =>
+          [...parser.tools].find(([, tool]) => tool.background === child)?.[0] ?? state.calls.get(child)
+        const endChildren = (ended: ReadonlyArray<{ child: string; state: AcpBackground.State }>) =>
+          reportEnded(
+            ended.flatMap((item) => {
+              const call = callOf(item.child)
+              state.calls.delete(item.child)
+              return call ? commands.finish(call, { state: item.state }) : []
+            }),
+          )
         const followBackground = (exit: Exit.Exit<unknown, ProtocolError>) =>
           Stream.unwrap(
             Effect.gen(function* () {
@@ -566,22 +612,46 @@ export const open = Effect.fn("AcpHarness.open")(function* (
               const seen = new Set(first.map((message) => String(message.id)))
               followProgress(first, new Set(seen), pending)
               const started = Date.now()
+              const labels = new Map(
+                [...parser.tools.values()].flatMap((tool) =>
+                  tool.background ? [[tool.background, string(tool.input.description) ?? "Subagent"] as const] : [],
+                ),
+              )
+              let polls = 0
+              const childUpdates = Effect.gen(function* () {
+                polls += 1
+                if (pending.size === 0 || polls % CHILD_POLL_EVERY !== 0) return []
+                const updates: Record<string, unknown>[] = []
+                for (const child of [...pending]) {
+                  const report = childReport(yield* messageLookup(child, 5))
+                  if (!report) continue
+                  pending.delete(child)
+                  yield* endChildren([{ child, state: childOutcome(report.outcome) }])
+                  const heading = `${labels.get(child) ?? "Subagent"}: ${report.outcome}`
+                  updates.push({
+                    sessionUpdate: "agent_thought_chunk",
+                    messageId: `child-${child}`,
+                    content: { type: "text", text: report.text ? `${heading}\n\n${report.text}` : heading },
+                  })
+                }
+                return updates
+              })
               const step = (settled: number | undefined) =>
                 Effect.gen(function* () {
                   yield* Effect.sleep(FOLLOW_INTERVAL)
                   const read = yield* messageLookup(session.sessionId)
-                  const progress = read ? followProgress(read, seen, pending) : { fresh: [], idle: false }
-                  const events = progress.fresh.flatMap((message) =>
-                    openCodeMessageUpdates(message).flatMap((update) =>
-                      parseAcpNotification(
-                        { method: "session/update", params: { sessionId: session.sessionId, update } },
-                        session.sessionId,
-                        parser,
-                      ),
+                  const progress = read ? followProgress(read, seen, pending) : { fresh: [], idle: false, ended: [] }
+                  yield* endChildren(progress.ended)
+                  const reported = yield* childUpdates
+                  const events = [...progress.fresh.flatMap(openCodeMessageUpdates), ...reported].flatMap((update) =>
+                    parseAcpNotification(
+                      { method: "session/update", params: { sessionId: session.sessionId, update } },
+                      session.sessionId,
+                      parser,
                     ),
                   )
                   const now = Date.now()
-                  const quiet = pending.size === 0 ? (progress.fresh.length > 0 ? now : (settled ?? now)) : undefined
+                  const quiet = pending.size === 0 ? (events.length > 0 ? now : (settled ?? now)) : undefined
                   const over =
                     progress.idle ||
                     (quiet !== undefined && now - quiet >= FOLLOW_SETTLE) ||
@@ -610,7 +680,9 @@ export const open = Effect.fn("AcpHarness.open")(function* (
                   Stream.flatMap((each) => Stream.fromIterable(each)),
                 )
               if (item.type !== "done")
-                return events(parseAcpNotification(item.notification, session.sessionId, parser))
+                return events(
+                  claimBackground(parseAcpNotification(item.notification, session.sessionId, parser), commands),
+                )
               return Stream.concat(
                 followBackground(item.exit),
                 Stream.suspend(() => events(finishAcpTurn(item.exit, parser))),
@@ -641,15 +713,26 @@ export const open = Effect.fn("AcpHarness.open")(function* (
           Stream.ensuring(
             Effect.suspend(() => {
               if (parser.sessionCost !== undefined) state.sessionCost = parser.sessionCost
-              for (const tool of parser.tools.values())
-                if (tool.background && !state.background.has(tool.background))
+              for (const [id, tool] of parser.tools)
+                if (
+                  tool.background &&
+                  !state.background.has(tool.background) &&
+                  !follow.reported.has(tool.background)
+                ) {
                   state.background.set(tool.background, Date.now())
+                  state.calls.set(tool.background, id)
+                }
               for (const child of follow.reported) state.background.delete(child)
-              for (const [child, started] of state.background)
-                if (Date.now() - started >= BACKGROUND_LIMIT) state.background.delete(child)
-              return parser.finished
+              const expired = [...state.background].flatMap(([child, started]) =>
+                Date.now() - started >= BACKGROUND_LIMIT ? [child] : [],
+              )
+              for (const child of expired) state.background.delete(child)
+              const cancel = parser.finished
                 ? Effect.void
                 : client.notify("session/cancel", { sessionId: session.sessionId }).pipe(Effect.ignore)
+              return endChildren(expired.map((child) => ({ child, state: "stopped" as const }))).pipe(
+                Effect.andThen(cancel),
+              )
             }),
           ),
         )
@@ -659,7 +742,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
   return {
     sessionId: session.sessionId,
     resumed: loaded !== undefined,
-    mcpAttached: params.mcpServers.some((server) => "type" in server),
+    mcpAttached: rawMcpServers.some((server) => "type" in server),
     closed: client.closed,
     backgroundWorking: () => backgroundWorking(state.background, Date.now()),
     agent: agentInfo(initialize),
@@ -715,6 +798,13 @@ export interface AcpTool {
   held?: { readonly failed: boolean; readonly update: Record<string, unknown> }
   childSession?: string
   background?: string
+  terminalId?: string
+  display?: string
+  output?: string
+  exit?: AcpBackground.Outcome
+  childOutput?: Map<string, string>
+  contentSteps?: boolean
+  detached?: boolean
 }
 
 export interface AcpStep {
@@ -764,6 +854,7 @@ export interface AcpState {
   sessionCost?: number
   commands?: AcpCommand[]
   plans: number
+  compact?: boolean
 }
 
 export const acpState = (previousCost?: number): AcpState => ({
@@ -789,9 +880,19 @@ export function parseAcpNotification(
   if (child && child.id !== sessionId) return recordChild(state, child, kind, update)
   const claudeParent = claudeSubagent(update, state)
   if (claudeParent) {
+    const report = claudeHandback(update)
+    if (report !== undefined) {
+      state.tools.get(claudeParent)!.output = report
+      return []
+    }
     const id = `claude:${claudeParent}`
     state.children.set(id, claudeParent)
     return recordChild(state, { id }, kind, update)
+  }
+  const antigravity = antigravityChild(update, state)
+  if (antigravity) {
+    state.children.set(antigravity.id, antigravity.parent)
+    return recordChild(state, { id: antigravity.id }, kind, update)
   }
   if (kind === "plan") {
     const entries = Array.isArray(update.entries) ? update.entries.filter(isRecord) : []
@@ -824,9 +925,17 @@ export function parseAcpNotification(
       transcript: [],
       entries: new Map(),
       chars: 0,
+      ...(commandCodeAgent(update) ? { contentSteps: true } : {}),
+      ...(string(update.name) === "invoke_subagent" ? { detached: true } : {}),
     }
     state.tools.set(id, tool)
-    if (!tool.called) tool.input = toolInput(tool.name, update, tool.input)
+    readDisplayTerminal(tool, update)
+    const contentTerminal = acpTerminalId(update, tool.display)
+    if (contentTerminal) tool.terminalId = contentTerminal
+    if (!tool.called) {
+      tool.input = toolInput(tool.name, update, tool.input)
+      if (tool.terminalId && !tool.input.terminalId) tool.input = { ...tool.input, terminalId: tool.terminalId }
+    }
     const status = string(update.status)
     const terminal = status === "completed" || status === "failed"
     const ready = !tool.called && (terminal || status === "in_progress")
@@ -835,7 +944,12 @@ export function parseAcpNotification(
     const reported = tool.name === "acp_subagent" ? claudeSubagentUsage(update) : undefined
     if (reported) tool.usage = { ...tool.usage, ...reported }
     if (reported && tool.held) return [...closed, ...start, ...releaseHeld(id, tool)]
-    if (tool.done || !terminal) return [...closed, ...start]
+    const stepped = tool.contentSteps && !tool.done ? contentStep(id, tool, update, terminal ? status : undefined) : []
+    if (tool.done || !terminal) return [...closed, ...start, ...stepped]
+    if (tool.detached) {
+      tool.held ??= { failed: status === "failed", update }
+      return [...closed, ...start]
+    }
     tool.done = true
     if (tool.name === "acp_subagent") {
       tool.childSession ??= /<subagent sessionID="([^"]+)"/.exec(toolOutput(update))?.[1]
@@ -845,7 +959,7 @@ export function parseAcpNotification(
       tool.held = { failed: status === "failed", update }
       return [...closed, ...start]
     }
-    const value = toolOutput(update)
+    const value = tool.output === undefined ? toolOutput(update) : clipToolOutput(tool.output)
     return [
       ...closed,
       ...start,
@@ -900,6 +1014,10 @@ export function replayedCost(notifications: ReadonlyArray<Notification>) {
     .at(-1)
 }
 
+export function isCompactPrompt(text: string) {
+  return text.trim() === "/compact"
+}
+
 export function finishAcpTurn(exit: Exit.Exit<unknown, ProtocolError>, state: AcpState): ReadonlyArray<LLMEvent> {
   state.finished = true
   const held = [...state.tools].flatMap(([id, tool]) => (tool.held ? releaseHeld(id, tool) : []))
@@ -917,7 +1035,11 @@ export function finishAcpTurn(exit: Exit.Exit<unknown, ProtocolError>, state: Ac
   const harness = harnessUsage(state)
   const usage = normalizeUsage(isRecord(response.usage) ? response.usage : undefined, harness)
   const empty =
-    response.stopReason !== "cancelled" && state.blocks === 0 && state.tools.size === 0 && !usage?.outputTokens
+    !state.compact &&
+    response.stopReason !== "cancelled" &&
+    state.blocks === 0 &&
+    state.tools.size === 0 &&
+    !usage?.outputTokens
   if (empty)
     return [
       ...closed,
@@ -971,7 +1093,12 @@ export function handleRequest(
   request: ServerRequest,
   approve: OpenInput["approve"],
   ask?: OpenInput["ask"],
+  terminal?: OpenInput["terminal"],
 ): Effect.Effect<unknown, ProtocolError> {
+  if (terminal) {
+    const handled = terminal.handle(request.method, request.params)
+    if (handled) return handled
+  }
   if (request.method === "elicitation/create" && ask) return elicit(request.params, ask)
   if (request.method !== "session/request_permission") return Effect.fail(unsupported(request.method))
   const params = isRecord(request.params) ? request.params : {}
@@ -1137,9 +1264,22 @@ function permissionResources(tool: Record<string, unknown>, title: string) {
 function toolName(update: Record<string, unknown>) {
   const claude = isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : undefined
   const name = (string(update.name) ?? string(claude?.toolName))?.toLowerCase()
-  if (name === "subagent" || name === "task" || name === "agent") return "acp_subagent"
+  if (name === "subagent" || name === "task" || name === "agent" || name === "invoke_subagent") return "acp_subagent"
+  if (commandCodeAgent(update)) return "acp_subagent"
+  const tenon = [claude?.toolName, update.name, update.title].map(tenonToolName).find(Boolean)
+  if (tenon) return `tenon_${tenon}`
   const kind = string(update.kind)
   return kind ? `acp_${kind}` : "acp_tool"
+}
+
+const TENON_SERVERS = "(?:tenon|second_brain_os)"
+const TENON_PREFIXED = new RegExp(`^(?:mcp__${TENON_SERVERS}__|${TENON_SERVERS}[_-])([a-z][a-z0-9_]*)$`)
+const TENON_LABELLED = new RegExp(`^([a-z][a-z0-9_]*) \\(${TENON_SERVERS} MCP Server\\)$`, "i")
+
+function tenonToolName(value: unknown) {
+  const name = string(value)?.trim()
+  if (!name) return undefined
+  return name.match(TENON_PREFIXED)?.[1] ?? name.match(TENON_LABELLED)?.[1]
 }
 
 function toolInput(name: string, update: Record<string, unknown>, previous: Record<string, unknown>) {
@@ -1154,7 +1294,55 @@ function toolInput(name: string, update: Record<string, unknown>, previous: Reco
     ...(title && raw.title === undefined ? { title } : {}),
     ...(path && input.path === undefined ? { path } : {}),
     ...(name === "acp_subagent" && typeof raw.agent === "string" ? { subagent_type: raw.agent } : {}),
+    ...(name === "acp_subagent" && typeof raw.Prompt === "string"
+      ? {
+          prompt: raw.Prompt,
+          ...(string(raw.Role) ? { description: raw.Role } : {}),
+          ...((string(raw.TypeName) ?? string(raw.Model)) ? { subagent_type: string(raw.TypeName) ?? raw.Model } : {}),
+        }
+      : {}),
   }
+}
+
+function commandCodeAgent(update: Record<string, unknown>) {
+  const raw = isRecord(update.rawInput) ? update.rawInput : {}
+  return (
+    !update.name &&
+    string(update.title)?.toLowerCase() === "agent" &&
+    (string(raw.subagent_type) !== undefined || string(raw.prompt) !== undefined)
+  )
+}
+
+function contentStep(id: string, tool: AcpTool, update: Record<string, unknown>, ended: string | undefined) {
+  const settle = (status: string) =>
+    tool.steps.forEach((step, key) => {
+      if (step.status !== "in_progress") return
+      step.status = status
+      const entry = tool.entries.get(key)
+      if (entry) entry.status = status
+    })
+  if (ended) {
+    settle(ended)
+    return []
+  }
+  const content = Array.isArray(update.content) ? update.content.filter(isRecord) : []
+  const line = content
+    .flatMap((item) =>
+      item.type === "content" && isRecord(item.content) && item.content.type === "text"
+        ? [string(item.content.text)?.trim()]
+        : [],
+    )
+    .find(Boolean)
+  if (!line || tool.steps.has(line)) return []
+  settle("completed")
+  const call = /^([A-Za-z_][\w-]*)\((.*)\)$/s.exec(line)
+  const step = { tool: call?.[1] ?? "acp_tool", title: call?.[2] ?? line, status: "in_progress" }
+  const entry = { type: "tool" as const, ...step }
+  tool.steps.set(line, step)
+  tool.entries.set(line, entry)
+  tool.transcript.push(entry)
+  tool.block = undefined
+  return progress(id, tool)
 }
 
 function childSession(update: Record<string, unknown>) {
@@ -1174,7 +1362,7 @@ function recordChild(
   const parentId = state.children.get(child.id) ?? subagentFor(state, description)
   const parent = parentId === undefined ? undefined : state.tools.get(parentId)
   if (parentId === undefined || !parent) return []
-  if (!child.id.startsWith("claude:")) parent.childSession ??= child.id
+  if (!/^(claude|antigravity):/.test(child.id)) parent.childSession ??= child.id
   if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
     state.children.set(child.id, parentId)
     const content = isRecord(update.content) ? update.content : undefined
@@ -1218,8 +1406,11 @@ function recordChild(
   }
   if (step.title) entry.title = step.title
   entry.status = step.status
+  const streamed = displayOutput(update, parent.childOutput?.get(id))
+  if (streamed !== undefined) (parent.childOutput ??= new Map()).set(id, streamed)
   if ((step.status === "completed" || step.status === "failed") && entry.output === undefined) {
-    const output = withinBudget(parent, toolOutput(update))
+    const output = withinBudget(parent, parent.childOutput?.get(id) ?? toolOutput(update))
+    parent.childOutput?.delete(id)
     if (output) entry.output = output
   }
   if (previous === `${step.status}:${step.title}`) return []
@@ -1273,27 +1464,42 @@ export function openCodeUsageLookup(
   settings: Settings,
   directory: string,
 ): ((sessionID: string) => Effect.Effect<AcpUsage | undefined>) | undefined {
-  const at = settings.args.lastIndexOf("acp")
+  const api = openCodeApi(process, settings, directory)
+  if (!api) return undefined
+  return (sessionID) =>
+    OPENCODE_ID.test(sessionID)
+      ? api(`/api/session/${encodeURIComponent(sessionID)}`, openCodeSessionUsage, {
+          timeout: "10 seconds",
+          maxOutputBytes: 1_000_000,
+        })
+      : Effect.succeed(undefined)
+}
+
+const OPENCODE_ID = /^[A-Za-z0-9_-]{1,128}$/
+
+export function openCodeApiArgs(args: ReadonlyArray<string>, path: string, standalone: boolean) {
+  const at = args.lastIndexOf("acp")
+  return [...args.slice(0, at), "api", ...(standalone ? ["--standalone"] : []), "GET", path]
+}
+
+function openCodeApi(process: Partial<Pick<AppProcess.Interface, "run">>, settings: Settings, directory: string) {
   const run = process.run
-  if (at < 0 || !run) return undefined
-  return (sessionID) => {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionID)) return Effect.succeed(undefined)
-    return run(
-      ChildProcess.make(
-        settings.command,
-        [...settings.args.slice(0, at), "api", "GET", `/api/session/${encodeURIComponent(sessionID)}`],
-        {
+  if (settings.args.lastIndexOf("acp") < 0 || !run) return undefined
+  return <A>(path: string, read: (text: string) => A | undefined, limits: AppProcess.RunOptions) => {
+    const attempt = (standalone: boolean) =>
+      run(
+        ChildProcess.make(settings.command, openCodeApiArgs(settings.args, path, standalone), {
           cwd: directory,
           env: harnessEnvironment(settings.env),
           extendEnv: false,
           stdin: "ignore",
-        },
-      ),
-      { timeout: "10 seconds", maxOutputBytes: 1_000_000 },
-    ).pipe(
-      Effect.map((result) => openCodeSessionUsage(result.stdout.toString())),
-      Effect.catch(() => Effect.succeed(undefined)),
-    )
+        }),
+        limits,
+      ).pipe(
+        Effect.map((result) => read(result.stdout.toString())),
+        Effect.catch(() => Effect.succeed(undefined)),
+      )
+    return attempt(true).pipe(Effect.flatMap((value) => (value === undefined ? attempt(false) : Effect.succeed(value))))
   }
 }
 
@@ -1323,27 +1529,43 @@ export function openCodeSessionUsage(text: string): AcpUsage | undefined {
 
 export const FOLLOW_INTERVAL = "3 seconds"
 export const FOLLOW_SETTLE = 30_000
+export const CHILD_POLL_EVERY = 10
+export const CHILD_REPORT_CHARS = 4_000
+
+export function childReport(messages: ReadonlyArray<Record<string, unknown>> | undefined) {
+  if (!messages || messages[0]?.type !== "idle") return undefined
+  const reply = messages.find(
+    (message) => message.type === "assistant" && Array.isArray(message.content) && !streaming(message),
+  )
+  const texts = Array.isArray(reply?.content)
+    ? reply.content.filter(isRecord).flatMap((part) => {
+        const text = part.type === "text" ? string(part.text) : undefined
+        return text ? [text] : []
+      })
+    : []
+  const text = texts.at(-1)?.trim() ?? ""
+  return {
+    outcome: string(messages[0].outcome) ?? "finished",
+    text: text.length > CHILD_REPORT_CHARS ? `${text.slice(0, CHILD_REPORT_CHARS)}\n…` : text,
+  }
+}
 
 export function openCodeMessageLookup(
   process: Partial<Pick<AppProcess.Interface, "run">>,
   settings: Settings,
   directory: string,
-): ((sessionID: string) => Effect.Effect<ReadonlyArray<Record<string, unknown>> | undefined>) | undefined {
-  const at = settings.args.lastIndexOf("acp")
-  const run = process.run
-  if (at < 0 || !run) return undefined
-  return (sessionID) =>
-    run(
-      ChildProcess.make(
-        settings.command,
-        [...settings.args.slice(0, at), "api", "GET", `/api/session/${sessionID}/message?limit=50`],
-        { cwd: directory, env: harnessEnvironment(settings.env), extendEnv: false, stdin: "ignore" },
-      ),
-      { timeout: "15 seconds", maxOutputBytes: 4_000_000 },
-    ).pipe(
-      Effect.map((result) => openCodeMessages(result.stdout.toString())),
-      Effect.catch(() => Effect.succeed(undefined)),
-    )
+):
+  | ((sessionID: string, limit?: number) => Effect.Effect<ReadonlyArray<Record<string, unknown>> | undefined>)
+  | undefined {
+  const api = openCodeApi(process, settings, directory)
+  if (!api) return undefined
+  return (sessionID, limit = 50) =>
+    OPENCODE_ID.test(sessionID)
+      ? api(`/api/session/${sessionID}/message?limit=${Math.max(1, Math.floor(limit))}`, openCodeMessages, {
+          timeout: "15 seconds",
+          maxOutputBytes: 4_000_000,
+        })
+      : Effect.succeed(undefined)
 }
 
 export function openCodeMessages(text: string): ReadonlyArray<Record<string, unknown>> | undefined {
@@ -1363,16 +1585,23 @@ export function followProgress(
   seen: Set<string>,
   pending: Set<string>,
 ) {
+  const ended: { child: string; state: AcpBackground.State }[] = []
   for (const message of messages) {
-    const child =
-      isRecord(message.metadata) && message.metadata.source === "subagent"
-        ? string(message.metadata.childID)
-        : undefined
-    if (child) pending.delete(child)
+    const metadata = isRecord(message.metadata) && message.metadata.source === "subagent" ? message.metadata : undefined
+    const child = metadata ? string(metadata.childID) : undefined
+    if (!child || !pending.delete(child)) continue
+    ended.push({ child, state: childOutcome(string(metadata?.state)) })
   }
   const fresh = messages.filter((message) => !seen.has(String(message.id)) && !streaming(message)).reverse()
   for (const message of fresh) seen.add(String(message.id))
-  return { fresh, idle: pending.size === 0 && messages[0]?.type === "idle" }
+  return { fresh, idle: pending.size === 0 && messages[0]?.type === "idle", ended }
+}
+
+export function childOutcome(raw: string | undefined): AcpBackground.State {
+  const value = raw?.toLowerCase()
+  if (value === "cancelled" || value === "canceled" || value === "aborted" || value === "interrupted") return "stopped"
+  if (value === "error" || value === "failed") return "failed"
+  return "completed"
 }
 
 function streaming(message: Record<string, unknown>) {
@@ -1482,7 +1711,8 @@ function releaseHeld(id: string, tool: AcpTool): ReadonlyArray<LLMEvent> {
   const held = tool.held
   if (!held) return []
   tool.held = undefined
-  const value = toolOutput(held.update)
+  tool.done = true
+  const value = tool.output === undefined ? toolOutput(held.update) : clipToolOutput(tool.output)
   return [
     LLMEvent.toolResult({
       id,
@@ -1612,6 +1842,26 @@ function claudeSubagent(update: Record<string, unknown>, state: AcpState) {
   return parent && state.tools.get(parent)?.name === "acp_subagent" ? parent : undefined
 }
 
+function claudeHandback(update: Record<string, unknown>) {
+  const meta = isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : undefined
+  if ((string(update.name) ?? string(meta?.toolName)) !== "SubagentHandback") return undefined
+  return isRecord(update.rawInput) ? string(update.rawInput.message) : undefined
+}
+
+const ANTIGRAVITY_CHILD = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):./i
+
+function antigravityChild(update: Record<string, unknown>, state: AcpState) {
+  const conversation = ANTIGRAVITY_CHILD.exec(string(update.toolCallId) ?? "")?.[1]
+  if (!conversation) return undefined
+  const id = `antigravity:${conversation}`
+  const known = state.children.get(id)
+  if (known && !state.tools.get(known)?.done) return { id, parent: known }
+  const claimed = new Set(state.children.values())
+  const open = [...state.tools].filter((entry) => entry[1].detached && !entry[1].done)
+  const parent = (open.find((entry) => !claimed.has(entry[0])) ?? open.at(-1))?.[0]
+  return parent ? { id, parent } : undefined
+}
+
 function acpDiffs(update: Record<string, unknown>) {
   const content = Array.isArray(update.content) ? update.content.filter(isRecord) : []
   return content.flatMap((item) => {
@@ -1623,14 +1873,71 @@ function acpDiffs(update: Record<string, unknown>) {
   })
 }
 
+function acpTerminalId(update: Record<string, unknown>, display?: string) {
+  const content = Array.isArray(update.content) ? update.content.filter(isRecord) : []
+  for (const item of content) {
+    if (item.type !== "terminal") continue
+    const id = string(item.terminalId)
+    if (id && id !== display) return id
+  }
+  return undefined
+}
+
+function readDisplayTerminal(tool: AcpTool, update: Record<string, unknown>) {
+  const meta = isRecord(update._meta) ? update._meta : undefined
+  if (!meta) return
+  const info = isRecord(meta.terminal_info) ? string(meta.terminal_info.terminal_id) : undefined
+  if (info) tool.display = info
+  tool.output = displayOutput(update, tool.output) ?? tool.output
+  const exit = AcpBackground.terminalExit(update)
+  if (exit) tool.exit = AcpBackground.outcome(exit)
+}
+
+function displayOutput(update: Record<string, unknown>, previous: string | undefined) {
+  const meta = isRecord(update._meta) ? update._meta : undefined
+  const whole = isRecord(meta?.terminal_output) ? meta.terminal_output.data : undefined
+  const delta = isRecord(meta?.terminal_output_delta) ? meta.terminal_output_delta.data : undefined
+  if (typeof delta === "string") return (typeof whole === "string" ? whole : (previous ?? "")) + delta
+  return typeof whole === "string" ? whole : undefined
+}
+
 function resultMetadata(tool: AcpTool, update: Record<string, unknown>) {
-  if (tool.name === "acp_subagent") return { providerMetadata: { acp: subagentSnapshot(tool) } }
+  if (tool.name === "acp_subagent")
+    return {
+      providerMetadata: {
+        acp: subagentSnapshot(tool),
+        ...(tool.background ? { background: { state: "running" } } : {}),
+      },
+    }
   const diffs = acpDiffs(update)
+  const terminalId = tool.terminalId ?? acpTerminalId(update, tool.display)
   const acp = {
     ...(tool.steps.size === 0 ? {} : { steps: [...tool.steps.values()] }),
     ...(diffs.length === 0 ? {} : { diffs }),
+    ...(terminalId ? { terminalId } : {}),
+    ...(tool.exit?.exit === undefined ? {} : { exit: tool.exit.exit }),
   }
-  return Object.keys(acp).length === 0 ? {} : { providerMetadata: { acp } }
+  const background = tool.display && !tool.exit && string(update.status) === "completed"
+  const providerMetadata = {
+    ...(Object.keys(acp).length === 0 ? {} : { acp }),
+    ...(background ? { background: { state: "running" } } : {}),
+  }
+  return Object.keys(providerMetadata).length === 0 ? {} : { providerMetadata }
+}
+
+function observedEnds(notification: Notification, commands: AcpBackground.Tracker) {
+  if (notification.method !== "session/update") return []
+  const params = isRecord(notification.params) ? notification.params : {}
+  return isRecord(params.update) ? commands.observe(params.update) : []
+}
+
+export function claimBackground(events: ReadonlyArray<LLMEvent>, commands: AcpBackground.Tracker) {
+  return events.map((event) => {
+    if (event.type !== "tool-result" || event.providerMetadata?.background?.state !== "running") return event
+    const ended = commands.claim(event.id)
+    if (!ended) return event
+    return LLMEvent.toolResult({ ...event, providerMetadata: { ...event.providerMetadata, background: { ...ended } } })
+  })
 }
 
 function finishReason(stopReason: string | undefined): FinishReason {

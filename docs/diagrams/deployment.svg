@@ -141,7 +141,7 @@
 <rect class="proc" x="40" y="642" width="230" height="58" rx="6"/>
 <text x="50" y="660" text-anchor="start" class="t">cua-driver (server child)</text>
 <text x="50" y="676" text-anchor="start" class="s">resources/cua-driver/, SHA-256</text>
-<text x="50" y="692" text-anchor="start" class="s">MCP on stdio, opt-in per Project</text>
+<text x="50" y="692" text-anchor="start" class="s">MCP on stdio, always on</text>
 <rect class="ext" x="800" y="560" width="180" height="70" rx="6"/>
 <text x="810" y="578" text-anchor="start" class="t">Hugging Face</text>
 <text x="810" y="594" text-anchor="start" class="s">speech model GGUF files,</text>

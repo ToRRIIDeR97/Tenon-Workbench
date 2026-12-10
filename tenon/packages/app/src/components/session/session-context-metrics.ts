@@ -83,10 +83,11 @@ const build = (
   const model = resolveModel(providers, provider, message.modelID)
   const window = (item: AssistantMessage) => (item as HarnessAssistant).contextWindow || model?.limit.context
   const own = contextReport(message, window(message))
-  const earlier = own ? undefined : lastReport(messages, message, window)
+  const ownWindow = window(message)
+  const earlier = !own || !ownWindow ? lastReport(messages, message, window) : undefined
   const previous = earlier && !compactedAfter(messages, earlier, parts) ? earlier : undefined
-  const limit = (own ? window(message) : previous?.contextWindow) || window(message)
-  const live = own ?? previous?.contextUsed
+  const limit = ownWindow || previous?.contextWindow
+  const live = own && limit && own > limit ? previous?.contextUsed : (own ?? previous?.contextUsed)
   const total = live || tokenTotal(message)
   const reported =
     !!live || (harnessID(message) === Harness.OpenCode && !(limit && total > limit) && !overWindow(message, limit))

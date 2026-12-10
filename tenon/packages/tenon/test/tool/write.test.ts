@@ -252,14 +252,14 @@ describe("tool.write", () => {
   })
 
   describe("error handling", () => {
-    it.instance("throws error when OS denies write access", () =>
+    it.instance("throws error when the OS rejects the write", () =>
       Effect.gen(function* () {
         const test = yield* TestInstance
-        const readonlyPath = path.join(test.directory, "readonly.txt")
-        yield* Effect.promise(() => fs.writeFile(readonlyPath, "test", "utf-8"))
-        yield* Effect.promise(() => fs.chmod(readonlyPath, 0o444))
-        const exit = yield* run({ filePath: readonlyPath, content: "new content" }).pipe(Effect.exit)
+        const parent = path.join(test.directory, "not-a-directory")
+        yield* Effect.promise(() => fs.writeFile(parent, "test", "utf-8"))
+        const exit = yield* run({ filePath: path.join(parent, "child.txt"), content: "new content" }).pipe(Effect.exit)
         expect(exit._tag).toBe("Failure")
+        expect(yield* Effect.promise(() => fs.readFile(parent, "utf-8"))).toBe("test")
       }),
     )
   })

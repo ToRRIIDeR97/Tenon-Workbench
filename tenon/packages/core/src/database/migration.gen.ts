@@ -43,5 +43,6 @@ export const migrations = (
     import("./migration/20261019002129_session_query_indexes"),
     import("./migration/20261024042634_session_time_created_indexes"),
     import("./migration/20261104035734_drop_event_aggregate_type_seq_idx"),
+    import("./migration/20261210120000_search_and_usage_indexes"),
   ])
 ).map((module) => module.default) satisfies DatabaseMigration.Migration[]

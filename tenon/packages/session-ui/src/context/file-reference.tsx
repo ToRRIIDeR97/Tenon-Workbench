@@ -14,6 +14,8 @@ export type FileReferenceActions = {
   readFileRange: (reference: FileReference, limit: number) => Promise<FileReferencePreview>
   entryType: (path: string) => Promise<"file" | "directory" | undefined>
   onFileReference: (reference: FileReference) => void
+  onRevealFileReference?: (reference: FileReference) => void
+  revealLabel?: string
 }
 
 const FileReferenceContext = createContext<Accessor<FileReferenceActions | undefined>>()

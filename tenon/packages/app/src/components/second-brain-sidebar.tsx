@@ -41,7 +41,11 @@ import {
 import { onThreadMenuKey, ThreadMenuItems, type ThreadMenuRun } from "@/components/sidebar/thread-menu"
 import { DialogArchivedThreads } from "@/components/sidebar/dialog-archived-threads"
 import { DialogInstructions } from "@/components/sidebar/dialog-instructions"
-import { DialogAddProject, DialogRemoveProject } from "@/components/sidebar/dialog-project-folder"
+import {
+  DialogAddProject,
+  DialogRemoveProject,
+  DialogResolveMissingProject,
+} from "@/components/sidebar/dialog-project-folder"
 import { useServer } from "@/context/server"
 import { displayName } from "@/pages/layout/helpers"
 import { useCommandCentre } from "@/features/command-centre/command-centre"
@@ -175,7 +179,7 @@ export function SecondBrainSidebar() {
       data-expanded={shown() ? "" : undefined}
       data-phone={phone() ? "" : undefined}
       classList={{
-        "flex min-h-0 overflow-hidden bg-v2-background-bg-base": true,
+        "flex min-h-0 overflow-hidden bg-v2-background-bg-base select-none": true,
         "titlebar-inset-margin m-2 shrink-0 rounded-[16px] shadow-[0_0_0_1px_var(--v2-border-border-muted)] transition-[width] motion-reduce:duration-0":
           !phone(),
         "fixed inset-x-0 bottom-0 z-30 w-full flex-col pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-1px_0_var(--v2-border-border-muted)]":
@@ -831,9 +835,30 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
   const language = useLanguage()
   const dialog = useDialog()
   const platform = usePlatform()
+  const server = useServer()
   const open = () => props.ctrl.expanded(props.project.id)
+  const missing = () => props.project.folderMissing
   const summary = () => props.ctrl.card(props.project.id)?.summary
   const [menuOpen, setMenuOpen] = createSignal(false)
+  const missingPath = () =>
+    props.project.entry.project.location?.displayPath ??
+    props.project.entry.project.location?.path ??
+    props.project.threadDirectory
+  const openResolve = () => {
+    const conn = server.current
+    if (!conn) return
+    dialog.show(() => (
+      <DialogResolveMissingProject
+        server={conn}
+        name={props.project.name}
+        missingPath={missingPath()}
+        suggestions={props.ctrl.pendingFolders}
+        onRefresh={props.ctrl.refreshFolders}
+        onRelocate={(folder) => props.ctrl.relocateProject(props.project, folder)}
+        onArchive={() => props.ctrl.removeProject(props.project)}
+      />
+    ))
+  }
   const openFolder = () =>
     platform.openPath?.(props.project.threadDirectory).catch((cause: unknown) =>
       showToast({
@@ -853,6 +878,7 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
   return (
     <SidebarCard
       data-sidebar-project={props.project.id}
+      data-folder-missing={missing() ? "" : undefined}
       cardID={props.project.id}
       label={props.project.name}
       summary={summary()}
@@ -864,92 +890,125 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
       >
         <button
           type="button"
-          class="flex h-8 min-w-0 items-center gap-1.5 pl-3 pr-3 text-left focus-visible:outline-none"
-          aria-expanded={open()}
-          onClick={() => props.ctrl.toggleExpanded(props.project.id)}
+          class="flex h-8 min-w-0 items-center gap-1.5 pl-3 pr-2 text-left focus-visible:outline-none"
+          aria-expanded={missing() ? undefined : open()}
+          onClick={() => (missing() ? openResolve() : props.ctrl.toggleExpanded(props.project.id))}
         >
-          <Chevron open={open()} />
+          <Show when={missing()} fallback={<Chevron open={open()} />}>
+            <span
+              data-sidebar-project-missing
+              class="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-v2-state-bg-warning text-v2-state-fg-warning"
+              title={language.t("secondBrain.sidebar.folderMissing")}
+            >
+              <Icon name="folder-missing" size="small" />
+            </span>
+          </Show>
           <span
             class="min-w-0 flex-1 truncate type-section"
-            classList={{ "text-v2-text-text-base": props.ctrl.activeProjectID() !== props.project.id || open() }}
+            classList={{
+              "text-v2-text-text-muted": missing(),
+              "text-v2-text-text-base": !missing() && (props.ctrl.activeProjectID() !== props.project.id || open()),
+            }}
           >
             {props.project.name}
           </span>
-          <span class="flex shrink-0 items-center gap-1.5">
-            <CardMarks summary={summary()} />
-          </span>
+          <Show when={!missing()}>
+            <span class="flex shrink-0 items-center gap-1.5">
+              <CardMarks summary={summary()} />
+            </span>
+          </Show>
         </button>
-        <div class={headerActionsClass}>
-          <TooltipV2 placement="right" value={language.t("secondBrain.sidebar.newThread")}>
-            <IconButtonV2
+        <Show
+          when={missing()}
+          fallback={
+            <div class={headerActionsClass}>
+              <TooltipV2 placement="right" value={language.t("secondBrain.sidebar.newThread")}>
+                <IconButtonV2
+                  type="button"
+                  variant="ghost-muted"
+                  size="normal"
+                  class="focus-visible:!outline-offset-[-2px]"
+                  icon={<Icon name="plus" size="small" />}
+                  aria-label={language.t("secondBrain.sidebar.newThread")}
+                  onClick={() => props.ctrl.newThread(props.project)}
+                />
+              </TooltipV2>
+              <MenuV2 gutter={4} modal={false} placement="bottom-start" open={menuOpen()} onOpenChange={setMenuOpen}>
+                <TooltipV2 placement="right" value={language.t("secondBrain.sidebar.projectActions")}>
+                  <MenuV2.Trigger
+                    as={IconButtonV2}
+                    variant="ghost-muted"
+                    size="normal"
+                    class="focus-visible:!outline-offset-[-2px]"
+                    icon={<Icon name="outline-dots" size="small" />}
+                    aria-label={language.t("secondBrain.sidebar.projectActions")}
+                  />
+                </TooltipV2>
+                <MenuV2.Portal>
+                  <MenuV2.Content>
+                    <MenuV2.Item onSelect={() => props.ctrl.openProjectCard(props.project)}>
+                      {language.t("secondBrain.sidebar.openProjectCard")}
+                    </MenuV2.Item>
+                    <Show when={platform.openPath}>
+                      <MenuV2.Item onSelect={() => void openFolder()}>{openFolderLabel()}</MenuV2.Item>
+                    </Show>
+                    <MenuV2.Item
+                      onSelect={() =>
+                        dialog.show(() => (
+                          <DialogArchivedThreads ctrl={props.ctrl} directory={props.project.threadDirectory} />
+                        ))
+                      }
+                    >
+                      {language.t("secondBrain.sidebar.archivedThreads")}
+                    </MenuV2.Item>
+                    <MenuV2.Item
+                      onSelect={() => {
+                        const workspace = props.ctrl.brainDirectory()
+                        if (workspace)
+                          dialog.show(() => (
+                            <DialogInstructions workspaceDirectory={workspace} project={props.project} />
+                          ))
+                      }}
+                    >
+                      {language.t("secondBrain.sidebar.projectInstructions")}
+                    </MenuV2.Item>
+                    <MenuV2.Separator />
+                    <MenuV2.Item
+                      critical
+                      onSelect={() =>
+                        dialog.show(() => (
+                          <DialogRemoveProject
+                            name={props.project.name}
+                            onRemove={() => props.ctrl.removeProject(props.project)}
+                          />
+                        ))
+                      }
+                    >
+                      {language.t("secondBrain.sidebar.removeProject")}
+                    </MenuV2.Item>
+                  </MenuV2.Content>
+                </MenuV2.Portal>
+              </MenuV2>
+            </div>
+          }
+        >
+          <div class="flex items-center pr-1.5">
+            <button
               type="button"
-              variant="ghost-muted"
-              size="normal"
-              class="focus-visible:!outline-offset-[-2px]"
-              icon={<Icon name="plus" size="small" />}
-              aria-label={language.t("secondBrain.sidebar.newThread")}
-              onClick={() => props.ctrl.newThread(props.project)}
-            />
-          </TooltipV2>
-          <MenuV2 gutter={4} modal={false} placement="bottom-start" open={menuOpen()} onOpenChange={setMenuOpen}>
-            <TooltipV2 placement="right" value={language.t("secondBrain.sidebar.projectActions")}>
-              <MenuV2.Trigger
-                as={IconButtonV2}
-                variant="ghost-muted"
-                size="normal"
-                class="focus-visible:!outline-offset-[-2px]"
-                icon={<Icon name="outline-dots" size="small" />}
-                aria-label={language.t("secondBrain.sidebar.projectActions")}
-              />
-            </TooltipV2>
-            <MenuV2.Portal>
-              <MenuV2.Content>
-                <MenuV2.Item onSelect={() => props.ctrl.openProjectCard(props.project)}>
-                  {language.t("secondBrain.sidebar.openProjectCard")}
-                </MenuV2.Item>
-                <Show when={platform.openPath}>
-                  <MenuV2.Item onSelect={() => void openFolder()}>{openFolderLabel()}</MenuV2.Item>
-                </Show>
-                <MenuV2.Item
-                  onSelect={() =>
-                    dialog.show(() => (
-                      <DialogArchivedThreads ctrl={props.ctrl} directory={props.project.threadDirectory} />
-                    ))
-                  }
-                >
-                  {language.t("secondBrain.sidebar.archivedThreads")}
-                </MenuV2.Item>
-                <MenuV2.Item
-                  onSelect={() => {
-                    const workspace = props.ctrl.brainDirectory()
-                    if (workspace)
-                      dialog.show(() => <DialogInstructions workspaceDirectory={workspace} project={props.project} />)
-                  }}
-                >
-                  {language.t("secondBrain.sidebar.projectInstructions")}
-                </MenuV2.Item>
-                <MenuV2.Separator />
-                <MenuV2.Item
-                  critical
-                  onSelect={() =>
-                    dialog.show(() => (
-                      <DialogRemoveProject
-                        name={props.project.name}
-                        onRemove={() => props.ctrl.removeProject(props.project)}
-                      />
-                    ))
-                  }
-                >
-                  {language.t("secondBrain.sidebar.removeProject")}
-                </MenuV2.Item>
-              </MenuV2.Content>
-            </MenuV2.Portal>
-          </MenuV2>
-        </div>
+              data-sidebar-project-resolve
+              class="h-[22px] rounded-full bg-v2-state-bg-warning px-2 text-[11px] [font-weight:600] text-v2-state-fg-warning shadow-[inset_0_0_0_1px_var(--v2-state-border-warning)] transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
+              onClick={openResolve}
+            >
+              {language.t("secondBrain.sidebar.missingProject.resolve")}
+            </button>
+          </div>
+        </Show>
       </div>
-      <Reveal open={open()} variant="even">
-        <ThreadList ctrl={props.ctrl} threads={props.threads} />
-      </Reveal>
+      <Show when={!missing()}>
+        <Reveal open={open()} variant="even">
+          <ThreadList ctrl={props.ctrl} threads={props.threads} />
+        </Reveal>
+      </Show>
     </SidebarCard>
   )
 }

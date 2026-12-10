@@ -3,8 +3,7 @@ export * as TokenUsage from "./token-usage"
 import { Database } from "@tenon/core/database/database"
 import { Global } from "@tenon/core/global"
 import { HarnessSubagentTrace } from "@tenon/core/harness/subagent-trace"
-import { MessageTable, SessionMessageTable, SessionTable } from "@tenon/core/session/sql"
-import { and, eq, gte, lt, sql } from "drizzle-orm"
+import { sql } from "drizzle-orm"
 import { Cause, Effect, Schema } from "effect"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -372,24 +371,28 @@ export function summarize(input: {
   }
 }
 
-const subagentColumn = sql<string | null>`(
-  select json_group_array(json_object(
-    'name', coalesce(json_extract(value, '$.state.input.agent'), json_extract(value, '$.state.input.subagent_type')),
-    'description', json_extract(value, '$.state.input.description'),
-    'usage', coalesce(
-      json_extract(value, '$.provider.resultMetadata.acp.usage'),
-      json_extract(value, '$.state.structured.acp.usage')
-    ),
-    'output', case
-      when json_extract(value, '$.provider.resultMetadata.acp.usage') is null
-        and json_extract(value, '$.state.structured.acp.usage') is null
-      then substr(coalesce(json_extract(value, '$.state.result.value'), json_extract(value, '$.state.content[0].text'), ''), 1, 600)
-        || ' ' || substr(coalesce(json_extract(value, '$.state.result.value'), json_extract(value, '$.state.content[0].text'), ''), -600)
-    end
-  ))
-  from json_each(${SessionMessageTable.data}, '$.content')
-  where json_extract(value, '$.type') = 'tool' and json_extract(value, '$.name') = 'acp_subagent'
-)`
+type UsageEntryRow = {
+  source: string
+  session: string
+  at: number
+  harness: string | null
+  model: string | null
+  hasTokens: number
+  input: number
+  output: number
+  reasoning: number
+  cacheRead: number
+  cacheWrite: number
+  cost: number | null
+  subagents: string | null
+}
+
+type MatchedSessionRow = {
+  id: string
+  title: string
+  directory: string
+  parent: string | null
+}
 
 export const read = Effect.fn("TokenUsage.read")(function* (input: {
   since: number
@@ -401,71 +404,86 @@ export const read = Effect.fn("TokenUsage.read")(function* (input: {
   cacheFile?: string
 }) {
   const { db } = yield* Database.Service
-  const current = yield* db
-    .select({
-      session: SessionMessageTable.session_id,
-      at: SessionMessageTable.time_created,
-      harness: sql<string | null>`json_extract(${SessionMessageTable.data}, '$.harnessInstanceID')`,
-      model: sql<string | null>`json_extract(${SessionMessageTable.data}, '$.model.id')`,
-      tokens: sql<string | null>`json_extract(${SessionMessageTable.data}, '$.tokens')`,
-      cost: sql<number | null>`json_extract(${SessionMessageTable.data}, '$.cost')`,
-      subagents: subagentColumn,
-    })
-    .from(SessionMessageTable)
-    .where(
-      and(
-        eq(SessionMessageTable.type, "assistant"),
-        gte(SessionMessageTable.time_created, input.since),
-        input.until === undefined ? undefined : lt(SessionMessageTable.time_created, input.until),
-      ),
-    )
-    .all()
-  const legacy = yield* db
-    .select({
-      session: MessageTable.session_id,
-      at: MessageTable.time_created,
-      model: sql<string | null>`json_extract(${MessageTable.data}, '$.modelID')`,
-      tokens: sql<string | null>`json_extract(${MessageTable.data}, '$.tokens')`,
-      cost: sql<number | null>`json_extract(${MessageTable.data}, '$.cost')`,
-    })
-    .from(MessageTable)
-    .where(
-      and(
-        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-        gte(MessageTable.time_created, input.since),
-        input.until === undefined ? undefined : lt(MessageTable.time_created, input.until),
-      ),
-    )
-    .all()
-  const sessions = yield* db
-    .select({
-      id: SessionTable.id,
-      title: SessionTable.title,
-      directory: SessionTable.directory,
-      parent: SessionTable.parent_id,
-    })
-    .from(SessionTable)
-    .all()
-  const all: Row[] = [
-    ...current.map((row) => ({
-      session: row.session,
-      at: row.at,
-      harness: row.harness || BUILT_IN,
-      ...(row.model ? { model: row.model } : {}),
-      ...(messageTokens(row.tokens) ? { tokens: messageTokens(row.tokens) } : {}),
-      cost: count(row.cost),
-      subagents: subagentCalls(row.subagents),
-    })),
-    ...legacy.map((row) => ({
-      session: row.session,
-      at: row.at,
-      harness: BUILT_IN,
-      ...(row.model ? { model: row.model } : {}),
-      ...(messageTokens(row.tokens) ? { tokens: messageTokens(row.tokens) } : {}),
-      cost: count(row.cost),
-      subagents: [],
-    })),
-  ]
+  const entries =
+    input.until === undefined
+      ? yield* db.all<UsageEntryRow>(sql`
+          SELECT
+            source,
+            session_id AS session,
+            time_created AS at,
+            harness,
+            model,
+            has_tokens AS hasTokens,
+            tokens_input AS input,
+            tokens_output AS output,
+            tokens_reasoning AS reasoning,
+            tokens_cache_read AS cacheRead,
+            tokens_cache_write AS cacheWrite,
+            cost,
+            subagents
+          FROM token_usage_entry
+          WHERE time_created >= ${input.since}
+        `)
+      : yield* db.all<UsageEntryRow>(sql`
+          SELECT
+            source,
+            session_id AS session,
+            time_created AS at,
+            harness,
+            model,
+            has_tokens AS hasTokens,
+            tokens_input AS input,
+            tokens_output AS output,
+            tokens_reasoning AS reasoning,
+            tokens_cache_read AS cacheRead,
+            tokens_cache_write AS cacheWrite,
+            cost,
+            subagents
+          FROM token_usage_entry
+          WHERE time_created >= ${input.since} AND time_created < ${input.until}
+        `)
+
+  const all: Row[] = entries.map((row) => ({
+    session: row.session,
+    at: row.at,
+    harness: row.source === "v2" ? row.harness || BUILT_IN : BUILT_IN,
+    ...(row.model ? { model: row.model } : {}),
+    ...(row.hasTokens
+      ? {
+          tokens: {
+            input: count(row.input),
+            output: count(row.output),
+            reasoning: count(row.reasoning),
+            cacheRead: count(row.cacheRead),
+            cacheWrite: count(row.cacheWrite),
+          },
+        }
+      : {}),
+    cost: count(row.cost),
+    subagents: row.source === "v2" && row.subagents ? subagentCalls(row.subagents) : [],
+  }))
+
+  const sessionIds = [...new Set(all.map((row) => row.session))]
+  const sessions =
+    sessionIds.length === 0
+      ? ([] as MatchedSessionRow[])
+      : yield* db.all<MatchedSessionRow>(sql`
+          WITH RECURSIVE needed(id) AS (
+            SELECT value FROM json_each(${JSON.stringify(sessionIds)})
+            UNION
+            SELECT s.parent_id
+            FROM session s
+            INNER JOIN needed n ON s.id = n.id
+            WHERE s.parent_id IS NOT NULL
+          )
+          SELECT
+            s.id AS id,
+            s.title AS title,
+            s.directory AS directory,
+            s.parent_id AS parent
+          FROM session s
+          WHERE s.id IN (SELECT id FROM needed)
+        `)
   const rows = filterRows(all, input.filter ?? {})
   const directories = new Map(sessions.map((session) => [session.id, session.directory]))
   const traced = input.trace

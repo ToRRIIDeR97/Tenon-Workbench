@@ -4,7 +4,6 @@ import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { LocationQuery, locationQueryOpenApi } from "./location"
 
 export const ComputerUseState = Schema.Struct({
-  enabled: Schema.Boolean,
   installed: Schema.Boolean,
   permissions: Schema.Literals(["granted", "missing", "unknown"]),
   grants: Schema.optional(Schema.Struct({ accessibility: Schema.Boolean, screen: Schema.Boolean })),
@@ -23,25 +22,9 @@ export const ComputerUseGroup = HttpApiGroup.make("server.computerUse")
       .annotateMerge(
         OpenApi.annotations({
           identifier: "v2.computerUse.get",
-          summary: "Computer use for a Project folder",
+          summary: "Computer use status",
           description:
-            "Whether the location folder has computer use on, and whether the Cua Driver is installed and allowed.",
-        }),
-      ),
-  )
-  .add(
-    HttpApiEndpoint.post("computerUse.set", "/api/computer-use", {
-      query: LocationQuery,
-      payload: Schema.Struct({ enabled: Schema.Boolean }),
-      success: Location.response(ComputerUseState),
-    })
-      .annotateMerge(locationQueryOpenApi)
-      .annotateMerge(
-        OpenApi.annotations({
-          identifier: "v2.computerUse.set",
-          summary: "Switch computer use for a Project folder",
-          description:
-            "Saves the choice in computer-use.json in the Tenon config folder. Threads in the folder started afterwards get the Cua Driver MCP server, except harnesses with their own computer use.",
+            "Whether the Cua Driver is installed and allowed. Computer use is always on: every thread gets it except harnesses with their own.",
         }),
       ),
   )

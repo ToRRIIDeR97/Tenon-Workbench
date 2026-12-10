@@ -102,6 +102,7 @@ export const iconPack = {
   folder: `<path d="${folderBody}"/>`,
   "folder-open": `<path d="M2.5 12.5V4.5a1 1 0 0 1 1-1h2.9L8 5.25h4.5a1 1 0 0 1 1 1V7.5M2.5 12.5l1.75-5h10.25l-1.75 5Z"/>`,
   "folder-add-left": `<path d="${folderBody}"/><path d="M8 7.25v4M6 9.25h4"/>`,
+  "folder-missing": `<path d="${folderBody}" stroke-dasharray="2.5 1.75"/><path d="M8 7v2.35"/>${dot(8, 11.05, 0.6)}`,
   workspace: `<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><rect x="5.5" y="5.5" width="5" height="5" rx="1"/>`,
   "workspace-isolated": `<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><rect x="5.5" y="5.5" width="5" height="5" rx="1" fill="currentColor"/>`,
   "workspace-new": `<path d="M2.5 5.5V4A1.5 1.5 0 0 1 4 2.5h1.5m5 0H12A1.5 1.5 0 0 1 13.5 4v1.5m0 5V12a1.5 1.5 0 0 1-1.5 1.5h-1.5m-5 0H4A1.5 1.5 0 0 1 2.5 12v-1.5M8 5.5v5M5.5 8h5"/>`,

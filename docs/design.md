@@ -90,7 +90,12 @@ Use `[font-weight:N]` when a weight must differ from the role.
   corners, `bg-layer-01`, a 32×30 button); there is no scan button. A folder
   that appears in the workspace's `projects/` folder is offered once per app
   session in a toast that stays until answered ("New folder in projects/",
-  Add and Ignore); Add drops the Project into the list.
+  Add and Ignore); Add drops the Project into the list. When a Project's folder
+  disappears from disk, its sidebar row swaps the leading chevron for a 20px
+  warning-tinted `folder-missing` badge (`bg-v2-state-bg-warning`,
+  `text-v2-state-fg-warning`), mutes the name, and shows a Resolve pill that
+  opens a dialog to relink (suggesting any unclaimed folder in `projects/`),
+  locate another folder, or archive the Project.
 - **Phone (below 600px wide):** the left shell becomes a bottom bar across
   the screen (`bg-layer-01`, a hairline on top, the bottom safe-area inset
   under it): Home, Projects, Calendar, Command Centre, Usage, Threads and
@@ -313,10 +318,13 @@ Use `[font-weight:N]` when a weight must differ from the role.
   layer-01 box that follows the end while it runs, with Copy output and Stop;
   a subagent shows its prompt, steps and result. Stop is honest about its
   reach: a built-in subagent whose own session has started stops alone ("Stop"), and
-  so does a command in a terminal tab (Stop closes that terminal; its detail
-  says the output is in the terminal and offers Show terminal); any other
-  command, or an external harness's subagent, can only end the whole turn, so
-  the button reads "Stop turn". New rows enter with the standard enter motion.
+  so does a command backed by a live terminal tab (Stop closes that terminal);
+  any other command, or an external harness's subagent, can only end the whole
+  turn, so the button reads "Stop turn". Every command detail offers **Show
+  terminal** (opening the live PTY tab when backed by one, or focusing that
+  command in the Terminal panel's **Commands** tab alongside the thread's
+  interactive PTY tabs) and shows buffered PTY scrollback when available. New
+  rows enter with the standard enter motion.
 - **Composer: light tab** (`session-ui` `prompt-input`, both the thread and
   the new-thread composer). At most 560px wide, centred in its column (the
   docks that attach to it share that width); empty, it is about 130px tall.
@@ -401,17 +409,17 @@ Use `[font-weight:N]` when a weight must differ from the role.
 - **Free-text answers in a choice card** (the question dock's "Other"): no ring
   on the text box itself; while it has focus the option's edge becomes a 1.5px
   line in the focus colour, and the caret does the rest.
-- **Agent task list** (`session-todo-dock.tsx`, `SessionTodoTray`): part of
-  the composer's tray, the layer-02 tab inset 18px that holds the folder and
-  branch, never a card of its own. While an agent runs, the tray grows a 36px
-  row above the where row: the run's mark (`LoaderV2` in accent, a check when
-  done), the step in progress (weight 500), "N of M" and a chevron that points
-  up while collapsed; a 2px accent line on the row's bottom edge fills as steps
-  finish. Expanding unfolds the steps above the row inside the same tray; each
-  step has a 16px mark, a filled check for done (text dimmed), `LoaderV2` for
-  the step in progress (weight 500) and a dashed circle for steps to come.
-  Status is carried by the mark's shape. The section opens and closes with the
-  run (300 ms spring), clipped from the top so the row leads.
+- **Agent task updates** (`task-update-line.tsx`): no checklist above the
+  composer. Each time the agent changes its task list, the thread shows one
+  line where it happened, below that stretch's steps card: a 14px mark (a
+  muted check that draws itself for a finished task, a 7px accent dot
+  otherwise), what changed ("Completed **task**", "Planned 5 tasks",
+  "Started **task**"; the task in weight 500 and base text, the verb muted,
+  12.5px), "N of M" in tabular figures and a chevron. Clicking the line unfolds
+  the whole list as it stood then (the steps card's grid reveal): a muted check
+  and dimmed text for done, the accent dot and weight 500 for the task in
+  progress, a hollow ring for tasks to come, struck through when cancelled. An
+  update that repeats the previous list shows nothing.
 - **Reply to a passage** (`selection-reply.tsx`): the selection pill grows
   into a 400px floating card (radius 20px, floating elevation, ~74px tall):
   the pill's own "↩ Reply" label, one faint truncated line of the passage and
@@ -595,6 +603,12 @@ app:
   `@tenon/ui/v2/*`. Don't hand-roll a show/hide without motion.
 - Animate only transform, opacity and colour. The virtualized timeline
   expands and collapses instantly.
+- Never put a universal compound to the right of a sibling combinator
+  (`> * + *`, `> *:not(…) + *:not(…)`): Chrome then checks the rule on every
+  element and restyles a timeline row's whole subtree each time a row mounts
+  or unmounts, which tripled style cost while scrolling. Name the siblings
+  (`[role="option"] + [role="option"]`) or use `> :not(:first-child)`.
+  `css-selector-cost.test.ts` in `tenon/packages/app` enforces it.
 - Under `prefers-reduced-motion`, show the end state at once.
 - The one text animation: the Project page's numbers count up over
   `--v2-duration-long` (JS, `motionDuration`); nothing else animates text.
@@ -627,9 +641,13 @@ editing audio files.
   `:focus-visible` only. A surface that opens moves focus inside it without
   ringing its first control.
 - Icon-only buttons have an `aria-label` and a tooltip.
+- `TooltipV2` builds its tooltip only when it first opens, so an unhovered
+  trigger costs one `div`. It opens on pointer hover after the shared delay
+  (`tooltip-delay.ts`), points `aria-describedby` at its content while open,
+  and closes on leave, press, Escape or a scroll of an ancestor.
 
 ## Text
 
-- UI text goes through i18n (`tenon/packages/app/src/i18n/en.ts`); new
-  `secondBrain.*` keys may be English-only.
+- UI text goes through i18n (`tenon/packages/app/src/i18n/en.ts`). English is
+  the only shipped locale; the locale machinery stays so one can be added.
 - Use sentence case, short labels and "Tenon" as the product name.

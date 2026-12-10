@@ -118,6 +118,29 @@ export function manifestContext(sessionID: string) {
   return JSON.stringify(["tenon-thread-sync", VERSION, "manifest", sessionID])
 }
 
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      const next = (value as Record<string, unknown>)[key]
+      if (next !== undefined) out[key] = canonical(next)
+    }
+    return out
+  }
+  return value
+}
+
+export function eventsDigest(events: ReadonlyArray<EventV2.SerializedEvent>) {
+  const payload = events.map((event) => ({
+    id: event.id,
+    seq: event.seq,
+    type: event.type,
+    data: canonical(event.data),
+  }))
+  return createHash("sha256").update(JSON.stringify(payload)).digest("hex")
+}
+
 function segmentContext(sessionID: string, previous: string | null) {
   return JSON.stringify(["tenon-thread-sync", VERSION, "segment", sessionID, previous])
 }

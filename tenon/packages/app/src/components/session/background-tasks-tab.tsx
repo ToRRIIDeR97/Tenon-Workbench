@@ -31,6 +31,7 @@ import {
   type BackgroundTask,
   type TaskFilter,
 } from "./background-tasks"
+import { terminalOpenTarget } from "./unified-terminal"
 import { createSessionContextFormatter } from "./session-context-format"
 import { childLaneSteps, laneTokens, subagentLane, taskSessionID } from "./subagent-lane"
 import { AgentDetail, BackLink, Missing, useNow } from "./subagent-tab"
@@ -253,13 +254,17 @@ function RunningDot() {
 function TaskRow(props: { task: BackgroundTask; now: number; onOpen: () => void }) {
   const language = useLanguage()
   const sync = useSync()
+  const terminal = useTerminal()
   const text = useTaskText()
   const stop = useStop()
   const live = useLiveTerminals()
   const formatter = createMemo(() => createSessionContextFormatter(language.intl()))
   const part = () => props.task.part
   const status = createMemo(() => taskStatus(part(), live()))
-  const inTerminal = () => !!terminalID(part())
+  const inTerminal = () => {
+    const id = terminalID(part())
+    return !!(id && live().has(id))
+  }
   const tag = () => (props.task.kind === "agent" ? subagentName(part().state.input) : undefined)
   const step = createMemo(() => {
     if (props.task.kind !== "agent" || status() !== "running") return undefined
@@ -276,11 +281,11 @@ function TaskRow(props: { task: BackgroundTask; now: number; onOpen: () => void 
       target: described.target,
     }
   })
-  const line = createMemo(() =>
-    props.task.kind === "command" && status() === "running" && !inTerminal()
-      ? lastOutputLine(commandOutput(part()))
-      : undefined,
-  )
+  const line = createMemo(() => {
+    if (props.task.kind !== "command" || status() !== "running") return undefined
+    if (isTerminalTask(part()) && !terminal.output(terminalID(part()) ?? "")) return undefined
+    return lastOutputLine(commandOutput(part(), (id) => terminal.output(id)))
+  })
   const tokens = () => {
     if (props.task.kind !== "agent") return undefined
     const id = taskSessionID(part())
@@ -406,12 +411,16 @@ function CommandDetail(props: { task: BackgroundTask; onBack: () => void }) {
   const status = createMemo(() => taskStatus(part(), live()))
   const now = useNow(() => status() === "running")
   const showTerminal = () => {
-    const id = terminalID(part())
-    if (!id) return
+    const target = terminalOpenTarget(part(), live())
+    if (target.kind === "pty") terminal.open(target.ptyID)
+    else terminal.openCommand(target.partID)
     view().terminal.open()
-    terminal.open(id)
   }
-  const output = createMemo(() => commandOutput(part()))
+  const output = createMemo(() => {
+    const id = terminalID(part())
+    if (isTerminalTask(part()) && !terminal.output(id ?? "")) return ""
+    return commandOutput(part(), (ptyID) => terminal.output(ptyID))
+  })
   const [state, setState] = createStore({ copied: false, follow: true })
   let box: HTMLPreElement | undefined
   createEffect(() => {
@@ -457,7 +466,7 @@ function CommandDetail(props: { task: BackgroundTask; onBack: () => void }) {
         </div>
 
         <Show
-          when={!isTerminalTask(part())}
+          when={!isTerminalTask(part()) || output().trim().length > 0}
           fallback={
             <div data-slot="task-terminal-note" class="text-[13px] leading-5 text-v2-text-text-muted">
               {language.t(
@@ -506,12 +515,12 @@ function CommandDetail(props: { task: BackgroundTask; onBack: () => void }) {
         </Show>
 
         <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 border-t border-v2-border-border-muted pt-3">
-          <Show when={status() === "running" && terminalID(part())}>
+          <Show when={!isTerminalTask(part()) || (status() === "running" && terminalID(part()))}>
             <ButtonV2 size="small" variant="ghost" data-action="task-show-terminal" onClick={showTerminal}>
               {language.t("secondBrain.backgroundTasks.showTerminal")}
             </ButtonV2>
           </Show>
-          <Show when={!isTerminalTask(part()) && output().trim()}>
+          <Show when={output().trim()}>
             <ButtonV2 size="small" variant="ghost" data-action="task-copy-output" onClick={copy}>
               {language.t(
                 state.copied ? "secondBrain.backgroundTasks.copied" : "secondBrain.backgroundTasks.copyOutput",

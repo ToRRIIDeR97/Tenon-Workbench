@@ -35,6 +35,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   `.tenon` file wins and the old one is left alone.
 - The Electron main process also supervises `tenon-dictation`, the local
   speech-to-text engine (see [Local dictation](#local-dictation)).
+- The server loads `tenon_native.node`, a Rust N-API addon, for diffs, the
+  workspace walk, fuzzy filtering and snapshot `git` runs, with JavaScript
+  fallbacks (see [release operations](../release-operations.md#native-addon-rust)).
 - Former Rust policy and release documents are historical requirements, not
   evidence of controls in the active desktop runtime.
 
@@ -120,7 +123,8 @@ platform exposes `dictation` (desktop); the web build has no mic.
   passes a path or URL. Levels and download progress go back to the requesting
   window (`dictation-level`, `dictation-limit`, `dictation-download-progress`).
 - **Settings › Dictation** (`app/src/components/settings-v2/dictation.tsx`) lists
-  Whisper Small, Whisper Turbo and Parakeet V3, downloads with progress, Cancel
+  Whisper Small, Whisper Turbo, Parakeet V3, Parakeet Ultra and Cohere
+  Transcribe, downloads with progress, Cancel
   and a short failure reason, picks
   the active model, and credits Handy by CJ Pais. Licences are in
   `THIRD_PARTY_NOTICES.md`; build steps in
@@ -1159,9 +1163,26 @@ or workspace (`{ error: "inside_workspace" }`).
   and would no longer resolve, each of those pages saving a version first.
 - `GET /second-brain/search?q=` (2+ characters) answers pages (title and body),
   this workspace's tasks and events, and threads (`core/src/thread-search.ts`):
-  bounded `LIKE` scans over `session_message.data` and `part.data`, kept only
-  when the user's or assistant's visible text holds the query, archived threads
-  left out. No full-text index yet ([deferred work](../deferred-work.md)).
+  a query of 3+ characters matches the SQLite FTS5 trigram indexes
+  `thread_search_v1_session_message` and `thread_search_v1_part` (substring,
+  case-insensitive), takes the 2,000 most recently indexed matches per store
+  and keeps the 400 newest live ones; a 2-character query, or a database whose
+  SQLite lacks FTS5 trigram or contentless delete (3.43+), falls back to
+  bounded `LIKE` scans over `session_message.data` and `part.data`. Either way
+  a row is kept only when the user's or assistant's visible text holds the
+  query, archived threads left out. The index
+  (`core/src/database/thread-search-index.ts`) holds only visible text: user
+  and assistant `session_message` text and v1 `text` parts that are neither
+  synthetic nor ignored. Its FTS tables are contentless (the text is not stored
+  twice), `thread_search_v1_doc` maps each indexed row id to an FTS row id, and
+  insert, update and delete triggers on both tables keep it current (text
+  deltas are not stored, so streaming does not fire them; a write costs about
+  0.1 ms more). It is a rebuildable cache: after migrations, opening the
+  database creates it and backfills it when any of its tables or triggers is
+  missing, for example after a migration rebuilt `session_message` or `part`
+  (about 5 s per 100k messages, once); a failure to build it is logged and
+  search keeps the scan. On disk it takes roughly 0.8 times the size of the
+  message rows it covers.
   The three sources run concurrently. Page search and backlinks read pages
   through the vault's page cache (`knowledge/vault.ts`), which keeps each
   page's parsed info and body keyed by its modification time and size and is
@@ -1905,15 +1926,33 @@ refused with `OperationUnavailable`. Every view applies the server's
 next turn runs on even when the switch came from elsewhere.
 
 `/compact` posts `/api/session/:id/compact` with an optional `model`
-(`compactHarnessForServer`); `SessionV2.compact` refuses a running thread (503)
-and picks how by harness:
+(`compactHarnessForServer`); `SessionV2.compact` refuses a running thread and a
+thread with no reply that has content yet (503, before any harness sees a
+`/compact`; an agent that crashed on its first turn leaves only an empty reply),
+then asks the runner (`SessionRunner.compact`), which picks how by harness:
 
-- Claude Code and OpenCode over ACP (`NATIVE_COMPACT`), and any ACP agent that
-  reported a `compact` command (`HarnessRuntime.reportedCommands`): the harness's
-  own `/compact`, switched to the given model for that turn and back afterwards.
-- Codex: `SessionRunner.compact` → `HarnessRuntime.compact` → `codexCompact`,
-  which sends `thread/compact/start` and waits for that thread's `turn/completed`.
-  Codex compacts on the thread's own model.
+- Claude Code, OpenCode over ACP and Codex (`NATIVE_COMPACT`), and any ACP agent
+  that reported a `compact` command (`HarnessRuntime.reportedCommands`), when the
+  agent holds the thread (`agentHoldsThread`: its native session has finished a
+  turn, so the continuation has a `lastSeenMessageID`): a `/compact` turn,
+  switched to the given model for that turn and back afterwards. An agent that
+  does not hold the thread yet (just switched to, or restarted in a fresh session
+  after a crash) would only see the history as a handoff, so it takes the
+  Tenon-side summary below instead.
+  ACP agents get the harness's own `/compact`, sent bare: a pending handoff is
+  kept for the next turn rather than wrapped around it, and the turn does not
+  move `lastSeenMessageID`. A turn whose prompt is `/compact`
+  (`isCompactPrompt`) may end with no reply, which OpenCode does once it has
+  compacted, without counting as a failed turn (`finishAcpTurn`). Codex's driver
+  runs `codexCompactTurn` for that turn instead of `turn/start`: `codexCompact`
+  sends `thread/compact/start`, waits for that thread's `turn/completed`, and the
+  turn ends as one quiet step (or with Codex's error). So every native compaction
+  shows in the thread as `/compact` followed by a "Thread compacted" divider.
+- Command Code reports a `compact` command, but its `/compact` over ACP (1.94)
+  only compacts by its own rules and answers "Nothing to compact yet." even on an
+  8-turn, 66k-token thread. `HarnessCapabilities.withoutNoopCompact` drops that
+  command (matched by instance ID or the `command-code` executable on Windows and
+  POSIX), so it takes the Tenon-side summary below.
 - The built-in agent: the runner's `SessionCompaction.compactAfterOverflow` with
   reason `manual`.
 - Any other harness: `SessionCompaction.record` writes the summary as a one-off
@@ -1922,6 +1961,15 @@ and picks how by harness:
   `harnessContinuations` (projector) and closes its runtimes
   (`closeOnRevertCommit`), so the next turn opens a fresh native session whose
   handoff carries the summary and the recent turns.
+
+A harness can also compact on its own (Claude Code near its window). The
+timeline marks that turn "<harness> compacted … → …" when an assistant message's
+`contextUsed` drops sharply from the previous one on the same harness
+(`observedCompactions`, `pages/session/timeline/harness-compaction.ts`; at least
+20k before, at most 60% kept, at least 15k freed), keyed by the turn's user
+message in the v2 `session_message` list. A Tenon compaction message or a
+finished `/compact` turn resets the comparison, so a compaction the thread
+already shows is not marked again on the next turn.
 
 Tenon-side compaction keeps the newest turns (`compaction.keep.tokens`, default
 8,000) verbatim, so a short thread answers "Nothing to compact yet". Settings →
@@ -2178,15 +2226,48 @@ forwards a subagent's updates under the parent session ID, marked with
 `_meta.claudeCode.parentToolUseId`, and its subagent tool is named `Task` or
 `Agent` (matched in any case). Those updates never reach the parent turn.
 
+Each harness shapes a subagent differently (checked against the live CLIs,
+2026-12-04):
+
+- OpenCode: a `subagent`/`task` call; child updates carry
+  `_meta["opencode/child-session"]`.
+- Claude Code (`claude-agent-acp` 0.114): an `Agent`/`Task` call; child updates
+  carry `_meta.claudeCode.parentToolUseId`. The subagent hands its report back
+  through a child `SubagentHandback` call whose `rawInput.message` is the whole
+  report, and the `Agent` call then ends with a placeholder ("This agent's
+  report was delivered to you as a message…"). The handback is kept as the
+  subagent's result and is not drawn as a step (`claudeHandback`).
+- Command Code (`command-code acp` 1.94): a call with no `name` or `_meta`,
+  titled `agent`, whose `rawInput` has `subagent_type` or `prompt`
+  (`commandCodeAgent`). Its child steps arrive only as `tool_call_update`
+  content lines such as `read_file(notes.txt)`; each new line becomes a step
+  (`contentStep`) and the earlier one is marked completed. The final
+  `completed` content is the report.
+- Antigravity (`agy acp` 1.5.23): an `invoke_subagent` call with `Role`
+  (description), `Prompt` and `TypeName`/`Model` (agent type). The call ends
+  after about a second while the subagent keeps working, and the subagent's
+  own tool calls (and permission requests) arrive on the same session with
+  ids prefixed by its conversation UUID (`<uuid>:call_…`). Those calls are
+  routed into the open `invoke_subagent` lane as steps (`antigravityChild`).
+  Nothing marks the subagent's end, so the call's result is held and the lane
+  stays running until the main turn ends (`finishAcpTurn` releases it); the
+  main agent writes the subagent's findings in its own reply.
+- Codex: see the app-server notes below; it does not use ACP.
+
 Other harness output is mapped onto the built-in views:
 
 - ACP `plan` updates and Codex `turn/plan/updated` become provider-executed
   `todowrite` calls (`planEvents`; Codex `inProgress` → `in_progress`). The
   tool never runs for them, so the session runner saves each one through
-  `SessionTodo.update` (`SessionTodo.planFromToolCall`), which sends `todo.updated` and
-  opens the composer's task list as the built-in tool does. OpenCode over ACP
+  `SessionTodo.update` (`SessionTodo.planFromToolCall`), which sends `todo.updated` as
+  the built-in tool does. OpenCode over ACP
   sends its `todowrite` as a `tool_call` of kind `other` (`acp_other`) with the
-  tool's name as the input's `title`; that call is read as a plan too.
+  tool's name as the input's `title`; that call is read as a plan too. The thread
+  shows each plan call as one task-update line, not as a step: the timeline
+  reads every plan call of the session in order (`planOf`, which mirrors
+  `planFromToolCall`), compares it with the one before (`planChange`) and draws
+  what finished, started or was planned, with "N of M" and the full list on
+  click. There is no task list above the composer.
   `todo.updated` is live-only (not durable), so an update sent while the app's
   event stream was down is never replayed. The app therefore re-reads the
   checklist instead of trusting the stream alone: the reconnect resync calls
@@ -2368,17 +2449,29 @@ background, then takes up each result in a turn of its own on the parent, which
 it never sends over ACP. So an ACP turn with background subagents out (its own,
 or ones an earlier turn left) stays open after the prompt is answered
 (`followBackground` in `acp.ts`): every 3 seconds it reads the parent's newest
-messages with `opencode api GET /api/session/:id/message`
-(`openCodeMessageLookup`), turns each new completed reply into the ACP updates
+messages with `opencode api --standalone GET /api/session/:id/message`
+(`openCodeMessageLookup`; `--standalone` runs a private server, because the
+shared background service fails whenever another OpenCode holds its port, and
+a plain `api` call is the fallback for an OpenCode without the flag), turns each new completed reply into the ACP updates
 OpenCode would have sent live (`openCodeMessageUpdates`: reasoning, text,
 finished tool calls, and a subagent's `<subagent …>` notice as a short note)
-and parses them like any other. It ends once every child has reported and the
+and parses them like any other. Every 30 seconds it also reads each child still
+out (`limit=5`): once a child's newest message is `idle`, its last reply is shown
+as a note under the subagent's description and the child counts as reported
+(`childReport`), so a parent turn that stalls (OpenCode then leaves the other
+results queued in its inbox) can't hide them. It ends once every child has reported and the
 agent is idle (`followProgress`), 30 seconds after the last report with nothing
 new, at the one-hour background limit, or when the agent process exits. A new
 message ends the wait without `session/cancel`, which would stop the subagents
 too; the next turn picks up the ones still out. Stop cancels the session,
 subagents included. A subagent counts as out until its notice is seen or the
-hour passes (`state.background`), not until another turn ends. The harness
+hour passes (`state.background`), not until another turn ends. Its launch
+call returns at once, so the tool result carries `background: running` and
+the subagent lane and Background tasks keep it running; when its notice or
+`childReport` shows the child ended (`followProgress` names it with its state,
+`childOutcome`), or the hour passes (stopped), the harness publishes
+`session.next.tool.background` for that call (`AcpBackground` `finish`), which
+ends the lane as done, failed or stopped. The harness
 environment passes `XDG_STATE_HOME`, where OpenCode records its managed
 service, so `opencode api` reaches the same OpenCode as the agent. Codex's
 `item/tool/requestUserInput` goes through the same asker as `ask_user`, so the
@@ -2786,6 +2879,59 @@ several threads share a folder.
 - The built-in loop asks the thread's `bash` permission for the command
   (`HarnessAppTools.Tool.permission`); Codex and ACP agents apply their own MCP
   tool policy, as for every app tool.
+- External ACP harnesses also receive the ACP `terminal: true` client capability
+  in interactive thread sessions (`core/src/harness/acp-terminal.ts`, wired in
+  `core/src/harness/acp.ts` and `core/src/harness.ts`), routing
+  `terminal/create`, `terminal/output`, `terminal/wait_for_exit`,
+  `terminal/kill` (`Pty.kill`), and `terminal/release` through the thread's
+  `Pty.Service` (capped at 12 active terminals per session and released when
+  the runtime scope closes). Any `{ type: "terminal", terminalId }` block on an
+  ACP tool call is preserved on `providerMetadata.acp.terminalId` so the
+  renderer links the tool call to its live PTY.
+- The Terminal panel (`pages/session/terminal-panel-v2.tsx`,
+  `pages/session/terminal-commands-view.tsx`) and Background tasks panel share a
+  unified command model (`components/session/unified-terminal.ts`) that merges
+  Tenon PTYs (`terminal_start` and ACP `terminal/*`) with non-PTY harness
+  command streams (`bash`, `acp_execute`, `command_execution`). When a thread
+  has agent commands, the Terminal panel adds a **Commands** tab alongside its
+  interactive PTY tabs so every command and its output, source, status, Copy,
+  Stop, and Open PTY action are visible in one place; **Show terminal** in
+  Background tasks jumps to the live PTY tab when backed by one, or to that
+  command inside the Terminal panel's Commands tab otherwise.
+- **Background commands from ACP harnesses.** A harness can detach a command
+  (Claude Code's Bash `run_in_background`); its tool call completes while the
+  command runs on. Tenon learns this from two harness-neutral signals:
+  - The upstream ACP terminal extension. `initialize` declares
+    `clientCapabilities._meta.terminal_output`
+    (`AcpHarness.clientCapabilities`), so an adapter that supports it reports a
+    command's display terminal (`_meta.terminal_info`), output
+    (`terminal_output` / `terminal_output_delta`) and exit (`terminal_exit`).
+    The parser takes command output and exit codes from these, and keeps the
+    display terminal ID out of `acp.terminalId` (it is not a Tenon PTY). A tool
+    call that completes while its display terminal has not exited gets
+    `providerMetadata.background = { state: "running" }`.
+  - Tenon-hosted terminals (`terminal/create`): a harness command whose PTY is
+    still live shows as running in the panel.
+
+  `AcpBackground` (`core/src/harness/acp-background.ts`) watches every ACP
+  update for the life of the harness runtime, during and between turns, since
+  `Queue.clear` drops between-turn updates before the next turn's parser sees
+  them. When a running command's `terminal_exit` arrives, or the runtime closes
+  (`stopped`), `core/src/harness.ts` pairs the end with the tool's assistant
+  message and publishes the durable `session.next.tool.background` event
+  (`state`, `exit`). Core's message updater and the app's V2 reducer store it as
+  `provider.resultMetadata.background`; a later tool success that still says
+  `running` keeps an ended state, so the two events may arrive in either
+  order. `utils/session-message.ts` exposes it as the part's
+  `metadata.background` and `metadata.exit`, and `background-tasks.ts` shows
+  running, done, failed or stopped. ACP has no standard way to stop a
+  harness-run background command, so it has no Stop. The pairing of a command
+  with its assistant message lives in memory, so a command still running when
+  the server process dies without closing the runtime keeps showing as
+  running. A subagent's command output is read from the same extension
+  (`recordChild`). JetBrains AIR
+  `asyncTasks` is not declared: it switches the Claude adapter's whole output
+  format. Codex (`codex app-server`) is not covered.
 
 ### Thread documents
 
@@ -2834,10 +2980,12 @@ An ACP check (`AcpHarness.probe`) runs only the handshake, so a list answers
 in about a second. When no model list is known, or it is 10 minutes old, the
 check also starts `AcpHarness.discover` in the background (`session/new` plus
 one model switch each, about 10 seconds for Claude Code, 45-second timeout);
-"Refresh models" asks again on demand.
-When it finishes, it stores the models and drops the cached check, so the next
-list carries them; if it fails (for example before sign-in), the next check
-after the cache expires tries again. Concurrent lists of one harness share a
+"Refresh models" asks again on demand. That check takes its handshake from the
+discovery's own connection (same 8-second limit) instead of starting the CLI a
+second time.
+When it finishes, it stores the models and writes them into the cached check,
+so the next list carries them without another handshake; if it fails (for
+example before sign-in), the next check after the cache expires tries again. Concurrent lists of one harness share a
 single in-flight check. While the selected harness is available but has no
 models yet, the composer and Brain Home ask again every 3 seconds, up to 10
 times. Codex checks call `model/list` each time, with a
@@ -3367,7 +3515,12 @@ the renderer sends `x-tenon-skip-sync-events: 1` and the server leaves
 those copies out of its stream. `/api/event`
 skips bus events outside its served schema, such as TUI events. `GET /provider`
 caches its projection until models.dev data, config, provider state, or stored
-credentials change, and answers a matching `If-None-Match` with 304.
+credentials change, and answers a matching `If-None-Match` with 304. A request with
+`x-tenon-provider-models: connected` gets the same providers but leaves the
+models.dev models out of providers that are not connected; the renderer's v2
+bootstrap sends it. The ETag includes that scope. Catalog reads
+(`/api/provider`, `/api/model`) wait until the internal plugin boot that fills
+the catalog has finished (`Catalog.booting`).
 
 Archive, unarchive, and pin go through the legacy
 `PATCH /session/:sessionID` route. `time.archived: <ms>` archives and
@@ -3398,6 +3551,16 @@ opened, because folder thread lists only load top-level threads.
 `GET /api/session/:sessionID/diff` compares the first and last assistant
 snapshots after the selected user prompt, stopping at the next user prompt.
 Snapshot capture discovers Git initialized after a workspace is already open.
+Each model step snapshots the worktree when the step starts and when it
+finishes (`tenon/src/snapshot/index.ts`, `track`). `track` stages changed files
+and then reuses the previous tree hash, without running `write-tree`, while
+the snapshot index is unchanged: no index-writing `git` command has run since,
+and the index file's mtime, inode and size still match. The step's `patch` part
+diffs its start and finish trees, without staging the worktree a third time.
+`test/session/agent-loop.bench.ts` (run explicitly with `bun test
+./test/session/agent-loop.bench.ts` from `tenon/packages/tenon`) times a long
+tool-calling run against the local test model and prints a digest of model
+inputs, snapshots, patches and tool outputs to compare against a baseline.
 Renderer Last turn review uses this endpoint; working-tree and branch review
 use the managed server's legacy Git routes. File search reuses the ripgrep
 fallback's file listing for 3 seconds (`LISTING_TTL` in
@@ -4139,16 +4302,15 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   `unauthorized` or `offline` is listed with a hint on what to do
   (`deviceHint`).
 
-Computer use (#333) is per Project and off by default. A Project page's
-Computer use card switches it for the Project folder (`GET`/`POST
-/api/computer-use`, saved in `computer-use.json` in Tenon's config folder,
-`core/src/harness/computer-use.ts`). Tenon runs the Cua Driver (trycua, MIT)
-itself, `cua-driver mcp` as a child of the server, and proxies its tools
-(`core/src/harness/computer-proxy.ts`): ACP agents get them on the `tenon` MCP
-server as `computer_*`, and the built-in agent gets them in-process
-(`core/src/tool/computer-tools.ts`, registered when the folder's services start
-with computer use on). Every call checks the switch first, so switching off
-refuses the next action. Reading the screen (read-only tools, or names like
+Computer use (#333) is always on, like the browser and device tools: every
+thread gets it once the Cua Driver is installed, with no per-Project switch. A
+Project page's Computer use card shows the driver's status (`GET
+/api/computer-use`, `core/src/harness/computer-use.ts`). Tenon runs the Cua
+Driver (trycua, MIT) itself, `cua-driver mcp` as a child of the server, and
+proxies its tools (`core/src/harness/computer-proxy.ts`): ACP agents get them on
+the `tenon` MCP server as `computer_*`, and the built-in agent gets them
+in-process (`core/src/tool/computer-tools.ts`, registered when the folder's
+services start). Reading the screen (read-only tools, or names like
 `screenshot`, `list_*`, `get_*`) never asks; the first click or keystroke in a
 thread asks once (ask_user for ACP agents: Allow for this thread, Just this
 once, Don't allow; a `computer_use` permission card for the built-in agent),

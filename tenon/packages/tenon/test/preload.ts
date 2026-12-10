@@ -33,6 +33,7 @@ process.env["XDG_STATE_HOME"] = path.join(dir, "state")
 process.env["TENON_MODELS_PATH"] = path.join(import.meta.dir, "tool", "fixtures", "models-api.json")
 process.env["TENON_EXPERIMENTAL_EVENT_SYSTEM"] = "true"
 process.env["TENON_EXPERIMENTAL_WORKSPACES"] = "true"
+process.env["TENON_DISABLE_MODELS_FETCH"] = "true"
 
 const testHome = path.join(dir, "home")
 await fs.mkdir(testHome, { recursive: true })

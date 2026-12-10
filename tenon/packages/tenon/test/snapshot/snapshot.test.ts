@@ -1214,3 +1214,59 @@ it.instance(
   }),
   { git: true },
 )
+
+it.instance(
+  "track reuses the tree hash until the worktree or index changes",
+  withTrackedSnapshot(({ tmp, snapshot, before }) =>
+    Effect.gen(function* () {
+      expect(yield* snapshot.track()).toBe(before)
+
+      yield* write(`${tmp.path}/a.txt`, "changed")
+      const changed = yield* snapshot.track()
+      expect(changed).not.toBe(before)
+      expect(yield* snapshot.track()).toBe(changed)
+
+      yield* snapshot.restore(before!)
+      expect(yield* readText(`${tmp.path}/a.txt`)).toBe(tmp.extra.aContent)
+      expect(yield* snapshot.track()).toBe(before)
+
+      yield* write(`${tmp.path}/new.txt`, "NEW")
+      const added = yield* snapshot.track()
+      yield* snapshot.revert([yield* snapshot.patch(before, added)])
+      expect(yield* exists(`${tmp.path}/new.txt`)).toBe(false)
+      expect(yield* snapshot.track()).toBe(before)
+    }),
+  ),
+  { git: true },
+)
+
+it.instance(
+  "patch between two trees lists the same files as the staged patch",
+  withTrackedSnapshot(({ tmp, snapshot, before }) =>
+    Effect.gen(function* () {
+      expect((yield* snapshot.patch(before, before)).files).toEqual([])
+
+      yield* rm(`${tmp.path}/a.txt`)
+      yield* write(`${tmp.path}/b.txt`, "changed")
+      yield* write(`${tmp.path}/sub/new.txt`, "NEW")
+      const after = yield* snapshot.track()
+      const between = yield* snapshot.patch(before, after)
+      const staged = yield* snapshot.patch(before)
+      expect(between.files.toSorted()).toEqual(staged.files.toSorted())
+      expect(between.files.toSorted()).toEqual(
+        [fwd(tmp.path, "a.txt"), fwd(tmp.path, "b.txt"), fwd(tmp.path, "sub", "new.txt")].toSorted(),
+      )
+    }),
+  ),
+  { git: true },
+)
+
+it.effect("gitSubcommand skips global options", () =>
+  Effect.sync(() => {
+    expect(
+      Snapshot.gitSubcommand(["-c", "core.autocrlf=false", "--git-dir", "/g", "--work-tree", "/w", "add", "-A"]),
+    ).toBe("add")
+    expect(Snapshot.gitSubcommand(["--git-dir", "/g", "write-tree"])).toBe("write-tree")
+    expect(Snapshot.gitSubcommand(["-c", "x=y"])).toBeUndefined()
+  }),
+)

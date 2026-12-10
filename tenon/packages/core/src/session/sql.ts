@@ -80,7 +80,10 @@ export const MessageTable = sqliteTable(
     ...Timestamps,
     data: text({ mode: "json" }).notNull().$type<V1MessageData>(),
   },
-  (table) => [index("message_session_time_created_id_idx").on(table.session_id, table.time_created, table.id)],
+  (table) => [
+    index("message_session_time_created_id_idx").on(table.session_id, table.time_created, table.id),
+    index("message_time_created_idx").on(table.time_created),
+  ],
 )
 
 export const PartTable = sqliteTable(
@@ -130,6 +133,7 @@ export const SessionMessageTable = sqliteTable(
   (table) => [
     uniqueIndex("session_message_session_seq_idx").on(table.session_id, table.seq),
     index("session_message_session_type_seq_idx").on(table.session_id, table.type, table.seq),
+    index("session_message_type_time_created_idx").on(table.type, table.time_created),
   ],
 )
 

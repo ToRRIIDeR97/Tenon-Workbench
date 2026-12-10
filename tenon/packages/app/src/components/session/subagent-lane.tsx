@@ -1,7 +1,8 @@
 import { Show, createEffect, createMemo, createSignal, on } from "solid-js"
 import type { Part, Session, ToolPart } from "@opencode-ai/sdk/v2"
 import { Icon as StepIcon } from "@tenon/ui/icon"
-import { stepIcon, stepOf, stepVerbKey, subagentName, toolStep } from "@tenon/session-ui/step-kind"
+import { delegationOf, stepIcon, stepOf, stepVerbKey, subagentName, toolStep } from "@tenon/session-ui/step-kind"
+import { HarnessIcon } from "@/components/harness-icon"
 import { useLanguage } from "@/context/language"
 import { createSessionContextFormatter } from "./session-context-format"
 import { subagentDetail } from "./subagent-detail"
@@ -21,7 +22,17 @@ export interface Lane {
 }
 
 export const isSubagentPart = (part: Part): part is ToolPart => part.type === "tool" && stepOf(part).kind === "subagent"
-export const subagentRunning = (part: ToolPart) => part.state.status === "pending" || part.state.status === "running"
+export const subagentRunning = (part: ToolPart) =>
+  part.state.status === "pending" || part.state.status === "running" || workingInBackground(part)
+export const BACKGROUND_LIMIT_MS = 60 * 60_000
+
+export const workingInBackground = (part: ToolPart, now = Date.now()) => {
+  if (part.state.status !== "completed") return false
+  const background: unknown = part.state.metadata?.background
+  if (typeof background !== "object" || background === null || !("state" in background)) return false
+  const start: unknown = (part.state.time as { start?: unknown } | undefined)?.start
+  return background.state === "running" && (typeof start !== "number" || now - start < BACKGROUND_LIMIT_MS)
+}
 export const QUIET_MS = 5 * 60_000
 
 export function laneQuiet(running: boolean, now: number, lastChange: number) {
@@ -32,26 +43,68 @@ export function laneQuiet(running: boolean, now: number, lastChange: number) {
 
 const stepGoing = (step: LaneStep) => step.status === "pending" || step.status === "in_progress"
 
-export function taskSessionID(part: ToolPart) {
-  if (part.tool !== "task") return undefined
-  const metadata = ("metadata" in part.state ? part.state.metadata : undefined) ?? {}
-  return typeof metadata.sessionId === "string" && metadata.sessionId ? metadata.sessionId : undefined
+export type ChildSession = {
+  readonly id: string
+  readonly parentID?: string
+  readonly title?: string
+  readonly time?: { readonly archived?: number }
 }
 
-export function subagentLane(part: ToolPart, childSteps?: (part: ToolPart) => LaneStep[] | undefined): Lane {
+export type ChildStatus = (sessionID: string) => string | undefined
+
+export function taskSessionID(part: ToolPart, sessions?: ReadonlyArray<ChildSession>) {
+  if (part.tool === "task") {
+    const metadata = ("metadata" in part.state ? part.state.metadata : undefined) ?? {}
+    return typeof metadata.sessionId === "string" && metadata.sessionId ? metadata.sessionId : undefined
+  }
+  const delegation = delegationOf(part)
+  if (delegation?.via !== "agent") return undefined
+  if (delegation.sessionID) return delegation.sessionID
+  const title = delegation.title
+  if (!title || !sessions) return undefined
+  return sessions.findLast(
+    (session) =>
+      session.parentID === part.sessionID &&
+      !session.time?.archived &&
+      (session.title === title || !!session.title?.endsWith(`: ${title}`)),
+  )?.id
+}
+
+export function laneHarness(part: ToolPart) {
+  const delegation = delegationOf(part)
+  return delegation?.via === "agent" ? delegation.agent : undefined
+}
+
+export function subagentLane(
+  part: ToolPart,
+  childSteps?: (part: ToolPart) => LaneStep[] | undefined,
+  childStatus?: ChildStatus,
+): Lane {
   const acp = laneSteps(part.metadata?.acpSteps)
   const steps = acp.length > 0 ? acp : (childSteps?.(part) ?? [])
+  const child = laneHarness(part) !== undefined && part.state.status !== "error" ? taskSessionID(part) : undefined
+  const status = child ? childStatus?.(child) : undefined
   return {
     part,
     steps,
-    running: subagentRunning(part),
+    running: subagentRunning(part) || status === "busy" || status === "retry",
     failed: part.state.status === "error",
     current: steps.findLast(stepGoing) ?? steps.at(-1),
   }
 }
 
-export function subagentLanes(parts: readonly Part[], childSteps?: (part: ToolPart) => LaneStep[] | undefined) {
-  return parts.filter(isSubagentPart).map((part) => subagentLane(part, childSteps))
+export function subagentLanes(
+  parts: readonly Part[],
+  childSteps?: (part: ToolPart) => LaneStep[] | undefined,
+  childStatus?: ChildStatus,
+) {
+  return parts.filter(isSubagentPart).map((part) => subagentLane(part, childSteps, childStatus))
+}
+
+export function visibleLanes(lanes: readonly Lane[], live: boolean) {
+  return live
+    ? [...lanes]
+    : lanes.filter((lane) => lane.running && (laneHarness(lane.part) !== undefined || workingInBackground(lane.part)))
 }
 
 export function steadyStep(previous: LaneStep | undefined, next: LaneStep | undefined) {
@@ -88,7 +141,7 @@ export function laneElapsed(part: ToolPart, now: number) {
   const state = part.state
   if (state.status === "pending") return undefined
   const time = state.time as { start: number; end?: number }
-  return Math.max(0, (time.end ?? now) - time.start)
+  return Math.max(0, (workingInBackground(part) ? now : (time.end ?? now)) - time.start)
 }
 
 export function laneTokens(part: ToolPart, child?: Pick<Session, "tokens">) {
@@ -109,6 +162,7 @@ export function SubagentLane(props: {
   formatDuration: (ms: number | undefined) => string | undefined
   tokens?: number
   model?: string
+  harnessName?: (id: string) => string | undefined
   onOpen?: () => void
   tabIndex?: number
 }) {
@@ -132,6 +186,17 @@ export function SubagentLane(props: {
   const content = () => (
     <>
       <div class="flex min-w-0 items-center gap-2">
+        <Show when={laneHarness(props.lane.part)}>
+          {(harness) => (
+            <span data-slot="subagent-lane-harness" class="flex shrink-0 items-center">
+              <HarnessIcon
+                instance={{ id: harness(), name: props.harnessName?.(harness()) ?? harness() }}
+                class="size-3.5"
+                tone="brand"
+              />
+            </span>
+          )}
+        </Show>
         <span class="min-w-0 truncate [font-weight:500]">{name()}</span>
         <Show when={named().name && named().tag}>
           {(tag) => (

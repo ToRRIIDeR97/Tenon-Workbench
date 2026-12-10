@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, onCleanup, type JSX
 import { createStore } from "solid-js/store"
 import type { AssistantMessage, ToolPart } from "@opencode-ai/sdk/v2/client"
 import { Harness } from "@tenon/schema/harness"
-import { subagentName } from "@tenon/session-ui/step-kind"
+import { subagentName, tenonCall } from "@tenon/session-ui/step-kind"
 import { Markdown } from "@tenon/session-ui/markdown"
 import { useData } from "@tenon/session-ui/context"
 import { ScrollView } from "@tenon/ui/scroll-view"
@@ -13,7 +13,7 @@ import { useSync } from "@/context/sync"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { createSessionContextFormatter } from "./session-context-format"
 import { subagentDetail, type SubagentTranscriptEntry } from "./subagent-detail"
-import { laneTokens, subagentRunning, taskSessionID } from "./subagent-lane"
+import { laneHarness, laneTokens, subagentRunning, taskSessionID } from "./subagent-lane"
 import {
   childTranscript,
   splitResult,
@@ -86,10 +86,10 @@ export function AgentDetail(props: {
   const named = createMemo(() => subagentName(part().state.input))
   const name = () => named().name ?? named().tag ?? language.t("secondBrain.agentTab.agentFallback")
   const prompt = () => {
-    const value = part().state.input?.prompt
+    const value = part().state.input?.prompt ?? tenonCall(part().tool, part().state.input)?.args.task
     return typeof value === "string" && value.trim() ? value : undefined
   }
-  const childID = createMemo(() => taskSessionID(part()))
+  const childID = createMemo(() => taskSessionID(part(), sync().data.session))
   createEffect(() => {
     const id = childID()
     if (!id || sync().data.message[id]) return
@@ -102,7 +102,13 @@ export function AgentDetail(props: {
     return id ? (sync().data.message[id] ?? []) : []
   })
   const acp = createMemo(() => (part().tool === "acp_subagent" ? subagentDetail(part()) : undefined))
-  const finished = () => !subagentRunning(part())
+  const finished = () => {
+    if (subagentRunning(part())) return false
+    if (laneHarness(part()) === undefined || part().state.status === "error") return true
+    const id = childID()
+    const status = id ? sync().data.session_status[id]?.type : undefined
+    return status !== "busy" && status !== "retry"
+  }
   const split = createMemo(() =>
     splitResult(
       acp()?.transcript ?? childTranscript(childMessages(), (id) => sync().data.part[id]),

@@ -13,6 +13,9 @@ import {
   settleFileReference,
   type FileReference,
 } from "./markdown-file-reference"
+import { languageFromPath, splitHighlightedLines } from "./markdown-file-reference-highlight"
+import { disposeStreamingCode, highlightStreamingCode } from "./markdown-worker"
+import type { MarkdownToken } from "./markdown-worker-protocol"
 
 export type FileReferenceLabels = {
   open: string
@@ -147,6 +150,7 @@ export function setupFileReferences(
   labels: () => FileReferenceLabels,
 ) {
   const [target, setTarget] = createSignal<{ chip: HTMLElement; reference: FileReference }>()
+  const [menu, setMenu] = createSignal<{ x: number; y: number; reference: FileReference }>()
   const [placement, setPlacement] = createSignal(0)
   let host: HTMLDivElement | undefined
   let dispose: (() => void) | undefined
@@ -165,16 +169,13 @@ export function setupFileReferences(
     clearTimeout(hideTimer)
   }
 
-  const show = (chip: HTMLElement) => {
-    clearTimers()
-    const current = actions()
-    if (!current) return
-    if (target()?.chip === chip) return
-    if (!host) {
-      host = document.createElement("div")
-      document.body.appendChild(host)
-      dispose = render(
-        () => (
+  const ensureHost = () => {
+    if (host) return
+    host = document.createElement("div")
+    document.body.appendChild(host)
+    dispose = render(
+      () => (
+        <>
           <FileReferencePeek
             target={target()}
             placement={placement()}
@@ -184,6 +185,10 @@ export function setupFileReferences(
               hide()
               actions()?.onFileReference(reference)
             }}
+            onReveal={(reference) => {
+              hide()
+              actions()?.onRevealFileReference?.(reference)
+            }}
             onEnter={clearTimers}
             onLeave={scheduleHide}
             onDismiss={() => {
@@ -192,10 +197,24 @@ export function setupFileReferences(
               chip?.focus()
             }}
           />
-        ),
-        host,
-      )
-    }
+          <FileReferenceContextMenu
+            menu={menu()}
+            actions={actions}
+            labels={labels}
+            onClose={() => setMenu(undefined)}
+          />
+        </>
+      ),
+      host,
+    )
+  }
+
+  const show = (chip: HTMLElement) => {
+    clearTimers()
+    const current = actions()
+    if (!current || menu()) return
+    if (target()?.chip === chip) return
+    ensureHost()
     setTarget({ chip, reference: chipReference(chip) })
     attachViewportListeners()
   }
@@ -211,7 +230,16 @@ export function setupFileReferences(
   }
   const open = (chip: HTMLElement) => {
     hide()
+    setMenu(undefined)
     actions()?.onFileReference(chipReference(chip))
+  }
+  const onContextMenu = (event: MouseEvent) => {
+    const chip = chipFrom(event.target)
+    if (!chip || !actions()) return
+    event.preventDefault()
+    hide()
+    ensureHost()
+    setMenu({ x: event.clientX, y: event.clientY, reference: chipReference(chip) })
   }
 
   const onPointerOver = (event: PointerEvent) => {
@@ -302,6 +330,7 @@ export function setupFileReferences(
   root.addEventListener("focusin", onFocusIn)
   root.addEventListener("focusout", onFocusOut)
   root.addEventListener("click", onClick)
+  root.addEventListener("contextmenu", onContextMenu)
   root.addEventListener("keydown", onKeyDown)
 
   return () => {
@@ -312,10 +341,108 @@ export function setupFileReferences(
     root.removeEventListener("focusin", onFocusIn)
     root.removeEventListener("focusout", onFocusOut)
     root.removeEventListener("click", onClick)
+    root.removeEventListener("contextmenu", onContextMenu)
     root.removeEventListener("keydown", onKeyDown)
     dispose?.()
     host?.remove()
   }
+}
+
+let peekHighlightSeq = 0
+
+function FileReferenceContextMenu(props: {
+  menu?: { x: number; y: number; reference: FileReference }
+  actions: () => FileReferenceActions | undefined
+  labels: () => FileReferenceLabels
+  onClose: () => void
+}) {
+  let menuEl: HTMLDivElement | undefined
+
+  createEffect(() => {
+    const current = props.menu
+    if (!current) return
+    const frame = requestAnimationFrame(() => {
+      if (!menuEl) return
+      const box = menuEl.getBoundingClientRect()
+      const left = Math.max(8, Math.min(current.x, window.innerWidth - box.width - 8))
+      const top = Math.max(8, Math.min(current.y, window.innerHeight - box.height - 8))
+      menuEl.style.left = `${left}px`
+      menuEl.style.top = `${top}px`
+    })
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && menuEl?.contains(event.target)) return
+      props.onClose()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.stopPropagation()
+      props.onClose()
+    }
+    const onScroll = () => props.onClose()
+    window.addEventListener("pointerdown", onPointerDown, true)
+    window.addEventListener("keydown", onKeyDown, true)
+    window.addEventListener("scroll", onScroll, true)
+    onCleanup(() => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("pointerdown", onPointerDown, true)
+      window.removeEventListener("keydown", onKeyDown, true)
+      window.removeEventListener("scroll", onScroll, true)
+    })
+  })
+
+  return (
+    <Show when={props.menu}>
+      {(current) => (
+        <div
+          ref={menuEl}
+          role="menu"
+          data-component="file-reference-context-menu"
+          style={{ left: `${current().x}px`, top: `${current().y}px` }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-slot="file-reference-context-item"
+            onClick={() => {
+              const ref = current().reference
+              props.onClose()
+              props.actions()?.onFileReference(ref)
+            }}
+          >
+            {current().reference.outside ? props.labels().openOutside : props.labels().open}
+          </button>
+          <Show when={props.actions()?.onRevealFileReference}>
+            {(reveal) => (
+              <button
+                type="button"
+                role="menuitem"
+                data-slot="file-reference-context-item"
+                onClick={() => {
+                  const ref = current().reference
+                  props.onClose()
+                  reveal()(ref)
+                }}
+              >
+                {props.actions()?.revealLabel ?? "Reveal in File Explorer"}
+              </button>
+            )}
+          </Show>
+          <button
+            type="button"
+            role="menuitem"
+            data-slot="file-reference-context-item"
+            onClick={() => {
+              const path = current().reference.path
+              props.onClose()
+              void navigator?.clipboard?.writeText(path)
+            }}
+          >
+            {props.labels().copy}
+          </button>
+        </div>
+      )}
+    </Show>
+  )
 }
 
 function FileReferencePeek(props: {
@@ -324,6 +451,7 @@ function FileReferencePeek(props: {
   actions: () => FileReferenceActions | undefined
   labels: () => FileReferenceLabels
   onOpen: (reference: FileReference) => void
+  onReveal: (reference: FileReference) => void
   onEnter: () => void
   onLeave: () => void
   onDismiss: () => void
@@ -350,6 +478,40 @@ function FileReferencePeek(props: {
   const found = () => {
     const value = result()
     if (value?.status === "found") return value
+  }
+  const [highlighted, setHighlighted] = createSignal<{ key: string; lines: MarkdownToken[][] }>()
+  createEffect(() => {
+    const value = found()
+    if (!value || value.lines.length === 0) {
+      setHighlighted(undefined)
+      return
+    }
+    const language = languageFromPath(value.path)
+    if (language === "text") {
+      setHighlighted(undefined)
+      return
+    }
+    const text = value.lines.map((line) => line.slice(0, LINE_CHARS)).join("\n")
+    const cacheKey = `${value.path}:${value.start}:${text}`
+    const workerKey = `peek:${++peekHighlightSeq}`
+    let active = true
+    void highlightStreamingCode(workerKey, text, language, true)
+      .then((state) => {
+        if (!active) return
+        setHighlighted({ key: cacheKey, lines: splitHighlightedLines([...state.stable, ...state.unstable]) })
+      })
+      .catch(() => undefined)
+    onCleanup(() => {
+      active = false
+      disposeStreamingCode(workerKey)
+    })
+  })
+  const highlightedLines = () => {
+    const value = found()
+    const current = highlighted()
+    if (!value || !current) return undefined
+    const cacheKey = `${value.path}:${value.start}:${value.lines.map((line) => line.slice(0, LINE_CHARS)).join("\n")}`
+    return current.key === cacheKey ? current.lines : undefined
   }
   const folderCount = () => {
     const value = result()
@@ -451,12 +613,18 @@ function FileReferencePeek(props: {
                         when={value().lines.length > 0}
                         fallback={<div data-slot="file-reference-peek-status">{props.labels().empty}</div>}
                       >
-                        <div data-slot="file-reference-peek-lines">
+                        <div data-slot="file-reference-peek-lines" class="shiki Tenon">
                           <For each={value().lines}>
                             {(line, index) => (
                               <div data-slot="file-reference-peek-line">
                                 <span data-slot="file-reference-peek-number">{value().start + index()}</span>
-                                <span data-slot="file-reference-peek-text">{line.slice(0, LINE_CHARS)}</span>
+                                <span data-slot="file-reference-peek-text">
+                                  <Show when={highlightedLines()?.[index()]} fallback={line.slice(0, LINE_CHARS)}>
+                                    {(tokens) => (
+                                      <For each={tokens()}>{(token) => <span style={token[1]}>{token[0]}</span>}</For>
+                                    )}
+                                  </Show>
+                                </span>
                               </div>
                             )}
                           </For>
@@ -500,6 +668,11 @@ function FileReferencePeek(props: {
                 >
                   {current().outside ? props.labels().openOutside : props.labels().open}
                 </ButtonV2>
+                <Show when={props.actions()?.onRevealFileReference}>
+                  <ButtonV2 size="small" variant="ghost" icon="folder-open" onClick={() => props.onReveal(current())}>
+                    {props.actions()?.revealLabel ?? "Reveal in File Explorer"}
+                  </ButtonV2>
+                </Show>
               </Show>
               <ButtonV2 size="small" variant="ghost" icon={copied() ? "check" : "outline-copy"} onClick={copy}>
                 {copied() ? props.labels().copied : props.labels().copy}

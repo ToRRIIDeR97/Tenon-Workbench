@@ -6,7 +6,14 @@ import type { Details } from "electron"
 import { CHANNEL } from "./constants"
 import { stableDatabaseName } from "./database-name"
 import { getLogger } from "./logging"
-import { fallbackPath, getUserShell, loadShellEnv, readRegistryPaths, windowsPath } from "./shell-env"
+import {
+  fallbackPath,
+  getUserShell,
+  loadCachedStartupEnv,
+  loadShellEnv,
+  readRegistryPaths,
+  windowsPath,
+} from "./shell-env"
 import { getStore } from "./store"
 import { DEFAULT_SERVER_URL_KEY, VAULT_FOLDER_KEY } from "./store-keys"
 import { vaultFolder } from "./vault-folder"
@@ -46,7 +53,17 @@ export function setDefaultServerUrl(url: string | null) {
 
 export async function preferAppEnv(userDataPath: string) {
   const shell = process.platform === "win32" ? null : getUserShell()
-  const shellEnv = shell ? await loadShellEnv(shell, getLogger()) : null
+  const { shellEnv, registryPaths } = await loadCachedStartupEnv({
+    userDataPath,
+    shell,
+    probeShell: (value) => loadShellEnv(value, getLogger()),
+    probeRegistry: () => readRegistryPaths(),
+    onRefresh: (fresh) => {
+      if (fresh.shellEnv) Object.assign(process.env, fresh.shellEnv)
+      if (process.platform === "win32" && fresh.registryPaths.length > 0)
+        process.env.PATH = windowsPath(process.env.PATH ?? "", fresh.registryPaths, process.env)
+    },
+  })
   Object.assign(process.env, {
     ...shellEnv,
     TENON_EXPERIMENTAL_ICON_DISCOVERY: "true",
@@ -56,10 +73,11 @@ export async function preferAppEnv(userDataPath: string) {
   })
   if (!shellEnv && process.platform !== "win32")
     process.env.PATH = fallbackPath(process.env.PATH ?? "", app.getPath("home"))
-  if (process.platform === "win32")
-    process.env.PATH = windowsPath(process.env.PATH ?? "", await readRegistryPaths(), process.env)
+  if (process.platform === "win32") process.env.PATH = windowsPath(process.env.PATH ?? "", registryPaths, process.env)
   const database = stableDatabaseName(CHANNEL, app.isPackaged)
   if (!process.env.TENON_DB && database) process.env.TENON_DB = database
+  if (app.isPackaged && !process.env.TENON_NATIVE_ADDON)
+    process.env.TENON_NATIVE_ADDON = join(process.resourcesPath, "native", "tenon_native.node")
   if (app.isPackaged)
     process.env.TENON_RIPGREP_PATH = join(
       process.resourcesPath,

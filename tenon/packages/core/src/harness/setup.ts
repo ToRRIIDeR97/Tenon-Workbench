@@ -211,7 +211,10 @@ export const parseWhoami = (stdout: string) => {
   return { name: match[1]!, sid: match[2]! }
 }
 
-export const privateAccessArgs = (file: string, sid: string) => [file, "/inheritance:r", "/grant:r", `*${sid}:F`]
+export const privateAccessSteps = (file: string, sid: string) => [
+  [file, "/reset"],
+  [file, "/inheritance:r", "/grant:r", `*${sid}:F`],
+]
 
 export const currentWindowsAccount = async () => {
   const { stdout } = await promisify(execFile)(windowsTool(process.env, "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {
@@ -222,12 +225,11 @@ export const currentWindowsAccount = async () => {
   return account
 }
 
-async function restrictToCurrentUser(file: string) {
+export async function restrictToCurrentUser(file: string) {
   if (process.platform !== "win32") return
   const account = await currentWindowsAccount()
-  await promisify(execFile)(windowsTool(process.env, "icacls.exe"), privateAccessArgs(file, account.sid), {
-    windowsHide: true,
-  })
+  for (const args of privateAccessSteps(file, account.sid))
+    await promisify(execFile)(windowsTool(process.env, "icacls.exe"), args, { windowsHide: true })
 }
 
 async function readJson(file: string) {

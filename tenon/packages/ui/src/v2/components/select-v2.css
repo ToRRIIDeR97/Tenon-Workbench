@@ -226,7 +226,7 @@
     outline: none;
   }
 
-  > *:not([role="presentation"]) + *:not([role="presentation"]) {
+  > [role="option"] + [role="option"] {
     margin-top: 2px;
   }
 }
