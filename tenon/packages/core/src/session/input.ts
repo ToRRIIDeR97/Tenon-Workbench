@@ -198,6 +198,26 @@ export const queuedSessions = Effect.fn("SessionInput.queuedSessions")(function*
   return rows.map((row) => row.sessionID)
 })
 
+export const listPendingSteers = Effect.fn("SessionInput.listPendingSteers")(function* (
+  db: DatabaseService,
+  sessionID: SessionSchema.ID,
+) {
+  const rows = yield* db
+    .select()
+    .from(SessionInputTable)
+    .where(
+      and(
+        eq(SessionInputTable.session_id, sessionID),
+        isNull(SessionInputTable.promoted_seq),
+        eq(SessionInputTable.delivery, "steer"),
+      ),
+    )
+    .orderBy(asc(SessionInputTable.admitted_seq))
+    .all()
+    .pipe(Effect.orDie)
+  return rows.map(fromRow)
+})
+
 export const listQueued = Effect.fn("SessionInput.listQueued")(function* (
   db: DatabaseService,
   sessionID: SessionSchema.ID,

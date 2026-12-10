@@ -485,11 +485,31 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
     }
   })
 
+  const rotateForSteer = Effect.fnUntraced(function* (promote: Effect.Effect<void>) {
+    yield* flush()
+    if (assistantMessageID !== undefined && !stepSettlement) {
+      const finishedID = assistantMessageID
+      assistantMessageID = undefined
+      assistantActive = false
+      yield* events.publish(SessionEvent.Step.Ended, {
+        sessionID: input.sessionID,
+        timestamp: yield* timestamp,
+        assistantMessageID: finishedID,
+        finish: "steer",
+        cost: 0,
+        tokens: tokens(undefined),
+      })
+    }
+    yield* promote
+    yield* startAssistant()
+  })
+
   return {
     publish,
     flush,
     failAssistant,
     failUnsettledTools,
+    rotateForSteer,
     hasActiveAssistant: () => assistantActive,
     hasAssistantStarted: () => assistantMessageID !== undefined,
     hasProviderError: () => providerFailed,

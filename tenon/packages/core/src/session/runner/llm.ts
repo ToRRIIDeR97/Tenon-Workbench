@@ -12,7 +12,7 @@ import {
 import * as OpenAIChat from "@tenon/llm/protocols/openai-chat"
 import { RequestExecutor } from "@tenon/llm/route"
 import { Harness } from "@tenon/schema/harness"
-import { Cause, DateTime, Effect, FiberSet, Layer, Option, Schedule, Scope, Semaphore, Stream } from "effect"
+import { Cause, DateTime, Deferred, Effect, FiberSet, Layer, Option, Scope, Semaphore, Stream } from "effect"
 import { eq } from "drizzle-orm"
 import { AgentV2 } from "../../agent"
 import { Catalog } from "../../catalog"
@@ -42,6 +42,7 @@ import { SessionSchema } from "../schema"
 import { SessionStore } from "../store"
 import { SessionTable } from "../sql"
 import { SessionTitle } from "../title"
+import { ThreadReference } from "../thread-reference"
 import { SessionTodo } from "../todo"
 import { SessionV1 } from "../../v1/session"
 import { type CompactResult, type RunError, Service } from "./index"
@@ -302,6 +303,41 @@ const layer = Layer.effect(
       const publish = (event: LLMEvent, outputPaths: ReadonlyArray<string> = []) =>
         withPublication(publisher.publish(event, outputPaths))
       let overflowFailure: ProviderErrorEvent | undefined
+      const waitForSteer = Effect.scoped(
+        Effect.gen(function* () {
+          const signal = yield* Deferred.make<void>()
+          const unsubscribe = yield* events.listen((event) => {
+            if (event.type === SessionEvent.PromptAdmitted.type) {
+              const data = event.data as { readonly sessionID: string; readonly delivery: string }
+              if (data.sessionID === session.id && data.delivery === "steer")
+                return Deferred.succeed(signal, undefined).pipe(Effect.asVoid)
+            }
+            if (event.type === SessionEvent.PromptSteered.type) {
+              const data = event.data as { readonly sessionID: string }
+              if (data.sessionID === session.id) return Deferred.succeed(signal, undefined).pipe(Effect.asVoid)
+            }
+            return Effect.void
+          })
+          yield* Effect.addFinalizer(() => unsubscribe)
+          if (yield* SessionInput.hasPending(db, session.id, "steer")) return
+          yield* Deferred.await(signal)
+        }),
+      )
+      const liveSteer: HarnessRuntime.LiveSteer = {
+        wait: waitForSteer,
+        accept: (deliver) =>
+          Effect.gen(function* () {
+            const pending = yield* SessionInput.listPendingSteers(db, session.id)
+            if (pending.length === 0) return true
+            const cutoff = pending[pending.length - 1]!.admittedSeq
+            const delivered = yield* deliver(formatSteerPrompts(pending))
+            if (!delivered) return false
+            yield* withPublication(
+              publisher.rotateForSteer(SessionInput.promoteSteers(db, events, session.id, cutoff).pipe(Effect.asVoid)),
+            )
+            return true
+          }),
+      }
       const providerStream = Stream.suspend(() =>
         harnesses.stream({
           instanceID: session.harnessInstanceID,
@@ -310,10 +346,8 @@ const layer = Layer.effect(
           request,
           model: session.harnessModel,
           revision: session.harnessRevision ?? 0,
-          steer: SessionInput.hasPending(db, session.id, "steer").pipe(
-            Effect.repeat({ schedule: Schedule.spaced(STEER_POLL), until: (pending) => pending }),
-            Effect.asVoid,
-          ),
+          steer: waitForSteer,
+          liveSteer,
           permissionSource: (callID) =>
             withPublication(publisher.startAssistant()).pipe(
               Effect.map((messageID) => ({ type: "tool" as const, messageID, callID })),
@@ -484,6 +518,8 @@ const layer = Layer.effect(
           }
           const stepSettlement = publisher.stepSettlement()
           if (stepSettlement && !publisher.hasProviderError()) {
+            const hasPendingSteer = yield* SessionInput.hasPending(db, session.id, "steer")
+            const finish = hasPendingSteer && stepSettlement.finish !== "tool-calls" ? "steer" : stepSettlement.finish
             const endSnapshot = yield* snapshots.capture()
             const files =
               startSnapshot && endSnapshot
@@ -496,7 +532,7 @@ const layer = Layer.effect(
                 sessionID: session.id,
                 timestamp: yield* DateTime.now,
                 assistantMessageID: yield* publisher.startAssistant(),
-                finish: stepSettlement.finish,
+                finish,
                 cost: stepSettlement.cost,
                 contextWindow: stepSettlement.contextWindow,
                 contextUsed: stepSettlement.contextUsed,
@@ -701,7 +737,27 @@ const localToolCallsSinceLastUser = (context: ReadonlyArray<SessionMessage.Messa
           ),
     )
 
-const STEER_POLL = "500 millis"
+const formatSteerPrompts = (rows: ReadonlyArray<SessionInput.Admitted>): HarnessRuntime.SteerPrompt => {
+  const texts: string[] = []
+  const media: Array<{ readonly mediaType: string; readonly data: string; readonly filename?: string }> = []
+  for (const row of rows) {
+    if (row.prompt.text) texts.push(row.prompt.text)
+    for (const file of row.prompt.files ?? []) {
+      const inline = ThreadReference.inlineText(file)
+      if (inline !== undefined) {
+        texts.push(inline)
+        continue
+      }
+      media.push({
+        mediaType: file.mime,
+        data: file.uri,
+        ...(file.name === undefined ? {} : { filename: file.name }),
+      })
+    }
+  }
+  return { text: texts.join("\n\n"), media }
+}
+
 const TITLE_TIMEOUT = "30 seconds"
 const HARNESS_TITLE_TIMEOUT = "90 seconds"
 

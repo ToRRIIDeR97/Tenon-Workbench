@@ -37,7 +37,7 @@ export function notificationTrigger(
     case "session.idle":
       return settle()
     case "session.next.step.ended":
-      return properties.finish === "tool-calls" ? undefined : settle()
+      return properties.finish === "tool-calls" || properties.finish === "steer" ? undefined : settle()
     case "session.error":
       if (properties.error?.name === "ContextOverflowError") return
       fail()

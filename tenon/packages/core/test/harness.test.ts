@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Effect, Fiber, Scope, Stream } from "effect"
+import { Deferred, Effect, Fiber, Queue, Scope, Stream } from "effect"
 import { LLM, LLMEvent, Message, Model, ToolCallPart, ToolResultPart } from "@tenon/llm"
 import { route } from "@tenon/llm/protocols/openai-chat"
 import { Harness } from "@tenon/schema/harness"
@@ -188,6 +188,146 @@ describe("Codex harness", () => {
     await Bun.sleep(20)
     await Effect.runPromise(Fiber.interrupt(fiber))
     expect(steps).toEqual(["discard", "end turn"])
+  })
+
+  test("steers an active Codex turn via turn/steer without interrupting it", async () => {
+    const requests: Array<{ method: string; params: unknown }> = []
+    const queue = Effect.runSync(Queue.unbounded<{ method: string; params?: unknown }>())
+    const steerReady = Effect.runSync(Deferred.make<void>())
+    const accepted = Effect.runSync(Deferred.make<void>())
+    let promoted = 0
+    const client = {
+      request: (method: string, params?: unknown) => {
+        requests.push({ method, params })
+        if (method === "turn/start") return Effect.succeed({ turn: { id: "turn_1" } })
+        if (method === "turn/steer") return Effect.succeed({ turn: { id: "turn_1" } })
+        return Effect.succeed({})
+      },
+      notify: () => Effect.void,
+      notifications: Stream.fromQueue(queue),
+      closed: Effect.succeed(false),
+    }
+    const runtime = {
+      client,
+      scope: Scope.makeUnsafe(),
+      threadID: "thread_1",
+      name: "Codex",
+      askUser: false,
+      handoff: "none" as const,
+      beginTurn: () => {},
+      waiting: () => false,
+    }
+    let steered = false
+    const fiber = Effect.runFork(
+      Stream.runCollect(
+        codexStream(Effect.succeed(runtime), {
+          sessionID: SessionID.make("ses_steer"),
+          directory: "/work",
+          request: LLM.request({ model, messages: [user("u1", "Start")] }),
+          liveSteer: {
+            wait: Effect.suspend(() => (steered ? Effect.never : Deferred.await(steerReady))),
+            accept: (deliver) =>
+              Effect.gen(function* () {
+                steered = true
+                const ok = yield* deliver({ text: "Change course", media: [] })
+                if (ok) {
+                  promoted += 1
+                  yield* Deferred.succeed(accepted, undefined)
+                }
+                return ok
+              }),
+          },
+        }),
+      ),
+    )
+
+    await Effect.runPromise(
+      Queue.offer(queue, {
+        method: "item/agentMessage/delta",
+        params: { threadId: "thread_1", turnId: "turn_1", itemId: "m1", delta: "Before" },
+      }),
+    )
+    await Effect.runPromise(Deferred.succeed(steerReady, undefined))
+    await Effect.runPromise(Deferred.await(accepted))
+    await Effect.runPromise(
+      Queue.offer(queue, {
+        method: "item/agentMessage/delta",
+        params: { threadId: "thread_1", turnId: "turn_1", itemId: "m2", delta: "After" },
+      }),
+    )
+    await Effect.runPromise(
+      Queue.offer(queue, {
+        method: "turn/completed",
+        params: { threadId: "thread_1", turn: { id: "turn_1", status: "completed" } },
+      }),
+    )
+    const events = await Effect.runPromise(Fiber.join(fiber))
+    expect(promoted).toBe(1)
+    expect(requests.map((entry) => entry.method)).toEqual(["turn/start", "turn/steer"])
+    expect(requests[1]?.params).toEqual({
+      threadId: "thread_1",
+      expectedTurnId: "turn_1",
+      input: [{ type: "text", text: "Change course", text_elements: [] }],
+    })
+    expect(events.flatMap((event) => (event.type === "text-delta" ? [event.text] : []))).toEqual(["Before", "After"])
+  })
+
+  test("falls back to turn/interrupt when Codex rejects turn/steer", async () => {
+    const requests: string[] = []
+    const queue = Effect.runSync(Queue.unbounded<{ method: string; params?: unknown }>())
+    const steerReady = Effect.runSync(Deferred.make<void>())
+    const interrupted = Effect.runSync(Deferred.make<void>())
+    let promoted = 0
+    const client = {
+      request: (method: string) => {
+        requests.push(method)
+        if (method === "turn/start") return Effect.succeed({ turn: { id: "turn_1" } })
+        if (method === "turn/steer") return Effect.fail(new ProtocolError("turn/steer unsupported"))
+        if (method === "turn/interrupt") return Deferred.succeed(interrupted, undefined).pipe(Effect.as({}))
+        return Effect.succeed({})
+      },
+      notify: () => Effect.void,
+      notifications: Stream.fromQueue(queue),
+      closed: Effect.succeed(false),
+    }
+    const runtime = {
+      client,
+      scope: Scope.makeUnsafe(),
+      threadID: "thread_1",
+      name: "Codex",
+      askUser: false,
+      handoff: "none" as const,
+      beginTurn: () => {},
+      waiting: () => false,
+    }
+    const fiber = Effect.runFork(
+      Stream.runDrain(
+        codexStream(Effect.succeed(runtime), {
+          sessionID: SessionID.make("ses_steer_fallback"),
+          directory: "/work",
+          request: LLM.request({ model, messages: [user("u1", "Start")] }),
+          liveSteer: {
+            wait: Deferred.await(steerReady),
+            accept: (deliver) =>
+              deliver({ text: "Change course", media: [] }).pipe(
+                Effect.tap((ok) => (ok ? Effect.sync(() => void (promoted += 1)) : Effect.void)),
+              ),
+          },
+        }),
+      ),
+    )
+
+    await Effect.runPromise(Deferred.succeed(steerReady, undefined))
+    await Effect.runPromise(Deferred.await(interrupted))
+    await Effect.runPromise(
+      Queue.offer(queue, {
+        method: "turn/completed",
+        params: { threadId: "thread_1", turn: { id: "turn_1", status: "interrupted" } },
+      }),
+    )
+    await Effect.runPromise(Fiber.join(fiber))
+    expect(promoted).toBe(0)
+    expect(requests).toEqual(["turn/start", "turn/steer", "turn/interrupt"])
   })
 
   test("keeps long items open for the silence check, and records a retry without failing", () => {

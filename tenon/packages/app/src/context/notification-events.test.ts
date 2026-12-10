@@ -8,6 +8,7 @@ describe("notificationTrigger", () => {
   test("a V2 turn alerts once, when its last step ends", () => {
     const failed = new Set<string>()
     expect(notificationTrigger(event("session.next.step.ended", { finish: "tool-calls" }), failed)).toBeUndefined()
+    expect(notificationTrigger(event("session.next.step.ended", { finish: "steer" }), failed)).toBeUndefined()
     expect(notificationTrigger(event("session.next.step.ended", { finish: "stop" }), failed)?.type).toBe(
       "turn-complete",
     )

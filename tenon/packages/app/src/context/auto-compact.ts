@@ -147,7 +147,7 @@ export function createAutoCompactTracker(input: {
 
   const ended = (properties: Ended) => {
     const sessionID = properties.sessionID
-    if (!sessionID || properties.finish === "tool-calls") return
+    if (!sessionID || properties.finish === "tool-calls" || properties.finish === "steer") return
     const session = sessions.get(sessionID)
     if (!session?.target || session.phase !== "ready") return
     const limit = input.limitFor(session.target.harness, session.target.model)
