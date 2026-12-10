@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { HarnessSetup } from "../../src/harness/setup"
 import { RemoteAccess } from "../../src/remote-access"
 
 const scratch = async () => {
@@ -131,7 +132,9 @@ describe("device file", () => {
       .split(/\r?\n/)
       .map((line) => line.replace(tmp.file, "").trim())
       .filter((line) => line.includes(":("))
-    expect(grants).toEqual([`${process.env.USERDOMAIN}\\${os.userInfo().username}:(F)`])
+    expect(grants.map((grant) => grant.toLowerCase())).toEqual([
+      `${(await HarnessSetup.currentWindowsAccount()).name.toLowerCase()}:(f)`,
+    ])
   })
 
   test("a broken file is set aside and treated as empty", async () => {

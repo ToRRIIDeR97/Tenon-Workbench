@@ -320,6 +320,8 @@ export const dict = {
   "dictation.settings.model.whisper-small": "Small and quick, many languages",
   "dictation.settings.model.whisper-turbo": "More accurate, many languages",
   "dictation.settings.model.parakeet-v3": "Fast and accurate, English and 24 European languages",
+  "dictation.settings.model.parakeet-ultra": "Most accurate at the same speed, English and 24 European languages",
+  "dictation.settings.model.cohere-transcribe": "Most accurate, 14 languages; choose a spoken language",
   "dictation.settings.size": "{{size}} MB",
   "dictation.settings.download": "Download",
   "dictation.settings.downloading": "Downloading {{percent}}%",

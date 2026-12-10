@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import fs from "node:fs/promises"
-import os from "node:os"
 import path from "node:path"
 import { Option, Schema } from "effect"
+import { restrictToCurrentUser } from "../harness/setup"
 
 export const Device = Schema.Struct({
   id: Schema.String,
@@ -41,19 +40,9 @@ export async function writeDevices(file: string, devices: ReadonlyArray<Device>)
   await fs.mkdir(path.dirname(file), { recursive: true })
   const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`
   await fs.writeFile(temp, JSON.stringify({ version: 1, devices }, null, 2), { mode: 0o600 })
-  if (process.platform === "win32") await restrictToCurrentUser(temp)
+  await restrictToCurrentUser(temp).catch(() => undefined)
   await fs.rename(temp, file).catch(async (error: unknown) => {
     await fs.rm(temp, { force: true })
     throw error
   })
-}
-
-export function restrictToCurrentUser(file: string) {
-  const user = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${os.userInfo().username}` : os.userInfo().username
-  const icacls = path.win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe")
-  return new Promise<boolean>((resolve) =>
-    execFile(icacls, [file, "/inheritance:r", "/grant:r", `${user}:F`], { windowsHide: true }, (error) =>
-      resolve(!error),
-    ),
-  )
 }

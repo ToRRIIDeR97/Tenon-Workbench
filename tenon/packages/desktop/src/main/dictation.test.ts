@@ -142,7 +142,13 @@ test("platforms without a microphone switch get no permission help", () => {
 test("engine file names and model URLs per platform", () => {
   expect(dictationEngineFile("win32")).toBe("tenon-dictation.exe")
   expect(dictationEngineFile("darwin")).toBe("tenon-dictation")
-  expect(DICTATION_MODELS.map((model) => model.name)).toEqual(["Whisper Small", "Whisper Turbo", "Parakeet V3"])
+  expect(DICTATION_MODELS.map((model) => model.name)).toEqual([
+    "Whisper Small",
+    "Whisper Turbo",
+    "Parakeet V3",
+    "Parakeet Ultra",
+    "Cohere Transcribe",
+  ])
   expect(dictationModelURL(DICTATION_MODELS[0])).toStartWith(
     "https://huggingface.co/handy-computer/whisper-small-gguf/resolve/",
   )

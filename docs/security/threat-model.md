@@ -387,8 +387,11 @@ The setup dialog ([ADR-013](../adr/ADR-013-built-in-harness-setup.md),
     temporary file's access list is cut to the signed-in account alone. The
     account's SID comes from `%SystemRoot%\System32\whoami.exe /user /fo csv
     /nh` (not from environment variables, which a process can change), then
-    `%SystemRoot%\System32\icacls.exe <file> /inheritance:r /grant:r *<SID>:F`
-    runs with its arguments as an array, no shell. If either fails, the
+    `%SystemRoot%\System32\icacls.exe <file> /reset` and
+    `icacls <file> /inheritance:r /grant:r *<SID>:F` run with their arguments
+    as arrays, no shell. The reset matters where a new file gets its folder's
+    entries as explicit grants rather than inherited ones (seen with sandbox
+    user groups under `%TEMP%`); `/inheritance:r` alone leaves those in place. If either fails, the
     temporary file is removed and the save fails with `write-failed`, so a key
     is never left in a file other accounts can read (`writeAtomic` in
     `core/src/harness/setup.ts`).
@@ -1398,7 +1401,8 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   window's `dictation-start` during a recording is refused before it can take
   over that recording's events. The engine runs as
   the user without a shell and reads only the model file main passes it.
-- **Model downloads.** Whisper Small, Whisper Turbo and Parakeet V3 come from
+- **Model downloads.** Whisper Small, Whisper Turbo, Parakeet V3, Parakeet
+  Ultra and Cohere Transcribe come from
   pinned Hugging Face revisions (`dictation-models.ts`, the same GGUF files
   Handy uses). Main streams each through `net.fetch` (system proxy and
   certificate store) to a `.part` file, checks its size and SHA-256 against the
@@ -1673,9 +1677,15 @@ managed in Settings › Servers › Phone access.
 - **File protection.** On macOS and Linux the temporary file is created with
   mode `0600` and the rename keeps it; the data folder itself is `0700`. On
   Windows the mode is ignored, so after writing the temporary file the
-  registry runs `%SystemRoot%\System32\icacls.exe <file> /inheritance:r
-  /grant:r <DOMAIN>\<user>:F` through `execFile` with an argument array (no
-  shell, no `PATH` lookup). The access list then names only the current user:
+  registry uses the same steps as the harness key file
+  (`restrictToCurrentUser` in `core/src/harness/setup.ts`): the account's SID
+  from `whoami /user`, then `%SystemRoot%\System32\icacls.exe <file> /reset`
+  and `icacls <file> /inheritance:r /grant:r *<SID>:F`, through `execFile`
+  with argument arrays (no shell, no `PATH` lookup). The SID does not depend on
+  `USERDOMAIN` or `os.userInfo()`, which can be empty or `unknown` in a child
+  process. The reset turns any explicit entries the file was created with back
+  into inherited ones, so the second call removes them too. The access list
+  then names only the current user:
   `SYSTEM` and `Administrators` lose their inherited entries, although an
   administrator can still take ownership. If `icacls` fails the write still
   goes ahead and the file keeps the access list inherited from the profile
