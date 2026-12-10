@@ -10,7 +10,7 @@ import { ProjectTable } from "../project/sql"
 import { AbsolutePath } from "../schema"
 import type { SessionSchema } from "../session/schema"
 import { SessionTable } from "../session/sql"
-import { decrypt, encrypt, isKey, manifestContext, open, seal } from "./crypto"
+import { decrypt, encrypt, eventsDigest, isKey, manifestContext, open, seal } from "./crypto"
 import { SyncError, asSyncError, syncError } from "./error"
 import { canHold } from "./local-path"
 import { isPart } from "./store"
@@ -28,7 +28,13 @@ const Manifest = Schema.Struct({
   title: Schema.String,
   project: Schema.NullOr(Schema.Struct({ id: Schema.String, worktree: Schema.String })),
   segments: Schema.Array(
-    Schema.Struct({ name: Schema.String, hash: Schema.String, first: Schema.Number, last: Schema.Number }),
+    Schema.Struct({
+      name: Schema.String,
+      hash: Schema.String,
+      first: Schema.Number,
+      last: Schema.Number,
+      contentHash: Schema.optional(Schema.String),
+    }),
   ),
 })
 type Manifest = typeof Manifest.Type
@@ -86,10 +92,22 @@ export function make(input: {
       },
     )
 
-  const readRemote = (manifest: Manifest) =>
+  const verifyLayout = (manifest: Manifest) => {
+    let expected = 0
+    for (const entry of manifest.segments) {
+      if (entry.first !== expected || entry.last < entry.first)
+        return Effect.fail(syncError("unreadable", "The stored thread has gaps"))
+      expected = entry.last + 1
+    }
+    if (expected !== manifest.head + 1) return Effect.fail(syncError("unreadable", "The stored thread has gaps"))
+    return Effect.void
+  }
+
+  const readSegments = (manifest: Manifest, indices: ReadonlyArray<number>) =>
     call(async () => {
-      const segments = await Promise.all(
-        manifest.segments.map(async (entry, index) => {
+      const opened = await Promise.all(
+        indices.map(async (index) => {
+          const entry = manifest.segments[index]
           const stored = await input.store.get(entry.name)
           if (!stored) throw syncError("unreadable", "A segment of the stored thread is missing")
           const segment = await open({
@@ -100,13 +118,50 @@ export function make(input: {
           })
           if (segment.hash !== entry.hash || segment.first !== entry.first || segment.last !== entry.last)
             throw syncError("unreadable", "A segment does not match the stored thread")
-          return segment.events
+          return { index, events: segment.events }
         }),
       )
-      const events = segments.flat()
-      if (events.length !== manifest.head + 1 || !events.every((event, index) => event.seq === index))
-        throw syncError("unreadable", "The stored thread has gaps")
-      return events
+      return new Map(opened.map((item) => [item.index, item.events]))
+    })
+
+  const checkDivergenceAndFetch = (
+    manifest: Manifest,
+    local: ReadonlyArray<EventV2.SerializedEvent>,
+    includeMissing: boolean,
+  ) =>
+    Effect.gen(function* () {
+      yield* verifyLayout(manifest)
+      const latest = local.at(-1)?.seq ?? -1
+      const toFetch: number[] = []
+      for (let index = 0; index < manifest.segments.length; index++) {
+        const entry = manifest.segments[index]
+        if (entry.last <= latest) {
+          if (entry.contentHash !== undefined) {
+            const slice = local.slice(entry.first, entry.last + 1)
+            if (slice.length !== entry.last - entry.first + 1 || eventsDigest(slice) !== entry.contentHash)
+              return { diverged: true as const, missing: [] as EventV2.SerializedEvent[] }
+            continue
+          }
+          toFetch.push(index)
+          continue
+        }
+        if (entry.first <= latest || includeMissing) toFetch.push(index)
+      }
+      if (toFetch.length === 0) return { diverged: false as const, missing: [] as EventV2.SerializedEvent[] }
+      const fetched = yield* readSegments(manifest, toFetch)
+      const missing: EventV2.SerializedEvent[] = []
+      for (const index of toFetch) {
+        const events = fetched.get(index) ?? []
+        for (const event of events) {
+          if (event.seq <= latest) {
+            if (differs(local[event.seq], event))
+              return { diverged: true as const, missing: [] as EventV2.SerializedEvent[] }
+          } else if (includeMissing) {
+            missing.push(event)
+          }
+        }
+      }
+      return { diverged: false as const, missing }
     })
 
   const localEvents = (sessionID: string) =>
@@ -198,12 +253,12 @@ export function make(input: {
       if (!current) return yield* Effect.fail(syncError("not_found", "This thread is not in the sync store"))
       if (!canHold(current.manifest.directory) || !canHold(current.manifest.project?.worktree ?? ""))
         return yield* Effect.fail(syncError("foreign_path", "This thread's folder is a path this computer cannot hold"))
-      const remote = yield* readRemote(current.manifest)
       const local = yield* localEvents(sessionID)
-      if (local.some((event) => differs(event, remote[event.seq])))
+      const checked = yield* checkDivergenceAndFetch(current.manifest, local, true)
+      if (checked.diverged)
         return yield* Effect.fail(syncError("diverged", "This computer's copy of the thread has a different history"))
       const latest = local.at(-1)?.seq ?? -1
-      const missing = remote.filter((event) => event.seq > latest)
+      const missing = checked.missing
       if (!missing.every((event) => applicable(event, sessionID)))
         return yield* Effect.fail(syncError("unsupported", "The stored thread holds events this version cannot apply"))
       if (missing.length > 0) yield* apply(sessionID, current.manifest, missing)
@@ -248,7 +303,13 @@ export function make(input: {
         project: about.project,
         segments: [
           ...(current?.manifest.segments ?? []),
-          { name, hash: sealed.hash, first: sealed.first, last: sealed.last },
+          {
+            name,
+            hash: sealed.hash,
+            first: sealed.first,
+            last: sealed.last,
+            contentHash: eventsDigest(fresh),
+          },
         ],
       },
       current?.generation ?? null,
@@ -294,24 +355,29 @@ export function make(input: {
     return { applied: pulled.applied, head: pulled.head }
   })
 
-  const list = Effect.fn("ThreadSync.list")(function* () {
+  const listManifests = Effect.fn("ThreadSync.listManifests")(function* () {
     yield* requireKey
     const stored = yield* call(() => input.store.list("threads/"))
     const sessionIDs = stored
       .map((item) => /^threads\/([^/]+)\/manifest$/.exec(item.name)?.[1])
       .filter((sessionID): sessionID is string => isPart(sessionID))
-    const manifests = yield* Effect.forEach(sessionIDs, readManifest)
+    const manifests = yield* Effect.forEach(sessionIDs, readManifest, { concurrency: 6 })
     return manifests
       .filter((item) => item !== undefined)
-      .map((item) => ({
-        sessionID: item.manifest.sessionID,
-        head: item.manifest.head,
-        owner: { id: item.manifest.owner.id, name: item.manifest.owner.name },
-        updatedAt: item.manifest.updatedAt,
-        directory: item.manifest.directory,
-        title: item.manifest.title,
-      }))
+      .map((item) => item.manifest)
       .sort((left, right) => right.updatedAt - left.updatedAt || (left.sessionID < right.sessionID ? -1 : 1))
+  })
+
+  const list = Effect.fn("ThreadSync.list")(function* () {
+    const manifests = yield* listManifests()
+    return manifests.map((manifest) => ({
+      sessionID: manifest.sessionID,
+      head: manifest.head,
+      owner: { id: manifest.owner.id, name: manifest.owner.name },
+      updatedAt: manifest.updatedAt,
+      directory: manifest.directory,
+      title: manifest.title,
+    }))
   })
 
   const remove = Effect.fn("ThreadSync.remove")(function* (sessionID: string) {
@@ -325,21 +391,48 @@ export function make(input: {
     yield* Effect.forEach(rest, (item) => call(() => input.store.remove(item.name)), { discard: true })
   })
 
+  const compareManifest = (manifest: Manifest) =>
+    Effect.gen(function* () {
+      const local = yield* localEvents(manifest.sessionID)
+      if (local.length === 0) return "absent" as const
+      const checked = yield* checkDivergenceAndFetch(manifest, local, false)
+      if (checked.diverged) return "diverged" as const
+      const latest = local.at(-1)?.seq ?? -1
+      if (latest < manifest.head) return "behind" as const
+      if (latest === manifest.head) return "current" as const
+      return "ahead" as const
+    })
+
   const compare = Effect.fn("ThreadSync.compare")(function* (sessionID: string) {
     yield* requireThread(sessionID)
     const local = yield* localEvents(sessionID)
     if (local.length === 0) return "absent" as const
     const current = yield* readManifest(sessionID)
     if (!current) return yield* Effect.fail(syncError("not_found", "This thread is not in the sync store"))
-    const remote = yield* readRemote(current.manifest)
-    if (local.some((event) => differs(event, remote[event.seq]))) return "diverged" as const
-    const latest = local.at(-1)?.seq ?? -1
-    if (latest < current.manifest.head) return "behind" as const
-    if (latest === current.manifest.head) return "current" as const
-    return "ahead" as const
+    return yield* compareManifest(current.manifest)
   })
 
-  return { push, pull, takeOver, list, remove, compare }
+  const listCompared = Effect.fn("ThreadSync.listCompared")(function* () {
+    const manifests = yield* listManifests()
+    return yield* Effect.forEach(
+      manifests,
+      (manifest) =>
+        compareManifest(manifest).pipe(
+          Effect.map((local) => ({
+            sessionID: manifest.sessionID,
+            head: manifest.head,
+            owner: { id: manifest.owner.id, name: manifest.owner.name },
+            updatedAt: manifest.updatedAt,
+            directory: manifest.directory,
+            title: manifest.title,
+            local,
+          })),
+        ),
+      { concurrency: 6 },
+    )
+  })
+
+  return { push, pull, takeOver, list, remove, compare, listCompared }
 }
 
 function manifestName(sessionID: string) {

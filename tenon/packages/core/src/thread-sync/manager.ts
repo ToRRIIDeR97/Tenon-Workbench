@@ -192,23 +192,19 @@ export function manager(input: {
   const threads = () =>
     Effect.gen(function* () {
       const sync = yield* ready
-      const stored = yield* sync.engine.list()
-      return yield* Effect.forEach(stored, (thread) =>
-        sync.engine.compare(thread.sessionID).pipe(
-          Effect.map(
-            (local): StoredThread => ({
-              sessionID: thread.sessionID,
-              title: thread.title,
-              directory: thread.directory,
-              head: thread.head,
-              updatedAt: thread.updatedAt,
-              owner: thread.owner,
-              mine: thread.owner.id === sync.settings.machine.id,
-              local,
-              folder: folderOf(sync.settings, thread.sessionID),
-            }),
-          ),
-        ),
+      const stored = yield* sync.engine.listCompared()
+      return stored.map(
+        (thread): StoredThread => ({
+          sessionID: thread.sessionID,
+          title: thread.title,
+          directory: thread.directory,
+          head: thread.head,
+          updatedAt: thread.updatedAt,
+          owner: thread.owner,
+          mine: thread.owner.id === sync.settings.machine.id,
+          local: thread.local,
+          folder: folderOf(sync.settings, thread.sessionID),
+        }),
       )
     })
 
