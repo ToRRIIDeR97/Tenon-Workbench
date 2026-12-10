@@ -877,7 +877,7 @@ function conversationTime(event: { type: string; data?: unknown }) {
   if (event.type !== "session.next.prompted" && event.type !== "session.next.step.ended") return
   const data = event.data as { sessionID?: unknown; timestamp?: unknown; finish?: unknown } | undefined
   if (!data || typeof data.sessionID !== "string") return
-  if (event.type === "session.next.step.ended" && data.finish === "tool-calls") return
+  if (event.type === "session.next.step.ended" && (data.finish === "tool-calls" || data.finish === "steer")) return
   const time = typeof data.timestamp === "number" ? data.timestamp : Date.parse(String(data.timestamp))
   return Number.isFinite(time) ? { sessionID: data.sessionID, time } : undefined
 }

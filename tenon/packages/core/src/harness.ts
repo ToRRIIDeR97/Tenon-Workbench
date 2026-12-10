@@ -94,6 +94,16 @@ export interface CompleteInput {
   readonly model?: Harness.ModelSelection
 }
 
+export interface SteerPrompt {
+  readonly text: string
+  readonly media: ReadonlyArray<AcpHarness.Media>
+}
+
+export interface LiveSteer {
+  readonly wait: Effect.Effect<void>
+  readonly accept: (deliver: (prompt: SteerPrompt) => Effect.Effect<boolean>) => Effect.Effect<boolean>
+}
+
 export interface StreamInput {
   readonly sessionID: SessionID
   readonly directory: string
@@ -101,6 +111,7 @@ export interface StreamInput {
   readonly model?: Harness.ModelSelection
   readonly revision?: number
   readonly steer?: Effect.Effect<void>
+  readonly liveSteer?: LiveSteer
   readonly permissionSource?: (callID: string) => Effect.Effect<PermissionV2.Source>
 }
 
@@ -1677,6 +1688,50 @@ function appendCustomModels(models: ReadonlyArray<Harness.Model>, configured: Re
   return [...models, ...customModels(configured).filter((model) => !known.has(model.id))]
 }
 
+function steerCodexTurn<A, E>(
+  events: Stream.Stream<A, E>,
+  input: StreamInput,
+  runtime: CodexRuntime,
+  turnID: string,
+  state: CodexState,
+) {
+  const interrupt = Effect.suspend(() =>
+    runtime.client.request("turn/interrupt", { threadId: runtime.threadID, turnId: turnID }),
+  )
+  if (!input.liveSteer) return AcpHarness.stopOnSteer(events, input.steer, interrupt)
+  const live = input.liveSteer
+  const loop = Effect.gen(function* () {
+    while (!state.finished) {
+      yield* live.wait
+      if (state.finished) return
+      const delivered = yield* live.accept((prompt) =>
+        runtime.client
+          .request(
+            "turn/steer",
+            {
+              threadId: runtime.threadID,
+              expectedTurnId: turnID,
+              input: codexInputItems(prompt.text, prompt.media),
+            },
+            INTERRUPT_TIMEOUT,
+          )
+          .pipe(
+            Effect.as(true),
+            Effect.catch(() => Effect.succeed(false)),
+          ),
+      )
+      if (delivered) {
+        state.startedText.clear()
+        state.startedReasoning.clear()
+        continue
+      }
+      yield* interrupt.pipe(Effect.ignore)
+      return
+    }
+  })
+  return events.pipe(Stream.merge(Stream.fromEffectDrain(loop.pipe(Effect.ignore)), { haltStrategy: "left" }))
+}
+
 export function codexStream(
   runtime: Effect.Effect<CodexRuntime, unknown>,
   input: StreamInput,
@@ -1716,7 +1771,7 @@ export function codexStream(
                   const turnID = responseTurnID(response)
                   if (!turnID) return Stream.fail(new ProtocolError("Codex did not return a turn ID."))
                   const state = codexState()
-                  const output = AcpHarness.stopOnSteer(
+                  const output = steerCodexTurn(
                     AcpHarness.failOnSilence(
                       (heard) =>
                         runtime.client.notifications.pipe(
@@ -1739,8 +1794,10 @@ export function codexStream(
                         `${runtime.name} stopped responding for ${AcpHarness.SILENCE_LIMIT_MINUTES} minutes.`,
                       ),
                     ),
-                    input.steer,
-                    runtime.client.request("turn/interrupt", { threadId: runtime.threadID, turnId: turnID }),
+                    input,
+                    runtime,
+                    turnID,
+                    state,
                   )
                   const turn = Stream.concat(Stream.make(LLMEvent.stepStart({ index: 0 })), output).pipe(
                     Stream.ensuring(

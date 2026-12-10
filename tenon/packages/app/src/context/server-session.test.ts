@@ -421,6 +421,46 @@ describe("server session", () => {
     expect(store.data.session_message.root?.some((message) => message.id === "msg_later")).toBe(false)
   })
 
+  test("keeps session status busy across a steer handoff without flashing idle", () => {
+    const ctx = setup({ child: session("child") })
+    ctx.store.remember(session("child"))
+    ctx.store.applyV2({
+      id: "evt_start_1",
+      type: "session.next.step.started",
+      data: { sessionID: "child", assistantMessageID: "msg_a1", agent: "build", model: { id: "m", providerID: "p" } },
+    } as unknown as OpenCodeEvent)
+    expect(ctx.store.data.session_status.child).toEqual({ type: "busy" })
+
+    ctx.store.applyV2({
+      id: "evt_steer_admitted",
+      type: "session.next.prompt.admitted",
+      data: { timestamp: 1, sessionID: "child", messageID: "msg_u2", prompt: { text: "steer" }, delivery: "steer" },
+    } as unknown as OpenCodeEvent)
+    ctx.store.applyV2({
+      id: "evt_end_1",
+      type: "session.next.step.ended",
+      data: { sessionID: "child", assistantMessageID: "msg_a1", finish: "steer" },
+    } as unknown as OpenCodeEvent)
+    expect(ctx.store.data.session_status.child).toEqual({ type: "busy" })
+
+    ctx.store.applyV2({
+      id: "evt_steer_prompted",
+      type: "session.next.prompted",
+      data: { timestamp: 2, sessionID: "child", messageID: "msg_u2", prompt: { text: "steer" }, delivery: "steer" },
+    } as unknown as OpenCodeEvent)
+    ctx.store.applyV2({
+      id: "evt_start_2",
+      type: "session.next.step.started",
+      data: { sessionID: "child", assistantMessageID: "msg_a2", agent: "build", model: { id: "m", providerID: "p" } },
+    } as unknown as OpenCodeEvent)
+    ctx.store.applyV2({
+      id: "evt_end_2",
+      type: "session.next.step.ended",
+      data: { sessionID: "child", assistantMessageID: "msg_a2", finish: "stop" },
+    } as unknown as OpenCodeEvent)
+    expect(ctx.store.data.session_status.child).toEqual({ type: "idle" })
+  })
+
   test("a streamed reply re-projects its user message only when the agent or model changes", () => {
     const ctx = setup({ child: session("child") })
     ctx.store.remember(session("child"))

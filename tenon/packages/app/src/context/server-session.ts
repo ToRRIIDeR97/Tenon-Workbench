@@ -230,6 +230,7 @@ export function createServerSession(
   const messageLoads = new Map<string, MessageLoadState>()
   const queuedLoads = new Map<string, { limit: number; mode?: "replace" | "revalidate" }>()
   const pendingParts = new Map<string, Map<string, Set<string>>>()
+  const pendingSteers = new Map<string, Set<string>>()
   const orphanParts = new Map<string, Set<string>>()
   const removedMessages = new Map<string, Set<string>>()
   const deltaBases = new Map<string, { base: string; sessionID: string }>()
@@ -1035,9 +1036,24 @@ export function createServerSession(
     const sessionID = event.data.sessionID
     const eventType = event.type as string
     const eventData = event.data as typeof event.data & { assistantMessageID?: string; finish?: string }
+    const markSteerPending = (messageID: string | undefined) => {
+      if (!messageID) return
+      const set = pendingSteers.get(sessionID) ?? new Set<string>()
+      set.add(messageID)
+      pendingSteers.set(sessionID, set)
+    }
+    const clearSteerPending = (messageID: string | undefined) => {
+      if (!messageID) return
+      const set = pendingSteers.get(sessionID)
+      if (!set) return
+      set.delete(messageID)
+      if (set.size === 0) pendingSteers.delete(sessionID)
+    }
     if (eventType === "session.next.prompt.withdrawn" || eventType === "session.next.prompt.steered") {
       const messageID = (event.data as { messageID?: string }).messageID
       setData("session_queue", sessionID, (items) => items?.filter((item) => item.id !== messageID))
+      if (eventType === "session.next.prompt.steered") markSteerPending(messageID)
+      if (eventType === "session.next.prompt.withdrawn") clearSteerPending(messageID)
     }
     if (eventType === "session.next.prompt.admitted" || eventType === "session.next.prompted") {
       const prompt = event.data as unknown as {
@@ -1045,8 +1061,12 @@ export function createServerSession(
         prompt: { text: string; files?: readonly unknown[] }
         delivery?: string
       }
-      if (eventType === "session.next.prompted")
+      if (eventType === "session.next.prompted") {
         setData("session_queue", sessionID, (items) => items?.filter((item) => item.id !== prompt.messageID))
+        clearSteerPending(prompt.messageID)
+      }
+      if (eventType === "session.next.prompt.admitted" && prompt.delivery === "steer")
+        markSteerPending(prompt.messageID)
       if (eventType === "session.next.prompt.admitted" && prompt.delivery === "queue")
         setData("session_queue", sessionID, (items = []) =>
           items.some((item) => item.id === prompt.messageID)
@@ -1063,8 +1083,13 @@ export function createServerSession(
     if (eventType === "session.next.step.started") setData("session_status", sessionID, { type: "busy" })
     if (eventType === "session.next.step.ended" || eventType === "session.next.step.failed") {
       if (eventData.assistantMessageID) hydrateV2Message(sessionID, eventData.assistantMessageID)
-      if (eventType === "session.next.step.failed" || eventData.finish !== "tool-calls")
-        setData("session_status", sessionID, { type: "idle" })
+      if (eventType === "session.next.step.failed") pendingSteers.delete(sessionID)
+      const continuing =
+        eventType === "session.next.step.ended" &&
+        (eventData.finish === "tool-calls" ||
+          eventData.finish === "steer" ||
+          (pendingSteers.get(sessionID)?.size ?? 0) > 0)
+      if (!continuing) setData("session_status", sessionID, { type: "idle" })
     }
 
     const info = data.info[sessionID]
@@ -1104,8 +1129,10 @@ export function createServerSession(
       event.type === "session.execution.succeeded" ||
       event.type === "session.execution.failed" ||
       event.type === "session.execution.interrupted"
-    )
+    ) {
+      pendingSteers.delete(sessionID)
       setData("session_status", sessionID, { type: "idle" })
+    }
     if (event.type === "session.retry.scheduled")
       setData("session_status", sessionID, {
         type: "retry",

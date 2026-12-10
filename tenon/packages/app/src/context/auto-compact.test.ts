@@ -129,6 +129,7 @@ describe("AC-4 tracker", () => {
     })
     tracker.observe(started("ses_c"))
     tracker.observe(ended("ses_c", { finish: "tool-calls", contextUsed: 190_000, contextWindow: 200_000 }))
+    tracker.observe(ended("ses_c", { finish: "steer", contextUsed: 190_000, contextWindow: 200_000 }))
     tracker.observe(ended("ses_c", { contextUsed: 100_000, contextWindow: 200_000 }))
     expect(compacted).toEqual([])
   })
