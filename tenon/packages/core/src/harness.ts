@@ -471,7 +471,7 @@ const layer = Layer.effect(
         )
         const delegation = yield* HarnessDelegation.endpoint(input.sessionID, asker.ask)
         const forwarded = HarnessForwardedMcp.codex(
-          HarnessForwardedMcp.servers(yield* config.entries()),
+          yield* HarnessForwardedMcp.withSignIn(HarnessForwardedMcp.servers(yield* config.entries())),
           input.directory,
         )
         const opened = yield* openCodex(
@@ -598,7 +598,9 @@ const layer = Layer.effect(
         continuation: continuation?.nativeID,
         mcpServers: [
           ...(delegation ? [HarnessDelegation.acpServer(delegation)] : []),
-          ...HarnessForwardedMcp.acp(HarnessForwardedMcp.servers(yield* config.entries())),
+          ...HarnessForwardedMcp.acp(
+            yield* HarnessForwardedMcp.withSignIn(HarnessForwardedMcp.servers(yield* config.entries())),
+          ),
         ],
         ask: askInDock(asker),
         terminal,

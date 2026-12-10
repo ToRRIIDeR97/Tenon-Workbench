@@ -19,6 +19,8 @@ import { spawnTarget } from "@tenon/core/util/which"
 import { McpOAuthPendingProvider, McpOAuthProvider, OAUTH_CALLBACK_PATH } from "./oauth-provider"
 import { McpOAuthCallback } from "./oauth-callback"
 import { McpAuth } from "./auth"
+import { McpAuthProbe } from "./auth-probe"
+import { HarnessForwardedMcp } from "@tenon/core/harness/forwarded-mcp"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 import { Cause, Effect, Exit, Layer, Context, Schema, Stream } from "effect"
@@ -108,6 +110,14 @@ type McpEntry = NonNullable<ConfigV1.Info["mcp"]>[string]
 
 function isMcpConfigured(entry: McpEntry): entry is ConfigMCPV1.Info {
   return typeof entry === "object" && entry !== null && "type" in entry
+}
+
+function needStatus(need: "needs_auth" | "needs_client_registration"): Status {
+  if (need === "needs_auth") return { status: "needs_auth" }
+  return {
+    status: "needs_client_registration",
+    error: "This server's sign-in needs an OAuth client ID and secret from its provider.",
+  }
 }
 
 function remoteURL(value: string) {
@@ -244,12 +254,13 @@ const layer = Layer.effect(
       let authProvider: McpOAuthProvider | undefined
 
       if (!oauthDisabled) {
+        const client = McpAuthProbe.client(url, oauthConfig, process.env)
         authProvider = new McpOAuthProvider(
           key,
           mcp.url,
           {
-            clientId: oauthConfig?.clientId,
-            clientSecret: oauthConfig?.clientSecret,
+            clientId: client?.clientId,
+            clientSecret: client?.clientSecret,
             scope: oauthConfig?.scope,
             callbackPort: oauthConfig?.callbackPort,
             redirectUri: oauthConfig?.redirectUri,
@@ -321,7 +332,12 @@ const layer = Layer.effect(
             return Effect.void
           }),
         )
-        if (result) return { client: result.client, status: { status: "connected" } as Status }
+        if (result) {
+          const need = yield* probeAuth(key, mcp, url)
+          if (need === "none") return { client: result.client, status: { status: "connected" } as Status }
+          yield* Effect.tryPromise(() => result.client.close()).pipe(Effect.ignore)
+          return { client: undefined as MCPClient | undefined, status: needStatus(need) }
+        }
         if (lastStatus?.status === "needs_auth" || lastStatus?.status === "needs_client_registration") break
       }
 
@@ -329,6 +345,22 @@ const layer = Layer.effect(
         client: undefined as MCPClient | undefined,
         status: (lastStatus ?? { status: "failed", error: "Unknown error" }) as Status,
       }
+    })
+
+    const probeAuth = Effect.fn("MCP.probeAuth")(function* (
+      key: string,
+      mcp: ConfigMCPV1.Info & { type: "remote" },
+      url: URL,
+    ) {
+      const entry = yield* auth.getForUrl(key, mcp.url)
+      if (McpAuthProbe.skip({ oauth: mcp.oauth, headers: mcp.headers, tokens: entry?.tokens, now: Date.now() }))
+        return "none" as const
+      const clientId = McpAuthProbe.client(
+        url,
+        typeof mcp.oauth === "object" ? mcp.oauth : undefined,
+        process.env,
+      )?.clientId
+      return yield* Effect.promise(() => McpAuthProbe.probe(url, { clientId }))
     })
 
     const connectLocal = Effect.fn("MCP.connectLocal")(function* (
@@ -833,18 +865,19 @@ const layer = Layer.effect(
         .join("")
       yield* auth.updateOAuthState(mcpName, oauthState)
       let capturedUrl: URL | undefined
+      const client = McpAuthProbe.client(url, oauthConfig, process.env)
       const authProvider = new McpOAuthPendingProvider(
         mcpName,
         mcpConfig.url,
         {
-          clientId: oauthConfig?.clientId,
-          clientSecret: oauthConfig?.clientSecret,
+          clientId: client?.clientId,
+          clientSecret: client?.clientSecret,
           scope: oauthConfig?.scope,
           redirectUri: effectiveRedirectUri,
         },
         {
           onRedirect: async (url) => {
-            capturedUrl = url
+            capturedUrl = McpAuthProbe.withOfflineAccess(url)
           },
         },
         auth,
@@ -855,6 +888,17 @@ const layer = Layer.effect(
         authProvider,
         requestInit: mcpConfig.headers ? { headers: mcpConfig.headers } : undefined,
       })
+      const need = yield* probeAuth(mcpName, mcpConfig, url)
+      if (need === "needs_auth") {
+        const outcome = yield* Effect.tryPromise({
+          try: () => sdk.authorize(authProvider, { serverUrl: url }),
+          catch: (error) => error,
+        }).pipe(Effect.orDie)
+        if (outcome === "REDIRECT" && capturedUrl) {
+          pendingOAuthTransports.set(mcpName, { transport, provider: authProvider })
+          return { authorizationUrl: capturedUrl.toString(), oauthState } satisfies AuthResult
+        }
+      }
       const directory = yield* InstanceState.directory
 
       return yield* Effect.tryPromise({
@@ -976,6 +1020,32 @@ const layer = Layer.effect(
       if (entry.tokens.expiresAt && entry.tokens.expiresAt < Date.now() / 1000) return "expired"
       return "authenticated"
     })
+
+    const forwardedSignIn = async (name: string, serverUrl: string) => {
+      const url = remoteURL(serverUrl)
+      const tokens = (await Effect.runPromise(auth.getForUrl(name, serverUrl)))?.tokens
+      if (!url || !tokens) return undefined
+      if (!McpAuthProbe.expiring(tokens, Date.now())) return { Authorization: `Bearer ${tokens.accessToken}` }
+      if (!tokens.refreshToken) return undefined
+      const entry = (await Effect.runPromise(cfgSvc.getGlobal())).mcp?.[name]
+      const oauth =
+        entry && isMcpConfigured(entry) && entry.type === "remote" && typeof entry.oauth === "object"
+          ? entry.oauth
+          : undefined
+      const client = McpAuthProbe.client(url, oauth, process.env)
+      const provider = new McpOAuthProvider(
+        name,
+        serverUrl,
+        { clientId: client?.clientId, clientSecret: client?.clientSecret, scope: oauth?.scope },
+        { onRedirect: async () => {} },
+        auth,
+      )
+      const { authorize } = await import("./sdk")
+      if ((await authorize(provider, { serverUrl: url }).catch(() => undefined)) !== "AUTHORIZED") return undefined
+      const refreshed = await provider.tokens()
+      return refreshed ? { Authorization: `Bearer ${refreshed.access_token}` } : undefined
+    }
+    HarnessForwardedMcp.provideAuthHeaders(forwardedSignIn)
 
     return Service.of({
       status,

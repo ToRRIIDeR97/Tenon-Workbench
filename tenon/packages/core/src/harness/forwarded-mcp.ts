@@ -1,6 +1,7 @@
 export * as HarnessForwardedMcp from "./forwarded-mcp"
 
 import path from "path"
+import { Effect } from "effect"
 import type { Config } from "../config"
 import type { ConfigMCP } from "../config/mcp"
 import type { McpServer } from "./acp"
@@ -17,6 +18,30 @@ export function servers(entries: ReadonlyArray<Config.Entry>): ReadonlyArray<rea
     for (const [name, server] of Object.entries(entry.info.mcp?.servers ?? {})) merged.set(name, server)
   }
   return [...merged].filter(([name, server]) => name !== RESERVED && BARE_KEY.test(name) && server.disabled !== true)
+}
+
+export type AuthHeaders = (name: string, url: string) => Promise<Record<string, string> | undefined>
+
+const signIn: { headers?: AuthHeaders } = {}
+
+export function provideAuthHeaders(headers: AuthHeaders | undefined) {
+  signIn.headers = headers
+}
+
+export function withSignIn(list: ReadonlyArray<readonly [string, Server]>, headers = signIn.headers) {
+  return Effect.promise(() =>
+    Promise.all(
+      list.map(async ([name, server]): Promise<readonly [string, Server]> => {
+        if (!headers || server.type !== "remote" || hasAuthorization(server.headers)) return [name, server]
+        const extra = await headers(name, server.url).catch(() => undefined)
+        return extra ? [name, { ...server, headers: { ...server.headers, ...extra } }] : [name, server]
+      }),
+    ),
+  )
+}
+
+function hasAuthorization(headers: Record<string, string> | undefined) {
+  return Object.keys(headers ?? {}).some((name) => name.toLowerCase() === "authorization")
 }
 
 export function codex(list: ReadonlyArray<readonly [string, Server]>, directory: string) {

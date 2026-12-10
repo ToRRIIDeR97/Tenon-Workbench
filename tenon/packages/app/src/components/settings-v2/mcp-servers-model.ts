@@ -69,6 +69,7 @@ export type McpRowState =
   | { kind: "unknown" }
   | { kind: "pending" }
   | { kind: "needs_auth"; action: "signin" }
+  | { kind: "needs_client"; action: "client" }
   | { kind: "failed"; error: string; action: "retry" }
 
 export function mcpRowState(status: LiveStatus | { status: string; error?: string } | undefined): McpRowState {
@@ -77,9 +78,18 @@ export function mcpRowState(status: LiveStatus | { status: string; error?: strin
   if (status.status === "disabled") return { kind: "off" }
   if (status.status === "pending") return { kind: "pending" }
   if (status.status === "needs_auth") return { kind: "needs_auth", action: "signin" }
-  if (status.status === "failed" || status.status === "needs_client_registration")
+  if (status.status === "needs_client_registration") return { kind: "needs_client", action: "client" }
+  if (status.status === "failed")
     return { kind: "failed", error: ("error" in status && status.error) || "", action: "retry" }
   return { kind: "unknown" }
+}
+
+export function mcpClientEntry(entry: Entry, client: { id: string; secret: string }): Entry | undefined {
+  const clientId = client.id.trim()
+  if (entry.type !== "remote" || !clientId) return undefined
+  const oauth = typeof entry.oauth === "object" ? entry.oauth : {}
+  const clientSecret = client.secret.trim()
+  return { ...entry, oauth: { ...oauth, clientId, ...(clientSecret ? { clientSecret } : {}) } }
 }
 
 export function mcpReach(name: string, entry: Entry, harnesses: ReadonlyArray<{ name: string; driver: string }>) {

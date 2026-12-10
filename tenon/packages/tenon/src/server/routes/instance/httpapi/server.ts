@@ -69,6 +69,7 @@ import { HarnessDelegationTasks } from "@tenon/core/harness/delegation-tasks"
 import { ThreadSync } from "@tenon/core/thread-sync"
 import { AgentAppTools } from "@/agents/app-tools"
 import { RoutinesScheduler } from "@/agents/routines-scheduler"
+import { ConfigLiveReload } from "@/config/live-reload"
 import { SessionExecution } from "@tenon/core/session/execution"
 import * as SessionExecutionLocal from "@tenon/core/session/execution/local"
 import { lazy } from "@/util/lazy"
@@ -281,6 +282,7 @@ export function createRoutes(
 
   return Layer.mergeAll(
     options.background ? RoutinesScheduler.layer : Layer.empty,
+    options.background ? ConfigLiveReload.layer : Layer.empty,
     rootApiRoutes,
     remotePairApiRoutes,
     eventApiRoutes,

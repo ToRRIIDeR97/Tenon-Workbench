@@ -59,14 +59,14 @@ function serveOAuthMcp(options: OAuthMcpOptions = {}) {
           const origin = url.origin
           const mcpUrl = `${origin}/mcp`
 
-          if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+          if (requiresAuth && url.pathname === "/.well-known/oauth-protected-resource/mcp") {
             return Response.json({
               resource: mcpUrl,
               authorization_servers: [origin],
               scopes_supported: ["mcp"],
             })
           }
-          if (url.pathname === "/.well-known/oauth-protected-resource") {
+          if (requiresAuth && url.pathname === "/.well-known/oauth-protected-resource") {
             return Response.json({
               resource: mcpUrl,
               authorization_servers: [origin],

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { mcpEntryFromForm, mcpNameProblem, mcpReach, mcpRowState } from "./mcp-servers-model"
+import { mcpClientEntry, mcpEntryFromForm, mcpNameProblem, mcpReach, mcpRowState } from "./mcp-servers-model"
 
 const harnesses = [
   { name: "Tenon", driver: "opencode" },
@@ -22,12 +22,22 @@ describe("AC-10 a row's live state and the fix it offers", () => {
     expect(mcpRowState({ status: "needs_auth" })).toEqual({ kind: "needs_auth", action: "signin" })
   })
 
-  test("a server that needs client registration shows why and offers Retry", () => {
+  test("a server that needs its own OAuth client asks for one", () => {
     expect(mcpRowState({ status: "needs_client_registration", error: "no dynamic registration" })).toEqual({
-      kind: "failed",
-      error: "no dynamic registration",
-      action: "retry",
+      kind: "needs_client",
+      action: "client",
     })
+  })
+
+  test("a client ID and secret are saved as the server's OAuth client", () => {
+    const entry = { type: "remote" as const, url: "https://drivemcp.googleapis.com/mcp/v1", enabled: true }
+    expect(mcpClientEntry(entry, { id: " id.apps.googleusercontent.com ", secret: " s3cret " })).toEqual({
+      ...entry,
+      oauth: { clientId: "id.apps.googleusercontent.com", clientSecret: "s3cret" },
+    })
+    expect(mcpClientEntry(entry, { id: "id", secret: "" })).toEqual({ ...entry, oauth: { clientId: "id" } })
+    expect(mcpClientEntry(entry, { id: "  ", secret: "x" })).toBeUndefined()
+    expect(mcpClientEntry({ type: "local", command: ["npx"], enabled: true }, { id: "id", secret: "" })).toBeUndefined()
   })
 
   test("connected, off and unknown servers offer nothing", () => {

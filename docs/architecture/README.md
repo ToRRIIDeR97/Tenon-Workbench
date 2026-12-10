@@ -4092,7 +4092,9 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   shows the live status for the open workspace (`serverSync().child(dir, { mcp:
   true })`), the fix in the row (Sign in for `needs_auth`, Retry for a failed
   server, both through `serverSync().mcp.toggle`, where the server opens the
-  OAuth page in the system browser), which harnesses receive it (`mcpReach`:
+  OAuth page in the system browser; for `needs_client_registration` the row
+  asks for a client ID and secret, saves them as the entry's `oauth` and signs
+  in once the server reports `needs_auth`), which harnesses receive it (`mcpReach`:
   a name that isn't a bare key never leaves Tenon, an HTTP server reaches an ACP
   agent only if that agent supports HTTP), and a switch; a row opens in place to
   show what it runs and Remove (`DELETE /global/config/mcp/:name`,
@@ -4102,7 +4104,24 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   kept whole, environment variables, folder and timeout; a URL with headers;
   or a pasted JSON entry. The MCP dialog links here (Manage in Settings);
   `core/src/harness/forwarded-mcp.ts` passes the enabled ones to Codex as `-c`
-  overrides and to ACP agents in `session/new`, so every harness sees them),
+  overrides and to ACP agents in `session/new`, so every harness sees them).
+  A remote server that connects without credentials but publishes OAuth
+  metadata (`mcp/auth-probe.ts`, e.g. Google's Drive and Docs MCP endpoints,
+  which list tools freely and refuse tool calls) is reported as `needs_auth`,
+  or `needs_client_registration` when its authorization server has no dynamic
+  registration and no client is known: an entry's `oauth.clientId`, or for
+  `*.googleapis.com` Tenon's Google client (`TENON_GOOGLE_CLIENT_ID`, set by
+  the desktop main process at startup from `googleOAuthClient`: the built-in
+  `MAIN_VITE_GOOGLE_CLIENT_ID`, else the first Google Calendar account's
+  client; one connected later applies after a restart). `config/live-reload.ts` watches the global
+  config folder, so a server another program writes into `opencode.jsonc`
+  applies without a restart: it reloads the config and, if it changed
+  (ignoring `$schema`), disposes the instances like a Settings save. New
+  external-harness threads get the new list; a running harness session keeps
+  the servers it started with. Remote servers signed in through Tenon reach
+  Codex and ACP agents with a bearer token (`HarnessForwardedMcp.withSignIn`,
+  a hook the `tenon` MCP service fills with `forwardedSignIn`, which renews a
+  token in its last five minutes through the MCP SDK),
   Skills search and per-harness filters, a VS Code theme import
   (`ui/src/theme/vscode.ts`, stored under `tenon-custom-themes`), Tenon sounds,
   and Google Calendar and Tasks switches per address on Accounts. "Add Google

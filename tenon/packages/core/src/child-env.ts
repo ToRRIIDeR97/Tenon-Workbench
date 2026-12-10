@@ -9,6 +9,8 @@ const serverCredentials = new Set([
   "TENON_MAIL_TOKEN",
   "TENON_BROWSER_URL",
   "TENON_BROWSER_TOKEN",
+  "TENON_GOOGLE_CLIENT_ID",
+  "TENON_GOOGLE_CLIENT_SECRET",
 ])
 
 export function from(source: Readonly<Record<string, string | undefined>> = process.env) {

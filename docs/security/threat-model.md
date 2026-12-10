@@ -148,7 +148,25 @@ remote MCP server's tokens and registered client, so a server that later
 advertises a different authorization server never receives them; configured
 `oauth.clientId` credentials store only that binding, not the secret, and
 re-authenticating never presents them to another authorization server
-(`tenon mcp logout <name>` clears the binding if the server has moved). Provider
+(`tenon mcp logout <name>` clears the binding if the server has moved). A
+client ID and secret typed into Settings › MCP servers (for providers without
+dynamic client registration) are written to the server's `oauth` entry in the
+global config file, the same place as headers; config reads redact them, so
+the renderer never gets them back. Google's MCP servers (`*.googleapis.com`)
+sign in with Tenon's Google client instead: the build's built-in Desktop
+client, or else the client of the first Google Calendar account (its secret
+decrypted from `safeStorage`). At startup the main process passes it to the
+server as `TENON_GOOGLE_CLIENT_ID` and `TENON_GOOGLE_CLIENT_SECRET`,
+`ChildEnv` strips both from every child process, and an entry's own
+`oauth.clientId` wins. The client's Cloud project
+needs the Drive and Docs APIs; full Drive access is a restricted scope, so
+beyond Google's test-user limit the app needs Google's verification. Before
+reporting a remote server as connected, the server fetches its public OAuth
+metadata (`mcp/auth-probe.ts`: `/.well-known/oauth-protected-resource` and
+the authorization server's metadata) with no credentials, unless OAuth is
+off, an `Authorization` header is set or a usable token is stored; a server
+that publishes it reports `needs_auth` instead of `connected`. Google
+sign-in adds `access_type=offline` so its token refreshes. Provider
 credentials (`auth.json`, `mcp-auth.json`) and the session database
 (`tenon.db`) live in the XDG data directory (by default
 `~/.local/share/tenon-workbench/`), outside Electron `userData`. `userData` holds
@@ -680,7 +698,15 @@ Agents can start work in another harness through the delegation endpoint
   secrets: Codex gets only their variable names in `-c` (`env_vars`,
   `env_http_headers`) with the values in its environment, and ACP agents get
   them over stdio. Switched-off servers, the reserved name `tenon` and names
-  that aren't bare TOML keys are left out.
+  that aren't bare TOML keys are left out. A remote server signed in through
+  Tenon is forwarded with `Authorization: Bearer <access token>` from
+  `mcp-auth.json` (`HarnessForwardedMcp.withSignIn`, filled by the MCP
+  service), renewed first when it expires within five minutes; a server whose
+  config already sets `Authorization` keeps its own. The token travels like
+  configured header secrets (Codex: an environment variable named in `-c`;
+  ACP: stdio) and is never logged. A harness thread keeps the token it started
+  with, so one running past the token's lifetime (an hour for Google) loses
+  access until a new thread starts.
 - A delegated agent may delegate once more (depth 2), and a Run may have at
   most four delegated tasks running, which bounds runaway fan-out and cost.
 - The delegated agent receives only the task text the caller wrote, framed as

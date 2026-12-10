@@ -23,7 +23,7 @@ import { redactURL } from "./external-url"
 import { registerIpcHandlers, sendDeepLinks, sendMenuCommand } from "./ipc"
 import { hideWidget, openInApp, registerWidgetShortcut, resizeWidget, toggleWidget } from "./widget"
 import { forwardInitializationFailure } from "./initialization"
-import { createGoogleCalendarService } from "./google-calendar"
+import { createGoogleCalendarService, googleOAuthClient } from "./google-calendar"
 import { createDesktopThreadSync, threadSyncServerEnv } from "./thread-sync/electron"
 import { createRemoteAccess } from "./remote-access/controller"
 import { getStore } from "./store"
@@ -518,7 +518,7 @@ const main = Effect.gen(function* () {
     const fixedPort = Number.isNaN(parsedPort) ? undefined : parsedPort
     const hostname = "127.0.0.1"
     const password = randomUUID()
-    const [bridge, mailEndpoint] = yield* Effect.promise(() =>
+    const [bridge, mailEndpoint, google] = yield* Effect.promise(() =>
       Promise.all([
         startBrowserBridge().catch((error: unknown) => {
           logger.error("browser bridge failed", String(error))
@@ -528,12 +528,14 @@ const main = Effect.gen(function* () {
           logger.error("mail endpoint failed", String(error))
           return undefined
         }),
+        googleOAuthClient().catch(() => undefined),
       ]),
     )
     const bridgeEnv = {
       ...(bridge && { TENON_BROWSER_URL: bridge.url, TENON_BROWSER_TOKEN: bridge.token }),
       ...(mailEndpoint && { TENON_MAIL_URL: mailEndpoint.url, TENON_MAIL_TOKEN: mailEndpoint.token }),
       ...threadSyncServerEnv(),
+      ...(google && { TENON_GOOGLE_CLIENT_ID: google.clientId, TENON_GOOGLE_CLIENT_SECRET: google.clientSecret }),
     }
     const startSidecar = (port: number) =>
       superviseSidecar({
