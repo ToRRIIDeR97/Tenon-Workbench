@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { isNushell, loadShellEnv, parseShellEnv, resolveUserShell } from "./shell-env"
+import { isNushell, loadCachedStartupEnv, loadShellEnv, parseShellEnv, resolveUserShell } from "./shell-env"
 
 const dir = mkdtempSync(join(tmpdir(), "shell-env-test-"))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -70,5 +70,48 @@ describe("shell env", () => {
     expect(await loadShellEnv(fakeShell("slow", "sleep 5"), log, 100)).toBeNull()
     expect(Date.now() - started).toBeLessThan(2_000)
     expect(log.lines.some((line) => line.includes("timed out"))).toBe(true)
+  })
+
+  test("loadCachedStartupEnv returns cached env immediately and refreshes in the background", async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "env-cache-test-"))
+    try {
+      let calls = 0
+      const first = await loadCachedStartupEnv({
+        userDataPath: cacheDir,
+        platform: "win32",
+        shell: null,
+        probeShell: async () => null,
+        probeRegistry: async () => {
+          calls++
+          return ["C:\\Tools\\bin"]
+        },
+      })
+      expect(first.fromCache).toBe(false)
+      expect(first.registryPaths).toEqual(["C:\\Tools\\bin"])
+      expect(calls).toBe(1)
+
+      let refreshed: string[] | undefined
+      const second = await loadCachedStartupEnv({
+        userDataPath: cacheDir,
+        platform: "win32",
+        shell: null,
+        probeShell: async () => null,
+        probeRegistry: async () => {
+          calls++
+          await new Promise((r) => setTimeout(r, 30))
+          return ["C:\\Tools\\bin", "C:\\New\\bin"]
+        },
+        onRefresh: (fresh) => {
+          refreshed = fresh.registryPaths
+        },
+      })
+      expect(second.fromCache).toBe(true)
+      expect(second.registryPaths).toEqual(["C:\\Tools\\bin"])
+      await new Promise((r) => setTimeout(r, 80))
+      expect(calls).toBe(2)
+      expect(refreshed).toEqual(["C:\\Tools\\bin", "C:\\New\\bin"])
+    } finally {
+      rmSync(cacheDir, { recursive: true, force: true })
+    }
   })
 })

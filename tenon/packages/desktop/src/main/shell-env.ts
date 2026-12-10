@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
+import { readFile, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
-import { basename } from "node:path"
+import { basename, join } from "node:path"
 
 const TIMEOUT = 5_000
 
@@ -171,4 +172,71 @@ export async function readRegistryPaths() {
     ),
   )
   return values.filter((value): value is string => !!value)
+}
+
+type EnvCache = {
+  version: 1
+  platform: NodeJS.Platform
+  shell: string | null
+  shellEnv?: Record<string, string>
+  registryPaths?: string[]
+}
+
+const ENV_CACHE_FILE = "tenon-env-cache.json"
+
+async function readEnvCache(userDataPath: string, platform: NodeJS.Platform, shell: string | null) {
+  if (!userDataPath) return undefined
+  const raw = await readFile(join(userDataPath, ENV_CACHE_FILE), "utf8").catch(() => undefined)
+  if (!raw) return undefined
+  try {
+    const parsed = JSON.parse(raw) as Partial<EnvCache>
+    if (parsed.version !== 1 || parsed.platform !== platform || parsed.shell !== shell) return undefined
+    return parsed as EnvCache
+  } catch {
+    return undefined
+  }
+}
+
+async function writeEnvCache(userDataPath: string, cache: EnvCache) {
+  if (!userDataPath) return
+  await writeFile(join(userDataPath, ENV_CACHE_FILE), JSON.stringify(cache), {
+    encoding: "utf8",
+    mode: 0o600,
+  }).catch(() => undefined)
+}
+
+export async function loadCachedStartupEnv(input: {
+  userDataPath: string
+  platform?: NodeJS.Platform
+  shell: string | null
+  probeShell: (shell: string) => Promise<Record<string, string> | null>
+  probeRegistry: () => Promise<string[]>
+  onRefresh?: (fresh: { shellEnv: Record<string, string> | null; registryPaths: string[] }) => void
+}) {
+  const platform = input.platform ?? process.platform
+  const cached = await readEnvCache(input.userDataPath, platform, input.shell)
+  const refresh = async () => {
+    const shellEnv = input.shell ? await input.probeShell(input.shell) : null
+    const registryPaths = platform === "win32" ? await input.probeRegistry() : []
+    await writeEnvCache(input.userDataPath, {
+      version: 1,
+      platform,
+      shell: input.shell,
+      ...(shellEnv ? { shellEnv } : {}),
+      ...(registryPaths.length > 0 ? { registryPaths } : {}),
+    })
+    return { shellEnv, registryPaths }
+  }
+  if (cached) {
+    void refresh()
+      .then((fresh) => input.onRefresh?.(fresh))
+      .catch(() => undefined)
+    return {
+      shellEnv: cached.shellEnv ?? null,
+      registryPaths: cached.registryPaths ?? [],
+      fromCache: true,
+    }
+  }
+  const fresh = await refresh()
+  return { ...fresh, fromCache: false }
 }

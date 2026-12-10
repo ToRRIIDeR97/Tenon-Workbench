@@ -571,15 +571,6 @@ const main = Effect.gen(function* () {
       server = sidecar
     }
     const url = `http://${hostname}:${port}`
-
-    yield* Effect.tryPromise({ try: (signal) => sidecar.initial.waitHealthy(signal), catch: (error) => error }).pipe(
-      Effect.timeout("30 seconds"),
-      Effect.catch((e) =>
-        Effect.sync(() => {
-          logger.error("sidecar health check failed", String(e))
-        }),
-      ),
-    )
     yield* Deferred.succeed(serverReady, {
       url,
       username: "opencode",
