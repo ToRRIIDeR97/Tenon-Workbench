@@ -66,7 +66,10 @@ describe("harness setup", () => {
     expect(HarnessSetup.windowsTool({}, "whoami.exe")).toBe("C:\\Windows\\System32\\whoami.exe")
     expect(HarnessSetup.parseWhoami(`"laptop\\ada","${sid}"\r\n`)).toEqual({ name: "laptop\\ada", sid })
     expect(HarnessSetup.parseWhoami("USER INFORMATION\r\n")).toBeUndefined()
-    expect(HarnessSetup.privateAccessArgs(file, sid)).toEqual([file, "/inheritance:r", "/grant:r", `*${sid}:F`])
+    expect(HarnessSetup.privateAccessSteps(file, sid)).toEqual([
+      [file, "/reset"],
+      [file, "/inheritance:r", "/grant:r", `*${sid}:F`],
+    ])
   })
 
   test("turns a stored key into the harness's environment variable", () => {

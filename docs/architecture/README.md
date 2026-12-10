@@ -123,7 +123,8 @@ platform exposes `dictation` (desktop); the web build has no mic.
   passes a path or URL. Levels and download progress go back to the requesting
   window (`dictation-level`, `dictation-limit`, `dictation-download-progress`).
 - **Settings › Dictation** (`app/src/components/settings-v2/dictation.tsx`) lists
-  Whisper Small, Whisper Turbo and Parakeet V3, downloads with progress, Cancel
+  Whisper Small, Whisper Turbo, Parakeet V3, Parakeet Ultra and Cohere
+  Transcribe, downloads with progress, Cancel
   and a short failure reason, picks
   the active model, and credits Handy by CJ Pais. Licences are in
   `THIRD_PARTY_NOTICES.md`; build steps in
