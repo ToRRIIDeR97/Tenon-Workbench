@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import { Harness } from "@tenon/schema/harness"
 import type { PromptInputHarnessController } from "./harness-controls"
-import { filterHarnessModels, rememberingHarness, searchableModelCount } from "./harness-choice"
+import {
+  filterHarnessModels,
+  preferredDefaultHarness,
+  preferredDefaultHarnessID,
+  rememberingHarness,
+  searchableModelCount,
+} from "./harness-choice"
 
 const controller = () => {
   const state = {
@@ -48,6 +54,37 @@ describe("rememberingHarness", () => {
     const wrapped = rememberingHarness(value, () => {})
     expect(wrapped.current()).toBe(Harness.InstanceID.make("codex"))
     expect(wrapped.model.current()).toEqual({ id: "gpt-5.5" })
+  })
+})
+
+describe("preferredDefaultHarness (PR B4)", () => {
+  const instance = (id: Harness.InstanceID, status: "available" | "unavailable") =>
+    Harness.Instance.make({
+      id,
+      driver: id === Harness.OpenCode ? Harness.OpenCodeDriver : Harness.AcpDriver,
+      name: String(id),
+      status,
+      models: [],
+    })
+  const codetonomy = (status: "available" | "unavailable") => instance(Harness.CodeTonomy, status)
+  const legacy = (status: "available" | "unavailable" = "available") => instance(Harness.OpenCode, status)
+  const codex = instance(Harness.Codex, "available")
+
+  test("selects CodeTonomy, the Default agent, when it is available", () => {
+    expect(preferredDefaultHarness([legacy(), codetonomy("available"), codex])?.id).toBe(Harness.CodeTonomy)
+    expect(preferredDefaultHarnessID([codetonomy("available"), legacy()])).toBe(Harness.CodeTonomy)
+  })
+
+  test("falls back to the legacy built-in loop when CodeTonomy is unavailable", () => {
+    expect(preferredDefaultHarness([codetonomy("unavailable"), legacy(), codex])?.id).toBe(Harness.OpenCode)
+    // Dev/test lists may not contain CodeTonomy at all.
+    expect(preferredDefaultHarness([legacy()])?.id).toBe(Harness.OpenCode)
+  })
+
+  test("falls back to any other available harness, and to nothing when none are available", () => {
+    expect(preferredDefaultHarness([codetonomy("unavailable"), legacy("unavailable"), codex])?.id).toBe(Harness.Codex)
+    expect(preferredDefaultHarness([codetonomy("unavailable"), legacy("unavailable")])).toBeUndefined()
+    expect(preferredDefaultHarness([])).toBeUndefined()
   })
 })
 
