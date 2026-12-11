@@ -16,6 +16,7 @@ export const logoInstance: Record<HarnessSyncToolID, { id: string; name: string 
   opencode: { id: "opencode-acp", name: "OpenCode" },
   antigravity: { id: "antigravity", name: "Antigravity" },
   "command-code": { id: "command-code", name: "Command Code" },
+  codetonomy: { id: "codetonomy", name: "CodeTonomy" },
 }
 
 const DEFAULT_PRESET: HarnessSyncToolPreset = { mode: "shared", text: "" }

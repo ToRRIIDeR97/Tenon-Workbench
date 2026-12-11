@@ -1529,6 +1529,7 @@ const HARNESS_NAMES: Record<string, string> = {
   "opencode-acp": "OpenCode",
   gemini: "Gemini",
   antigravity: "Antigravity",
+  codetonomy: "CodeTonomy",
   "command-code": "Command Code",
 }
 

@@ -894,6 +894,11 @@ export function parseAcpNotification(
     state.children.set(antigravity.id, antigravity.parent)
     return recordChild(state, { id: antigravity.id }, kind, update)
   }
+  const codetonomy = codetonomyChild(update, state)
+  if (codetonomy) {
+    state.children.set(codetonomy.id, codetonomy.parent)
+    return recordChild(state, { id: codetonomy.id }, kind, update)
+  }
   if (kind === "plan") {
     const entries = Array.isArray(update.entries) ? update.entries.filter(isRecord) : []
     return [
@@ -941,7 +946,8 @@ export function parseAcpNotification(
     const ready = !tool.called && (terminal || status === "in_progress")
     if (ready) tool.called = true
     const start = ready ? [LLMEvent.toolCall({ id, name: tool.name, input: tool.input, providerExecuted: true })] : []
-    const reported = tool.name === "acp_subagent" ? claudeSubagentUsage(update) : undefined
+    const reported =
+      tool.name === "acp_subagent" ? (claudeSubagentUsage(update) ?? codetonomySubagentUsage(update)) : undefined
     if (reported) tool.usage = { ...tool.usage, ...reported }
     if (reported && tool.held) return [...closed, ...start, ...releaseHeld(id, tool)]
     const stepped = tool.contentSteps && !tool.done ? contentStep(id, tool, update, terminal ? status : undefined) : []
@@ -1264,6 +1270,7 @@ function permissionResources(tool: Record<string, unknown>, title: string) {
 function toolName(update: Record<string, unknown>) {
   const claude = isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : undefined
   const name = (string(update.name) ?? string(claude?.toolName))?.toLowerCase()
+  if (isCodetonomyCard(update)) return "acp_subagent"
   if (name === "subagent" || name === "task" || name === "agent" || name === "invoke_subagent") return "acp_subagent"
   if (commandCodeAgent(update)) return "acp_subagent"
   const tenon = [claude?.toolName, update.name, update.title].map(tenonToolName).find(Boolean)
@@ -1288,9 +1295,15 @@ function toolInput(name: string, update: Record<string, unknown>, previous: Reco
   const path = string(location?.path)
   const title = string(update.title)
   const input = { ...previous, ...raw }
-  if (Object.keys(raw).length === 0) return input
+  const codetonomyChildId = name === "acp_subagent" && isCodetonomyCard(update) ? codetonomyChildID(update) : undefined
+  const codetonomyInput =
+    codetonomyChildId && input.description === undefined && input.subagent_type === undefined
+      ? { description: codetonomyChildId, subagent_type: codetonomyChildId }
+      : {}
+  if (Object.keys(raw).length === 0) return { ...input, ...codetonomyInput }
   return {
     ...input,
+    ...codetonomyInput,
     ...(title && raw.title === undefined ? { title } : {}),
     ...(path && input.path === undefined ? { path } : {}),
     ...(name === "acp_subagent" && typeof raw.agent === "string" ? { subagent_type: raw.agent } : {}),
@@ -1362,7 +1375,7 @@ function recordChild(
   const parentId = state.children.get(child.id) ?? subagentFor(state, description)
   const parent = parentId === undefined ? undefined : state.tools.get(parentId)
   if (parentId === undefined || !parent) return []
-  if (!/^(claude|antigravity):/.test(child.id)) parent.childSession ??= child.id
+  if (!/^(claude|antigravity|codetonomy):/.test(child.id)) parent.childSession ??= child.id
   if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
     state.children.set(child.id, parentId)
     const content = isRecord(update.content) ? update.content : undefined
@@ -1746,6 +1759,52 @@ export function claudeSubagentUsage(update: Record<string, unknown>): AcpUsage |
     cachedWriteTokens: cacheWrite,
   }
   return Object.fromEntries(Object.entries(fields).filter((entry) => entry[1] !== undefined))
+}
+
+export function codetonomySubagentUsage(update: Record<string, unknown>): AcpUsage | undefined {
+  const meta = isRecord(update._meta) ? update._meta : undefined
+  const usage = isRecord(meta?.usage) ? meta.usage : undefined
+  if (!usage || !string(meta?.childId)) return undefined
+  const input = number(usage.inputTokens)
+  const cacheRead = number(usage.cacheReadTokens)
+  const cacheWrite = number(usage.cacheWriteTokens)
+  const fields = {
+    used: input === undefined ? undefined : input + (cacheRead ?? 0) + (cacheWrite ?? 0),
+    inputTokens: input,
+    outputTokens: number(usage.outputTokens),
+    thoughtTokens: number(usage.reasoningTokens),
+    cachedReadTokens: cacheRead,
+    cachedWriteTokens: cacheWrite,
+    cost: number(usage.totalCostUsd),
+  }
+  const mapped = Object.fromEntries(Object.entries(fields).filter((entry) => entry[1] !== undefined))
+  return Object.keys(mapped).length === 0 ? undefined : mapped
+}
+
+function codetonomyChildID(update: Record<string, unknown>) {
+  const meta = isRecord(update._meta) ? update._meta : undefined
+  return string(meta?.childId)
+}
+
+function isCodetonomyCard(update: Record<string, unknown>) {
+  const childId = codetonomyChildID(update)
+  if (!childId) return false
+  const title = string(update.title)
+  if (title === `Agent: ${childId}`) return true
+  return title?.startsWith("Agent: ") === true && string(update.kind) === "think"
+}
+
+function codetonomyChild(update: Record<string, unknown>, state: AcpState) {
+  if (isCodetonomyCard(update)) return undefined
+  const meta = isRecord(update._meta) ? update._meta : undefined
+  const childId = string(meta?.childId)
+  const parentId = string(meta?.parentToolCallId)
+  if (!childId || !parentId) return undefined
+  const parent = state.tools.get(parentId)
+  if (parent?.name === "acp_subagent" || parentId.startsWith("agent-")) {
+    return { id: `codetonomy:${childId}`, parent: parentId }
+  }
+  return undefined
 }
 
 function childUsage(update: Record<string, unknown>): AcpUsage {

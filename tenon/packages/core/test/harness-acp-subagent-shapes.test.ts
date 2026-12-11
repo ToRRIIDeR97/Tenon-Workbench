@@ -162,4 +162,113 @@ describe("ACP subagent shapes", () => {
     expect(asked).toEqual(["bbfa67a2-3fea-441b-a8a0-6b2a69c840fe:call_1"])
     expect(answer).toEqual({ outcome: { outcome: "selected", optionId: "allow" } })
   })
+
+  test("a CodeTonomy subagent card becomes acp_subagent, nests child tools, and maps _meta.usage", () => {
+    const state = AcpHarness.acpState()
+    const card = "agent-delegate1-child1"
+    const childTool = "agent-delegate1-child1-read1"
+    const events = run(state, [
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: card,
+        title: "Agent: child1",
+        kind: "think",
+        status: "in_progress",
+        _meta: { parentToolCallId: "delegate1", childId: "child1" },
+      },
+      {
+        sessionUpdate: "tool_call",
+        toolCallId: childTool,
+        title: "notes.txt",
+        kind: "read",
+        status: "in_progress",
+        rawInput: { path: "notes.txt" },
+        _meta: { parentToolCallId: card, childId: "child1" },
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: childTool,
+        status: "completed",
+        _meta: { parentToolCallId: card, childId: "child1" },
+      },
+      {
+        sessionUpdate: "tool_call_update",
+        toolCallId: card,
+        status: "completed",
+        content: [{ type: "content", content: { type: "text", text: "notes.txt says hello." } }],
+        _meta: {
+          parentToolCallId: "delegate1",
+          childId: "child1",
+          usage: {
+            inputTokens: 100,
+            outputTokens: 40,
+            cacheReadTokens: 10,
+            cacheWriteTokens: 5,
+            reasoningTokens: 7,
+            totalCostUsd: 0.02,
+          },
+        },
+      },
+    ])
+    expect(events[0]).toMatchObject({
+      type: "tool-call",
+      id: card,
+      name: "acp_subagent",
+      input: { description: "child1", subagent_type: "child1" },
+    })
+    // The child tool never surfaces as a top-level call; it nests under the card.
+    expect(events.filter((event) => event.type === "tool-call")).toHaveLength(1)
+    expect([...state.tools.get(card)!.steps.values()]).toEqual([
+      { tool: "acp_read", title: "notes.txt", status: "completed" },
+    ])
+    expect(events.filter((event) => event.type === "tool-progress")).not.toHaveLength(0)
+    const result = events.find((event) => event.type === "tool-result")
+    expect(result).toMatchObject({
+      id: card,
+      name: "acp_subagent",
+      result: { type: "text", value: "notes.txt says hello." },
+      providerMetadata: {
+        acp: {
+          usage: {
+            used: 115,
+            inputTokens: 100,
+            outputTokens: 40,
+            thoughtTokens: 7,
+            cachedReadTokens: 10,
+            cachedWriteTokens: 5,
+            cost: 0.02,
+          },
+        },
+      },
+    })
+    expect(state.tools.get(card)?.usage).toEqual({
+      used: 115,
+      inputTokens: 100,
+      outputTokens: 40,
+      thoughtTokens: 7,
+      cachedReadTokens: 10,
+      cachedWriteTokens: 5,
+      cost: 0.02,
+    })
+  })
+
+  test("CodeTonomy _meta.usage maps onto AcpUsage without touching the Claude parser", () => {
+    expect(
+      AcpHarness.codetonomySubagentUsage({
+        _meta: {
+          childId: "child1",
+          usage: { inputTokens: 3, outputTokens: 2, cacheReadTokens: 1, totalCostUsd: 0.5 },
+        },
+      }),
+    ).toEqual({ used: 4, inputTokens: 3, outputTokens: 2, cachedReadTokens: 1, cost: 0.5 })
+    // No childId / no usage: not a CodeTonomy card usage.
+    expect(AcpHarness.codetonomySubagentUsage({ _meta: { usage: { inputTokens: 3 } } })).toBeUndefined()
+    expect(AcpHarness.codetonomySubagentUsage({ _meta: { childId: "child1" } })).toBeUndefined()
+    // Claude's parser is unchanged.
+    expect(
+      AcpHarness.claudeSubagentUsage({
+        _meta: { claudeCode: { toolResponse: { usage: { input_tokens: 10, output_tokens: 5 } } } },
+      }),
+    ).toEqual({ used: 10, inputTokens: 10, outputTokens: 5 })
+  })
 })

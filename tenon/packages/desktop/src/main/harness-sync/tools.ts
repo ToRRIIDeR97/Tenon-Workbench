@@ -9,6 +9,7 @@ export const TOOLS: ReadonlyArray<{ id: HarnessSyncToolID; name: string; command
   { id: "opencode", name: "OpenCode", command: "opencode" },
   { id: "antigravity", name: "Antigravity", command: "agy" },
   { id: "command-code", name: "Command Code", command: "commandcode" },
+  { id: "codetonomy", name: "CodeTonomy", command: "Codetonomy" },
 ]
 
 export const findTool = (id: unknown) => TOOLS.find((tool) => tool.id === id)
@@ -17,6 +18,7 @@ export type Locations = {
   home: string
   codexHome?: string
   claudeDir?: string
+  codetonomyHome?: string
   xdgConfig?: string
   pathEnv?: string
   path: path.PlatformPath
@@ -32,6 +34,7 @@ export function locationsFromEnv(home: string, env: NodeJS.ProcessEnv, windows =
     home,
     codexHome: absolute(env.CODEX_HOME, platform),
     claudeDir: absolute(env.CLAUDE_CONFIG_DIR, platform),
+    codetonomyHome: absolute(env.CODETONOMY_HOME, platform),
     xdgConfig: absolute(env.XDG_CONFIG_HOME, platform),
     pathEnv: env.PATH ?? env.Path,
     path: platform,
@@ -53,6 +56,7 @@ export function configDir(locations: Locations, id: HarnessSyncToolID) {
   if (id === "opencode") return join(xdg, "opencode")
   if (id === "tenon") return join(xdg, "tenon-workbench")
   if (id === "antigravity") return join(locations.home, ".gemini")
+  if (id === "codetonomy") return locations.codetonomyHome ?? join(locations.home, ".codetonomy")
   return join(locations.home, ".commandcode")
 }
 

@@ -56,6 +56,7 @@ const HARNESS_NAMES: Record<string, string> = {
   [Harness.ClaudeCode]: "Claude Code",
   [Harness.Codex]: "Codex",
   [Harness.Antigravity]: "Antigravity",
+  [Harness.CodeTonomy]: "CodeTonomy",
   "command-code": "Command Code",
   gemini: "Gemini CLI",
 }
