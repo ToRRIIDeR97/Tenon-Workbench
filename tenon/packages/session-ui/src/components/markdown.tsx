@@ -39,6 +39,7 @@ import { mountHtmlWindows } from "./html-window"
 import { useDesignSpace } from "../context/design"
 import { mountViewWindows } from "./view-window"
 import { useViewSpace } from "../context/view"
+import { wrapMarkdownTables } from "./markdown-table"
 
 type RenderedBlock =
   | (MarkdownCacheEntry & { key: string; mode: Exclude<Block["mode"], "code"> })
@@ -287,6 +288,7 @@ function decorate(root: HTMLDivElement, labels: CopyLabels) {
   for (const block of blocks) {
     ensureCodeWrapper(block, labels)
   }
+  wrapMarkdownTables(root)
   if (!document.body.hasAttribute("data-new-layout")) return
   markInlineCode(root)
   markCodeLinks(root)
