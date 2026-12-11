@@ -380,6 +380,13 @@
     text-underline-offset: 2px;
   }
 
+  [data-component="markdown-table"] {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    margin: 16px 0;
+  }
+
   table {
     width: 100%;
     border-collapse: collapse;
@@ -388,13 +395,18 @@
     display: table;
   }
 
+  [data-component="markdown-table"] > table {
+    margin: 0;
+  }
+
   th,
   td {
     border-bottom: 1px solid var(--v2-border-border-muted);
     padding: 12px;
     text-align: start;
     vertical-align: top;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
 
   th {
