@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -42,6 +43,28 @@ export function getDefaultServerUrl(): string | null {
   return typeof value === "string" ? value : null
 }
 
+/**
+ * Env pointing the core server at a bundled CodeTonomy binary staged as an
+ * Electron extraResource (`<resourcesPath>/codetonomy/`). Empty when nothing
+ * is staged, so dev builds keep using `Codetonomy` from PATH. The Windows
+ * sandbox worker root is the `codetonomy` directory itself (CodeTonomy looks
+ * for `sandbox-windows/bin/codetonomy-sandbox.exe` under it); `CODEX_HOME`
+ * is never touched here — CodeTonomy owns its engine home under the worker root.
+ */
+export function codetonomyResourceEnv(
+  resourcesPath: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+  exists: (candidate: string) => boolean = existsSync,
+): Record<string, string> {
+  if (!resourcesPath) return {}
+  const dir = join(resourcesPath, "codetonomy")
+  const env: Record<string, string> = {}
+  const binary = join(dir, platform === "win32" ? "Codetonomy.exe" : "Codetonomy")
+  if (exists(binary)) env.TENON_CODETONOMY_BIN = binary
+  if (platform === "win32" && exists(join(dir, "sandbox-windows"))) env.TENON_CODETONOMY_WORKER_ROOT = dir
+  return env
+}
+
 export function setDefaultServerUrl(url: string | null) {
   if (url) {
     getStore().set(DEFAULT_SERVER_URL_KEY, url)
@@ -84,6 +107,10 @@ export async function preferAppEnv(userDataPath: string) {
       "ripgrep",
       process.platform === "win32" ? "rg.exe" : "rg",
     )
+  // Bundled CodeTonomy (packaged builds): pass its location to the server,
+  // which resolves it ahead of PATH. An explicit env var always wins.
+  for (const [name, value] of Object.entries(codetonomyResourceEnv(process.resourcesPath)))
+    if (!process.env[name]) process.env[name] = value
   if (!process.env.TENON_CUA_DRIVER_PATH && (process.platform === "win32" || process.platform === "darwin"))
     process.env.TENON_CUA_DRIVER_PATH = join(
       app.isPackaged ? process.resourcesPath : join(app.getAppPath(), "resources"),

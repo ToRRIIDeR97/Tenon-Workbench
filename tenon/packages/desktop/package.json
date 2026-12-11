@@ -22,6 +22,7 @@
     "package:mac": "electron-builder --mac --config electron-builder.config.ts",
     "package:win": "electron-builder --win --config electron-builder.config.ts",
     "package:linux": "electron-builder --linux --config electron-builder.config.ts",
+    "stage:codetonomy": "bun ./scripts/stage-codetonomy.ts",
     "build:dictation": "cargo build --release --manifest-path ../dictation/Cargo.toml",
     "build:native": "bun ./scripts/build-native.ts"
   },

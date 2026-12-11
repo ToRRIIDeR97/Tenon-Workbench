@@ -61,6 +61,7 @@ import { HarnessForwardedMcp } from "./harness/forwarded-mcp"
 import { HarnessComputerUse } from "./harness/computer-use"
 import { HarnessRegistry } from "./harness/registry"
 import { HarnessSetup } from "./harness/setup"
+import { HarnessCodeTonomyBinary } from "./harness/codetonomy-binary"
 import { HarnessCodeTonomyConfig } from "./harness/codetonomy-config"
 import { HarnessPids } from "./harness/pids"
 import { HarnessConsole } from "./harness/console"
@@ -1417,9 +1418,17 @@ function withOpenCodePermissions(instances: ReadonlyArray<InstanceConfig>, env: 
 
 function withCodeTonomyBridge(instances: ReadonlyArray<InstanceConfig>, env: Record<string, string>) {
   return instances.map((instance) => {
-    if (instance.id !== Harness.CodeTonomy || Object.keys(env).length === 0) return instance
+    if (instance.id !== Harness.CodeTonomy) return instance
     const current = isRecord(instance.config.env) ? instance.config.env : {}
-    return { ...instance, config: { ...instance.config, env: { ...current, ...env } } }
+    // Bundled Windows sandbox worker root (when detected) is scoped launch
+    // config, independent of whether a credentials bridge was synthesized.
+    // Explicit instance env wins over it; the bridge wins over current env.
+    const binary = HarnessCodeTonomyBinary.resolveCodeTonomyBinary({
+      command: typeof instance.config.command === "string" ? instance.config.command : undefined,
+    })
+    const merged = { ...binary.env, ...current, ...env }
+    if (Object.keys(merged).length === 0) return instance
+    return { ...instance, config: { ...instance.config, env: merged } }
   })
 }
 
@@ -1453,6 +1462,9 @@ export function configuredInstances(
   registry: Readonly<Record<string, ConfigHarness.Instance>>,
   globalConfig: string,
 ) {
+  // Bundled binary wins over PATH in packaged builds; no env in dev mode, so
+  // the built-in config (and Settings display) is unchanged there.
+  const codetonomy = HarnessCodeTonomyBinary.resolveCodeTonomyBinary()
   const instances = new Map<Harness.InstanceID, InstanceConfig>([
     [
       Harness.OpenCode,
@@ -1497,8 +1509,9 @@ export function configuredInstances(
         name: "CodeTonomy",
         enabled: true,
         config: {
-          command: "Codetonomy",
+          command: codetonomy.command,
           args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+          ...(Object.keys(codetonomy.env).length > 0 ? { env: codetonomy.env } : {}),
         },
       },
     ],
