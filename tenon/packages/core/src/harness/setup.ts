@@ -188,7 +188,7 @@ export const readOpenCodeUserConfig = (env: Readonly<Record<string, string | und
     return undefined
   })
 
-async function writeAtomic(file: string, content: string) {
+export async function writeAtomic(file: string, content: string) {
   await fs.mkdir(path.dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`
   try {
