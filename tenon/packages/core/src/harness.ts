@@ -1472,6 +1472,19 @@ export function configuredInstances(
         config: { command: "agy", args: ["acp"] },
       },
     ],
+    [
+      Harness.CodeTonomy,
+      {
+        id: Harness.CodeTonomy,
+        driver: Harness.AcpDriver,
+        name: "CodeTonomy",
+        enabled: true,
+        config: {
+          command: "Codetonomy",
+          args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+        },
+      },
+    ],
   ])
   const decodeID = Schema.decodeUnknownOption(Harness.InstanceID)
   for (const [rawID, value] of Object.entries(registry)) {

@@ -128,6 +128,13 @@ export function fallbackHarnesses(): ReadonlyArray<Harness.Instance> {
       status: "unavailable",
       models: [],
     }),
+    HarnessSchema.Instance.make({
+      id: HarnessSchema.CodeTonomy,
+      driver: HarnessSchema.AcpDriver,
+      name: "CodeTonomy",
+      status: "unavailable",
+      models: [],
+    }),
   ]
 }
 

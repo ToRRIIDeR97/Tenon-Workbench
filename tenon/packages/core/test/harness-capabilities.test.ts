@@ -28,6 +28,11 @@ describe("HarnessCapabilities", () => {
       nativeCompact: true,
       nativeComputerUse: true,
     })
+    expect(HarnessCapabilities.forInstance(Harness.CodeTonomy)).toEqual({
+      askUserLongWait: true,
+      nativeCompact: true,
+      nativeComputerUse: false,
+    })
     expect(HarnessCapabilities.forInstance("custom-acp")).toEqual({
       askUserLongWait: false,
       nativeCompact: false,
@@ -36,7 +41,9 @@ describe("HarnessCapabilities", () => {
   })
 
   test("NATIVE_COMPACT and HarnessComputerUse.serverFor delegate to HarnessCapabilities", () => {
-    expect([...NATIVE_COMPACT].sort()).toEqual([Harness.ClaudeCode, Harness.Codex, Harness.OpenCodeAcp].sort())
+    expect([...NATIVE_COMPACT].sort()).toEqual(
+      [Harness.ClaudeCode, Harness.Codex, Harness.OpenCodeAcp, Harness.CodeTonomy].sort(),
+    )
     expect(HarnessComputerUse.serverFor(Harness.Codex, "cua-driver")).toBeUndefined()
     expect(HarnessComputerUse.serverFor(Harness.ClaudeCode, "cua-driver")).toBeUndefined()
     expect(HarnessComputerUse.serverFor(Harness.Antigravity, "cua-driver")).toBeDefined()
@@ -50,6 +57,13 @@ describe("HarnessCapabilities", () => {
     expect(HarnessCapabilities.withoutNoopCompact(posix, [{ name: "/compact" }])).toEqual([])
     expect(HarnessCapabilities.withoutNoopCompact({ id: "command-code" }, commands)).toEqual([{ name: "/review" }])
     expect(HarnessCapabilities.withoutNoopCompact({ id: Harness.Antigravity, command: "agy" }, commands)).toBe(commands)
+    // CodeTonomy implements /compact natively over ACP, so it is never stripped.
+    expect(
+      HarnessCapabilities.withoutNoopCompact({ id: Harness.CodeTonomy, command: "Codetonomy" }, commands),
+    ).toBe(commands)
+    expect(HarnessCapabilities.withoutNoopCompact({ id: "codetonomy" }, [{ name: "/compact" }])).toEqual([
+      { name: "/compact" },
+    ])
   })
 
   test("resolves Antigravity skill locations on Windows and POSIX paths", () => {

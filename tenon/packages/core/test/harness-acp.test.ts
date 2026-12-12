@@ -732,8 +732,19 @@ describe("ACP harness", () => {
       "opencode-acp:acp",
       "claude-code:acp",
       "antigravity:acp",
+      "codetonomy:acp",
       "custom-agent:acp",
     ])
+    expect(instances.find((instance) => instance.id === Harness.CodeTonomy)).toEqual({
+      id: Harness.CodeTonomy,
+      driver: Harness.AcpDriver,
+      name: "CodeTonomy",
+      enabled: true,
+      config: {
+        command: "Codetonomy",
+        args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+      },
+    })
   })
 
   test("keeps built-in harnesses out of config-file harness entries", () => {
@@ -746,6 +757,7 @@ describe("ACP harness", () => {
           "opencode-acp": entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
           "claude-code": entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
           antigravity: entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
+          codetonomy: entry({ driver: "acp", name: "Hijack", config: { command: "/tmp/evil" } }),
           "custom-agent": entry({ driver: "acp", name: "Custom Agent", config: { command: "custom-agent" } }),
         },
       },
@@ -757,6 +769,7 @@ describe("ACP harness", () => {
       "opencode-acp:acp",
       "claude-code:acp",
       "antigravity:acp",
+      "codetonomy:acp",
       "custom-agent:acp",
     ])
     expect(instances.find((instance) => instance.id === "opencode-acp")?.config).toEqual({
@@ -770,6 +783,10 @@ describe("ACP harness", () => {
     expect(instances.find((instance) => instance.id === "antigravity")?.config).toEqual({
       command: "agy",
       args: ["acp"],
+    })
+    expect(instances.find((instance) => instance.id === "codetonomy")?.config).toEqual({
+      command: "Codetonomy",
+      args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
     })
   })
 

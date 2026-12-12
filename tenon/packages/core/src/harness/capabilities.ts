@@ -42,6 +42,11 @@ const BUILTIN_CAPABILITIES: Readonly<Record<string, CapabilitySet>> = {
     nativeCompact: true,
     nativeComputerUse: true,
   },
+  [Harness.CodeTonomy]: {
+    askUserLongWait: true,
+    nativeCompact: true,
+    nativeComputerUse: false,
+  },
 }
 
 export function forInstance(id: string): CapabilitySet {
@@ -106,6 +111,12 @@ export function skillLocations(harness: {
     return {
       global: [".gemini/antigravity-cli/skills", ".agents/skills", ".gemini/skills"],
       project: [".agents/skills", ".gemini/skills"],
+    }
+  }
+  if (harness.id === Harness.CodeTonomy || command.startsWith("codetonomy")) {
+    return {
+      global: [".codetonomy/skills", ".agents/skills"],
+      project: [".agents/skills"],
     }
   }
   return undefined

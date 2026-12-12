@@ -1,4 +1,12 @@
-export const HARNESS_SYNC_TOOLS = ["tenon", "claude", "codex", "opencode", "antigravity", "command-code"] as const
+export const HARNESS_SYNC_TOOLS = [
+  "tenon",
+  "claude",
+  "codex",
+  "opencode",
+  "antigravity",
+  "command-code",
+  "codetonomy",
+] as const
 export type HarnessSyncToolID = (typeof HARNESS_SYNC_TOOLS)[number]
 
 export type HarnessSyncMode = "shared" | "append" | "custom" | "off"

@@ -7,6 +7,7 @@ describe("harnessLogo", () => {
     expect(harnessLogo({ id: "codex", name: "Codex" })).toEqual({ kind: "provider", id: "openai" })
     expect(harnessLogo({ id: "claude-code", name: "Claude Code" })).toEqual({ kind: "provider", id: "anthropic" })
     expect(harnessLogo({ id: "opencode-acp", name: "OpenCode" })).toEqual({ kind: "provider", id: "opencode" })
+    expect(harnessLogo({ id: "codetonomy", name: "CodeTonomy" })).toEqual({ kind: "letter", letter: "C" })
   })
 
   test("a registered agent is known by its name, or shows its first letter", () => {
