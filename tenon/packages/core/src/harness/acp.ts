@@ -583,7 +583,12 @@ export const open = Effect.fn("AcpHarness.open")(function* (
             )
           }),
         )
-        const follow = { active: false, leave: yield* Deferred.make<void>(), reported: new Set<string>() }
+        const follow = {
+          active: false,
+          steered: false,
+          leave: yield* Deferred.make<void>(),
+          reported: new Set<string>(),
+        }
         const callOf = (child: string) =>
           [...parser.tools].find(([, tool]) => tool.background === child)?.[0] ?? state.calls.get(child)
         const endChildren = (ended: ReadonlyArray<{ child: string; state: AcpBackground.State }>) =>
@@ -605,7 +610,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
                 ),
               ]
               const stopReason = Exit.isSuccess(exit) && isRecord(exit.value) ? exit.value.stopReason : undefined
-              if (!messageLookup || out.length === 0 || stopReason !== "end_turn") return Stream.empty
+              if (follow.steered || !messageLookup || out.length === 0 || stopReason !== "end_turn") return Stream.empty
               const first = yield* messageLookup(session.sessionId)
               if (!first) return Stream.empty
               follow.active = true
@@ -690,6 +695,10 @@ export const open = Effect.fn("AcpHarness.open")(function* (
               )
             }),
           )
+        const hasBackground = () =>
+          commands.active() ||
+          backgroundWorking(state.background, Date.now()) ||
+          [...parser.tools.values()].some((tool) => tool.background !== undefined)
         const watch = turnInput.watch
         const stoppable = stopOnSteer(
           watch
@@ -704,11 +713,12 @@ export const open = Effect.fn("AcpHarness.open")(function* (
               )
             : body(Effect.void),
           turnInput.steer,
-          Effect.suspend(() =>
-            follow.active
-              ? Deferred.succeed(follow.leave, undefined)
-              : client.notify("session/cancel", { sessionId: session.sessionId }),
-          ),
+          Effect.suspend(() => {
+            follow.steered = true
+            if (follow.active) return Deferred.succeed(follow.leave, undefined)
+            if (hasBackground()) return Effect.void
+            return client.notify("session/cancel", { sessionId: session.sessionId })
+          }),
         )
         return Stream.concat(Stream.make(LLMEvent.stepStart({ index: 0 })), stoppable).pipe(
           Stream.ensuring(
@@ -745,7 +755,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     resumed: loaded !== undefined,
     mcpAttached: rawMcpServers.some((server) => "type" in server),
     closed: client.closed,
-    backgroundWorking: () => backgroundWorking(state.background, Date.now()),
+    backgroundWorking: () => commands.active() || backgroundWorking(state.background, Date.now()),
     agent: agentInfo(initialize),
     capabilities: agentCapabilities(initialize),
     models: selector.models,

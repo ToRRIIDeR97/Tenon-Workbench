@@ -2,15 +2,17 @@ import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
-import { For, Match, Show, Switch, createSignal, onCleanup, onMount } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { type BrowserFailure, usePlatform } from "@/context/platform"
 import { usePrompt } from "@/context/prompt"
+import { useSDK } from "@/context/sdk"
 import type { ImageAttachmentPart } from "@/context/prompt-state"
 import { createBlobReference } from "@/utils/draft-store"
 import { uuid } from "@/utils/uuid"
 import { browserCovered, watchBrowserCover } from "./browser-cover"
+import { matchesBrowserAgent, matchesBrowserState } from "./browser-scope"
 import { browserStage } from "./browser-stage"
 
 type Picked = NonNullable<Awaited<ReturnType<NonNullable<ReturnType<typeof usePlatform>["browser"]>["pick"]>>>
@@ -21,7 +23,9 @@ export function SessionBrowserTab() {
   const language = useLanguage()
   const platform = usePlatform()
   const prompt = usePrompt()
+  const sdk = useSDK()
   const browser = platform.browser
+  const scope = () => sdk().directory
   const [page, setPage] = createStore({
     url: "",
     title: "",
@@ -50,6 +54,7 @@ export function SessionBrowserTab() {
   let lastShown: string | undefined
   const place = () => {
     if (!browser || !stageEl) return
+    const currentScope = scope()
     const rect = stageEl.getBoundingClientRect()
     const hidden =
       annotate.active ||
@@ -58,13 +63,44 @@ export function SessionBrowserTab() {
       stage() !== "page" ||
       rect.width < 2 ||
       rect.height < 2
-    const next = hidden
-      ? "hidden"
-      : `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`
+    const next = `${currentScope}:${
+      hidden
+        ? "hidden"
+        : `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`
+    }`
     if (next === lastShown) return
     lastShown = next
-    void browser.show(hidden ? undefined : { x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+    void browser.show(
+      hidden ? undefined : { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+      currentScope,
+    )
   }
+
+  createEffect(
+    on(
+      scope,
+      (next, prev) => {
+        if (!browser || !prev || next === prev) return
+        void browser.show(undefined, prev)
+        setPage({
+          url: "",
+          title: "",
+          loading: false,
+          canGoBack: false,
+          canGoForward: false,
+          error: undefined,
+          committed: false,
+        })
+        setAddress("")
+        setPicked([])
+        setActivity([])
+        setAnnotate({ active: false, shot: "", strokes: [], region: undefined, notes: [] })
+        lastShown = undefined
+        place()
+      },
+      { defer: true },
+    ),
+  )
 
   onMount(() => {
     if (!browser || !stageEl) return
@@ -77,14 +113,16 @@ export function SessionBrowserTab() {
     })
     window.addEventListener("resize", place)
     const offState = browser.onState((state) => {
+      if (!matchesBrowserState(state, scope())) return
       const shown = stage()
       setPage({ ...state, error: state.error, committed: state.committed })
       if (document.activeElement?.id !== "browser-address") setAddress(state.error?.url || state.url)
       if (stage() !== shown) place()
     })
-    const offAgent = browser.onAgent((event) =>
-      setActivity(produce((list) => void list.push(`${new Date().toLocaleTimeString()}  ${event.tool}`))),
-    )
+    const offAgent = browser.onAgent((event) => {
+      if (!matchesBrowserAgent(event, { directory: scope() })) return
+      setActivity(produce((list) => void list.push(`${new Date().toLocaleTimeString()}  ${event.tool}`)))
+    })
     place()
     onCleanup(() => {
       cancelAnimationFrame(coverFrame)
@@ -93,23 +131,23 @@ export function SessionBrowserTab() {
       window.removeEventListener("resize", place)
       offState()
       offAgent()
-      lastShown = "hidden"
-      void browser.show(undefined)
+      lastShown = undefined
+      void browser.show(undefined, scope())
     })
   })
 
   const go = (event: SubmitEvent) => {
     event.preventDefault()
-    if (address().trim()) void browser?.navigate(address())
+    if (address().trim()) void browser?.navigate(address(), scope())
   }
 
   const pick = async () => {
-    const element = await browser?.pick()
+    const element = await browser?.pick(scope())
     if (element) setPicked(produce((list) => void list.push(element)))
   }
 
   const startAnnotate = async () => {
-    const shot = await browser?.capture()
+    const shot = await browser?.capture(undefined, scope())
     if (!shot) return
     setAnnotate({ active: true, shot, strokes: [], region: undefined, notes: [] })
     place()
@@ -238,7 +276,7 @@ export function SessionBrowserTab() {
               size="small"
               aria-label={language.t("secondBrain.browser.back")}
               disabled={!page.canGoBack}
-              onClick={() => void browser!.history("back")}
+              onClick={() => void browser!.history("back", scope())}
             />
           </TooltipV2>
           <TooltipV2 placement="bottom" value={language.t("secondBrain.browser.forward")}>
@@ -248,7 +286,7 @@ export function SessionBrowserTab() {
               size="small"
               aria-label={language.t("secondBrain.browser.forward")}
               disabled={!page.canGoForward}
-              onClick={() => void browser!.history("forward")}
+              onClick={() => void browser!.history("forward", scope())}
             />
           </TooltipV2>
           <TooltipV2 placement="bottom" value={language.t("secondBrain.browser.reload")}>
@@ -257,7 +295,7 @@ export function SessionBrowserTab() {
               variant="ghost"
               size="small"
               aria-label={language.t("secondBrain.browser.reload")}
-              onClick={() => void browser!.history("reload")}
+              onClick={() => void browser!.history("reload", scope())}
             />
           </TooltipV2>
           <label for="browser-address" class="sr-only">
@@ -347,7 +385,7 @@ export function SessionBrowserTab() {
                         size="small"
                         variant="neutral"
                         data-action="browser-retry"
-                        onClick={() => void browser?.navigate(error().url)}
+                        onClick={() => void browser?.navigate(error().url, scope())}
                       >
                         {language.t("secondBrain.browser.retry")}
                       </ButtonV2>

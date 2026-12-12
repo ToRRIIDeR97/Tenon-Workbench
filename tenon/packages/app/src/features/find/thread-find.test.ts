@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { threadFindMatches, threadFindTurns } from "./thread-find"
+import { createThreadFindTarget } from "./thread-find-target"
 
 const messages = [
   { id: "u1", role: "user" as const },
@@ -44,5 +45,27 @@ describe("AC-2 threadFindMatches", () => {
 
   test("an empty query has no matches", () => {
     expect(threadFindMatches(threadFindTurns(messages, parts), " ")).toEqual([])
+  })
+})
+
+describe("createThreadFindTarget", () => {
+  test("select does not reveal or scroll when scroll is false", () => {
+    const revealed: string[] = []
+    const target = createThreadFindTarget({
+      root: () => undefined,
+      messages: () => messages,
+      parts: () => parts,
+      reveal: (turnID) => revealed.push(turnID),
+      more: () => false,
+      loadOlder: () => {},
+    })
+
+    expect(target.search("rate limit")).toBe(4)
+
+    target.select(0, { scroll: false })
+    expect(revealed).toEqual([])
+
+    target.select(0)
+    expect(revealed).toEqual(["u1"])
   })
 })

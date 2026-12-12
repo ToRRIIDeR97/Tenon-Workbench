@@ -16,6 +16,7 @@ export interface Tracker {
   readonly observe: (update: Record<string, unknown>) => ReadonlyArray<Ended>
   readonly claim: (callID: string) => Outcome | undefined
   readonly finish: (callID: string, outcome: Outcome) => ReadonlyArray<Ended>
+  readonly active: () => boolean
   readonly close: () => ReadonlyArray<Ended>
 }
 
@@ -69,6 +70,7 @@ export function make(): Tracker {
       claimed.add(callID)
       return undefined
     },
+    active: () => claimed.size > 0,
     close: () => {
       const stopped = [...claimed].map((callID) => ({ callID, outcome: { state: "stopped" as const } }))
       claimed.clear()

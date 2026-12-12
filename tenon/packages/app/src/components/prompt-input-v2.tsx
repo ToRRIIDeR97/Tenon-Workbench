@@ -2,6 +2,7 @@ import { THREAD_REFERENCE_MIME, threadReferenceURI } from "@/utils/thread-refere
 import { SKILL_REFERENCE_MIME, pickerSkills, skillReferenceURI } from "@/utils/skill-reference"
 import { rememberingHarness } from "@/components/prompt-input/harness-choice"
 import { subagentCounts, threadSubagents } from "@/components/session/subagent-list"
+import { commandBackground, threadBackgroundTasks } from "@/components/session/background-tasks"
 import { PermissionModePill } from "@/components/prompt-input/permission-mode-pill"
 import type { Skill } from "@tenon/schema/skill"
 import { sessionTitle } from "@/utils/session-title"
@@ -264,6 +265,13 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
     return subagentCounts(threadSubagents(sync().data.message[id] ?? [], (messageID) => sync().data.part[messageID]))
       .running
   })
+  const runningBackground = createMemo(() => {
+    const id = props.controls.session.id
+    if (!id) return 0
+    return threadBackgroundTasks(sync().data.message[id] ?? [], (messageID) => sync().data.part[messageID]).filter(
+      (task) => task.kind === "command" && commandBackground(task.part)?.state === "running",
+    ).length
+  })
   const attachments = createMemo(() =>
     prompt.current().filter((part): part is ImageAttachmentPart => part.type === "image"),
   )
@@ -376,8 +384,12 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
     followup: () =>
       followupPreference({
         preference: settings.general.followup(),
-        external: !!props.harnessDriver && props.harnessDriver !== Harness.OpenCodeDriver,
+        external:
+          !!props.harnessDriver &&
+          props.harnessDriver !== Harness.OpenCodeDriver &&
+          props.harnessDriver !== Harness.CodexDriver,
         runningSubagents: runningSubagents(),
+        runningBackground: runningBackground(),
       }),
     onAbort: props.onAbort,
     onSubmit: props.onSubmit,

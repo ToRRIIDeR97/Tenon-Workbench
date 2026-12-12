@@ -153,6 +153,7 @@ export type BrowserFailure = {
   url: string
 }
 export type BrowserState = {
+  scope?: string
   url: string
   title: string
   loading: boolean
@@ -170,13 +171,13 @@ export type PickedElement = {
   styles: Record<string, string>
 }
 export type BrowserAPI = {
-  show: (bounds?: BrowserBounds) => Promise<void>
-  navigate: (url: string) => Promise<void>
-  history: (direction: "back" | "forward" | "reload") => Promise<void>
-  capture: (rect?: BrowserBounds) => Promise<string | undefined>
-  pick: () => Promise<PickedElement | null>
+  show: (bounds?: BrowserBounds, scope?: string) => Promise<void>
+  navigate: (url: string, scope?: string) => Promise<void>
+  history: (direction: "back" | "forward" | "reload", scope?: string) => Promise<void>
+  capture: (rect?: BrowserBounds, scope?: string) => Promise<string | undefined>
+  pick: (scope?: string) => Promise<PickedElement | null>
   onState: (cb: (state: BrowserState) => void) => () => void
-  onAgent: (cb: (event: { tool: string }) => void) => () => void
+  onAgent: (cb: (event: { tool: string; scope?: string; sessionID?: string }) => void) => () => void
 }
 
 export type DevicePlatform = "android" | "ios"
