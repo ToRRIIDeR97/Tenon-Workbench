@@ -15,6 +15,7 @@ import type { AcpTerminal } from "./acp-terminal"
 import { AcpBackground } from "./acp-background"
 import { toStdioMcpServers } from "./mcp-stdio-bridge"
 import { HarnessPids } from "./pids"
+import { HarnessCodeTonomyBinary } from "./codetonomy-binary"
 import {
   make as makeClient,
   ProtocolError,
@@ -999,6 +1000,10 @@ const AUTH_REQUIRED = -32000
 
 export function turnError(error: unknown) {
   if (!(error instanceof Error) || !error.message) return "The agent failed."
+  // CodeTonomy Windows-sandbox refusals (.env* fail-closed, engine not
+  // provisioned) get an actionable explanation; everything else is untouched.
+  const diagnostic = HarnessCodeTonomyBinary.diagnoseCodeTonomyError(error.message)
+  if (diagnostic) return diagnostic.message
   return signInHint(error.message, error instanceof ProtocolError && error.code === AUTH_REQUIRED)
 }
 

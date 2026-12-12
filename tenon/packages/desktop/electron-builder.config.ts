@@ -71,6 +71,24 @@ const cuaDriverResources = existsSync(path.join(packageDir, "resources", "cua-dr
   ? [{ from: "resources/cua-driver", to: "cua-driver", filter: ["**/*", "!.version"] }]
   : (console.warn("Cua Driver not found in resources/cua-driver; the package will have no computer use driver"), [])
 
+// CodeTonomy is staged into resources/codetonomy by scripts/stage-codetonomy.ts
+// for release builds. Absent staged binary => no extraResources entry, so local
+// dev packages still build and the harness falls back to Codetonomy on PATH.
+const codetonomyDir = path.join(packageDir, "resources", "codetonomy")
+const codetonomyBinary = process.platform === "win32" ? "Codetonomy.exe" : "Codetonomy"
+const codetonomyResources = existsSync(path.join(codetonomyDir, codetonomyBinary))
+  ? [
+      {
+        from: "resources/codetonomy",
+        to: "codetonomy",
+        filter: [codetonomyBinary, "sandbox-windows/**"],
+      },
+    ]
+  : (console.warn(
+      "Codetonomy not found in resources/codetonomy; the package will use Codetonomy from PATH (stage it with scripts/stage-codetonomy.ts for release builds)",
+    ),
+    [])
+
 const CHROMIUM_LOCALES = ["en-GB", "en-US"]
 
 const getBase = (appId: string): Configuration => ({
@@ -94,6 +112,7 @@ const getBase = (appId: string): Configuration => ({
     "!resources/opencode-cli*",
     "!resources/ripgrep/**",
     "!resources/cua-driver/**",
+    "!resources/codetonomy/**",
   ],
   electronFuses: {
     runAsNode: false,
@@ -108,6 +127,7 @@ const getBase = (appId: string): Configuration => ({
     ...nativeAddonResources,
     ...ripgrepResources,
     ...cuaDriverResources,
+    ...codetonomyResources,
     ...(channel === "dev" && process.env.TENON_BUNDLE_CLI === "1"
       ? [
           {
