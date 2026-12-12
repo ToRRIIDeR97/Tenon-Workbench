@@ -92,23 +92,15 @@ export class SessionCreateError extends Error {
 const decodeHarnessResponse = Schema.decodeUnknownSync(Location.response(Schema.Array(HarnessSchema.Instance)))
 
 export function fallbackHarnesses(): ReadonlyArray<Harness.Instance> {
-  // PR B4: CodeTonomy is the Default agent and lists first, but stays
-  // `unavailable` here — with no server to probe, we cannot know whether its
-  // binary is installed, so availability-based selection falls back to the
-  // legacy built-in loop below (still labelled "Default agent (Legacy)").
+  // CodeTonomy is the Default agent and lists first. With no server to probe,
+  // availability is unknown for every harness, so they all stay `unavailable`
+  // until the server reports otherwise.
   return [
     HarnessSchema.Instance.make({
       id: HarnessSchema.CodeTonomy,
       driver: HarnessSchema.AcpDriver,
       name: HarnessSchema.DefaultAgentName,
       status: "unavailable",
-      models: [],
-    }),
-    HarnessSchema.Instance.make({
-      id: HarnessSchema.OpenCode,
-      driver: HarnessSchema.OpenCodeDriver,
-      name: HarnessSchema.LegacyDefaultAgentName,
-      status: "available",
       models: [],
     }),
     HarnessSchema.Instance.make({

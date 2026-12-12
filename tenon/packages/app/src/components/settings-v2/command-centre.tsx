@@ -27,10 +27,14 @@ export function SettingsCommandCentreV2() {
   const [instances] = createResource(directory, (dir) =>
     listHarnessesForServer({ server: serverSDK().server.http, fetch: platform.fetch }, dir).catch(() => []),
   )
-  const harnessID = () => current().harnessID ?? Harness.OpenCode
-  // PR B4: the Default agent (CodeTonomy) lists first; the legacy built-in
-  // loop follows it, then the remaining harnesses. Selection semantics are
-  // unchanged (`undefined` still encodes the legacy loop when saving).
+  // A stored legacy (`opencode`) choice migrates to the CodeTonomy Default agent.
+  const harnessID = () => {
+    const stored = current().harnessID
+    return !stored || stored === Harness.OpenCode ? Harness.CodeTonomy : stored
+  }
+  // The Default agent (CodeTonomy) lists first, then the remaining harnesses.
+  // The legacy built-in loop is never offered (also filtered out defensively
+  // in case an older server still lists it).
   const harnessOptions = createMemo(() => [
     {
       value: Harness.CodeTonomy as string,
@@ -38,7 +42,6 @@ export function SettingsCommandCentreV2() {
         (instances.latest ?? []).find((instance) => instance.id === Harness.CodeTonomy)?.name ??
         Harness.DefaultAgentName,
     },
-    { value: Harness.OpenCode as string, label: language.t("harness.settings.defaults.builtIn") },
     ...(instances.latest ?? [])
       .filter((instance) => instance.id !== Harness.OpenCode && instance.id !== Harness.CodeTonomy)
       .map((instance) => ({ value: instance.id, label: instance.name })),
@@ -79,7 +82,7 @@ export function SettingsCommandCentreV2() {
                 onSelect={(option) =>
                   option &&
                   settings.commandCentre.set({
-                    harnessID: option.value === Harness.OpenCode ? undefined : option.value,
+                    harnessID: option.value,
                     modelID: undefined,
                   })
                 }

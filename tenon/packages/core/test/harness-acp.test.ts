@@ -727,10 +727,9 @@ describe("ACP harness", () => {
       "/g",
     )
     expect(instances.map((instance) => `${instance.id}:${instance.driver}`)).toEqual([
-      // PR B4: CodeTonomy is the Default agent and lists first; the legacy
-      // built-in loop follows it untouched for historical `opencode` sessions.
+      // CodeTonomy is the Default agent and lists first; the legacy built-in
+      // loop is no longer a configured instance.
       "codetonomy:acp",
-      "opencode:opencode",
       "codex:codex",
       "opencode-acp:acp",
       "claude-code:acp",
@@ -767,10 +766,9 @@ describe("ACP harness", () => {
     } as unknown as Config.Entry
     const instances = configuredInstances([{ ...document, path: "/g/opencode.json" } as Config.Entry], {}, "/g")
     expect(instances.map((instance) => `${instance.id}:${instance.driver}`)).toEqual([
-      // PR B4: CodeTonomy is the Default agent and lists first; the legacy
-      // built-in loop follows it untouched for historical `opencode` sessions.
+      // CodeTonomy is the Default agent and lists first; the legacy built-in
+      // loop is no longer a configured instance.
       "codetonomy:acp",
-      "opencode:opencode",
       "codex:codex",
       "opencode-acp:acp",
       "claude-code:acp",

@@ -131,7 +131,7 @@ export default function UsagePage() {
   onMount(() => requestAnimationFrame(() => requestAnimationFrame(() => setRevealed(true))))
 
   const harnessName = (id: string) =>
-    id === Harness.OpenCode ? language.t("harness.settings.defaults.builtIn") : (HARNESS_NAMES[id] ?? id)
+    id === Harness.OpenCode ? language.t("harness.tenonWorkbench") : (HARNESS_NAMES[id] ?? id)
   const tokens = (value: number) => formatTokens(value, locale())
   const dayLabel = (day: string) => dayDate(day).toLocaleDateString(locale(), { month: "short", day: "numeric" })
   const openThread = (id: string) => navigate(sessionHref(server.key, id))

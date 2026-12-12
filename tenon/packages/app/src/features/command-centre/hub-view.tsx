@@ -87,7 +87,7 @@ export function CommandHub(props: {
   })
   const harnessName = (id: string) =>
     rememberedHarnesses(serverSDK().server.http.url, workspace() ?? "")?.find((instance) => instance.id === id)?.name ??
-    (id === Harness.OpenCode ? language.t("harness.settings.defaults.builtIn") : HARNESS_NAMES[id]) ??
+    (id === Harness.OpenCode ? language.t("harness.tenonWorkbench") : HARNESS_NAMES[id]) ??
     id
   const logo = (id: string, size = "size-4") => <HarnessIcon instance={{ id, name: harnessName(id) }} class={size} />
 

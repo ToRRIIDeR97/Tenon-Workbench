@@ -9,7 +9,7 @@ const BY_ID: Record<string, HarnessLogo> = {
   codex: { kind: "provider", id: "openai" },
   "opencode-acp": { kind: "provider", id: "opencode" },
   "claude-code": { kind: "provider", id: "anthropic" },
-  codetonomy: { kind: "letter", letter: "C" },
+  codetonomy: { kind: "tenon" },
 }
 
 const BRANDS: ReadonlyArray<[RegExp, "antigravity" | "command-code"]> = [

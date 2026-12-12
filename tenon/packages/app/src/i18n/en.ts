@@ -2245,9 +2245,6 @@ export const dict = {
   "harness.settings.defaults.title": "Default for new threads",
   "harness.settings.defaults.harness": "Harness",
   "harness.settings.defaults.harness.description": "New threads and Home start here. Open threads keep their own.",
-  // Labels the legacy built-in loop (`Harness.OpenCode`); CodeTonomy is now
-  // the Default agent (PR B4), so this must not collide visually with it.
-  "harness.settings.defaults.builtIn": "Default agent (Legacy)",
   "harness.settings.defaults.model": "Model",
   "harness.settings.defaults.model.description": "From the models this harness reports.",
   "harness.settings.defaults.modelDefault": "Harness default",
