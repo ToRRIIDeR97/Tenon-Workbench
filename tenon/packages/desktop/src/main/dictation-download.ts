@@ -4,7 +4,15 @@ import { mkdir, rename, rm, stat, statfs } from "node:fs/promises"
 import { dirname } from "node:path"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
-import { dictationModelURL, type DictationModel } from "./dictation-models"
+import { dictationModelURL } from "./dictation-models"
+
+export type DownloadableDictationModel = {
+  repository: string
+  revision: string
+  file: string
+  size: number
+  sha256: string
+}
 
 export type DictationDownloadCode = "cancelled" | "checksum" | "disk_space" | "network" | "server"
 
@@ -19,7 +27,7 @@ export class DictationDownloadError extends Error {
 }
 
 type DownloadInput = {
-  model: DictationModel
+  model: DownloadableDictationModel
   target: string
   fetch: (url: string, init: RequestInit) => Promise<Response>
   signal: AbortSignal

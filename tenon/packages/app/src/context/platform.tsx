@@ -35,16 +35,24 @@ export type DeviceInput =
   | { kind: "key"; key: "home" | "back" | "enter" }
 
 export type DictationFailure = { code: string; help?: { key: string; url: string } }
-export type DictationModelID =
-  | "whisper-small"
-  | "whisper-turbo"
-  | "parakeet-v3"
-  | "parakeet-ultra"
-  | "cohere-transcribe"
+// Built-in ids plus generated `custom:` ids for user-added models.
+export type DictationModelID = string
+export type DictationModelEntry = {
+  id: DictationModelID
+  name: string
+  size: number
+  downloaded: boolean
+  custom?: boolean
+  local?: boolean
+  source?: "huggingface" | "local"
+  repository?: string
+}
+export type DictationHfFile = { file: string; size: number; sha256: string }
+export type DictationHfLookup = { repository: string; revision: string; files: DictationHfFile[] }
 export type DictationModelState = {
   folder: string
   active?: DictationModelID
-  models: { id: DictationModelID; name: string; size: number; downloaded: boolean }[]
+  models: DictationModelEntry[]
 }
 export type DictationDownloadProgress = { id: DictationModelID; received: number; total: number }
 export type DictationPlatform = {
@@ -58,6 +66,16 @@ export type DictationPlatform = {
   onBands?(cb: (values: number[]) => void): () => void
   onLimit(cb: () => void): () => void
   models(): Promise<DictationModelState>
+  lookupHf?(repository: string): Promise<DictationHfLookup>
+  addCustom?(input: {
+    name?: string
+    repository: string
+    revision: string
+    file: string
+    size: number
+    sha256: string
+  }): Promise<DictationModelEntry>
+  importLocal?(path?: string): Promise<DictationModelEntry | null>
   setActive(id: DictationModelID): Promise<void>
   remove(id: DictationModelID): Promise<void>
   download(id: DictationModelID): Promise<{ error?: string }>

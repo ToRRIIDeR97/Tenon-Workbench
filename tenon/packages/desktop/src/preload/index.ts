@@ -234,6 +234,9 @@ const api: ElectronAPI = {
       return () => ipcRenderer.removeListener("dictation-limit", handler)
     },
     models: () => ipcRenderer.invoke("dictation-models"),
+    lookupHf: (repository) => ipcRenderer.invoke("dictation-lookup-hf", repository),
+    addCustom: (input) => ipcRenderer.invoke("dictation-add-custom", input),
+    importLocal: (path) => ipcRenderer.invoke("dictation-import-local", path),
     setActive: (id) => ipcRenderer.invoke("dictation-set-active", id),
     remove: (id) => ipcRenderer.invoke("dictation-remove", id),
     download: (id) => ipcRenderer.invoke("dictation-download", id),

@@ -247,6 +247,18 @@ export function registerIpcHandlers(deps: Deps) {
   trustedHandle("dictation-cancel", () => deps.dictation.cancel())
   trustedHandle("dictation-warm", () => deps.dictation.warm())
   trustedHandle("dictation-models", () => deps.dictation.models())
+  trustedHandle("dictation-lookup-hf", (_event, repository: unknown) => deps.dictation.lookupHf(repository))
+  trustedHandle("dictation-add-custom", (_event, input: unknown) => deps.dictation.addCustom(input))
+  trustedHandle("dictation-import-local", async (event, path?: unknown) => {
+    if (typeof path === "string" && path.trim()) return deps.dictation.importLocal(path)
+    const result = await showOpenDialog(event, {
+      properties: ["openFile"],
+      title: nativeT("desktop.dialog.chooseFile"),
+      filters: [{ name: "GGUF", extensions: ["gguf"] }],
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    return deps.dictation.importLocal(result.filePaths[0])
+  })
   trustedHandle("dictation-set-active", (_event, id: unknown) => deps.dictation.setActive(id))
   trustedHandle("dictation-remove", (_event, id: unknown) => deps.dictation.remove(id))
   trustedHandle("dictation-download", (event, id: unknown) =>

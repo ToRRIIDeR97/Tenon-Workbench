@@ -6,14 +6,34 @@ import { join } from "node:path"
 import { app, net, shell, systemPreferences } from "electron"
 import { createDictation, dictationPermissionHelp, DictationError, type MicrophoneAccess } from "./dictation"
 import { downloadModel, DictationDownloadError, type DictationDownloadCode } from "./dictation-download"
-import { DICTATION_MODELS, dictationEngineFile, type DictationModelID } from "./dictation-models"
+import { DICTATION_MODELS, dictationEngineFile, type DictationModel, type DictationModelID } from "./dictation-models"
+import {
+  buildCustomHfModel,
+  importLocalModel,
+  loadCustomModels,
+  lookupHfModel,
+  persistCustomModels,
+  type AddCustomHfInput,
+  type CustomDictationModel,
+  type HfLookup,
+} from "./dictation-custom-models"
 import { write as writeLog } from "./logging"
 
 export type DictationFailure = { code: string; help?: { key: string; url: string } }
+export type DictationModelEntry = {
+  id: DictationModelID
+  name: string
+  size: number
+  downloaded: boolean
+  custom?: boolean
+  local?: boolean
+  source?: "huggingface" | "local"
+  repository?: string
+}
 export type DictationModelState = {
   folder: string
   active?: DictationModelID
-  models: { id: DictationModelID; name: string; size: number; downloaded: boolean }[]
+  models: DictationModelEntry[]
 }
 export type DictationDownloadProgress = { id: DictationModelID; received: number; total: number }
 export type DictationDownloadResult = { error?: DictationDownloadCode }
@@ -21,7 +41,9 @@ export type DictationDownloadResult = { error?: DictationDownloadCode }
 export function createDictationService() {
   const folder = join(app.getPath("userData"), "dictation", "models")
   const settingsFile = join(app.getPath("userData"), "dictation", "settings.json")
+  const customFile = join(folder, "custom-models.json")
   const engine = engineCommand()
+  let customModels: CustomDictationModel[] = []
   const downloads = new Map<DictationModelID, { task: Promise<DictationDownloadResult>; controller: AbortController }>()
   let active: DictationModelID | undefined
   let levelTarget: ((rms: number) => void) | undefined
@@ -29,7 +51,25 @@ export function createDictationService() {
   let partialTarget: ((text: string) => void) | undefined
   let bandsTarget: ((values: number[]) => void) | undefined
 
-  const modelPath = (id: DictationModelID) => join(folder, modelFile(id))
+  const findModel = (id: string): DictationModel | CustomDictationModel | undefined =>
+    DICTATION_MODELS.find((model) => model.id === id) ?? customModels.find((model) => model.id === id)
+  const modelPath = (id: DictationModelID) => {
+    const model = findModel(id)
+    return join(folder, model?.file ?? `${id}.gguf`)
+  }
+  const entry = (model: DictationModel | CustomDictationModel): DictationModelEntry => ({
+    id: model.id,
+    name: model.name,
+    size: model.size,
+    downloaded: existsSync(join(folder, model.file)),
+    ...("custom" in model && model.custom
+      ? {
+          custom: true,
+          source: model.source,
+          ...(model.source === "local" ? { local: true } : { repository: model.repository }),
+        }
+      : {}),
+  })
   const activePath = () => (active && existsSync(modelPath(active)) ? modelPath(active) : undefined)
   const dictation = createDictation({
     command: engine,
@@ -42,13 +82,33 @@ export function createDictationService() {
   dictation.onLimit(() => limitTarget?.())
   app.once("will-quit", () => dictation.dispose())
 
-  const ready = readFile(settingsFile, "utf8")
-    .then((text) => {
+  const ready = (async () => {
+    try {
+      customModels = await loadCustomModels(customFile)
+    } catch (error) {
+      writeLog("dictation", "custom models file could not be read", {
+        error: error instanceof Error ? error.message : String(error),
+      })
+      customModels = []
+    }
+    try {
+      const text = await readFile(settingsFile, "utf8")
       const value: unknown = JSON.parse(text)
       const id = (value as { active?: unknown }).active
-      if (isModelID(id)) active = id
-    })
-    .catch(() => undefined)
+      if (typeof id === "string" && findModel(id)) active = id
+    } catch {
+      // No saved settings yet.
+    }
+  })()
+
+  const persistActive = async () => {
+    await mkdir(join(settingsFile, ".."), { recursive: true })
+    await writeFile(settingsFile, JSON.stringify({ active }))
+  }
+  const replaceCustomModels = async (next: CustomDictationModel[]) => {
+    await persistCustomModels(customFile, next)
+    customModels = next
+  }
 
   const failure = (error: unknown): DictationFailure => {
     const code = error instanceof DictationError ? error.code : "engine_unavailable"
@@ -123,21 +183,16 @@ export function createDictationService() {
       await ready
       return {
         folder,
-        active,
-        models: DICTATION_MODELS.map((model) => ({
-          id: model.id,
-          name: model.name,
-          size: model.size,
-          downloaded: existsSync(modelPath(model.id)),
-        })),
+        active: active && findModel(active) ? active : undefined,
+        models: [...DICTATION_MODELS.map(entry), ...customModels.map(entry)],
       }
     },
     async setActive(id: unknown) {
-      if (!isModelID(id)) throw new Error("Unknown dictation model")
+      if (typeof id !== "string") throw new Error("Unknown dictation model")
       await ready
+      if (!findModel(id)) throw new Error("Unknown dictation model")
       active = id
-      await mkdir(join(settingsFile, ".."), { recursive: true })
-      await writeFile(settingsFile, JSON.stringify({ active }))
+      await persistActive()
       await dictation.reload().catch((error: unknown) =>
         writeLog("dictation", "model reload failed", {
           code: error instanceof DictationError ? error.code : "unknown",
@@ -145,11 +200,41 @@ export function createDictationService() {
       )
       void service.warm()
     },
-    download(id: unknown, onProgress: (progress: DictationDownloadProgress) => void) {
-      if (!isModelID(id)) return Promise.reject(new Error("Unknown dictation model"))
+    async lookupHf(input: unknown): Promise<HfLookup> {
+      return lookupHfModel(input, (url) => net.fetch(url))
+    },
+    async addCustom(input: unknown): Promise<DictationModelEntry> {
+      await ready
+      if (!input || typeof input !== "object") throw new Error("Invalid custom model")
+      const model = buildCustomHfModel(
+        input as AddCustomHfInput,
+        new Set([...DICTATION_MODELS.map((entry) => entry.id), ...customModels.map((entry) => entry.id)]),
+        new Set([...DICTATION_MODELS.map((entry) => entry.file), ...customModels.map((entry) => entry.file)]),
+      )
+      await replaceCustomModels([...customModels, model])
+      return entry(model)
+    },
+    async importLocal(sourcePath: unknown, name?: unknown): Promise<DictationModelEntry> {
+      await ready
+      const model = await importLocalModel(
+        folder,
+        sourcePath,
+        new Set([...DICTATION_MODELS.map((entry) => entry.id), ...customModels.map((entry) => entry.id)]),
+        new Set([...DICTATION_MODELS.map((entry) => entry.file), ...customModels.map((entry) => entry.file)]),
+        name,
+      )
+      await replaceCustomModels([...customModels, model])
+      return entry(model)
+    },
+    async download(id: unknown, onProgress: (progress: DictationDownloadProgress) => void) {
+      if (typeof id !== "string") throw new Error("Unknown dictation model")
+      await ready
+      const found = findModel(id)
+      if (!found) throw new Error("Unknown dictation model")
+      if ("source" in found && found.source === "local") return {} as DictationDownloadResult
+      const model: DictationModel | Extract<CustomDictationModel, { source: "huggingface" }> = found
       const running = downloads.get(id)
       if (running) return running.task
-      const model = DICTATION_MODELS.find((entry) => entry.id === id)!
       const controller = new AbortController()
       const task = downloadModel({
         model,
@@ -161,7 +246,6 @@ export function createDictationService() {
         .finally(() => downloads.delete(id))
         .then(
           async (): Promise<DictationDownloadResult> => {
-            await ready
             if (!active || !existsSync(modelPath(active))) await service.setActive(id)
             return {}
           },
@@ -173,13 +257,31 @@ export function createDictationService() {
       downloads.set(id, { task, controller })
       return task
     },
-    cancelDownload(id: unknown) {
-      if (!isModelID(id)) throw new Error("Unknown dictation model")
+    async cancelDownload(id: unknown) {
+      if (typeof id !== "string") throw new Error("Unknown dictation model")
+      await ready
+      if (!findModel(id)) throw new Error("Unknown dictation model")
       downloads.get(id)?.controller.abort()
     },
     async remove(id: unknown) {
-      if (!isModelID(id)) throw new Error("Unknown dictation model")
-      await rm(modelPath(id), { force: true })
+      if (typeof id !== "string") throw new Error("Unknown dictation model")
+      await ready
+      const found = findModel(id)
+      if (!found) throw new Error("Unknown dictation model")
+      downloads.get(id)?.controller.abort()
+      const target = join(folder, found.file)
+      if ("custom" in found && found.custom) {
+        await replaceCustomModels(customModels.filter((model) => model.id !== id))
+      }
+      await rm(target, { force: true })
+      if (active === id) {
+        active = undefined
+        await persistActive().catch((error: unknown) =>
+          writeLog("dictation", "dictation settings could not be saved", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
+      }
     },
     openPermissionSettings() {
       const help = dictationPermissionHelp(process.platform, "denied")
@@ -207,16 +309,8 @@ function engineCommand() {
   return join(app.getAppPath(), "..", "dictation", "target", "release", file)
 }
 
-function modelFile(id: DictationModelID) {
-  return DICTATION_MODELS.find((model) => model.id === id)!.file
-}
-
 export function dictationLanguageCode(value: unknown) {
   if (typeof value !== "string") return undefined
   const code = value.trim().toLowerCase()
   return /^[a-z]{2,3}$/.test(code) ? code : undefined
-}
-
-function isModelID(value: unknown): value is DictationModelID {
-  return DICTATION_MODELS.some((model) => model.id === value)
 }

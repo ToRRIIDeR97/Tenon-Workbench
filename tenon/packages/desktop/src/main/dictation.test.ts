@@ -148,6 +148,8 @@ test("engine file names and model URLs per platform", () => {
     "Parakeet V3",
     "Parakeet Ultra",
     "Cohere Transcribe",
+    "Cohere Transcribe 2",
+    "Cohere Transcribe 2 Nano",
   ])
   expect(dictationModelURL(DICTATION_MODELS[0])).toStartWith(
     "https://huggingface.co/handy-computer/whisper-small-gguf/resolve/",
