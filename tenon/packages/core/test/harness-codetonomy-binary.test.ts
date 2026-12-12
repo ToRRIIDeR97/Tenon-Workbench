@@ -191,23 +191,23 @@ describe("configuredInstances wiring", () => {
     })
   })
 
-  test("promotes CodeTonomy to the Default agent, first, with the legacy loop intact behind it (PR B4)", () => {
+  test("promotes CodeTonomy to the Default agent, first, with no legacy entry", () => {
     const instances = configuredInstances([], {}, "/nonexistent-config")
     expect(instances[0]).toMatchObject({
       id: Harness.CodeTonomy,
       driver: Harness.AcpDriver,
       name: Harness.DefaultAgentName,
     })
-    // Historical `opencode` sessions keep resolving to the untouched built-in
-    // driver; only its display name changed so it cannot collide with the
-    // new Default agent.
-    expect(instances[1]).toEqual({
-      id: Harness.OpenCode,
-      driver: Harness.OpenCodeDriver,
-      name: Harness.LegacyDefaultAgentName,
-      enabled: true,
-      config: {},
-    })
+    // The legacy built-in loop is no longer a configured instance, so it never
+    // appears in user-facing lists; its ID stays reserved (see registry).
+    expect(instances.map((item) => item.id)).toEqual([
+      Harness.CodeTonomy,
+      Harness.Codex,
+      Harness.OpenCodeAcp,
+      Harness.ClaudeCode,
+      Harness.Antigravity,
+    ])
+    expect(instances.find((item) => item.id === Harness.OpenCode)).toBeUndefined()
   })
 })
 

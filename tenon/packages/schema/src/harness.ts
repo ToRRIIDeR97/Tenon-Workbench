@@ -187,9 +187,9 @@ export interface RefreshInput extends Schema.Schema.Type<typeof RefreshInput> {}
  */
 export const DefaultAgentName = "Default agent (CodeTonomy)"
 /**
- * Display name for the legacy built-in loop (`Harness.OpenCode`), kept so
- * historical `opencode` sessions still open/resume untouched and still have a
- * fallback when CodeTonomy's binary is unavailable.
+ * Display name for the legacy built-in loop (`Harness.OpenCode`). The loop is
+ * no longer offered in any harness list or picker; the name is kept only so
+ * historical `opencode` sessions still open/resume untouched internally.
  */
 export const LegacyDefaultAgentName = "Default agent (Legacy)"
 export const OpenCode = InstanceID.make("opencode")

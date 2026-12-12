@@ -204,9 +204,10 @@ export const SettingsHarnessesV2: Component<{
   const defaultsSummary = () => {
     const current = settings.harnesses.defaults()
     if ((current?.mode ?? "last") === "last") return language.t("harness.settings.defaults.last")
-    const id = current?.harnessID ?? Harness.OpenCode
-    if (id === Harness.OpenCode) return language.t("harness.settings.defaults.builtIn")
-    return entryList().find((entry) => entry.id === id)?.name ?? id
+    // A stored legacy (`opencode`) default migrates to the CodeTonomy Default agent.
+    const stored = current?.harnessID
+    const id = !stored || stored === Harness.OpenCode ? Harness.CodeTonomy : stored
+    return entryList().find((entry) => entry.id === id)?.name ?? Harness.DefaultAgentName
   }
   const [addOpen, setAddOpen] = createSignal(false)
 
@@ -1152,18 +1153,22 @@ function HarnessDefaults(props: {
   const language = useLanguage()
   const settings = useSettings()
   const defaults = () => settings.harnesses.defaults()
-  const harnessID = () => defaults()?.harnessID ?? Harness.OpenCode
+  // A stored legacy (`opencode`) default migrates to the CodeTonomy Default agent.
+  const harnessID = () => {
+    const stored = defaults()?.harnessID
+    return !stored || stored === Harness.OpenCode ? Harness.CodeTonomy : stored
+  }
   const last = () => (defaults()?.mode ?? "last") === "last"
   const save = (next: Partial<NonNullable<ReturnType<typeof defaults>>>) =>
-    settings.harnesses.setDefaults({ mode: "fixed", harnessID: harnessID(), ...defaults(), ...next })
-  // PR B4: the Default agent (CodeTonomy) lists first; the legacy built-in
-  // loop follows it, then the remaining harnesses.
+    settings.harnesses.setDefaults({ ...defaults(), mode: "fixed", harnessID: harnessID(), ...next })
+  // The Default agent (CodeTonomy) lists first, then the remaining harnesses.
+  // The legacy built-in loop is never offered (also filtered out defensively
+  // in case an older server still lists it).
   const harnessOptions = createMemo(() => [
     {
       value: Harness.CodeTonomy as string,
       label: props.entries.find((entry) => entry.id === Harness.CodeTonomy)?.name ?? Harness.DefaultAgentName,
     },
-    { value: Harness.OpenCode as string, label: language.t("harness.settings.defaults.builtIn") },
     ...props.entries
       .filter((entry) => entry.id !== Harness.OpenCode && entry.id !== Harness.CodeTonomy)
       .map((entry) => ({ value: entry.id, label: entry.name })),

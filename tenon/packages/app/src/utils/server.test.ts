@@ -13,24 +13,25 @@ import {
   switchHarnessForServer,
 } from "./server"
 
-describe("fallbackHarnesses (PR B4)", () => {
-  test("lists the Default agent (CodeTonomy) first, with the legacy loop available behind it", () => {
+describe("fallbackHarnesses", () => {
+  test("lists the Default agent (CodeTonomy) first, with no legacy entry", () => {
     const harnesses = fallbackHarnesses()
     expect(harnesses[0]).toMatchObject({
       id: Harness.CodeTonomy,
       driver: Harness.AcpDriver,
       name: "Default agent (CodeTonomy)",
-      // No server to probe, so availability is unknown: selection must fall
-      // back to the available legacy loop rather than select CodeTonomy.
+      // No server to probe, so availability is unknown for every harness.
       status: "unavailable",
     })
-    expect(harnesses[1]).toMatchObject({
-      id: Harness.OpenCode,
-      driver: Harness.OpenCodeDriver,
-      name: "Default agent (Legacy)",
-      status: "available",
-    })
-    expect(harnesses.find((item) => item.status === "available")?.id).toBe(Harness.OpenCode)
+    expect(harnesses.map((item) => item.id)).toEqual([
+      Harness.CodeTonomy,
+      Harness.Codex,
+      Harness.OpenCodeAcp,
+      Harness.ClaudeCode,
+      Harness.Antigravity,
+    ])
+    expect(harnesses.find((item) => item.id === Harness.OpenCode)).toBeUndefined()
+    expect(harnesses.find((item) => item.status === "available")).toBeUndefined()
   })
 })
 
