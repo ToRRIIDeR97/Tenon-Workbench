@@ -28,10 +28,19 @@ export function SettingsCommandCentreV2() {
     listHarnessesForServer({ server: serverSDK().server.http, fetch: platform.fetch }, dir).catch(() => []),
   )
   const harnessID = () => current().harnessID ?? Harness.OpenCode
+  // PR B4: the Default agent (CodeTonomy) lists first; the legacy built-in
+  // loop follows it, then the remaining harnesses. Selection semantics are
+  // unchanged (`undefined` still encodes the legacy loop when saving).
   const harnessOptions = createMemo(() => [
+    {
+      value: Harness.CodeTonomy as string,
+      label:
+        (instances.latest ?? []).find((instance) => instance.id === Harness.CodeTonomy)?.name ??
+        Harness.DefaultAgentName,
+    },
     { value: Harness.OpenCode as string, label: language.t("harness.settings.defaults.builtIn") },
     ...(instances.latest ?? [])
-      .filter((instance) => instance.id !== Harness.OpenCode)
+      .filter((instance) => instance.id !== Harness.OpenCode && instance.id !== Harness.CodeTonomy)
       .map((instance) => ({ value: instance.id, label: instance.name })),
   ])
   const modelOptions = createMemo(() => [

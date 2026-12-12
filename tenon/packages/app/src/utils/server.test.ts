@@ -4,6 +4,7 @@ import {
   authFromToken,
   authTokenFromCredentials,
   createSessionForServer,
+  fallbackHarnesses,
   listHarnessesForServer,
   listHarnessesRemembered,
   listSkillCatalog,
@@ -11,6 +12,27 @@ import {
   setSkillEnabled,
   switchHarnessForServer,
 } from "./server"
+
+describe("fallbackHarnesses (PR B4)", () => {
+  test("lists the Default agent (CodeTonomy) first, with the legacy loop available behind it", () => {
+    const harnesses = fallbackHarnesses()
+    expect(harnesses[0]).toMatchObject({
+      id: Harness.CodeTonomy,
+      driver: Harness.AcpDriver,
+      name: "Default agent (CodeTonomy)",
+      // No server to probe, so availability is unknown: selection must fall
+      // back to the available legacy loop rather than select CodeTonomy.
+      status: "unavailable",
+    })
+    expect(harnesses[1]).toMatchObject({
+      id: Harness.OpenCode,
+      driver: Harness.OpenCodeDriver,
+      name: "Default agent (Legacy)",
+      status: "available",
+    })
+    expect(harnesses.find((item) => item.status === "available")?.id).toBe(Harness.OpenCode)
+  })
+})
 
 describe("authFromToken", () => {
   test("decodes basic auth credentials from auth_token", () => {

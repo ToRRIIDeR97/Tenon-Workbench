@@ -1465,10 +1465,35 @@ export function configuredInstances(
   // Bundled binary wins over PATH in packaged builds; no env in dev mode, so
   // the built-in config (and Settings display) is unchanged there.
   const codetonomy = HarnessCodeTonomyBinary.resolveCodeTonomyBinary()
+  // PR B4: CodeTonomy is Tenon's Default agent and is listed first so pickers
+  // and first-available fallbacks prefer it. The legacy built-in loop follows
+  // it: it stays enabled and untouched for historical `opencode` sessions and
+  // as the fallback when the CodeTonomy binary is unavailable (its probe then
+  // reports `unavailable`, so availability-based selection skips it).
   const instances = new Map<Harness.InstanceID, InstanceConfig>([
     [
+      Harness.CodeTonomy,
+      {
+        id: Harness.CodeTonomy,
+        driver: Harness.AcpDriver,
+        name: Harness.DefaultAgentName,
+        enabled: true,
+        config: {
+          command: codetonomy.command,
+          args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+          ...(Object.keys(codetonomy.env).length > 0 ? { env: codetonomy.env } : {}),
+        },
+      },
+    ],
+    [
       Harness.OpenCode,
-      { id: Harness.OpenCode, driver: Harness.OpenCodeDriver, name: "Default agent", enabled: true, config: {} },
+      {
+        id: Harness.OpenCode,
+        driver: Harness.OpenCodeDriver,
+        name: Harness.LegacyDefaultAgentName,
+        enabled: true,
+        config: {},
+      },
     ],
     [Harness.Codex, { id: Harness.Codex, driver: Harness.CodexDriver, name: "Codex", enabled: true, config: {} }],
     [
@@ -1499,20 +1524,6 @@ export function configuredInstances(
         name: "Antigravity",
         enabled: true,
         config: { command: "agy", args: ["acp"] },
-      },
-    ],
-    [
-      Harness.CodeTonomy,
-      {
-        id: Harness.CodeTonomy,
-        driver: Harness.AcpDriver,
-        name: "CodeTonomy",
-        enabled: true,
-        config: {
-          command: codetonomy.command,
-          args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
-          ...(Object.keys(codetonomy.env).length > 0 ? { env: codetonomy.env } : {}),
-        },
       },
     ],
   ])

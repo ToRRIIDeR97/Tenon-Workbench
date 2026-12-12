@@ -10,6 +10,7 @@ import { ServerConnection } from "@/context/server"
 import { listHarnessesRemembered, recentHarnessKey, rememberedHarnesses } from "@/utils/server"
 import { harnessUpgrades } from "@/components/harness-upgrades"
 import { shouldCheckHarnessUpdates } from "./harness-update-choice"
+import { preferredDefaultHarness } from "./harness-choice"
 import type { PromptInputHarnessController } from "./harness-controls"
 import {
   createRememberedModelWindow,
@@ -181,12 +182,16 @@ export function createPromptHarnessController(selection: HarnessSelection) {
     if (!available) return
     const current = available.find((item) => item.id === selection.current())
     if (current?.status !== "available" && loaded.state !== "ready") return
+    // PR B4: an unavailable/missing current harness falls back to the Default
+    // agent (CodeTonomy) when available, else the legacy built-in loop. A
+    // current harness that is available (including a legacy `opencode`
+    // session's) is kept untouched above.
     const selected =
       current?.status === "available"
         ? current
         : selection.fallbackUnavailable === false
           ? undefined
-          : available.find((item) => item.status === "available")
+          : preferredDefaultHarness(available)
     if (!selected) return
     if (selected.id !== selection.current()) {
       selection.set(selected.id, harnessModelFor(selected, rememberedModel(selected.id)))

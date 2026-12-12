@@ -3,11 +3,14 @@ import { harnessLogo } from "./harness-logo"
 
 describe("harnessLogo", () => {
   test("the built-in agent shows the Tenon mark and the built-ins their makers' logos", () => {
-    expect(harnessLogo({ id: "opencode", name: "Default agent" })).toEqual({ kind: "tenon" })
+    expect(harnessLogo({ id: "opencode", name: "Default agent (Legacy)" })).toEqual({ kind: "tenon" })
     expect(harnessLogo({ id: "codex", name: "Codex" })).toEqual({ kind: "provider", id: "openai" })
     expect(harnessLogo({ id: "claude-code", name: "Claude Code" })).toEqual({ kind: "provider", id: "anthropic" })
     expect(harnessLogo({ id: "opencode-acp", name: "OpenCode" })).toEqual({ kind: "provider", id: "opencode" })
-    expect(harnessLogo({ id: "codetonomy", name: "CodeTonomy" })).toEqual({ kind: "letter", letter: "C" })
+    expect(harnessLogo({ id: "codetonomy", name: "Default agent (CodeTonomy)" })).toEqual({
+      kind: "letter",
+      letter: "C",
+    })
   })
 
   test("a registered agent is known by its name, or shows its first letter", () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import path from "path"
+import { Harness } from "@tenon/schema/harness"
 import { configuredInstances } from "../src/harness"
 import { turnError } from "../src/harness/acp"
 import { HarnessCodeTonomyBinary as Binary } from "../src/harness/codetonomy-binary"
@@ -187,6 +188,25 @@ describe("configuredInstances wiring", () => {
     expect(instance?.config).toEqual({
       command: "Codetonomy",
       args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+    })
+  })
+
+  test("promotes CodeTonomy to the Default agent, first, with the legacy loop intact behind it (PR B4)", () => {
+    const instances = configuredInstances([], {}, "/nonexistent-config")
+    expect(instances[0]).toMatchObject({
+      id: Harness.CodeTonomy,
+      driver: Harness.AcpDriver,
+      name: Harness.DefaultAgentName,
+    })
+    // Historical `opencode` sessions keep resolving to the untouched built-in
+    // driver; only its display name changed so it cannot collide with the
+    // new Default agent.
+    expect(instances[1]).toEqual({
+      id: Harness.OpenCode,
+      driver: Harness.OpenCodeDriver,
+      name: Harness.LegacyDefaultAgentName,
+      enabled: true,
+      config: {},
     })
   })
 })

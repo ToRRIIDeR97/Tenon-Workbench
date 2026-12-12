@@ -7,7 +7,7 @@ import type { PromptInputHarnessController } from "@/components/prompt-input/har
 import { MODEL_RETRIES, MODEL_RETRY_MS, defaultModel } from "@/components/prompt-input/harness-controller"
 import { harnessRetryDelay, withRememberedModels } from "@/components/prompt-input/harness-memory"
 import { PromptModelPill } from "@/components/prompt-input/model-pill"
-import { rememberingHarness } from "@/components/prompt-input/harness-choice"
+import { preferredDefaultHarness, rememberingHarness } from "@/components/prompt-input/harness-choice"
 import { usePlatform } from "@/context/platform"
 import type { PromptModel } from "@/context/prompt"
 import { useServer } from "@/context/server"
@@ -27,7 +27,11 @@ export function createComposerHarness(input: {
   const server = useServer()
   const serverSDK = useServerSDK()
   const [state, setState] = createStore({
-    harnessInstanceID: Harness.OpenCode as Harness.InstanceID,
+    // PR B4: new threads default to the Default agent (CodeTonomy). The effect
+    // below swaps to the legacy built-in loop (or any available harness) when
+    // CodeTonomy reports unavailable, e.g. before its binary is staged. An
+    // explicit saved preference arrives via `initial()` and wins.
+    harnessInstanceID: Harness.CodeTonomy as Harness.InstanceID,
     harnessModel: undefined as Harness.ModelSelection | undefined,
     builtInModel: undefined as PromptModel | undefined,
     picked: false,
@@ -67,7 +71,7 @@ export function createComposerHarness(input: {
     const current = available.find((instance) => instance.id === state.harnessInstanceID)
     if (current?.status !== "available") {
       if (query.isPlaceholderData) return
-      const fallback = available.find((instance) => instance.status === "available")
+      const fallback = preferredDefaultHarness(available)
       if (fallback) setState({ harnessInstanceID: fallback.id, harnessModel: defaultModel(fallback) })
       return
     }

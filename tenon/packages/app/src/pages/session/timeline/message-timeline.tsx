@@ -58,6 +58,7 @@ import { requireServerKey, sessionHref } from "@/utils/session-route"
 import { useSDK } from "@/context/sdk"
 import { ServerConnection } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
+import { Harness } from "@tenon/schema/harness"
 import { rememberedHarnesses } from "@/utils/server"
 import { useSync } from "@/context/sync"
 import { sessionTitle } from "@/utils/session-title"
@@ -1529,7 +1530,7 @@ const HARNESS_NAMES: Record<string, string> = {
   "opencode-acp": "OpenCode",
   gemini: "Gemini",
   antigravity: "Antigravity",
-  codetonomy: "CodeTonomy",
+  [Harness.CodeTonomy]: Harness.DefaultAgentName,
   "command-code": "Command Code",
 }
 

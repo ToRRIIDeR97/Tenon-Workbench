@@ -2059,24 +2059,60 @@ except that neither the registry nor config files can replace a built-in. The
 registry is re-read on each list and stream call, so new entries appear
 without a restart.
 
-`configuredInstances()` in `harness.ts` defines five built-in instances. The
+`configuredInstances()` in `harness.ts` defines six built-in instances. The
 reserved IDs are listed in `packages/core/src/harness/registry.ts`.
 
-| ID             | Driver     | Shown as     | Runs                                                                 |
-| -------------- | ---------- | ------------ | -------------------------------------------------------------------- |
-| `opencode`     | `opencode` | Tenon Workbench | Tenon Workbench's own in-process LLM loop                               |
-| `codex`        | `codex`    | Codex        | `codex app-server`                                                   |
-| `opencode-acp` | `acp`      | OpenCode     | Upstream OpenCode from `PATH` as `opencode acp`, via the ACP driver |
-| `claude-code`  | `acp`      | Claude Code  | Anthropic's `claude-agent-acp` adapter from `PATH`, via the ACP driver |
-| `antigravity`  | `acp`      | Antigravity  | Google's Antigravity CLI from `PATH` as `agy acp`, via the ACP driver |
+| ID             | Driver     | Shown as                   | Runs                                                                 |
+| -------------- | ---------- | -------------------------- | -------------------------------------------------------------------- |
+| `codetonomy`   | `acp`      | Default agent (CodeTonomy) | Bundled `Codetonomy acp` (see below), via the ACP driver             |
+| `opencode`     | `opencode` | Default agent (Legacy)     | Tenon Workbench's own in-process LLM loop (legacy, see below)        |
+| `codex`        | `codex`    | Codex                      | `codex app-server`                                                   |
+| `opencode-acp` | `acp`      | OpenCode                   | Upstream OpenCode from `PATH` as `opencode acp`, via the ACP driver |
+| `claude-code`  | `acp`      | Claude Code                | Anthropic's `claude-agent-acp` adapter from `PATH`, via the ACP driver |
+| `antigravity`  | `acp`      | Antigravity                | Google's Antigravity CLI from `PATH` as `agy acp`, via the ACP driver |
 
-The `opencode` ID is kept for the Tenon Workbench loop so stored sessions keep
-routing to it. `Harness.OpenCodeAcp` in `packages/schema/src/harness.ts` names
-the new instance, and the app's fallback list (`fallbackHarnesses` in
-`app/src/utils/server.ts`) shows it as unavailable until the server reports
-otherwise. The upstream child gets only the harness environment allowlist from
-`core/src/harness/env.ts`, so no `TENON_*` variables or app provider keys
-reach it. It uses its own credentials from `opencode auth login`.
+`codetonomy` is Tenon's Default agent (PR B4): it is listed first in
+`configuredInstances()`, and new threads with no saved harness preference
+prefer it whenever the server probe reports it available (see
+`preferredDefaultHarness` in `app/src/components/prompt-input/harness-choice.ts`,
+used by the new-thread composer and the session composer's
+unavailable-harness fallback). It runs as `Codetonomy acp --permission-mode
+auto --agents --auto-approve-mcp tenon` through the ACP driver in
+`core/src/harness/acp.ts`, including CodeTonomy's child tool-call/usage `_meta`
+subagent shapes. Its binary is resolved by
+`core/src/harness/codetonomy-binary.ts` in this order: an explicit harness
+`config.command` override, `TENON_CODETONOMY_BIN`, the bundled binary under
+the Electron resources path (`<resourcesPath>/codetonomy/Codetonomy[.exe]`,
+staged by `packages/desktop/scripts/stage-codetonomy.ts`), then `Codetonomy`
+on `PATH`. On Windows a bundled prebuilt sandbox engine is passed to the
+child as `CODETONOMY_WORKER_ROOT` (from `TENON_CODETONOMY_WORKER_ROOT` or a
+bundled `sandbox-windows/` directory); `CODEX_HOME` is never set there.
+Credentials come from the bridge in `core/src/harness/codetonomy-config.ts`:
+a Tenon-managed `CODETONOMY_HOME` under the app data directory gets a
+synthesized `config.json` from Tenon's connected providers, and only the
+required provider keys are scoped into the child's environment — the user's
+standalone `~/.codetonomy` is left untouched unless nothing is configured.
+Harness Sync (`packages/desktop/src/main/harness-sync/tools.ts`) maps
+`codetonomy` to `~/.codetonomy` (`AGENTS.md` and `skills/`).
+
+The `opencode` ID is kept, enabled and untouched, for the Tenon Workbench
+loop so stored sessions keep routing to `Harness.OpenCodeDriver`: historical
+`opencode` threads open, display and resume with no migration, and sessions
+without a recorded harness still resolve to it. It is now shown as
+`Default agent (Legacy)` (`Harness.LegacyDefaultAgentName` in
+`packages/schema/src/harness.ts`; `Harness.DefaultAgentName` is
+`Default agent (CodeTonomy)`) so it does not collide visually with the new
+Default agent, and it is the automatic fallback for new threads when
+CodeTonomy is unavailable — for example where its binary is not installed or
+staged yet — so dev and test flows never break. `Harness.OpenCodeAcp` in
+`packages/schema/src/harness.ts` names the new instance, and the app's
+fallback list (`fallbackHarnesses` in `app/src/utils/server.ts`) lists
+CodeTonomy first (as unavailable, since with no server there is nothing to
+probe) and the legacy loop second and available, then shows the others as
+unavailable until the server reports otherwise. The upstream child gets only
+the harness environment allowlist from `core/src/harness/env.ts`, so no
+`TENON_*` variables or app provider keys reach it. It uses its own
+credentials from `opencode auth login`.
 
 `Harness.ClaudeCode` names the Claude Code instance. It runs
 `claude-agent-acp`, which users install with
@@ -2123,9 +2159,11 @@ Each user runs it under their own Google sign-in; sharing or pooling one
 subscription across users is not allowed by the terms.
 
 Both harness pickers (Home in `pages/brain-home.tsx` and the session composer in
-`components/prompt-input/harness-controls.tsx`) list the built-in loop, named
-"Default agent", first, then every other instance under one "External agents" group: Codex,
-OpenCode, Claude Code, and any `harnesses.json` or config-file agents. The group always ends
+`components/prompt-input/harness-controls.tsx`) list instances in
+`configuredInstances()` order: `Default agent (CodeTonomy)` first, then the
+legacy built-in loop as `Default agent (Legacy)`, then every other instance
+under one "External agents" group: Codex, OpenCode, Claude Code, Antigravity,
+and any `harnesses.json` or config-file agents. The group always ends
 with "Add harness", which opens Settings > Harnesses to register a new ACP agent.
 
 Tenon Workbench's core `Global` paths use the app name `tenon-workbench`

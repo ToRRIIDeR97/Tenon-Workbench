@@ -1156,10 +1156,16 @@ function HarnessDefaults(props: {
   const last = () => (defaults()?.mode ?? "last") === "last"
   const save = (next: Partial<NonNullable<ReturnType<typeof defaults>>>) =>
     settings.harnesses.setDefaults({ mode: "fixed", harnessID: harnessID(), ...defaults(), ...next })
+  // PR B4: the Default agent (CodeTonomy) lists first; the legacy built-in
+  // loop follows it, then the remaining harnesses.
   const harnessOptions = createMemo(() => [
+    {
+      value: Harness.CodeTonomy as string,
+      label: props.entries.find((entry) => entry.id === Harness.CodeTonomy)?.name ?? Harness.DefaultAgentName,
+    },
     { value: Harness.OpenCode as string, label: language.t("harness.settings.defaults.builtIn") },
     ...props.entries
-      .filter((entry) => entry.id !== Harness.OpenCode)
+      .filter((entry) => entry.id !== Harness.OpenCode && entry.id !== Harness.CodeTonomy)
       .map((entry) => ({ value: entry.id, label: entry.name })),
   ])
   const models = createMemo(() => {
