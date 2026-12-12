@@ -61,6 +61,7 @@ import { HarnessForwardedMcp } from "./harness/forwarded-mcp"
 import { HarnessComputerUse } from "./harness/computer-use"
 import { HarnessRegistry } from "./harness/registry"
 import { HarnessSetup } from "./harness/setup"
+import { HarnessCodeTonomyConfig } from "./harness/codetonomy-config"
 import { HarnessPids } from "./harness/pids"
 import { HarnessConsole } from "./harness/console"
 import { HarnessUpdate } from "./harness/update"
@@ -225,14 +226,22 @@ const layer = Layer.effect(
       HarnessRegistry.read(global.config),
       HarnessSetup.readKeys(global.data),
       HarnessSetup.readOpenCodeUserConfig(),
+      credentials.all(),
     ]).pipe(
-      Effect.map(([registry, keys, openCodeConfig]) =>
-        withClaudeCodeTimeouts(
-          withOpenCodePermissions(
-            withSetupKeys(configuredInstances(entries, registry, global.config), keys),
-            HarnessSetup.openCodeLaunchEnv(openCodeConfig),
+      Effect.flatMap(([registry, keys, openCodeConfig, storedCredentials]) =>
+        HarnessCodeTonomyConfig.write(global.data, { credentials: storedCredentials, harnessKeys: keys }).pipe(
+          Effect.map((bridge) =>
+            withClaudeCodeTimeouts(
+              withCodeTonomyBridge(
+                withOpenCodePermissions(
+                  withSetupKeys(configuredInstances(entries, registry, global.config), keys),
+                  HarnessSetup.openCodeLaunchEnv(openCodeConfig),
+                ),
+                bridge.env,
+              ),
+              HarnessSetup.claudeCodeLaunchEnv(globalThis.process.env),
+            ),
           ),
-          HarnessSetup.claudeCodeLaunchEnv(globalThis.process.env),
         ),
       ),
     )
@@ -1402,6 +1411,14 @@ function withOpenCodePermissions(instances: ReadonlyArray<InstanceConfig>, env: 
     if (instance.id !== Harness.OpenCodeAcp || Object.keys(env).length === 0) return instance
     const current = isRecord(instance.config.env) ? instance.config.env : {}
     if (current.OPENCODE_CONFIG_CONTENT !== undefined) return instance
+    return { ...instance, config: { ...instance.config, env: { ...current, ...env } } }
+  })
+}
+
+function withCodeTonomyBridge(instances: ReadonlyArray<InstanceConfig>, env: Record<string, string>) {
+  return instances.map((instance) => {
+    if (instance.id !== Harness.CodeTonomy || Object.keys(env).length === 0) return instance
+    const current = isRecord(instance.config.env) ? instance.config.env : {}
     return { ...instance, config: { ...instance.config, env: { ...current, ...env } } }
   })
 }
