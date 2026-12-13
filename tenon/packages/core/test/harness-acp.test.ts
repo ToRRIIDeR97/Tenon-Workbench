@@ -710,6 +710,53 @@ describe("ACP harness", () => {
     expect([...(parsed.variants ?? [])]).toEqual(["opencode/gpt/low", "opencode/gpt/high"])
   })
 
+  test("preserves model configId when both models and configOptions are returned", () => {
+    const parsed = AcpHarness.sessionModels({
+      models: {
+        currentModelId: "openai/gpt-5.4-mini",
+        availableModels: [
+          { modelId: "openai/gpt-5.4-mini", name: "GPT-5.4 Mini" },
+          { modelId: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash" },
+        ],
+      },
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          type: "select",
+          currentValue: "openai/gpt-5.4-mini",
+          options: [
+            { value: "openai/gpt-5.4-mini", name: "GPT-5.4 Mini" },
+            { value: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash" },
+          ],
+        },
+        {
+          id: "thought_level",
+          category: "thought_level",
+          type: "select",
+          currentValue: "high",
+          options: [
+            { value: "minimal", name: "minimal" },
+            { value: "low", name: "low" },
+            { value: "medium", name: "medium" },
+            { value: "high", name: "high" },
+          ],
+        },
+      ],
+    })
+    expect(parsed.configId).toBe("model")
+    expect(parsed.current).toBe("openai/gpt-5.4-mini")
+    expect(parsed.effort).toEqual({
+      configId: "thought_level",
+      current: "high",
+      values: ["minimal", "low", "medium", "high"],
+    })
+    expect(parsed.models.map((model) => [model.id, model.reasoningEfforts, model.isDefault])).toEqual([
+      ["openai/gpt-5.4-mini", ["minimal", "low", "medium", "high"], true],
+      ["deepseek/deepseek-v4-flash", [], false],
+    ])
+  })
+
   test("maps tool kinds to permission actions", () => {
     expect(["execute", "edit", "move", "search", "fetch", "think", undefined].map(AcpHarness.permissionAction)).toEqual(
       ["bash", "edit", "edit", "read", "webfetch", "acp_tool", "acp_tool"],
