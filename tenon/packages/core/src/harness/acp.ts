@@ -2044,22 +2044,28 @@ export function sessionModels(response: unknown): {
   const value = isRecord(response) ? response : {}
   const configOptions = Array.isArray(value.configOptions) ? value.configOptions.filter(isRecord) : []
   const effort = effortOption(configOptions)
+  const modelOption = configOptions.find(
+    (item) => item.category === "model" && item.type === "select" && typeof item.id === "string",
+  )
+  const modelConfigId = string(modelOption?.id)
   const entry = (id: string | undefined, name: unknown, description: unknown, current: string | undefined) =>
     modelEntry(id, name, description, current, id === current ? (effort?.values ?? []) : [])
   if (isRecord(value.models)) {
     const current = string(value.models.currentModelId)
     const available = Array.isArray(value.models.availableModels) ? value.models.availableModels.filter(isRecord) : []
     const models = available.flatMap((model) => entry(string(model.modelId), model.name, model.description, current))
-    return { current, effort, ...(effort ? { models } : foldVariants(models, current)) }
+    return {
+      current,
+      ...(modelConfigId ? { configId: modelConfigId } : {}),
+      effort,
+      ...(effort ? { models } : foldVariants(models, current)),
+    }
   }
-  const option = configOptions.find(
-    (item) => item.category === "model" && item.type === "select" && typeof item.id === "string",
-  )
-  if (!option) return { models: [], effort }
-  const current = string(option.currentValue)
-  const options = Array.isArray(option.options) ? option.options.filter(isRecord) : []
+  if (!modelOption) return { models: [], effort }
+  const current = string(modelOption.currentValue)
+  const options = Array.isArray(modelOption.options) ? modelOption.options.filter(isRecord) : []
   return {
-    configId: string(option.id),
+    configId: modelConfigId,
     effort,
     ...foldDefault(
       options.flatMap((item) => entry(string(item.value), item.name, item.description, current)),
