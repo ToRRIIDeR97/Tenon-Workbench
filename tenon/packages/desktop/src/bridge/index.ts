@@ -229,7 +229,10 @@ const api: ElectronAPI = {
     start: (options) => ipcRenderer.invoke("dictation-start", options),
     stop: () => ipcRenderer.invoke("dictation-stop"),
     transcribe: (samples) =>
-      raw("dictation-transcribe", samples.buffer.slice(samples.byteOffset, samples.byteOffset + samples.byteLength)),
+      raw(
+        "dictation-transcribe",
+        new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength).slice().buffer,
+      ),
     cancel: () => ipcRenderer.invoke("dictation-cancel"),
     warm: () => ipcRenderer.invoke("dictation-warm"),
     onLevel: (cb) => {
@@ -293,7 +296,6 @@ const api: ElectronAPI = {
     remove: (id) => ipcRenderer.invoke("mail-remove", id),
   },
 }
-
 
 if (!("api" in window)) {
   Object.defineProperty(window, "api", { value: Object.freeze(api), enumerable: false, configurable: false })

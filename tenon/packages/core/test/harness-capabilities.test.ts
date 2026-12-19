@@ -58,9 +58,9 @@ describe("HarnessCapabilities", () => {
     expect(HarnessCapabilities.withoutNoopCompact({ id: "command-code" }, commands)).toEqual([{ name: "/review" }])
     expect(HarnessCapabilities.withoutNoopCompact({ id: Harness.Antigravity, command: "agy" }, commands)).toBe(commands)
     // CodeTonomy implements /compact natively over ACP, so it is never stripped.
-    expect(
-      HarnessCapabilities.withoutNoopCompact({ id: Harness.CodeTonomy, command: "Codetonomy" }, commands),
-    ).toBe(commands)
+    expect(HarnessCapabilities.withoutNoopCompact({ id: Harness.CodeTonomy, command: "Codetonomy" }, commands)).toBe(
+      commands,
+    )
     expect(HarnessCapabilities.withoutNoopCompact({ id: "codetonomy" }, [{ name: "/compact" }])).toEqual([
       { name: "/compact" },
     ])

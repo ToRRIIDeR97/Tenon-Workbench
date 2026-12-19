@@ -1,4 +1,5 @@
-type Listener = (event: unknown, ...args: unknown[]) => void
+type Listener = (event: unknown, ...args: never[]) => void
+type Delivery = (event: unknown, ...args: unknown[]) => void
 
 type TauriInternals = {
   invoke<T>(command: string, args?: unknown, options?: { headers?: Record<string, string> }): Promise<T>
@@ -22,7 +23,7 @@ const subscribe = (channel: string, listener: Listener) =>
     target: { kind: "WebviewWindow", label: label() },
     handler: tauri().transformCallback((event) => {
       const payload = event.payload
-      listener({}, ...(payload === null || payload === undefined ? [] : [payload]))
+      ;(listener as Delivery)({}, ...(payload === null || payload === undefined ? [] : [payload]))
     }),
   })
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Stage a built CodeTonomy binary into `resources/codetonomy/` so
- * electron-builder ships it as an extraResource for release builds
+ * the Tauri bundle ships it as a resource for release builds
  * (PR B3: users must not need Rust/Node toolchains for the Default agent).
  *
  * Usage:

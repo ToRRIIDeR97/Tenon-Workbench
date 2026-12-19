@@ -7,7 +7,7 @@
   "build": {
     "frontendDist": "../out/renderer",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "",
+    "beforeDevCommand": "bun run dev:renderer",
     "beforeBuildCommand": ""
   },
   "app": {
@@ -23,21 +23,13 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": [
-          "tenon-dev"
-        ]
+        "schemes": ["tenon-dev"]
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "deb",
-      "appimage",
-      "dmg",
-      "app",
-      "nsis"
-    ],
+    "targets": ["deb", "appimage", "dmg", "app", "nsis"],
     "category": "DeveloperTool",
     "copyright": "ToRRIIDeR97",
     "publisher": "ToRRIIDeR97",
@@ -50,9 +42,7 @@
       "../resources/icons/icon.icns",
       "../resources/icons/icon.ico"
     ],
-    "externalBin": [
-      "binaries/tenon-server"
-    ],
+    "externalBin": ["binaries/tenon-server"],
     "resources": {
       "../resources/icons/icon.png": "icons/icon.png",
       "../resources/icons/icon.ico": "icons/icon.ico",

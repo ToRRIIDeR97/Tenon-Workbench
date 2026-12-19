@@ -93,8 +93,7 @@
     "endOfLine": "auto"
   },
   "trustedDependencies": [
-    "esbuild",
-    "electron"
+    "esbuild"
   ],
   "overrides": {
     "@shikijs/transformers": "4.6.0",
