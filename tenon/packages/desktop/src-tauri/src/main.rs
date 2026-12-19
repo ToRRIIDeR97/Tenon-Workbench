@@ -7,6 +7,7 @@ mod file_viewer;
 mod files;
 mod google_calendar;
 mod google_domain;
+mod harness_sync;
 mod identity;
 mod imap;
 mod ipc;

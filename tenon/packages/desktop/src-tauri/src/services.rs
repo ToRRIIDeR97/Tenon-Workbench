@@ -1,10 +1,30 @@
 use crate::ipc::Reply;
-use crate::{google_calendar, logging, mail, remote_access, thread_sync};
+use crate::{google_calendar, harness_sync, logging, mail, remote_access, thread_sync};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tauri::{AppHandle, WebviewWindow};
 
-pub fn start(_app: &AppHandle) {}
+pub fn start(app: &AppHandle) {
+    let paths = crate::identity::paths();
+    let config = harness_sync::config(&paths.user_data, &paths.home, crate::identity::identity().packaged);
+    let handle = app.clone();
+    harness_sync::start(config, move |notice| crate::ipc::emit_all(&handle, "harness-sync-changed", notice));
+}
+
+async fn pick_sync_file(window: WebviewWindow, picker: harness_sync::Picker) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let dialog = window.dialog().file().set_parent(&window).add_filter("Harness Sync file", &["json"]);
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = match picker {
+            harness_sync::Picker::New => dialog.set_title("Save the sync file in a Google Drive folder").set_file_name("harness-sync.json").blocking_save_file(),
+            harness_sync::Picker::Existing => dialog.set_title("Open your Harness Sync file").blocking_pick_file(),
+        };
+        picked.and_then(|path| path.into_path().ok()).map(|path| path.to_string_lossy().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}
 
 pub async fn bridge_env() -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
@@ -34,7 +54,9 @@ pub async fn stop_all() {
     remote_access::stop();
 }
 
-pub fn shutdown() {}
+pub fn shutdown() {
+    harness_sync::stop();
+}
 
 pub async fn transcribe(_app: AppHandle, _samples: Vec<u8>) -> Reply {
     Ok(serde_json::json!({ "error": { "code": "unavailable" } }))
@@ -64,6 +86,12 @@ fn focus(window: &WebviewWindow) {
 }
 
 pub async fn dispatch(_app: AppHandle, window: WebviewWindow, channel: String, args: Vec<Value>) -> Reply {
+    if channel.starts_with("harness-sync-") {
+        let picker_window = window.clone();
+        if let Some(reply) = harness_sync::handle(&channel, &args, move |picker| pick_sync_file(picker_window, picker)).await {
+            return Ok(reply);
+        }
+    }
     let input = arg(&args, 0);
     match channel.as_str() {
         "google-calendar-status" => Ok(google_calendar::status()),

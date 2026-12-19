@@ -519,6 +519,12 @@ pub fn emit(window: &WebviewWindow, event: &str, payload: Value) {
     let _ = window.emit_to(window.label(), event, payload);
 }
 
+pub fn emit_all(app: &AppHandle, event: &str, payload: Value) {
+    for window in app.webview_windows().values() {
+        emit(window, event, payload.clone());
+    }
+}
+
 pub fn emit_label(app: &AppHandle, label: &str, event: &str, payload: Value) {
     if let Some(window) = app.get_webview_window(label) {
         emit(&window, event, payload);
