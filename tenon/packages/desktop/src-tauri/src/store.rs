@@ -102,6 +102,17 @@ impl Settings {
         })
     }
 
+    pub fn clear_in(&self, name: &str) {
+        self.with(name, |data| {
+            data.clear();
+            let _ = write_file(name, data);
+        })
+    }
+
+    pub fn has_in(&self, name: &str, key: &str) -> bool {
+        self.with(name, |data| data.contains_key(key))
+    }
+
     pub fn get_string(&self, key: &str) -> Option<String> {
         self.get(key).and_then(|value| value.as_str().map(str::to_string))
     }
