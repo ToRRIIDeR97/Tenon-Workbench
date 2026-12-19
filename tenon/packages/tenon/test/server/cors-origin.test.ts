@@ -7,6 +7,7 @@ describe("isAllowedCorsOrigin", () => {
     expect(isAllowedCorsOrigin("http://localhost:3000")).toBe(true)
     expect(isAllowedCorsOrigin("http://127.0.0.1:4096")).toBe(true)
     expect(isAllowedCorsOrigin("oc://renderer")).toBe(true)
+    expect(isAllowedCorsOrigin("http://oc.localhost")).toBe(true)
     expect(isAllowedCorsOrigin("https://custom.example", { cors: ["https://custom.example"] })).toBe(true)
   })
 
@@ -19,6 +20,8 @@ describe("isAllowedCorsOrigin", () => {
       "https://tauri.localhost",
       "oc://renderer.evil.example",
       "oc://rendererx",
+      "https://oc.localhost",
+      "http://oc.localhost.evil.example",
       "http://localhost:3000.evil.example",
       "https://evil.example",
     ])

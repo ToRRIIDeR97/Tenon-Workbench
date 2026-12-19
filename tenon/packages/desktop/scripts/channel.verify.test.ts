@@ -19,12 +19,11 @@ test("AC-16 an unknown or missing channel is dev, and beta keeps its own identit
   expect(channelIdentity("beta").outputDir).toBe("dist/beta")
 })
 
-test("AC-16 and AC-18 the builder config and the main process read the shared identity", () => {
-  expect(read("electron-builder.config.ts")).toContain("channelIdentity(")
-  const constants = read("src/main/constants.ts")
-  expect(constants).toContain("channelIdentity(")
-  expect(constants).not.toMatch(/DEEP_LINK_SCHEME\s*=\s*"tenon"/)
-  expect(read("src/main/index.ts")).not.toMatch(/const APP_IDS: Record<string, string> = \{/)
+test("AC-16 and AC-18 the bundle config and the Rust host read the shared identity", () => {
+  expect(read("scripts/bundle.ts")).toContain("tauriConfig(")
+  const identity = read("src-tauri/src/identity.rs")
+  for (const channel of ["dev", "beta", "prod"] as const) expect(identity).toContain(channelIdentity(channel).appId)
+  expect(identity).toContain(`"${channelIdentity("prod").scheme}"`)
 })
 
 test("AC-19 the dev icon set differs from prod's and the release doc names both builds", () => {

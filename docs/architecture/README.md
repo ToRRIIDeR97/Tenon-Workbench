@@ -1,7 +1,9 @@
 # Architecture
 
 Tenon Workbench (formerly Second Brain OS) is a fork of OpenCode, which supplied the runtime base: the
-Electron host, the managed local Tenon server and the session runtime. The
+managed local Tenon server, the session runtime and the UI. The desktop host is
+Rust (Tauri 2) since [ADR-014](../adr/ADR-014-rust-desktop-host.md); it replaced
+OpenCode's Electron host. The
 app shell and navigation are Tenon Workbench's own: a navigation rail of Home,
 Notes, Calendar and Command Centre beside a Projects panel with their threads. New product domains are
 added inside that application (`tenon/`) rather than beside it. Owned names use
@@ -14,14 +16,17 @@ schemas and remaining migration gaps are recorded in
 
 ## Active components
 
-![Component view: renderer, preload, Electron main, the bundled Tenon server (HTTP API, Second Brain domains, location services, agent runtime), stores and external services](../diagrams/component-overview.svg)
+![Component view: renderer, bridge, Rust host, the bundled Tenon server (HTTP API, Second Brain domains, location services, agent runtime), stores and external services](../diagrams/component-overview.svg)
 
 Detailed UML views (deployment, class, activity, state machine and sequence)
 and a coverage index are in [the UML architecture views](uml.md).
 
-- The Electron main process creates windows, exposes the limited preload API,
-  and starts the managed server in a utility process on loopback with a
-  generated password.
+- The Rust host (`tenon/packages/desktop/src-tauri`) creates windows, exposes
+  the limited `window.api` (implemented by `src/bridge` on top of Tauri `invoke`
+  and events), and starts the managed server, the compiled `tenon-server`
+  sidecar, on loopback with a generated password. The renderer is served from
+  the `oc://` custom protocol; workspace files for previews come from
+  `tenon-file://`. See [Desktop host](#desktop-host).
 - The Solid renderer owns the desktop UI, including Brain, notes, projects,
   and calendar pages in `tenon/packages/app/src/pages/`.
 - The Tenon server owns sessions, workspace routing, and Second Brain HTTP
@@ -33,7 +38,7 @@ and a coverage index are in [the UML architecture views](uml.md).
   read moves a file left at the old `.second-brain/calendar-v1.json` into `.tenon`
   (new file first, then the old one and its folder if empty); when both exist the
   `.tenon` file wins and the old one is left alone.
-- The Electron main process also supervises `tenon-dictation`, the local
+- The Rust host also supervises `tenon-dictation`, the local
   speech-to-text engine (see [Local dictation](#local-dictation)).
 - The server loads `tenon_native.node`, a Rust N-API addon, for diffs, the
   workspace walk, fuzzy filtering and snapshot `git` runs, with JavaScript
@@ -42,9 +47,36 @@ and a coverage index are in [the UML architecture views](uml.md).
   evidence of controls in the active desktop runtime.
 
 The renderer must not gain direct Node or filesystem access. Keep new native
-operations behind the preload and main-process boundary, and resolve Second
-Brain files through the server's location services. See
-[`ADR-010`](../adr/ADR-010-opencode-electron-base.md) for the base-app decision.
+operations behind the bridge and host boundary, and resolve Second Brain files
+through the server's location services. See
+[`ADR-010`](../adr/ADR-010-opencode-electron-base.md) for the base-app decision
+and [`ADR-014`](../adr/ADR-014-rust-desktop-host.md) for the Rust host.
+
+## Desktop host
+
+`tenon/packages/desktop` has three parts:
+
+- `src-tauri/src`: the Rust host. `main.rs` builds the Tauri app; `ipc.rs`
+  receives every bridge call (`ipc`, `ipc_bytes`, `ipc_raw`, `ipc_has_blob`),
+  checks that it comes from the trusted renderer of a known window, and routes
+  it to a module per domain through `services.rs`. The modules map one to one to
+  the former Electron main modules: `windows`, `ui`, `files`, `file_viewer`,
+  `drafts`, `logging`, `store`, `secrets`, `sidecar`, `shell_env`, `oauth`,
+  `google_calendar`, `google_domain`, `mail`, `imap`, `thread_sync`,
+  `harness_sync`, `remote_access`, `dictation`, `browser`, `capture`, `device`,
+  `computer_indicator`, `svg_render` and `wsl`.
+- `src/bridge`: the renderer-side `window.api`. It keeps the former preload's method
+  names and types and turns each call into a Tauri command or event listener.
+- `src/renderer`: the desktop entry of the Solid app, built by Vite
+  (`vite.config.ts`) into `out/renderer`.
+
+Windows are tracked in a registry in `windows.rs` (`lookup`, `all_windows`),
+because a window that holds the browser's child webview is no longer a Tauri
+`WebviewWindow`. Settings and accounts stay in the same JSON store files and
+keys that electron-store used; secrets are sealed with AES-256-GCM under a
+master key in the OS keyring (`secrets.rs`). The phase plan for moving the
+server and UI to Rust is in the
+[migration record](../records/rust-migration-2026-12-19.md#roadmap).
 
 ## Local dictation
 
@@ -74,7 +106,7 @@ platform exposes `dictation` (desktop); the web build has no mic.
   answers a request, `code`, `message`). Malformed lines and unknown types get
   `bad_request`; the engine keeps running. Stdout carries only events; native
   logs go to stderr, which the supervisor drains without logging.
-- **Supervisor.** `desktop/src/main/dictation.ts` (`createDictation`) spawns the
+- **Supervisor.** `desktop/src-tauri/src/dictation.rs` spawns the
   engine on the first `start`, loads the active model, and maps events to
   `start({ language })`, `stop(): Promise<string>`, `cancel()`, `status()`,
   `onLevel`, `onBands` and `onPartial` (only while recording; IPC
@@ -139,9 +171,9 @@ desktop folder. It is the [Harness Sync](https://github.com/ToRRIIDeR97/Harness-
 app's behaviour rebuilt inside Tenon: the same file format (version 5), so the
 standalone app can keep running on other computers.
 
-![Harness sync: Settings pages call the preload API; the harness-sync module in Electron main reads and writes the Drive sync file, each harness's instructions file and skills folder, and its own state and backups](../diagrams/harness-sync.svg)
+![Harness sync: Settings pages call the bridge API; the harness-sync module in the Rust host reads and writes the Drive sync file, each harness's instructions file and skills folder, and its own state and backups](../diagrams/harness-sync.svg)
 
-- **Harnesses and files.** `desktop/src/main/harness-sync/tools.ts` knows six
+- **Harnesses and files.** `desktop/src-tauri/src/harness_sync.rs` knows six
   harnesses and where each keeps its global files. The skills folder is
   `skills/` beside the instructions file, except Antigravity's.
 
@@ -277,16 +309,16 @@ Security detail and the full scope table are in the
   behaviour, raw-socket path tricks) and `remote-access-app.test.ts` (the real
   server: pairing, revoking, an open stream ending after revocation, stream
   tickets, 403 on every denied route, the 429 limit).
-- **Second listener** (`desktop/src/main/remote-access/`). `createRemoteAccess`
-  (`controller.ts`) keeps `{ enabled, address, port }` in the `tenon.remote-access`
-  store, offers `lanAddresses(os.networkInterfaces())` (`addresses.ts`:
-  non-internal, IPv4 first, no link-local IPv6) and starts
-  `startRemoteListener` (`listener.ts`) once the server is ready, pointed at the
+- **Second listener** (`desktop/src-tauri/src/remote_access.rs`). It keeps
+  `{ enabled, address, port }` in the `tenon.remote-access`
+  store, offers the machine's addresses (`lan_addresses`:
+  non-internal, IPv4 first, no link-local IPv6) and `start`s the
+  listener once the server is ready, pointed at the
   loopback server's URL. The listener is a reverse proxy that forwards only
   bearer requests, `POST /remote/pair` and ticketed `GET`s, streams bodies both
   ways, refuses `Basic`, `auth_token` and socket upgrades, and answers CORS for
   the Capacitor origins. IPC `remote-access-status` and
-  `remote-access-configure` only call the controller.
+  `remote-access-configure` only call `status` and `configure`.
 - **Settings › Servers › Phone access** (`app/src/components/settings-v2/phone-access.tsx`,
   `remote-access-model.ts`): the switch, address and port, the plain-HTTP and
   firewall warning, Pair a phone (the code from `POST /api/remote/pairing-code`
@@ -294,9 +326,8 @@ Security detail and the full scope table are in the
   `qrcode-generator`) and the paired devices with last seen and Revoke, through
   the owner's password. Windows asks through Defender Firewall and macOS
   through its application firewall the first time the listener binds a LAN
-  address. Tests: `desktop/src/main/remote-access/{acceptance,controller}.test.ts`,
-  `listener.node-test.ts` (raw sockets under Node, the runtime Electron
-  uses), `app/src/components/settings-v2/remote-access-{model,qr}.test.ts`.
+  address. Tests: the `cargo test` cases in `desktop/src-tauri/src/remote_access.rs`
+  and `app/src/components/settings-v2/remote-access-{model,qr}.test.ts`.
 
 ![Second listener: a phone on the LAN calls the desktop's listener with its device token; the listener forwards bearer requests, pairing and ticketed streams to the loopback server and refuses passwords and sockets; the server authenticates the device and applies the companion scope](../diagrams/remote-listener.svg)
 
@@ -340,7 +371,8 @@ shell, `dev.tenon.companion`, for Android and iOS
   `Info.plist`; whether WebKit allows plain-HTTP `fetch` from
   `capacitor://localhost` is the first thing to check on a Mac.
 - **Tests.** `mobile/src/companion.test.ts`, `session.test.ts`,
-  `workspaces.test.ts`; `desktop/src/main/remote-access/listener-origin.test.ts`.
+  `workspaces.test.ts`; the `cargo test` cases in
+  `desktop/src-tauri/src/remote_access.rs`.
 
 ## Thread sync
 
@@ -643,13 +675,14 @@ include it.
 
 ### Thread sync in the desktop app
 
-The desktop main process holds what the server must never store: the Google
-Drive sign-in and the sync key (`desktop/src/main/thread-sync/`).
+The Rust host holds what the server must never store: the Google
+Drive sign-in and the sync key (`desktop/src-tauri/src/thread_sync.rs`).
 
-![Thread sync in the desktop app: Settings › Sync calls the desktop over IPC for sign-in and the key and the server over /api/thread-sync; the desktop signs in through the system browser and a loopback listener, keeps secrets with safeStorage and answers the server's sync_key and sync_token bridge calls](../diagrams/thread-sync-desktop.svg)
+![Thread sync in the desktop app: Settings › Sync calls the desktop over IPC for sign-in and the key and the server over /api/thread-sync; the desktop signs in through the system browser and a loopback listener, keeps secrets sealed with the OS keyring and answers the server's sync_key and sync_token bridge calls](../diagrams/thread-sync-desktop.svg)
 
-- **Sign-in** (`oauth.ts`, `googleSignIn`). The installed-app flow: a listener
-  on `127.0.0.1` on a free port, the system browser (`shell.openExternal`) on
+- **Sign-in** (`sign_in`, with the loopback and PKCE helpers in `oauth.rs`).
+  The installed-app flow: a listener
+  on `127.0.0.1` on a free port, the system browser on
   Google's authorize page with `scope=https://www.googleapis.com/auth/drive.file`,
   `access_type=offline`, `prompt=consent`, a random `state` and a PKCE S256
   challenge, then the code exchanged at the token endpoint with the verifier,
@@ -658,25 +691,25 @@ Drive sign-in and the sync key (`desktop/src/main/thread-sync/`).
   five minutes without a callback and a cancel each reject with their own code;
   the listener closes on every outcome. The OAuth client (a Google "Desktop
   app" client: ID and secret) is the user's own, entered in Settings › Sync;
-  Tenon ships none for Drive. The PKCE and token helpers are shared with the
-  Calendar sign-in (`google-calendar-domain.ts`).
-- **Credentials** (`service.ts`, `createThreadSyncService`). An electron-store
+  Tenon ships none for Drive. The PKCE and token helpers (`oauth.rs`) are
+  shared with the Calendar and mail sign-ins.
+- **Credentials.** The JSON store
   file `tenon.thread-sync` in the user data folder holds the client ID in plain
   text and the client secret, the refresh token and the key (base64url) sealed
-  with `safeStorage` (DPAPI on Windows, the Keychain on macOS); nothing is
-  saved when `safeStorage` is unavailable (or is the Linux `basic_text`
-  backend). The access token lives only in memory and is refreshed a minute
+  by `secrets.rs` (AES-256-GCM under a master key in the Credential Manager on
+  Windows, the Keychain on macOS and the Secret Service on Linux); nothing is
+  saved when the keyring is unavailable. The access token lives only in memory and is refreshed a minute
   before it expires; concurrent requests share one refresh, a rotated refresh
   token is sealed again, and `invalid_grant` signs out. Saving a different
   client revokes the old sign-in; Sign out revokes the refresh token; the key
   stays until Forget key.
-- **Key and phrase** (`phrase.ts`). `createKey` makes 32 random bytes once and
+- **Key and phrase** (`encode_phrase`, `decode_phrase`). `create_key` makes 32 random bytes once and
   returns the recovery phrase once (the engine's format: eighteen groups of
-  four hex digits, the key and four bytes of its SHA-256); `enterPhrase`
+  four hex digits, the key and four bytes of its SHA-256); `enter_phrase`
   replaces the stored key with the one a phrase holds. No other call returns the
   key or the phrase.
-- **Bridge.** `answerThreadSyncBridge` in `browser.ts` routes the loopback
-  bridge's `sync_key` and `sync_token` to the service, which answers the shapes
+- **Bridge.** `run_tool` in `browser.rs` routes the loopback
+  bridge's `sync_key` and `sync_token` to `thread_sync::bridge`, which answers the shapes
   the server's `bridgeCredentials` decodes.
 - **Settings › Sync** (`app/src/components/settings-v2/sync.tsx`, the model in
   `thread-sync-model.ts`, the `/api/thread-sync` calls in
@@ -690,14 +723,14 @@ Drive sign-in and the sync key (`desktop/src/main/thread-sync/`).
   `-sign-out`, `-create-key`, `-enter-phrase`, `-forget-key`; each handler only
   calls the service.
 - **Platforms.** The same code runs on Windows and macOS: the loopback listener,
-  the system browser and `safeStorage` behave alike; the store file sits in the
-  user data folder of each (`app.getPath("userData")`: under `%APPDATA%` on
+  the system browser and the keyring behave alike; the store file sits in the
+  user data folder of each (under `%APPDATA%` on
   Windows, `~/Library/Application Support` on macOS). macOS has not been run.
 - **Testing.** An unpackaged build reads `TENON_THREAD_SYNC_OAUTH_ENDPOINT` (a
   loopback base URL standing in for Google's `/authorize`, `/token` and
   `/revoke`) and `TENON_THREAD_SYNC_DRIVE_ENDPOINT` (`thread-sync/endpoints.ts`);
-  a packaged build ignores both. Tests: `desktop/src/main/thread-sync/acceptance.test.ts`
-  (with `fake-google.ts`), `endpoints.test.ts` and
+  a packaged build ignores both. Tests: the `cargo test` cases in
+  `desktop/src-tauri/src/thread_sync.rs` and
   `app/src/components/settings-v2/thread-sync-model.test.ts`. A real account on
   two computers is still unverified: [manual test](../records/thread-sync-manual-test.md).
 
@@ -993,7 +1026,7 @@ server key, so servers never share entries. Notes page bodies are not cached.
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Vault pages, timelines, logs | `packages/tenon/src/knowledge/vault.ts`; the Tenon vault (`TENON_VAULT_DIR`, default `Documents/Tenon`); see [Tenon vault](#tenon-vault) |
 | Vault machine map          | `vault.ts`; `vault-machine.json` in the data folder (machine id, workspace directory → vault folder id); rebuilt by opening the vault |
-| Vault folder choice        | `packages/desktop/src/main/vault-folder.ts`; `vaultFolder` key in `tenon.settings`                                   |
+| Vault folder choice        | `packages/desktop/src-tauri/src/app.rs`; `vaultFolder` key in `tenon.settings`                                   |
 | Project records            | `packages/tenon/src/project/brain.ts`; workspace `.tenon/projects/<id>/` Markdown cards (legacy `projects/<id>/`)   |
 | Workspace manifest         | `brain.ts`; workspace `.tenon/workspace.json` (linked project folders)                                                |
 | Trusted folders            | `core/src/config/trust.ts`; `trusted-folders.json` in the data folder; added to only from the app's prompt through `POST /config/trust`; see [Folder trust](../security/threat-model.md#folder-trust) |
@@ -1002,9 +1035,9 @@ server key, so servers never share entries. Notes page bodies are not cached.
 | Local events and tasks     | Second Brain HTTP handler and `packages/tenon/src/planner/calendar.ts`; workspace `.tenon/calendar-v1.json` |
 | Page and shell query caches | `app/src/utils/durable-cache.ts`, `page-cache.ts`, `query-persist.ts`; renderer `localStorage` keys `tenon.page-cache` and `tenon.query-cache` (capped, 30-day expiry); rebuilt from the server on the next read |
 | Sessions and runtime state | `packages/core/src/database/` and runtime session services; `tenon.db` in `$XDG_DATA_HOME/tenon-workbench`            |
-| Unsent desktop drafts      | `packages/desktop/src/main/draft-store.ts`; profile `drafts.sqlite`                                                   |
+| Unsent desktop drafts      | `packages/desktop/src-tauri/src/drafts.rs`; profile `drafts.sqlite`                                                   |
 | Draft list, sidebar state  | `packages/app/src/context/drafts.tsx`, `components/sidebar/sidebar-controller.ts`; per-window `drafts` and `sidebar` keys |
-| Google connections         | `packages/desktop/src/main/google-calendar.ts`; an account list with encrypted credentials in the desktop profile; see [Google accounts](#google-accounts) |
+| Google connections         | `packages/desktop/src-tauri/src/google_calendar.rs`; an account list with encrypted credentials in the desktop profile; see [Google accounts](#google-accounts) |
 
 Package paths in this table are relative to `tenon/`. Workspace files are
 the source of truth for notes, project records, and local planning. Do not
@@ -1087,7 +1120,7 @@ workspace routing):
 Notes no longer live next to code. `packages/tenon/src/knowledge/vault.ts`
 keeps them in one machine-wide folder, the Tenon vault: `TENON_VAULT_DIR`, else
 `<home>/Documents/Tenon`. The desktop app always sets `TENON_VAULT_DIR`
-(`desktop/src/main/vault-folder.ts`, set in `server.ts` `preferAppEnv`): the
+(`desktop/src-tauri/src/app.rs`, before the sidecar starts): the
 folder the user chose (`vaultFolder` in `tenon.settings`, picked through the
 `choose-vault-folder` IPC; it takes effect after a relaunch), else
 `app.getPath("documents")/Tenon`. On Windows a OneDrive "Documents" backup and
@@ -1379,13 +1412,13 @@ that lookup is theirs and may still stack inside a git repository.
 
 ### Google accounts
 
-The desktop main process keeps every connected Google account in the
-`second-brain.google` electron-store under `accounts`: an ID, the address read
+The Rust host keeps every connected Google account in the
+`second-brain.google` store file under `accounts`: an ID, the address read
 from the account's primary calendar, a label, the OAuth client, access level,
-last sync time, and the client secret and refresh token encrypted with
-`safeStorage`. The calendar and task outboxes are shared lists whose entries
+last sync time, and the client secret and refresh token sealed by
+`secrets.rs`. The calendar and task outboxes are shared lists whose entries
 carry their `accountId`. A store from before multiple accounts is migrated on
-first read (`migrateLegacyGoogleStore` in `google-calendar-domain.ts`): the
+first read (`migrate_legacy_store` in `google_calendar.rs`): the
 flat keys become the first account and untagged outbox entries are tagged
 with it. Signing in with an address that is already connected renews that
 account instead of adding a second one. Access tokens are cached per account
@@ -1393,7 +1426,7 @@ account instead of adding a second one. Access tokens are cached per account
 share a token, and a 401 clears only that account's token.
 
 An idempotency key names one outbox operation. A new write under a key whose
-operation has not succeeded replaces its input (`mergeQueuedWrite`), keeps the
+operation has not succeeded replaces its input (`merge_queued_write` in `google_domain.rs`), keeps the
 original Google ID and etag and resets the attempts, so a queued, failed or
 conflicted item stays editable. A delete of a create that Google cannot have
 drops the operation; a create that may have got there is deleted by its ID
@@ -1517,10 +1550,10 @@ assistant that spans workspaces, with its own threads, memory and routines.
   context) and **Stop** calls `api.session.interrupt`; **Review** and **Open**
   navigate to the thread. Nothing here answers an approval.
 - **Desktop widget.** One small frameless window on the desktop (the Widgets workshop), nothing on Home.
-  `desktop/src/main/windows.ts` `createWidgetWindow` opens it transparent, without a taskbar entry, with the
+  `desktop/src-tauri/src/windows.rs` `create_widget_window` opens it transparent, without a taskbar entry, with the
   main window's session and navigation policy, its saved position, and the renderer at `?surface=widget`;
   it is in `windowIDs` (so trusted IPC accepts it) but not the registry (so it never restores as a main
-  window). `main/widget.ts` creates it on first show and toggles it from the global shortcut
+  window). `ui.rs` creates it on first show and toggles it from the global shortcut
   `CommandOrControl+Alt+Space` (or `CommandOrControl+Alt+W` when another app holds it; `widget.log` says which) and the `desktop.widget.toggle` command; its close button hides it. Closing the last main window closes it too, so the app quits as before (on Windows; macOS keeps running). The renderer
   sizes it to its card (`widget-resize`), and "Open in Tenon" (`widget-open-in-app`, app routes only) focuses a
   main window, opening one when none is left, and sends it `navigate`. With `surface="widget"`, `AppInterface`
@@ -1826,30 +1859,29 @@ revision, since a write replaces all properties), and its name opens the page.
 
 Settings › Accounts (desktop only, `app/src/components/settings-v2/accounts.tsx`)
 lists, adds and removes the mail accounts the Command Centre may read and draft
-in. `desktop/src/main/mail/` owns them:
+in. `desktop/src-tauri/src/mail.rs` owns them:
 
-- `index.ts` (no Electron imports): `createGmailProvider`,
-  `createGraphProvider` and `createImapProvider`, each with `search`,
-  `readThread` and `createDraft`; results are `{ id, subject, from, date,
+- Providers (`provider` in `mail.rs`, IMAP in `imap.rs`): Gmail, Microsoft
+  Graph and IMAP, each with search, read thread and create draft; results are `{ id, subject, from, date,
   snippet }` with the thread id (Gmail `threadId`, Graph `conversationId`,
   IMAP `INBOX:<uid>`), threads are `{ id, messages: [{ from, to, date, text }] }`
   with HTML reduced to text. Drafts go to Gmail `POST /drafts`, Graph
   `POST /me/messages` (or `createReply`), or an IMAP `APPEND` to the `\Drafts`
   mailbox with `\Draft`. Nothing calls a send endpoint.
-- `service.ts`: accounts in the `tenon.mail` electron-store with refresh
-  tokens and IMAP passwords encrypted by `safeStorage`. Gmail signs in with the
+- Accounts: the `tenon.mail` store file with refresh
+  tokens and IMAP passwords sealed by `secrets.rs`. Gmail signs in with the
   app's Google OAuth client (as Calendar does) and `GMAIL_SCOPES`
   (`gmail.readonly`, `gmail.compose`); Outlook signs in through Microsoft
   identity with PKCE on a `http://localhost:<port>/` redirect and `GRAPH_SCOPES`
   (`Mail.Read`, `Mail.ReadWrite`, `offline_access`) using the public client
-  `MAIN_VITE_MICROSOFT_CLIENT_ID` set at build time; IMAP (`imap-client.ts`,
-  imapflow) checks the login before storing an app password.
-  `startMailEndpoint` serves `POST /search`, `/thread` and `/draft` on
-  `127.0.0.1:<random port>` with a bearer token, and the main process passes
+  `MAIN_VITE_MICROSOFT_CLIENT_ID` set at build time; IMAP (`imap.rs`,
+  `async-imap`) checks the login before storing an app password.
+  `start_endpoint` serves `POST /search`, `/thread` and `/draft` on
+  `127.0.0.1:<random port>` with a bearer token, and the host passes
   `TENON_MAIL_URL` and `TENON_MAIL_TOKEN` to the server process for the
   Command Centre's mail tools.
 - IPC: `mail-available`, `mail-accounts`, `mail-connect` (`gmail` or
-  `outlook`), `mail-add-imap`, `mail-remove`; preload `window.api.mail`,
+  `outlook`), `mail-add-imap`, `mail-remove`; the bridge's `window.api.mail`,
   `Platform.mail` in the renderer.
 
 ## Home navigation
@@ -2013,8 +2045,8 @@ with the pill.
 
 ## Startup and request flow
 
-1. Electron starts the bundled server in a utility process and gives the
-   renderer its loopback URL and generated credentials through preload IPC.
+1. The Rust host starts the bundled `tenon-server` sidecar and gives the
+   renderer its loopback URL and generated credentials through bridge IPC.
 2. The renderer detects server capabilities. The managed server combines
    current session routes with legacy project and MCP routes; compatibility
    lives in `packages/app/src/utils/server-protocol.ts` and `server-compat.ts`.
@@ -2025,7 +2057,7 @@ with the pill.
    config can't load code, change providers or expand secrets; the app asks
    when the folder's config wanted any of that
    ([Folder trust](../security/threat-model.md#folder-trust)).
-4. The main process log records the launch timeline for each window: module
+4. The host's `main.log` records the launch timeline for each window: module
    load and `app starting` as time since the OS created the process, then
    `window ready to show`, the sidecar milestones, and renderer `first-route`
    and `bootstrap-settled` marks (`record-startup-milestone` IPC, a fixed name
@@ -2081,7 +2113,7 @@ auto --agents --auto-approve-mcp tenon` through the ACP driver in
 subagent shapes. Its binary is resolved by
 `core/src/harness/codetonomy-binary.ts` in this order: an explicit harness
 `config.command` override, `TENON_CODETONOMY_BIN`, the bundled binary under
-the Electron resources path (`<resourcesPath>/codetonomy/Codetonomy[.exe]`,
+the app's resources folder (`<resources>/codetonomy/Codetonomy[.exe]`,
 staged by `packages/desktop/scripts/stage-codetonomy.ts`), then `Codetonomy`
 on `PATH`. On Windows a bundled prebuilt sandbox engine is passed to the
 child as `CODETONOMY_WORKER_ROOT` (from `TENON_CODETONOMY_WORKER_ROOT` or a
@@ -2091,7 +2123,7 @@ a Tenon-managed `CODETONOMY_HOME` under the app data directory gets a
 synthesized `config.json` from Tenon's connected providers, and only the
 required provider keys are scoped into the child's environment — the user's
 standalone `~/.codetonomy` is left untouched unless nothing is configured.
-Harness Sync (`packages/desktop/src/main/harness-sync/tools.ts`) maps
+Harness Sync (`packages/desktop/src-tauri/src/harness_sync.rs`) maps
 `codetonomy` to `~/.codetonomy` (`AGENTS.md` and `skills/`).
 
 The legacy built-in loop (`Harness.OpenCode`, driver `Harness.OpenCodeDriver`)
@@ -2126,7 +2158,7 @@ third-party UI (checked 2026-12-01: Antigravity Additional Terms of Service,
 section 6). Users install it with Google's installer, which puts `agy` in
 `~/.local/bin` on macOS and Linux (already in the desktop app's fallback
 `PATH`) and `%LOCALAPPDATA%\agy\bin` on Windows (added to `windowsPath` in
-`desktop/src/main/shell-env.ts`). It signs in with its own login (`agy`, or
+`desktop/src-tauri/src/shell_env.rs`). It signs in with its own login (`agy`, or
 `agy acp --login`) and keeps its credentials under `~/.gemini`. To stay within
 those terms Tenon Workbench:
 
@@ -2166,20 +2198,20 @@ Tenon Workbench's core `Global` paths use the app name `tenon-workbench`
 (`tenon.json`, or the older `opencode.json`; `harnesses.json`, skills,
 `AGENTS.md`), state in
 `$XDG_STATE_HOME/tenon-workbench` (the desktop app sets `XDG_STATE_HOME` to
-Electron `userData`), cache in `$XDG_CACHE_HOME/tenon-workbench`, and temp files
+its `userData` folder), cache in `$XDG_CACHE_HOME/tenon-workbench`, and temp files
 in `os.tmpdir()/tenon-workbench`. The database is `tenon.db` on latest, beta
 and prod and `tenon-<channel>.db` otherwise (`path()` in
 `core/src/database/database.ts`). An unset build channel falls back to the git
 branch, so the installed desktop app sets `TENON_DB` by its own channel
 instead (`tenon-dev.db`, `tenon-beta.db`, `tenon.db`;
-`desktop/src/main/database-name.ts`). Before opening a `tenon*.db` that does not
+`desktop/src-tauri/src/identity.rs`). Before opening a `tenon*.db` that does not
 exist, `Database.adoptLegacyFile` renames the matching pre-rename `opencode*.db`
 (its `-wal` and `-shm` first); pre-migration backups keep their old names. See
 [release operations](../release-operations.md).
 
 The server opens the database through core's own `SqlClient`
-(`core/src/database/sqlite.bun.ts` under Bun, `sqlite.node.ts` under the
-Electron sidecar's Node), which mirrors `@effect/sql-sqlite-bun` and `-node`:
+(`core/src/database/sqlite.bun.ts` under Bun, which includes the compiled
+desktop sidecar, and `sqlite.node.ts` under Node), which mirrors `@effect/sql-sqlite-bun` and `-node`:
 one connection behind a semaphore, top-level transactions start with
 `BEGIN IMMEDIATE`, nested ones use savepoints, and a failed `COMMIT` is rolled
 back before the connection is reused. Queries use Drizzle's Effect SQLite
@@ -2209,21 +2241,21 @@ Per-project config lives in `.tenon/` and `tenon.json`; `.opencode/` and
 project ID is written to `.git/tenon`, and an existing `.git/opencode` file is
 still read, so a repository keeps its ID.
 
-The Electron app IDs are `io.github.torriider97.tenonworkbench[.dev|.beta]`
-(`APP_IDS` in `desktop/src/main/index.ts` and `electron-builder.config.ts`),
+The desktop app IDs are `io.github.torriider97.tenonworkbench[.dev|.beta]`
+(`desktop/src-tauri/src/identity.rs` and `scripts/channel.ts`),
 separate from upstream OpenCode Desktop's `ai.opencode.desktop[.dev|.beta]`.
-The ID sets Electron `userData` (electron-store files and `XDG_STATE_HOME`),
-the Windows AppUserModelId and NSIS install GUID, and the Linux executable,
+The ID sets the `userData` folder (store files and `XDG_STATE_HOME`),
+the Windows AppUserModelId and installer identity, and the Linux executable,
 desktop file and metainfo ID. Package names are `tenon-workbench[-beta|-dev]`
 and the deep-link scheme is the channel's own (`tenon://` for the daily build,
-`tenon-dev://` for dev, `tenon-beta://` for beta; `scripts/channel.ts`). The main
-process registers and accepts only its channel's scheme, validates each deep
-link (`desktop/src/main/deep-links.ts`) and asks the user to confirm the folder
+`tenon-dev://` for dev, `tenon-beta://` for beta; `scripts/channel.ts`). The host
+registers and accepts only its channel's scheme, validates each deep
+link (`desktop/src-tauri/src/app.rs`) and asks the user to confirm the folder
 before the renderer receives it, rebuilt on that scheme; the renderer
 (`app/src/pages/layout/deep-links.ts`) accepts the `open-project` and
 `new-session` hosts on any of the three Tenon schemes. On the dev channel only,
-`desktop/src/main/user-data-migration.ts` copies the old
-`ai.opencode.desktop.dev` `userData` once before `app.setPath("userData")`,
+`desktop/src-tauri/src/app.rs` copies the old
+`ai.opencode.desktop.dev` `userData` once before the profile is opened,
 skipping caches, logs and lock files; beta and prod start fresh because their
 old folders belong to upstream OpenCode Desktop. The copied state folders then
 go through the `opencode` to `tenon-workbench` migration above. Upgrade and
@@ -2331,7 +2363,7 @@ Other harness output is mapped onto the built-in views:
   says the contents were not sent, so an agent with file or shell tools can
   read the file itself; a toast says so. A picked file takes this path when
   the desktop picker marks it `inline: false` (`planAttachments` in
-  `desktop/src/main/attachment-picker.ts` reads files in order until the
+  `desktop/src-tauri/src/files.rs` reads files in order until the
   20 MB budget for one selection runs out, and authorizes reads only for
   those); a dropped file takes it by its size, before any bytes are read. A
   large file with no path (a browser, or a pasted blob) shows a "File too
@@ -3095,7 +3127,7 @@ On Windows the desktop also reads the current PATH from the registry
 (`HKCU\Environment` and the system key) when it starts, and appends the usual
 CLI folders (`%APPDATA%\npm`, pnpm, Bun, Scoop shims, WinGet Links,
 `~\.local\bin`), so a CLI installed after sign-in is found without signing out
-(`windowsPath` in `desktop/src/main/shell-env.ts`).
+(`windowsPath` in `desktop/src-tauri/src/shell_env.rs`).
 
 `GET /api/harness/updates` lists installed and latest versions for enabled
 Codex and ACP harnesses. The renderer's `HarnessUpdateNotifier` (mounted in the
@@ -4020,7 +4052,7 @@ rename made meanwhile wins. If the call fails or times out, the failure is
 logged and the session keeps its default title ("New session" in the sidebar).
 
 Desktop session export reads all native history pages, projects the existing
-CLI JSON format, and invokes the narrow preload save operation. Main owns the
+CLI JSON format, and invokes the narrow bridge save operation. The host owns the
 native destination picker and completes the file write before reporting
 success. Browser downloads cannot confirm saving and do not show that toast.
 
@@ -4142,7 +4174,7 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   or `needs_client_registration` when its authorization server has no dynamic
   registration and no client is known: an entry's `oauth.clientId`, or for
   `*.googleapis.com` Tenon's Google client (`TENON_GOOGLE_CLIENT_ID`, set by
-  the desktop main process at startup from `googleOAuthClient`: the built-in
+  the Rust host at startup from its Google OAuth client: the built-in
   `MAIN_VITE_GOOGLE_CLIENT_ID`, else the first Google Calendar account's
   client; one connected later applies after a restart). `config/live-reload.ts` watches the global
   config folder, so a server another program writes into `opencode.jsonc`
@@ -4193,7 +4225,7 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   viewer), video, spreadsheets (SheetJS) and Word documents (mammoth, then the
   markdown sanitizer). Binary files come through `tenon-file://` URLs that main
   issues for a folder-relative path after checking it stays inside the folder
-  (`desktop/src/main/file-viewer.ts`); the protocol serves only issued URLs for
+  (`desktop/src-tauri/src/file_viewer.rs`); the protocol serves only issued URLs for
   the binary formats the viewers show (never markup such as `.svg` or `.html`),
   read-only, with range requests and CORS for the renderer origin only. Other
   platforms fall back to the base64 the server read when its MIME type matches
@@ -4276,25 +4308,27 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   rename). 200 answers `{ hash }` of the new trimmed text; a path outside the
   folder, a folder or a binary file is 400, a missing file 404. See the
   [threat model](../security/threat-model.md#tracked-edits-the-file-write-route).
-- **Browser tab.** One `WebContentsView` in the `persist:tenon-browser`
-  session, laid over the tab (`desktop/src/main/browser.ts`,
-  `app/src/pages/session/browser-tab.tsx`). The user can select elements (an
-  isolated-world picker returns selector, text, HTML and key styles), annotate a
+- **Browser tab.** One child webview (`tenon-browser`) with its own data
+  directory (`<userData>/browser`; on macOS 14 and later its own
+  `WKWebsiteDataStore`), laid over the tab (`desktop/src-tauri/src/browser.rs`,
+  `app/src/pages/session/browser-tab.tsx`). The user can select elements (a
+  picker script in the page returns selector, text, HTML and key styles), annotate a
   screenshot (draw, capture a region, add notes) and send it to the composer.
   The view hides while annotating or while a dialog is open, and until a page
   has committed: a fresh tab, a first load, and a failed one show the tab's own
   state instead of a blank view. A dialog counts as open when it is not
   `inert`, so the closed Command Centre card, which stays mounted, does not
   hide the page (`browserCovered` in
-  `app/src/pages/session/browser-cover.ts`). Main reports a failed main-frame
-  load (`did-fail-load`, except `ERR_ABORTED`), a crashed page process and a
-  rejected certificate as `error` in `browser-state`
-  (`desktop/src/main/browser-failure.ts`); the tab shows it with the address
-  and Retry (`browserStage` in `app/src/pages/session/browser-stage.ts`).
+  `app/src/pages/session/browser-cover.ts`). The tab shows an `error` in
+  `browser-state` with the address and Retry (`browserStage` in
+  `app/src/pages/session/browser-stage.ts`). The Rust host doesn't report load
+  failures, crashed page processes or rejected certificates yet, because the
+  system webviews don't expose them through Tauri (see the
+  [migration record](../records/rust-migration-2026-12-19.md#known-gaps)).
 - **Device tab.** Android emulators and devices through the SDK's `adb` and
   `emulator` on macOS and Windows; the iOS Simulator through `simctl` on macOS
   (`idb` sends its taps, swipes, text and keys). The screen is polled as PNG
-  frames; a click is a tap (`desktop/src/main/device.ts`,
+  frames; a click is a tap (`desktop/src-tauri/src/device.rs`,
   `app/src/pages/session/device-tab.tsx`).
   The phone and its toolbar are centred together in the panel as one group:
   the screen image is sized to the largest size that fits at its own aspect
@@ -4308,7 +4342,7 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   in portrait and landscape. When the shown device goes away, its last frame,
   its remembered screen size and its error are cleared and the tab offers to
   start a device again; errors
-  are shown without Electron's `Error invoking remote method` prefix
+  are shown without the `Error invoking remote method` prefix
   (`deviceError`). The device list is read with the resource's latest value,
   so its 5-second refresh does not blank the tab.
   The SDK is looked for in `ANDROID_HOME`, then `ANDROID_SDK_ROOT`, then the
@@ -4351,7 +4385,7 @@ answer comes back on `computer_watch` (`answer: { id, choice }`). The first
 answer wins and the other is withdrawn through an abort signal
 (`HarnessAskUser.Ask` takes one).
 Each action shows a pill on screen ("Gemini is using your computer", Stop) from
-the desktop bridge (`computer_indicator`, `desktop/src/main/computer-indicator.ts`);
+the desktop bridge (`computer_indicator`, `desktop/src-tauri/src/computer_indicator.rs`);
 the server holds `computer_watch` open while active, and Stop shuts the driver
 down at once and forgets every thread's grant. Codex and Claude Code keep their
 own computer use and never get it. The Windows and macOS installers ship a pinned
@@ -4367,23 +4401,24 @@ status`); Windows needs no grant.
 Agents always have the browser and device tools (`browser_*`, `device_*`). They
 are listed by the `tenon` MCP server when the desktop has started its bridge
 (`core/src/harness/browser-tools.ts`). Calls go to a loopback HTTP bridge in the
-main process with a bearer token passed in the server's environment
+Rust host with a bearer token passed in the server's environment
 (`TENON_BROWSER_URL`, `TENON_BROWSER_TOKEN`; harness processes don't get it).
 An agent call brings the matching tab forward and logs the step in it.
 `browser_navigate` to a site other than localhost asks the user in a native
 dialog first; the dialog closes as a refusal if the agent gives up waiting.
 While a browser tool is in flight, a page's own link, redirect or `window.open`
 to a host not yet allowed gets the same dialog
-(`desktop/src/main/browser-policy.ts`).
+(`desktop/src-tauri/src/browser.rs`).
 Calls time out after 60 seconds, or 200 for `browser_navigate` and
 `device_install`, and then report that the tool is still running.
 
 `render_svg` rides the same bridge so agents can check a diagram before
-sending it (`desktop/src/main/svg-render.ts`). The main process loads the SVG
-into a hidden offscreen window whose page has the chat's CSP (no scripts, no
-network) and theme variables, sizes it as the chat would (the ~760px column,
+sending it (`desktop/src-tauri/src/svg_render.rs`). The Rust host loads the SVG
+as a data URL into a hidden window whose page has the chat's CSP (no network,
+no page scripts; the host measures and rasterizes it with injected scripts)
+and theme variables, sizes it as the chat would (the ~760px column,
 at most 640px tall), measures every `<text>` and returns a PNG plus a list of
-problems (`svg-report.ts`): overlapping labels, text past the shape it sits
+problems (`report` in `svg_render.rs`): overlapping labels, text past the shape it sits
 in, text cut off by the viewBox, and text under 9px once scaled. Renders run
 one at a time. `ChatDisplay.svgGuidance` tells agents to use it whenever it's
 listed. The page falls back to Segoe UI or the system font, so widths can

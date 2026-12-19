@@ -58,9 +58,9 @@ describe("HarnessCapabilities", () => {
     expect(HarnessCapabilities.withoutNoopCompact({ id: "command-code" }, commands)).toEqual([{ name: "/review" }])
     expect(HarnessCapabilities.withoutNoopCompact({ id: Harness.Antigravity, command: "agy" }, commands)).toBe(commands)
     // CodeTonomy implements /compact natively over ACP, so it is never stripped.
-    expect(
-      HarnessCapabilities.withoutNoopCompact({ id: Harness.CodeTonomy, command: "Codetonomy" }, commands),
-    ).toBe(commands)
+    expect(HarnessCapabilities.withoutNoopCompact({ id: Harness.CodeTonomy, command: "Codetonomy" }, commands)).toBe(
+      commands,
+    )
     expect(HarnessCapabilities.withoutNoopCompact({ id: "codetonomy" }, [{ name: "/compact" }])).toEqual([
       { name: "/compact" },
     ])
@@ -81,13 +81,13 @@ describe("HarnessCapabilities", () => {
 
 describe("resolveBridgeRuntime", () => {
   test("uses execPath outside Electron and prefers native node/bun binaries over Windows shims inside Electron", () => {
-    expect(resolveBridgeRuntime({ execPath: "/opt/bun/bin/bun", isElectron: false, find: () => null })).toBe(
+    expect(resolveBridgeRuntime({ execPath: "/opt/bun/bin/bun", isEmbedded: false, find: () => null })).toBe(
       "/opt/bun/bin/bun",
     )
     expect(
       resolveBridgeRuntime({
         execPath: "C:\\Program Files\\Tenon Workbench\\Tenon Workbench.exe",
-        isElectron: true,
+        isEmbedded: true,
         find: (cmd) =>
           cmd === "bun" ? "C:\\Users\\dev\\AppData\\Roaming\\npm\\bun.CMD" : "C:\\Program Files\\nodejs\\node.EXE",
       }),
@@ -95,14 +95,14 @@ describe("resolveBridgeRuntime", () => {
     expect(
       resolveBridgeRuntime({
         execPath: "/Applications/Tenon Workbench.app/Contents/MacOS/Tenon Workbench",
-        isElectron: true,
+        isEmbedded: true,
         find: (cmd) => (cmd === "bun" ? "/usr/local/bin/bun" : null),
       }),
     ).toBe("/usr/local/bin/bun")
     expect(
       resolveBridgeRuntime({
         execPath: "/Applications/Tenon Workbench.app/Contents/MacOS/Tenon Workbench",
-        isElectron: true,
+        isEmbedded: true,
         find: () => null,
       }),
     ).toBe("node")

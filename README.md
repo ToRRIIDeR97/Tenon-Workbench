@@ -1,7 +1,8 @@
 # Tenon Workbench
 
 A local-first, agent-powered second brain for files, notes, projects, and
-planning. The Electron app builds on OpenCode's agent, session, terminal, and
+planning. The desktop app, a Rust (Tauri 2) host around the system webview,
+builds on OpenCode's agent, session, terminal, and
 file workflows. Brain home is the starting point; workspace management is
 available through its Open workspace actions.
 
@@ -9,7 +10,11 @@ available through its Open workspace actions.
 
 - Bun 1.4.4
 - Node.js 24 for desktop tests and release tooling
-- The platform prerequisites required by Electron
+- Stable Rust (`rustup`) for the desktop host
+- Windows: the WebView2 runtime (included in Windows 11) and the Visual Studio
+  C++ Build Tools
+- Linux: WebKitGTK 4.1 and its build packages (on Debian and Ubuntu:
+  `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev`)
 
 On macOS, install Xcode Command Line Tools with `xcode-select --install`.
 
@@ -34,7 +39,6 @@ checkout path. For this checkout, the verified fallback is:
 ```powershell
 cd tenon
 bun install --ignore-scripts
-node packages/desktop/node_modules/electron/install.js
 cd ..
 bun run dev
 ```
@@ -46,8 +50,8 @@ revision, and migration gaps are recorded in [the archive](docs/archive/tauri/RE
 
 | Command                     | Purpose                                                    |
 | --------------------------- | ---------------------------------------------------------- |
-| `bun run dev`               | Start the Tenon Workbench Electron app                     |
-| `bun run build`             | Build the Electron renderer and main process               |
+| `bun run dev`               | Start the Tenon Workbench desktop app                      |
+| `bun run build`             | Build the desktop renderer with Vite                       |
 | `bun run desktop:build:dev` | Build and package the dev build (Tenon Workbench Dev)      |
 | `bun run desktop:build:prod`| Build and package the daily build (Tenon Workbench)        |
 | `bun run typecheck`         | Typecheck every package and the app e2e specs via turbo    |
@@ -58,7 +62,8 @@ revision, and migration gaps are recorded in [the archive](docs/archive/tauri/RE
 | `bun run test:engine`       | Run the full core and server suites                        |
 | `bun run test:routes`       | Check Brain home and workspace navigation in Chromium      |
 | `bun run test:second-brain` | Run the notes, planner and Project card server tests       |
-| `bun run test:desktop`      | Run the Electron main-process tests                        |
+| `bun run test:desktop`      | Run the desktop packaging and bridge tests                 |
+| `bun run test:host`         | Run the Rust desktop host's `cargo test` suite             |
 | `bun run test:app`          | Run the renderer unit tests                                |
 | `bun run desktop:dev`       | Same as `bun run dev`                                      |
 | `bun run format:check`      | Check Prettier formatting of every `tenon/` package        |

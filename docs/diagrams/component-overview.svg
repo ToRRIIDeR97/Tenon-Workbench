@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 870" width="980" height="870" role="img" aria-labelledby="title desc">
 <title id="title">Component view of Tenon Workbench</title>
-<desc id="desc">UML component view: Solid renderer, preload bridge, Electron main, the bundled Tenon server with HTTP API, Second Brain domains, location services and agent runtime, the dictation engine, plus stores and external services.</desc>
+<desc id="desc">UML component view: Solid renderer, bridge, Rust host, the bundled Tenon server with HTTP API, Second Brain domains, location services and agent runtime, the dictation engine, plus stores and external services.</desc>
 
 <style>
   .bg{fill:#ffffff}
@@ -71,20 +71,20 @@
 <rect class="box" x="20" y="280" width="250" height="64" rx="6"/>
 <text x="30" y="298" text-anchor="start" class="s">«interface»</text>
 <text x="30" y="314" text-anchor="start" class="t">window.api</text>
-<text x="30" y="330" text-anchor="start" class="s">desktop/src/preload (contextBridge)</text>
+<text x="30" y="330" text-anchor="start" class="s">desktop/src/bridge (Tauri invoke)</text>
 <rect class="box" x="20" y="390" width="250" height="170" rx="6"/>
 <text x="30" y="408" text-anchor="start" class="s">«component»</text>
-<text x="30" y="424" text-anchor="start" class="t">Electron main</text>
-<text x="30" y="440" text-anchor="start" class="s">desktop/src/main</text>
-<text x="30" y="456" text-anchor="start" class="s">IPC registry (ipc.ts)</text>
+<text x="30" y="424" text-anchor="start" class="t">Rust host (Tauri 2)</text>
+<text x="30" y="440" text-anchor="start" class="s">desktop/src-tauri/src</text>
+<text x="30" y="456" text-anchor="start" class="s">IPC routing (ipc.rs, services.rs)</text>
 <text x="30" y="472" text-anchor="start" class="s">windows + URL policy</text>
-<text x="30" y="488" text-anchor="start" class="s">server launcher (server.ts)</text>
+<text x="30" y="488" text-anchor="start" class="s">sidecar launcher (sidecar.rs)</text>
 <text x="30" y="504" text-anchor="start" class="s">Google Calendar/Tasks service</text>
 <text x="30" y="520" text-anchor="start" class="s">mail accounts + loopback endpoint</text>
-<text x="30" y="536" text-anchor="start" class="s">drafts, dictation, harness-sync/</text>
+<text x="30" y="536" text-anchor="start" class="s">drafts, dictation, harness sync</text>
 <rect class="store" x="20" y="590" width="200" height="60" rx="6"/>
 <text x="30" y="608" text-anchor="start" class="t">userData stores</text>
-<text x="30" y="624" text-anchor="start" class="s">drafts.sqlite, electron-store</text>
+<text x="30" y="624" text-anchor="start" class="s">drafts.sqlite, JSON stores</text>
 <text x="30" y="640" text-anchor="start" class="s">(second-brain.google)</text>
 <rect class="zone" x="340" y="60" width="360" height="570" rx="10"/>
 <text x="350" y="76" text-anchor="start" class="zonet">Tenon server «subsystem» · 127.0.0.1</text>

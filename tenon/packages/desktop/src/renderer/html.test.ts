@@ -9,7 +9,7 @@ const root = resolve(dir, "../..")
 
 const html = async (name: string) => Bun.file(join(dir, name)).text()
 
-describe("electron renderer html", () => {
+describe("desktop renderer html", () => {
   for (const name of ["index.html"]) {
     describe(name, () => {
       test("script src attributes use relative paths", async () => {
@@ -28,7 +28,7 @@ describe("electron renderer html", () => {
         }
       })
 
-      test("no web manifest link (not applicable in Electron)", async () => {
+      test("no web manifest link (not applicable in the desktop host)", async () => {
         const content = await html(name)
         expect(content).not.toContain('rel="manifest"')
       })
@@ -43,9 +43,9 @@ test("the build inlines the theme preload into the desktop page", async () => {
   expect(built).not.toContain("./oc-theme-preload.js")
 })
 
-describe("electron vite publicDir", () => {
+describe("vite publicDir", () => {
   test("configured publicDir resolves to a directory with oc-theme-preload.js", async () => {
-    const config = await Bun.file(join(root, "electron.vite.config.ts")).text()
+    const config = await Bun.file(join(root, "vite.config.ts")).text()
     const pub = config.match(/publicDir:\s*["']([^"']+)["']/)
     const rendererRoot = config.match(/root:\s*["']([^"']+)["']/)
     expect(pub).not.toBeNull()

@@ -1,4 +1,4 @@
-import type { ElectronAPI } from "../preload/types"
+import type { ElectronAPI } from "../bridge/types"
 
 declare global {
   interface TenonDesktopAPI extends ElectronAPI {}
