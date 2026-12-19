@@ -1,6 +1,8 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron"
 import type { ElectronAPI, WslServersEvent } from "./types"
 import type { UpdaterState } from "@tenon/app/updater"
+import { installWindowChrome } from "./chrome"
+import { droppedPaths, installDropPaths } from "./drop"
+import { ipcRenderer, tauri } from "./ipc"
 
 const updaterCallbacks = new Set<(state: UpdaterState) => void>()
 let updaterState: UpdaterState | undefined
@@ -14,6 +16,18 @@ const settled = async <T>(channel: string, ...args: unknown[]): Promise<T> => {
   const result = (await ipcRenderer.invoke(channel, ...args)) as { value: T } | { error: string }
   if ("error" in result) throw new Error(result.error)
   return result.value
+}
+
+const raw = <T>(channel: string, data: ArrayBuffer) =>
+  ipcRenderer.wrap(channel, tauri().invoke<T>("ipc_raw", data, { headers: { "tenon-channel": channel } }))
+
+const bytes = (channel: string, ...args: unknown[]) =>
+  ipcRenderer.wrap(channel, tauri().invoke<ArrayBuffer>("ipc_bytes", { channel, args }))
+
+const clipboardImage = (buffer: ArrayBuffer) => {
+  if (buffer.byteLength < 24) return null
+  const view = new DataView(buffer)
+  return { buffer, width: view.getUint32(16), height: view.getUint32(20) }
 }
 
 const api: ElectronAPI = {
@@ -105,8 +119,12 @@ const api: ElectronAPI = {
   draftGet: (key) => ipcRenderer.invoke("draft-get", key),
   draftSet: (key, value) => ipcRenderer.invoke("draft-set", key, value),
   draftDelete: (key) => ipcRenderer.invoke("draft-delete", key),
-  draftBlobPut: (data) => ipcRenderer.invoke("draft-blob-put", data),
-  draftBlobGet: (id) => ipcRenderer.invoke("draft-blob-get", id),
+  draftBlobPut: (data) => raw("draft-blob-put", data),
+  draftBlobGet: async (id) => {
+    const data = await bytes("draft-blob-get", id)
+    if (data.byteLength > 0) return data
+    return (await tauri().invoke<boolean>("ipc_has_blob", { id })) ? data : null
+  },
 
   getWindowID: () => ipcRenderer.invoke("get-window-id"),
   onMenuCommand: (cb) => {
@@ -122,9 +140,9 @@ const api: ElectronAPI = {
 
   openDirectoryPicker: (opts) => ipcRenderer.invoke("open-directory-picker", opts),
   openFilePicker: (opts) => ipcRenderer.invoke("open-file-picker", opts),
-  readPickedFile: (token, path) => ipcRenderer.invoke("read-picked-file", token, path),
+  readPickedFile: (token, path) => bytes("read-picked-file", token, path),
   releasePickedFiles: (token) => ipcRenderer.invoke("release-picked-files", token),
-  getPathForFile: (file) => webUtils.getPathForFile(file),
+  getPathForFile: (file) => droppedPaths.get(file.name) ?? "",
   saveSessionExport: (input) => ipcRenderer.invoke("save-session-export", input),
   saveFilePicker: (opts) => ipcRenderer.invoke("save-file-picker", opts),
   openExternal: (url) => ipcRenderer.send("open-external", url),
@@ -160,7 +178,7 @@ const api: ElectronAPI = {
   },
   openPath: (path, app) => ipcRenderer.invoke("open-path", path, app),
   revealPath: (path) => ipcRenderer.invoke("reveal-path", path),
-  readClipboardImage: () => ipcRenderer.invoke("read-clipboard-image"),
+  readClipboardImage: () => bytes("read-clipboard-image").then(clipboardImage),
   getWindowFocused: () => ipcRenderer.invoke("get-window-focused"),
   getWindowFullscreen: () => ipcRenderer.invoke("get-window-fullscreen"),
   onWindowFullscreenChanged: (cb) => {
@@ -210,7 +228,8 @@ const api: ElectronAPI = {
   dictation: {
     start: (options) => ipcRenderer.invoke("dictation-start", options),
     stop: () => ipcRenderer.invoke("dictation-stop"),
-    transcribe: (samples) => ipcRenderer.invoke("dictation-transcribe", samples),
+    transcribe: (samples) =>
+      raw("dictation-transcribe", samples.buffer.slice(samples.byteOffset, samples.byteOffset + samples.byteLength)),
     cancel: () => ipcRenderer.invoke("dictation-cancel"),
     warm: () => ipcRenderer.invoke("dictation-warm"),
     onLevel: (cb) => {
@@ -275,4 +294,9 @@ const api: ElectronAPI = {
   },
 }
 
-contextBridge.exposeInMainWorld("api", api)
+
+if (!("api" in window)) {
+  Object.defineProperty(window, "api", { value: Object.freeze(api), enumerable: false, configurable: false })
+  installDropPaths()
+  installWindowChrome()
+}

@@ -266,13 +266,13 @@ fn resolve_cmd(path: &Path) -> Option<String> {
     None
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeepLinkKind {
     OpenProject,
     NewSession,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DeepLink {
     pub kind: DeepLinkKind,
     pub directory: String,
@@ -387,7 +387,10 @@ impl PickedFiles {
             let mut selections = self.selections.lock().expect("picker lock");
             let selection = selections.get_mut(token).filter(|selection| selection.sender == sender);
             match selection {
-                Some(selection) if selection.paths.remove(path) => selection.remaining,
+                Some(selection) if selection.paths.contains(path) => {
+                    selection.paths.remove(path);
+                    selection.remaining
+                }
                 _ => return Err(crate::translations::t("desktop.picker.error.notSelected")),
             }
         };

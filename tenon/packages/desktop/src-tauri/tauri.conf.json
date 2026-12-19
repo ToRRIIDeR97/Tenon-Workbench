@@ -17,16 +17,27 @@
       "csp": null,
       "dangerousDisableAssetCspModification": true,
       "freezePrototype": false
-    }
+    },
+    "macOSPrivateApi": true
   },
   "plugins": {
     "deep-link": {
-      "desktop": { "schemes": ["tenon-dev"] }
+      "desktop": {
+        "schemes": [
+          "tenon-dev"
+        ]
+      }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "dmg", "app", "nsis"],
+    "targets": [
+      "deb",
+      "appimage",
+      "dmg",
+      "app",
+      "nsis"
+    ],
     "category": "DeveloperTool",
     "copyright": "ToRRIIDeR97",
     "publisher": "ToRRIIDeR97",
@@ -39,7 +50,9 @@
       "../resources/icons/icon.icns",
       "../resources/icons/icon.ico"
     ],
-    "externalBin": ["binaries/tenon-server"],
+    "externalBin": [
+      "binaries/tenon-server"
+    ],
     "resources": {
       "../resources/icons/icon.png": "icons/icon.png",
       "../resources/icons/icon.ico": "icons/icon.ico",
@@ -51,10 +64,14 @@
       "hardenedRuntime": true
     },
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser"
+      }
     },
     "linux": {
-      "deb": { "section": "devel" }
+      "deb": {
+        "section": "devel"
+      }
     }
   }
 }
