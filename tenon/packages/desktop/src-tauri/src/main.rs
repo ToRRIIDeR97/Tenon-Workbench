@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod dictation;
 mod drafts;
 mod endpoint;
 mod file_viewer;

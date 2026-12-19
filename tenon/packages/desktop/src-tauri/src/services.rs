@@ -1,5 +1,5 @@
 use crate::ipc::Reply;
-use crate::{google_calendar, harness_sync, logging, mail, remote_access, thread_sync};
+use crate::{dictation, google_calendar, harness_sync, logging, mail, remote_access, thread_sync};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tauri::{AppHandle, WebviewWindow};
@@ -56,10 +56,11 @@ pub async fn stop_all() {
 
 pub fn shutdown() {
     harness_sync::stop();
+    dictation::dispose();
 }
 
-pub async fn transcribe(_app: AppHandle, _samples: Vec<u8>) -> Reply {
-    Ok(serde_json::json!({ "error": { "code": "unavailable" } }))
+pub async fn transcribe(_app: AppHandle, samples: Vec<u8>) -> Reply {
+    Ok(dictation::transcribe_samples(&samples).await)
 }
 
 pub fn clipboard_png() -> Option<Vec<u8>> {
@@ -86,6 +87,11 @@ fn focus(window: &WebviewWindow) {
 }
 
 pub async fn dispatch(_app: AppHandle, window: WebviewWindow, channel: String, args: Vec<Value>) -> Reply {
+    if channel.starts_with("dictation-") {
+        if let Some(reply) = dictation::handle(&window, &channel, &args).await {
+            return reply;
+        }
+    }
     if channel.starts_with("harness-sync-") {
         let picker_window = window.clone();
         if let Some(reply) = harness_sync::handle(&channel, &args, move |picker| pick_sync_file(picker_window, picker)).await {
