@@ -32,6 +32,7 @@ mod thread_sync;
 mod translations;
 mod ui;
 mod windows;
+mod wsl;
 
 use serde_json::json;
 use tauri::RunEvent;

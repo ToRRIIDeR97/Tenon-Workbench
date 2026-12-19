@@ -1,5 +1,5 @@
 use crate::ipc::Reply;
-use crate::{browser, device, dictation, google_calendar, harness_sync, logging, mail, remote_access, thread_sync};
+use crate::{browser, device, dictation, google_calendar, harness_sync, logging, mail, remote_access, thread_sync, wsl};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tauri::{AppHandle, WebviewWindow};
@@ -57,10 +57,12 @@ pub fn block_browser_origin(origin: &str) {
 pub fn server_ready(_app: &AppHandle, url: &str) {
     remote_access::set_target(url);
     tauri::async_runtime::spawn(remote_access::start());
+    wsl::initialize();
 }
 
 pub async fn stop_all() {
     remote_access::stop();
+    wsl::stop_all();
 }
 
 pub fn shutdown() {
@@ -100,6 +102,9 @@ pub async fn dispatch(_app: AppHandle, window: WebviewWindow, channel: String, a
         if let Some(reply) = dictation::handle(&window, &channel, &args).await {
             return reply;
         }
+    }
+    if let Some(reply) = wsl::handle(&window, &channel, &args).await {
+        return reply;
     }
     if channel.starts_with("harness-sync-") {
         let picker_window = window.clone();
