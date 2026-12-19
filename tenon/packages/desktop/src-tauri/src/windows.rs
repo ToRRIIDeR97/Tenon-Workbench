@@ -49,6 +49,33 @@ pub fn manager() -> &'static WindowManager {
     MANAGER.get_or_init(WindowManager::default)
 }
 
+fn handles() -> std::sync::MutexGuard<'static, HashMap<String, WebviewWindow>> {
+    static HANDLES: OnceLock<Mutex<HashMap<String, WebviewWindow>>> = OnceLock::new();
+    HANDLES.get_or_init(Default::default).lock().expect("window lock")
+}
+
+fn track(window: &WebviewWindow) {
+    let label = window.label().to_string();
+    handles().insert(label.clone(), window.clone());
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            handles().remove(&label);
+        }
+    });
+}
+
+pub fn lookup(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
+    app.get_webview_window(label).or_else(|| handles().get(label).cloned())
+}
+
+pub fn all_windows(app: &AppHandle) -> Vec<WebviewWindow> {
+    let mut found: HashMap<String, WebviewWindow> = app.webview_windows();
+    for (label, window) in handles().iter() {
+        found.entry(label.clone()).or_insert_with(|| window.clone());
+    }
+    found.into_values().collect()
+}
+
 pub fn window_id(label: &str) -> Option<String> {
     if label == WIDGET_LABEL {
         return Some(WIDGET_LABEL.to_string());
@@ -75,7 +102,7 @@ fn page_load(window: &tauri::Webview, payload: &tauri::webview::PageLoadPayload<
         }
         tauri::webview::PageLoadEvent::Finished => {
             manager().loaded.lock().expect("window lock").insert(label.clone());
-            let Some(window) = window.app_handle().get_webview_window(&label) else { return };
+            let Some(window) = lookup(&window.app_handle(), &label) else { return };
             let first = manager().shown.lock().expect("window lock").insert(label.clone());
             if first && is_main(&label) {
                 logging::write(
@@ -220,9 +247,8 @@ fn is_subframe_document(url: &url::Url) -> bool {
 }
 
 pub fn default_background(app: &AppHandle) -> tauri::window::Color {
-    let dark = app
-        .get_webview_window(WIDGET_LABEL)
-        .or_else(|| app.webview_windows().into_values().next())
+    let dark = lookup(&app, WIDGET_LABEL)
+        .or_else(|| all_windows(app).into_iter().next())
         .and_then(|window| window.theme().ok())
         .map(|theme| theme == tauri::Theme::Dark)
         .unwrap_or(false);
@@ -246,7 +272,7 @@ pub fn parse_color(value: &str) -> Option<tauri::window::Color> {
 pub fn create_main_window(app: &AppHandle, id: Option<String>) -> tauri::Result<WebviewWindow> {
     let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let label = format!("{MAIN_PREFIX}{id}");
-    if let Some(existing) = app.get_webview_window(&label) {
+    if let Some(existing) = lookup(&app, &label) {
         return Ok(existing);
     }
     let mut state = read_state(&id, 1280.0, 800.0);
@@ -294,6 +320,7 @@ pub fn create_main_window(app: &AppHandle, id: Option<String>) -> tauri::Result<
         builder = builder.icon(icon)?;
     }
     let window = builder.build()?;
+    track(&window);
     if state.is_maximized {
         let _ = window.maximize();
     }
@@ -332,7 +359,7 @@ fn wire_main_events(app: &AppHandle, window: &WebviewWindow, id: String) {
     let handle = app.clone();
     let label = window.label().to_string();
     window.on_window_event(move |event| {
-        let Some(window) = handle.get_webview_window(&label) else { return };
+        let Some(window) = lookup(&handle, &label) else { return };
         match event {
             WindowEvent::Focused(true) => {
                 manager().registry.lock().expect("window lock").last_focused = Some(id.clone());
@@ -375,7 +402,7 @@ fn wire_main_events(app: &AppHandle, window: &WebviewWindow, id: String) {
                 if cfg!(target_os = "macos") || !main_windows(&handle).is_empty() {
                     return;
                 }
-                for other in handle.webview_windows().into_values() {
+                for other in all_windows(&handle) {
                     let _ = other.destroy();
                 }
             }
@@ -402,7 +429,7 @@ fn closed(app: &AppHandle, id: &str) {
 
 pub fn main_windows(app: &AppHandle) -> Vec<WebviewWindow> {
     let mut windows: Vec<WebviewWindow> =
-        app.webview_windows().into_iter().filter(|(label, _)| is_main(label)).map(|(_, window)| window).collect();
+        all_windows(app).into_iter().filter(|window| is_main(window.label())).collect();
     windows.sort_by_key(|window| window.label().to_string());
     windows
 }
@@ -412,11 +439,11 @@ pub fn last_focused_window(app: &AppHandle) -> Option<WebviewWindow> {
         return Some(focused);
     }
     let id = manager().registry.lock().expect("window lock").last_focused.clone()?;
-    app.get_webview_window(&format!("{MAIN_PREFIX}{id}"))
+    lookup(&app, &format!("{MAIN_PREFIX}{id}"))
 }
 
 pub fn focused_window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.webview_windows().into_values().find(|window| window.is_focused().unwrap_or(false))
+    all_windows(app).into_iter().find(|window| window.is_focused().unwrap_or(false))
 }
 
 pub fn restore_main_windows(app: &AppHandle) -> Vec<WebviewWindow> {
@@ -499,7 +526,7 @@ pub fn confirm_quit(app: &AppHandle) -> bool {
         return true;
     }
     let unsaved = manager().unsaved.lock().expect("window lock").iter().next().cloned();
-    if let Some(window) = unsaved.and_then(|label| app.get_webview_window(&label)) {
+    if let Some(window) = unsaved.and_then(|label| lookup(&app, &label)) {
         if !ask_leave(&window) {
             return false;
         }
@@ -560,7 +587,7 @@ pub fn get_pinch_zoom_enabled() -> bool {
 
 pub fn set_pinch_zoom_enabled(app: &AppHandle, enabled: bool) {
     settings().set(PINCH_ZOOM_ENABLED_KEY, Value::Bool(enabled));
-    for window in app.webview_windows().into_values() {
+    for window in all_windows(app) {
         let _ = window.emit_to(window.label(), "pinch-zoom-enabled-changed", enabled);
         if !enabled && zoom_factor(window.label()) != 1.0 {
             set_zoom(&window, 1.0);
@@ -612,7 +639,7 @@ pub fn titlebar_overlay(window: &WebviewWindow) -> Value {
 }
 
 pub fn create_widget_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    if let Some(existing) = app.get_webview_window(WIDGET_LABEL) {
+    if let Some(existing) = lookup(&app, WIDGET_LABEL) {
         return Ok(existing);
     }
     let state = read_state(WIDGET_LABEL, WIDGET_WIDTH, 240.0);
@@ -642,10 +669,11 @@ pub fn create_widget_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         builder = builder.visible_on_all_workspaces(true);
     }
     let window = builder.build()?;
+    track(&window);
     let handle = app.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::Moved(_) = event {
-            if let Some(window) = handle.get_webview_window(WIDGET_LABEL) {
+            if let Some(window) = lookup(&handle, WIDGET_LABEL) {
                 save_state(&window, WIDGET_LABEL);
             }
         }

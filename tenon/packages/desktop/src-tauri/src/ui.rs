@@ -279,7 +279,7 @@ pub fn destroy_tray() {
 }
 
 fn widget(app: &AppHandle) -> Option<WebviewWindow> {
-    app.get_webview_window(WIDGET_LABEL)
+    crate::windows::lookup(&app, WIDGET_LABEL)
 }
 
 pub fn show_widget(app: &AppHandle) {

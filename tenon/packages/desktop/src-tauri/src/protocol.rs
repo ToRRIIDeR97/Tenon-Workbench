@@ -83,6 +83,10 @@ fn not_found(status: StatusCode, body: &'static str) -> Response<Cow<'static, [u
     Response::builder().status(status).body(Cow::Borrowed(body.as_bytes())).expect("static response")
 }
 
+pub fn refused() -> Response<Cow<'static, [u8]>> {
+    not_found(StatusCode::FORBIDDEN, "Forbidden")
+}
+
 fn dev_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../out/renderer")
 }

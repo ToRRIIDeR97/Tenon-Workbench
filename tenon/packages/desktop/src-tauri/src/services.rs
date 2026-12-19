@@ -1,5 +1,5 @@
 use crate::ipc::Reply;
-use crate::{dictation, google_calendar, harness_sync, logging, mail, remote_access, thread_sync};
+use crate::{browser, device, dictation, google_calendar, harness_sync, logging, mail, remote_access, thread_sync};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tauri::{AppHandle, WebviewWindow};
@@ -28,6 +28,13 @@ async fn pick_sync_file(window: WebviewWindow, picker: harness_sync::Picker) -> 
 
 pub async fn bridge_env() -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
+    match browser::start_bridge().await {
+        Ok(endpoint) => {
+            env.insert("TENON_BROWSER_URL".into(), endpoint.url);
+            env.insert("TENON_BROWSER_TOKEN".into(), endpoint.token);
+        }
+        Err(error) => logging::error("browser bridge failed", serde_json::json!({ "error": error.to_string() })),
+    }
     match mail::start_endpoint().await {
         Ok(endpoint) => {
             env.insert("TENON_MAIL_URL".into(), endpoint.url);
@@ -43,7 +50,9 @@ pub async fn bridge_env() -> BTreeMap<String, String> {
     env
 }
 
-pub fn block_browser_origin(_origin: &str) {}
+pub fn block_browser_origin(origin: &str) {
+    browser::block_origin(origin);
+}
 
 pub fn server_ready(_app: &AppHandle, url: &str) {
     remote_access::set_target(url);
@@ -99,7 +108,37 @@ pub async fn dispatch(_app: AppHandle, window: WebviewWindow, channel: String, a
         }
     }
     let input = arg(&args, 0);
+    let platform = || match input.as_str() {
+        Some(platform @ ("android" | "ios")) => Some(platform.to_string()),
+        _ => None,
+    };
+    let device_id = || args.get(1).and_then(Value::as_str).map(str::to_string);
     match channel.as_str() {
+        "browser-show" => browser::show(&window, &input),
+        "browser-navigate" => match input.as_str() {
+            Some(url) => browser::navigate(&window, url).await,
+            None => Ok(Value::Null),
+        },
+        "browser-history" => browser::history(input.as_str().unwrap_or_default()),
+        "browser-capture" => browser::capture_data_url(&input).await,
+        "browser-pick" => browser::pick().await,
+        "device-status" => Ok(device::status().await),
+        "device-boot" => match (platform(), device_id()) {
+            (Some(platform), Some(id)) => device::boot(&platform, &id).await.map(|_| Value::Null),
+            _ => Ok(Value::Null),
+        },
+        "device-screenshot" => match (platform(), device_id()) {
+            (Some(platform), Some(id)) => {
+                use base64::Engine;
+                let png = device::screenshot(&platform, &id).await?;
+                Ok(Value::String(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))))
+            }
+            _ => Ok(Value::Null),
+        },
+        "device-input" => match (platform(), device_id(), args.get(2).filter(|input| input.is_object())) {
+            (Some(platform), Some(id), Some(input)) => device::input(&platform, &id, input).await.map(|_| Value::Null),
+            _ => Ok(Value::Null),
+        },
         "google-calendar-status" => Ok(google_calendar::status()),
         "google-calendar-connect" => {
             let result = google_calendar::connect(&input).await;

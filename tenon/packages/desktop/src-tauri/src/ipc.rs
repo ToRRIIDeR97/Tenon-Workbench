@@ -8,12 +8,23 @@ use crate::{services, ui, windows};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Webview, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 pub type Reply = Result<Value, String>;
 
+fn sender(app: &AppHandle, webview: &Webview) -> Result<WebviewWindow, String> {
+    let window = crate::windows::lookup(app, webview.label()).ok_or("Untrusted IPC sender")?;
+    if window.as_ref().label() != webview.label() {
+        return Err("Untrusted IPC sender".into());
+    }
+    Ok(window)
+}
+
 fn trusted(window: &WebviewWindow) -> Result<(), String> {
+    if window.as_ref().label() == crate::browser::LABEL {
+        return Err("Untrusted IPC sender".into());
+    }
     let url = window.url().map_err(|_| "Untrusted IPC sender".to_string())?;
     if windows::is_renderer_url(&url) {
         return Ok(());
@@ -468,12 +479,14 @@ pub async fn dispatch(app: AppHandle, window: WebviewWindow, channel: String, ar
 }
 
 #[tauri::command]
-pub async fn ipc(app: AppHandle, window: WebviewWindow, channel: String, args: Vec<Value>) -> Reply {
+pub async fn ipc(app: AppHandle, webview: Webview, channel: String, args: Vec<Value>) -> Reply {
+    let window = sender(&app, &webview)?;
     dispatch(app, window, channel, args).await
 }
 
 #[tauri::command]
-pub async fn ipc_bytes(window: WebviewWindow, channel: String, args: Vec<Value>) -> Result<Response, String> {
+pub async fn ipc_bytes(app: AppHandle, webview: Webview, channel: String, args: Vec<Value>) -> Result<Response, String> {
+    let window = sender(&app, &webview)?;
     trusted(&window)?;
     let label = window.label().to_string();
     let bytes = match channel.as_str() {
@@ -493,13 +506,15 @@ pub async fn ipc_bytes(window: WebviewWindow, channel: String, args: Vec<Value>)
 }
 
 #[tauri::command]
-pub async fn ipc_has_blob(window: WebviewWindow, id: String) -> Result<bool, String> {
+pub async fn ipc_has_blob(app: AppHandle, webview: Webview, id: String) -> Result<bool, String> {
+    let window = sender(&app, &webview)?;
     trusted(&window)?;
     Ok(state().drafts.get_blob(&id).is_some())
 }
 
 #[tauri::command]
-pub async fn ipc_raw(app: AppHandle, window: WebviewWindow, request: Request<'_>) -> Reply {
+pub async fn ipc_raw(app: AppHandle, webview: Webview, request: Request<'_>) -> Reply {
+    let window = sender(&app, &webview)?;
     trusted(&window)?;
     let channel = request
         .headers()
@@ -520,13 +535,13 @@ pub fn emit(window: &WebviewWindow, event: &str, payload: Value) {
 }
 
 pub fn emit_all(app: &AppHandle, event: &str, payload: Value) {
-    for window in app.webview_windows().values() {
+    for window in crate::windows::all_windows(app).iter() {
         emit(window, event, payload.clone());
     }
 }
 
 pub fn emit_label(app: &AppHandle, label: &str, event: &str, payload: Value) {
-    if let Some(window) = app.get_webview_window(label) {
+    if let Some(window) = crate::windows::lookup(&app, label) {
         emit(&window, event, payload);
     }
 }

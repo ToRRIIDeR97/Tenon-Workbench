@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod browser;
+mod capture;
+mod computer_indicator;
+mod device;
 mod dictation;
 mod drafts;
 mod endpoint;
@@ -23,6 +27,7 @@ mod services;
 mod shell_env;
 mod sidecar;
 mod store;
+mod svg_render;
 mod thread_sync;
 mod translations;
 mod ui;
@@ -89,10 +94,16 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .register_asynchronous_uri_scheme_protocol(protocol::SCHEME, |context, request, responder| {
+            if context.webview_label() == browser::LABEL {
+                return responder.respond(protocol::refused());
+            }
             let handle = context.app_handle().clone();
             std::thread::spawn(move || responder.respond(protocol::handle(&handle, &request)));
         })
-        .register_asynchronous_uri_scheme_protocol(file_viewer::SCHEME, |_context, request, responder| {
+        .register_asynchronous_uri_scheme_protocol(file_viewer::SCHEME, |context, request, responder| {
+            if context.webview_label() == browser::LABEL {
+                return responder.respond(protocol::refused());
+            }
             std::thread::spawn(move || responder.respond(file_viewer::handle(&request)));
         })
         .invoke_handler(tauri::generate_handler![ipc::ipc, ipc::ipc_bytes, ipc::ipc_raw, ipc::ipc_has_blob])
