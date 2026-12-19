@@ -6,7 +6,7 @@ use serde_json::json;
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Wry};
+use tauri::{AppHandle, Emitter, WebviewWindow, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const WIDGET_SHORTCUTS: [&str; 2] = ["CommandOrControl+Alt+Space", "CommandOrControl+Alt+W"];
@@ -228,7 +228,7 @@ pub fn create_tray(app: &AppHandle) {
     }
     let icon = tauri::image::Image::from_path(windows::icon_path(app)).ok();
     let mut builder = TrayIconBuilder::with_id("tenon")
-        .tooltip(crate::identity::identity().product_name.clone())
+        .tooltip(crate::identity::identity().product_name)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
             let open = matches!(

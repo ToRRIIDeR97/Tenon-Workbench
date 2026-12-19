@@ -1139,7 +1139,7 @@ async fn download(window: WebviewWindow, id: &Value) -> Result<Value, String> {
         Found::Builtin(model) => Download { repository: model.repository.into(), revision: model.revision.into(), file: model.file.into(), size: model.size, sha256: model.sha256.into() },
     };
     let slot = {
-        let mut downloads = service.downloads.lock().expect("downloads lock");
+        let downloads = service.downloads.lock().expect("downloads lock");
         if let Some((_, slot)) = downloads.get(&id) {
             Some(slot.clone())
         } else {

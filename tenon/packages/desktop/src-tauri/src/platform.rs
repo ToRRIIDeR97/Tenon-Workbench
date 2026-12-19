@@ -99,10 +99,6 @@ pub fn is_unc_path(value: &str) -> bool {
     bytes.len() >= 2 && matches!(bytes[0], b'\\' | b'/') && matches!(bytes[1], b'\\' | b'/')
 }
 
-pub fn is_absolute_path(value: &str) -> bool {
-    Path::new(value).is_absolute()
-}
-
 pub fn redact_url(value: &str) -> String {
     match url::Url::parse(value) {
         Ok(url) => match url.host_str() {

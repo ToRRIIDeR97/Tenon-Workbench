@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl, WebviewWindow};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Webview, WebviewUrl, WebviewWindow};
 use url::Url;
 
 pub const LABEL: &str = "tenon-browser";
@@ -261,7 +261,7 @@ fn ensure_view(window: &WebviewWindow) -> Result<Webview, String> {
     #[cfg(not(target_os = "macos"))]
     let builder = builder.data_directory(crate::identity::paths().user_data.join("browser"));
     #[cfg(target_os = "macos")]
-    let builder = builder.data_store_identifier(*b"tenon-browser-v1");
+    let builder = builder.profile_identifier(*b"tenon-browser-v1");
     let webview = window
         .as_ref()
         .window()

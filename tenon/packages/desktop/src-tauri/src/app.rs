@@ -6,7 +6,6 @@ use crate::store::{settings, VAULT_FOLDER_KEY};
 use crate::translations::{t, tp};
 use crate::windows;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -25,7 +24,6 @@ pub struct State {
     pub deep_links: DeepLinkQueue,
     pub picked: PickedFiles,
     pub drafts: Arc<crate::drafts::DraftStore>,
-    pub extra_env: Mutex<BTreeMap<String, String>>,
     confirmations: tokio::sync::Mutex<()>,
     quit: Mutex<QuitState>,
 }
@@ -173,7 +171,6 @@ pub fn init_state(app: &AppHandle) {
         deep_links: DeepLinkQueue::new(),
         picked: PickedFiles::new(),
         drafts,
-        extra_env: Mutex::new(BTreeMap::new()),
         confirmations: tokio::sync::Mutex::new(()),
         quit: Mutex::new(QuitState::Running),
     });
@@ -236,7 +233,7 @@ fn confirm_deep_link(app: &AppHandle, link: &DeepLink) -> bool {
 }
 
 pub fn receive_deep_links(app: &AppHandle, urls: Vec<String>, source: &'static str) {
-    let scheme = identity().scheme.clone();
+    let scheme = identity().scheme;
     for value in urls {
         let link = parse_deep_link(&value, &scheme, |directory| Path::new(directory).is_dir());
         logging::info(

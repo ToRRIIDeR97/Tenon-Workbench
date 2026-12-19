@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
+    AppHandle, Emitter, LogicalSize, Manager, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -314,7 +314,7 @@ pub fn create_main_window(app: &AppHandle, id: Option<String>) -> tauri::Result<
         builder = builder
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
-            .traffic_light_position(LogicalPosition::new(14.0, 14.0));
+            .traffic_light_position(tauri::LogicalPosition::new(14.0, 14.0));
     }
     if let Ok(icon) = tauri::image::Image::from_path(icon_path(app)) {
         builder = builder.icon(icon)?;
@@ -719,16 +719,6 @@ pub fn open_local_file_url(value: &str) {
             Level::Warn,
         ),
     }
-}
-
-pub fn physical_to_logical(window: &WebviewWindow, position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> (f64, f64, f64, f64) {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    (
-        position.x as f64 / scale,
-        position.y as f64 / scale,
-        size.width as f64 / scale,
-        size.height as f64 / scale,
-    )
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use serde_json::json;
 use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 use tauri::http::{header, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 pub const SCHEME: &str = "oc";
 const HOSTS: [&str; 2] = ["renderer", "oc.localhost"];

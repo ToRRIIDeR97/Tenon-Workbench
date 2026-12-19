@@ -8,7 +8,7 @@ use crate::{services, ui, windows};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, Webview, WebviewWindow};
+use tauri::{AppHandle, Emitter, Webview, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 pub type Reply = Result<Value, String>;
