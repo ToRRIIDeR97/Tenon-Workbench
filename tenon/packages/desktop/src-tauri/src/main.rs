@@ -54,6 +54,11 @@ fn main() {
     let renamed = store::rename_legacy_store_files(&paths.user_data);
     app::initialize_old_layout_eligibility(&paths.user_data);
     logging::init();
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        logging::error("uncaught panic", json!({ "message": info.to_string() }));
+        default_hook(info);
+    }));
     match renamed {
         Err(error) => logging::error("store file rename failed", json!({ "error": error.to_string() })),
         Ok(list) if !list.is_empty() => logging::info("renamed pre-rename store files", json!({ "count": list.len() })),

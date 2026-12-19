@@ -241,6 +241,38 @@ pub fn is_renderer_url(url: &url::Url) -> bool {
         .is_some_and(|dev| dev.origin() == url.origin())
 }
 
+#[cfg(windows)]
+fn guard_frames(window: &WebviewWindow) {
+    let _ = window.with_webview(|webview| unsafe {
+        use webview2_com::NavigationStartingEventHandler;
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let mut token = Default::default();
+        let handler = NavigationStartingEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut uri = ::windows::core::PWSTR::null();
+            args.Uri(&mut uri)?;
+            let text = webview2_com::take_pwstr(uri);
+            let allowed = url::Url::parse(&text)
+                .map(|url| is_subframe_document(&url) || crate::file_viewer::is_frame_url(&url))
+                .unwrap_or(false);
+            if !allowed {
+                args.SetCancel(true)?;
+                logging::write(
+                    "window",
+                    "blocked subframe navigation",
+                    json!({ "url": crate::platform::redact_url(&text) }),
+                    Level::Warn,
+                );
+            }
+            Ok(())
+        }));
+        let _ = core.add_FrameNavigationStarting(&handler, &mut token);
+    });
+}
+
+#[cfg(not(windows))]
+fn guard_frames(_window: &WebviewWindow) {}
+
 fn is_subframe_document(url: &url::Url) -> bool {
     let text = url.as_str();
     text == "about:blank" || text == "about:srcdoc" || text.starts_with("about:srcdoc#")
@@ -321,6 +353,7 @@ pub fn create_main_window(app: &AppHandle, id: Option<String>) -> tauri::Result<
     }
     let window = builder.build()?;
     track(&window);
+    guard_frames(&window);
     if state.is_maximized {
         let _ = window.maximize();
     }
@@ -670,6 +703,7 @@ pub fn create_widget_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     }
     let window = builder.build()?;
     track(&window);
+    guard_frames(&window);
     let handle = app.clone();
     window.on_window_event(move |event| {
         if let WindowEvent::Moved(_) = event {

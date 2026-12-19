@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { cp, mkdir, rm } from "node:fs/promises"
+import { homedir } from "node:os"
 import path from "node:path"
 import { channelIdentity, parseChannel, tauriConfig } from "./channel"
 import { buildSidecar, hostTriple } from "./sidecar"
@@ -61,27 +62,33 @@ const config = tauriConfig(
 if (!existsSync(dictationEngine))
   console.warn(`tenon-dictation not found in ${dictationDir}; the package will have no dictation engine`)
 
+const renderer = path.join(desktop, "out", "renderer")
+for (const map of new Bun.Glob("**/*.map").scanSync(renderer)) await rm(path.join(renderer, map))
+
 await buildSidecar(hostTriple())
 const generated = path.join(desktop, "src-tauri", "gen")
 await mkdir(generated, { recursive: true })
 const configFile = path.join(generated, `tauri.${channel}.json`)
 await Bun.write(configFile, `${JSON.stringify(config, null, 2)}\n`)
 
+const macCache =
+  process.platform === "darwin" && process.env.GITHUB_ACTIONS !== "true"
+    ? path.join(homedir(), "Library", "Caches", "tenon-workbench")
+    : undefined
+const targetDir =
+  process.env.CARGO_TARGET_DIR ?? (macCache ? path.join(macCache, "target") : path.join(desktop, "src-tauri", "target"))
+
 const tauri = Bun.spawn(["bun", "x", "tauri", "build", "--config", configFile], {
   cwd: desktop,
-  env: { ...process.env, TENON_CHANNEL: channel },
+  env: { ...process.env, TENON_CHANNEL: channel, CARGO_TARGET_DIR: targetDir },
   stdout: "inherit",
   stderr: "inherit",
 })
 const code = await tauri.exited
 if (code !== 0) process.exit(code)
 
-const bundles = path.join(
-  process.env.CARGO_TARGET_DIR ?? path.join(desktop, "src-tauri", "target"),
-  "release",
-  "bundle",
-)
-const output = path.join(desktop, identity.outputDir)
+const bundles = path.join(targetDir, "release", "bundle")
+const output = path.join(macCache ?? desktop, identity.outputDir)
 await rm(output, { recursive: true, force: true })
 await cp(bundles, output, { recursive: true })
 console.log(`Copied ${identity.productName} bundles to ${output}`)
