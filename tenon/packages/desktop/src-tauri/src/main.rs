@@ -2,13 +2,16 @@
 
 mod app;
 mod drafts;
+mod endpoint;
 mod file_viewer;
 mod files;
 mod google_calendar;
 mod google_domain;
 mod identity;
+mod imap;
 mod ipc;
 mod logging;
+mod mail;
 mod oauth;
 mod platform;
 mod protocol;

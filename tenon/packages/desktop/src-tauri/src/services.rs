@@ -1,5 +1,5 @@
 use crate::ipc::Reply;
-use crate::{google_calendar, remote_access, thread_sync};
+use crate::{google_calendar, logging, mail, remote_access, thread_sync};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use tauri::{AppHandle, WebviewWindow};
@@ -7,7 +7,20 @@ use tauri::{AppHandle, WebviewWindow};
 pub fn start(_app: &AppHandle) {}
 
 pub async fn bridge_env() -> BTreeMap<String, String> {
-    BTreeMap::new()
+    let mut env = BTreeMap::new();
+    match mail::start_endpoint().await {
+        Ok(endpoint) => {
+            env.insert("TENON_MAIL_URL".into(), endpoint.url);
+            env.insert("TENON_MAIL_TOKEN".into(), endpoint.token);
+        }
+        Err(error) => logging::error("mail endpoint failed", serde_json::json!({ "error": error.to_string() })),
+    }
+    env.extend(thread_sync::server_env());
+    if let Some((id, secret)) = google_calendar::oauth_client().await {
+        env.insert("TENON_GOOGLE_CLIENT_ID".into(), id);
+        env.insert("TENON_GOOGLE_CLIENT_SECRET".into(), secret);
+    }
+    env
 }
 
 pub fn block_browser_origin(_origin: &str) {}
@@ -86,6 +99,14 @@ pub async fn dispatch(_app: AppHandle, window: WebviewWindow, channel: String, a
         "thread-sync-forget-key" => Ok(thread_sync::forget_key()),
         "remote-access-status" => Ok(remote_access::status()),
         "remote-access-configure" => remote_access::configure(&input).await,
+        "mail-available" => Ok(mail::available()),
+        "mail-accounts" => Ok(mail::accounts()),
+        "mail-connect" => match input.as_str() {
+            Some(kind @ ("gmail" | "outlook")) => mail::connect(kind).await,
+            _ => Err("mail_provider_invalid".into()),
+        },
+        "mail-add-imap" => mail::add_imap(&input).await,
+        "mail-remove" => Ok(mail::remove(input.as_str().unwrap_or_default())),
         _ => Err(format!("No handler registered for '{channel}'")),
     }
 }

@@ -64,8 +64,27 @@ pub async fn request_token(endpoint: &str, form: &[(&str, &str)]) -> Result<Valu
     Ok(value)
 }
 
+pub struct Flow {
+    pub prefix: &'static str,
+    pub host: &'static str,
+    pub path: &'static str,
+    pub success_page: &'static str,
+    pub failed_page: &'static str,
+    pub csp: &'static str,
+}
+
+pub const GOOGLE: Flow = Flow {
+    prefix: "google",
+    host: "127.0.0.1",
+    path: CALLBACK,
+    success_page: "",
+    failed_page: FAILED_PAGE,
+    csp: "default-src 'none'; style-src 'unsafe-inline'",
+};
+
 pub struct Loopback {
     pub redirect_uri: String,
+    prefix: &'static str,
     code: watch::Receiver<Option<Result<String, String>>>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -78,7 +97,7 @@ impl Loopback {
                     return result;
                 }
                 if self.code.changed().await.is_err() {
-                    return Err("google_oauth_cancelled".to_string());
+                    return Err(format!("{}_oauth_cancelled", self.prefix));
                 }
             }
         };
@@ -94,8 +113,8 @@ impl Loopback {
         };
         tokio::select! {
             result = wait => result,
-            _ = cancelled => Err("google_oauth_cancelled".into()),
-            _ = tokio::time::sleep(TIMEOUT) => Err("google_oauth_timeout".into()),
+            _ = cancelled => Err(format!("{}_oauth_cancelled", self.prefix)),
+            _ = tokio::time::sleep(TIMEOUT) => Err(format!("{}_oauth_timeout", self.prefix)),
         }
     }
 }
@@ -115,9 +134,9 @@ fn query(target: &str) -> (String, Vec<(String, String)>) {
     (path, pairs)
 }
 
-async fn respond(stream: &mut tokio::net::TcpStream, status: &str, body: &str) {
+async fn respond(stream: &mut tokio::net::TcpStream, csp: &str, status: &str, body: &str) {
     let text = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: {csp}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(text.as_bytes()).await;
@@ -125,8 +144,14 @@ async fn respond(stream: &mut tokio::net::TcpStream, status: &str, body: &str) {
 }
 
 pub async fn loopback(state: String, success_page: &'static str) -> Result<Loopback, String> {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.map_err(|_| "google_loopback_unavailable".to_string())?;
-    let port = listener.local_addr().map_err(|_| "google_loopback_unavailable".to_string())?.port();
+    loopback_with(state, Flow { success_page, ..GOOGLE }).await
+}
+
+pub async fn loopback_with(state: String, flow: Flow) -> Result<Loopback, String> {
+    let unavailable = format!("{}_loopback_unavailable", flow.prefix);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.map_err(|_| unavailable.clone())?;
+    let port = listener.local_addr().map_err(|_| unavailable)?.port();
+    let Flow { prefix, host, path: callback, success_page, failed_page, csp } = flow;
     let (code_tx, code_rx) = watch::channel(None);
     let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
@@ -142,28 +167,28 @@ pub async fn loopback(state: String, success_page: &'static str) -> Result<Loopb
             let target = head.split_whitespace().nth(1).unwrap_or("/").to_string();
             let (path, pairs) = query(&target);
             let get = |key: &str| pairs.iter().find(|(name, _)| name == key).map(|(_, value)| value.clone());
-            if path != CALLBACK {
-                respond(&mut stream, "404 Not Found", "<p>Not found.</p>").await;
+            if path != callback && callback != "/" {
+                respond(&mut stream, csp, "404 Not Found", "<p>Not found.</p>").await;
                 continue;
             }
-            if get("state").as_deref() != Some(state.as_str()) {
-                respond(&mut stream, "400 Bad Request", FAILED_PAGE).await;
+            if path != callback || get("state").as_deref() != Some(state.as_str()) {
+                respond(&mut stream, csp, "400 Bad Request", failed_page).await;
                 continue;
             }
             match (get("error"), get("code")) {
                 (None, Some(code)) if !code.is_empty() => {
-                    respond(&mut stream, "200 OK", success_page).await;
+                    respond(&mut stream, csp, "200 OK", success_page).await;
                     let _ = code_tx.send(Some(Ok(code)));
                 }
                 (error, _) => {
-                    respond(&mut stream, "400 Bad Request", FAILED_PAGE).await;
-                    let reason = if error.is_some() { "google_oauth_denied" } else { "google_oauth_code_missing" };
-                    let _ = code_tx.send(Some(Err(reason.into())));
+                    respond(&mut stream, csp, "400 Bad Request", failed_page).await;
+                    let reason = if error.is_some() { "oauth_denied" } else { "oauth_code_missing" };
+                    let _ = code_tx.send(Some(Err(format!("{prefix}_{reason}"))));
                 }
             }
         }
     });
-    Ok(Loopback { redirect_uri: format!("http://127.0.0.1:{port}{CALLBACK}"), code: code_rx, stop: Some(stop_tx) })
+    Ok(Loopback { redirect_uri: format!("http://{host}:{port}{callback}"), prefix, code: code_rx, stop: Some(stop_tx) })
 }
 
 #[cfg(test)]
