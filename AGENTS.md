@@ -2,10 +2,13 @@
 
 ## Architecture
 
-- Treat `tenon/` as the runtime base: the Electron host, managed local
-  server, and session runtime imported from upstream OpenCode
+- Treat `tenon/` as the runtime base: the managed local server, session
+  runtime and UI imported from upstream OpenCode
   ([upstream notes](docs/opencode-upstream.md)). The app shell and navigation (the
-  sidebar, Projects and threads) are Second Brain's own.
+  sidebar, Projects and threads) are Second Brain's own. The desktop host is
+  Rust (Tauri 2) in `tenon/packages/desktop/src-tauri`
+  ([ADR-014](docs/adr/ADR-014-rust-desktop-host.md)); its renderer bridge is
+  `tenon/packages/desktop/src/bridge`.
 - The former Tauri application is retired. Keep its schema references and
   migration gaps documented in `docs/archive/tauri/README.md`.
 - Add Second Brain features inside `tenon/` instead of recreating its shell.
@@ -20,7 +23,8 @@
 - Keep product code in the broad `workspace`, `knowledge`, `agents`, `planner`,
   `terminal`, and `platform` domains.
 - Do not extract packages or services without demonstrated reuse or isolation need.
-- Keep Electron IPC handlers thin and delegate behavior to domain modules.
+- Keep desktop IPC handlers (`src-tauri/src/ipc.rs`, `services.rs`) thin and
+  delegate behavior to domain modules.
 
 ## Harnesses
 
@@ -74,7 +78,9 @@
 - `tenon/` is the active product; root Tauri/Cargo/pnpm tooling is retired.
   `tenon/AGENTS.md` holds the inherited code style and package rules.
 - Install with `bun install --frozen-lockfile` inside `tenon/` (Bun 1.4.4,
-  Node.js 24). Start the desktop app with `bun run dev` from the repository root.
+  Node.js 24, stable Rust; Linux also needs WebKitGTK 4.1, see
+  [release operations](docs/release-operations.md#local-checks)). Start the
+  desktop app with `bun run dev` from the repository root.
 - Read the [design guide](docs/design.md) before any UI or visual change
   (tokens, type, surfaces, motion, accessibility), and update it when a design
   rule changes.
@@ -84,7 +90,7 @@
   [security](docs/security/threat-model.md) before changing a data or trust boundary.
   [UML views](docs/architecture/uml.md) hold the detailed diagrams and a
   coverage index of subsystems, stores, and workflows.
-- `docs/release-operations.md` describes the active Electron candidate workflow.
+- `docs/release-operations.md` describes the active desktop candidate workflow.
 - `tenon/packages/mobile` is the phone companion (Capacitor around the renderer);
   its README has the Android and iOS build steps. Its `android/` and `ios/`
   folders are generated native projects, kept out of Prettier and oxlint.
@@ -105,8 +111,9 @@ bun run build
 
 `bun run test` skips the engine packages (`core`, `tenon`). Also run
 `bun run test:engine` (both packages, one after the other; it fails if either
-fails) when changing `tenon/packages/core` or `tenon/packages/tenon`, and `bun run test:routes` when changing
-navigation or routing. `bun install` inside `tenon/` also installs a git
+fails) when changing `tenon/packages/core` or `tenon/packages/tenon`, `bun run test:routes` when changing
+navigation or routing, and `bun run test:host` (the Rust host's `cargo test`)
+when changing `tenon/packages/desktop/src-tauri`. `bun install` inside `tenon/` also installs a git
 pre-push hook (`tenon/.husky/pre-push`) that runs typecheck and lint.
 The CI workflow runs only on manual dispatch.
 

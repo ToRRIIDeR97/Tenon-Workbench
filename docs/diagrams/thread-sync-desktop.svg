@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" width="980" height="470" role="img" aria-labelledby="title desc">
 <title id="title">Thread sync in the desktop app</title>
-<desc id="desc">Settings › Sync in the renderer calls the desktop main process over IPC for the OAuth client, sign-in and the sync key, and the local server over /api/thread-sync for the switch, folder and computer names, the stored threads and Continue here. The main process signs in through the system browser and a loopback listener with PKCE against Google's OAuth endpoints, using the user's own Desktop app client and the drive.file scope. It keeps the client secret, the refresh token and the key sealed with safeStorage in the tenon.thread-sync store, the access token only in memory, and answers the server's sync_key and sync_token calls on the loopback bridge. The server's manager uses the key and token for the Google Drive store.</desc>
+<desc id="desc">Settings › Sync in the renderer calls the Rust host over IPC for the OAuth client, sign-in and the sync key, and the local server over /api/thread-sync for the switch, folder and computer names, the stored threads and Continue here. The host signs in through the system browser and a loopback listener with PKCE against Google's OAuth endpoints, using the user's own Desktop app client and the drive.file scope. It keeps the client secret, the refresh token and the key sealed by secrets.rs (AES-256-GCM, master key in the OS keyring) in the tenon.thread-sync store, the access token only in memory, and answers the server's sync_key and sync_token calls on the loopback bridge. The server's manager uses the key and token for the Google Drive store.</desc>
 <style>
   .bg{fill:#ffffff}
   text{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-size:13px;fill:#1f2328}
@@ -42,10 +42,10 @@
 <text class="s" x="58" y="170">switch, names, stored threads</text>
 
 <rect class="proc" x="44" y="250" width="250" height="110" rx="8"/>
-<text class="t" x="58" y="274">Desktop main: thread-sync/</text>
-<text class="s" x="58" y="294">oauth.ts: loopback + PKCE</text>
-<text class="s" x="58" y="312">service.ts: seal, refresh, bridge</text>
-<text class="s" x="58" y="330">phrase.ts: key ⇄ recovery phrase</text>
+<text class="t" x="58" y="274">Rust host: thread_sync.rs</text>
+<text class="s" x="58" y="294">oauth.rs: loopback + PKCE</text>
+<text class="s" x="58" y="312">secrets.rs seals; refresh, bridge</text>
+<text class="s" x="58" y="330">encode/decode_phrase: key ⇄ phrase</text>
 <text class="s" x="58" y="348">access token in memory only</text>
 
 <rect class="store" x="44" y="388" width="250" height="44" rx="8"/>
@@ -80,7 +80,7 @@
 <path class="e" d="M390 330 H294" marker-end="url(#a)"/>
 <rect class="lblbg" x="300" y="336" width="88" height="16"/><text class="lbl" x="302" y="348">loopback bridge</text>
 <path class="e" d="M294 262 H680 V140 H720" marker-end="url(#a)"/>
-<rect class="lblbg" x="560" y="214" width="112" height="16"/><text class="lbl" x="562" y="226">openExternal + 127.0.0.1</text>
+<rect class="lblbg" x="560" y="214" width="112" height="16"/><text class="lbl" x="562" y="226">system browser + 127.0.0.1</text>
 <path class="e" d="M640 290 H720" marker-end="url(#a)"/>
 <rect class="lblbg" x="652" y="296" width="60" height="16"/><text class="lbl" x="654" y="308">Drive API</text>
 <path class="e" d="M294 352 H360 V440 H838 V360" marker-end="url(#a)"/>

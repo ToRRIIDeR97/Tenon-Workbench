@@ -1,6 +1,6 @@
 # Data-classification policy v1
 
-> Status: Tauri-era policy. The active Electron app does not implement
+> Status: Tauri-era policy. The active desktop app does not implement
 > class-based redaction or context packets; treat this as target policy, not
 > a current control. See the [threat model](threat-model.md).
 

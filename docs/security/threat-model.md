@@ -1,10 +1,10 @@
 # Threat model for the active desktop app
 
-This document covers the Tenon Workbench Electron app in `tenon/` (a fork of OpenCode). The former
+This document covers the Tenon Workbench desktop app in `tenon/` (a fork of OpenCode), whose host is Rust (Tauri 2) since [ADR-014](../adr/ADR-014-rust-desktop-host.md). The former
 React/Tauri application is retired, so its Rust policy and MCP
 sidecar design are not current desktop controls.
 
-![Trust zones (renderer sandbox, Electron main, loopback server, workspace files, harness child processes, external network) with the control at each crossing, sensitive-data flows, and known gaps](../diagrams/trust-boundaries.svg)
+![Trust zones (renderer webview, Rust host, loopback server, workspace files, harness child processes, external network) with the control at each crossing, sensitive-data flows, and known gaps](../diagrams/trust-boundaries.svg)
 
 Detailed permission and request flows are in
 [the UML architecture views](../architecture/uml.md).
@@ -13,12 +13,12 @@ Detailed permission and request flows are in
 
 | Boundary                   | Current control and location                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Renderer to native process | The main window uses `contextIsolation`, `sandbox`, and disabled `nodeIntegration`. `tenon/packages/desktop/src/preload/index.ts` exposes specific IPC methods implemented in `tenon/packages/desktop/src/main/ipc.ts`. The desktop widget's window (`createWidgetWindow`) has the same isolation and session policy; its IPC (`widget-*`) only toggles, hides and sizes that window, and `widget-open-in-app` accepts app routes starting with `/` (not `//`). Packaged builds ignore `ELECTRON_RENDERER_URL`; see Renderer content policy for remote media.                                     |
-| Renderer to managed server | Electron starts the Tenon server on `127.0.0.1` with a generated password. Server authorization checks credentials for protected routes. See `tenon/packages/desktop/src/main/index.ts` and `tenon/packages/tenon/src/server/routes/instance/httpapi/middleware/authorization.ts`.                                                                         |
+| Renderer to native process | The renderer runs in the system webview with no Node or filesystem access. `tenon/packages/desktop/src/bridge/index.ts` exposes specific IPC methods implemented in `tenon/packages/desktop/src-tauri/src/ipc.rs`; the Tauri capability (`src-tauri/capabilities/default.json`) grants only the four Tenon commands, events, window dragging and notifications, and `withGlobalTauri` is off. Every call must come from a known window's own webview showing the renderer URL (`sender` and `trusted` in `ipc.rs`), so the browser's child webview and frames can't call it. The desktop widget's window (`create_widget_window`) has the same checks; its IPC (`widget-*`) only toggles, hides and sizes that window, and `widget-open-in-app` accepts app routes starting with `/` (not `//`). Release builds always load the bundled renderer; see Renderer content policy for remote media.                                     |
+| Renderer to managed server | The Rust host starts the Tenon server sidecar on `127.0.0.1` with a generated password. Server authorization checks credentials for protected routes. See `tenon/packages/desktop/src-tauri/src/main.rs` and `tenon/packages/tenon/src/server/routes/instance/httpapi/middleware/authorization.ts`.                                                                         |
 | Server to workspace files  | Second Brain handlers run in an instance location context. Project code and the vault migration resolve workspace targets through `LocationMutation` before reading or writing files. See `tenon/packages/tenon/src/server/routes/instance/httpapi/handlers/second-brain.ts`, `tenon/packages/tenon/src/knowledge/vault.ts`, and `tenon/packages/tenon/src/project/brain.ts`. |
 | Server to the Tenon vault  | Vault pages, timelines and logs live outside the workspace, under `TENON_VAULT_DIR` (default `<Documents>/Tenon`). Every vault path is a validated relative path resolved inside the workspace's vault folder, with its real path checked; see [Tenon vault](#tenon-vault) and `tenon/packages/tenon/src/knowledge/vault.ts`. |
-| Desktop to Google          | Calendar and Tasks integration uses OAuth in the Electron main process. The service keeps any number of accounts, encrypts each account's client secret and refresh token with Electron `safeStorage`, and disables connection when secure storage is unavailable. Access tokens are cached per account, writes are routed to the account named by the item, and the loopback callback ignores requests without the expected state. See `tenon/packages/desktop/src/main/google-calendar.ts`. |
-| Desktop to harness files   | Harness sync in the Electron main process writes each coding harness's global instructions file and skills folder in the home folder, from a sync file in a folder the user picked. Only fixed per-harness paths are written; the sync file is validated before use and the renderer never passes a path. See [Harness sync](#harness-sync) and `tenon/packages/desktop/src/main/harness-sync/`. |
+| Desktop to Google          | Calendar and Tasks integration uses OAuth in the Rust host. The service keeps any number of accounts, encrypts each account's client secret and refresh token with AES-256-GCM under a master key in the OS keyring (`secrets.rs`), and disables connection when secure storage is unavailable. Access tokens are cached per account, writes are routed to the account named by the item, and the loopback callback ignores requests without the expected state. See `tenon/packages/desktop/src-tauri/src/google_calendar.rs`. |
+| Desktop to harness files   | Harness sync in the Rust host writes each coding harness's global instructions file and skills folder in the home folder, from a sync file in a folder the user picked. Only fixed per-harness paths are written; the sync file is validated before use and the renderer never passes a path. See [Harness sync](#harness-sync) and `tenon/packages/desktop/src-tauri/src/harness_sync.rs`. |
 
 `POST /second-brain/projects/workspace` takes only a Tenon project id. The
 server looks the id up in its own project table and rejects `global` and the
@@ -67,7 +67,7 @@ stores that Workspace's worktree as `location.displayPath`, and
 same way session responses already return `directory`.
 
 `tenon://open-project` and `tenon://new-session` deep links are validated
-first in the Electron main process (`tenon/packages/desktop/src/main/deep-links.ts`):
+first in the Rust host (`tenon/packages/desktop/src-tauri/src/app.rs`):
 only those two hosts are accepted, the `directory` must be an existing local
 absolute folder (UNC `\\host\share` and any other path that opens with two
 separators, such as `/\host\share`, protocol-relative `//host`, `file:`,
@@ -137,7 +137,7 @@ sees only account IDs, labels, addresses, access levels and write counts, never
 tokens. Disconnecting an account revokes its refresh token and deletes its entry
 and queued writes. An account ID from the renderer selects an existing account
 only; an unknown ID is rejected (`google_account_not_found`). A build may compile
-a Google "Desktop app" OAuth client ID and secret into the main process from
+a Google "Desktop app" OAuth client ID and secret into the Rust host from
 the git-ignored `tenon/packages/desktop/.env.local`
 (`MAIN_VITE_GOOGLE_CLIENT_ID`, `MAIN_VITE_GOOGLE_CLIENT_SECRET`). Google treats
 an installed app's client secret as non-confidential: anyone with the build can
@@ -155,7 +155,7 @@ global config file, the same place as headers; config reads redact them, so
 the renderer never gets them back. Google's MCP servers (`*.googleapis.com`)
 sign in with Tenon's Google client instead: the build's built-in Desktop
 client, or else the client of the first Google Calendar account (its secret
-decrypted from `safeStorage`). At startup the main process passes it to the
+decrypted by `secrets.rs`). At startup the host passes it to the
 server as `TENON_GOOGLE_CLIENT_ID` and `TENON_GOOGLE_CLIENT_SECRET`,
 `ChildEnv` strips both from every child process, and an entry's own
 `oauth.clientId` wins. The client's Cloud project
@@ -169,10 +169,10 @@ that publishes it reports `needs_auth` instead of `connected`. Google
 sign-in adds `access_type=offline` so its token refreshes. Provider
 credentials (`auth.json`, `mcp-auth.json`) and the session database
 (`tenon.db`) live in the XDG data directory (by default
-`~/.local/share/tenon-workbench/`), outside Electron `userData`. `userData` holds
-drafts, electron-store files, logs, server state, and the sidecar's V8 compile
-cache (`compile-cache/`). That cache is code the server runs and sits outside the
-asar integrity check, but writing to it already takes the user's own account.
+`~/.local/share/tenon-workbench/`), outside the desktop `userData` folder.
+`userData` holds drafts, the JSON store files, logs, server state and the
+browser tab's web data (`browser/`). The server sidecar is one compiled binary
+in the app bundle and keeps no compile cache.
 Treat both locations as sensitive and exclude them from source control and
 release artifacts. Outside
 Windows, the server sets the data directory to `0700` and `tenon.db`, its
@@ -210,7 +210,7 @@ Rendered Markdown drops every image and media source that is not `data:` or
 (`session-ui/src/components/markdown-media.ts`), so a note or model reply cannot beacon to a remote host.
 
 The renderer's HTML is served with a partial Content-Security-Policy
-(`addDocumentPolicy` and `addRendererHeaders` in `desktop/src/main/windows.ts`):
+(`addDocumentPolicy` and `addRendererHeaders` in `desktop/src-tauri/src/windows.rs`):
 `object-src 'none'; base-uri 'none'; form-action 'none'`. It leaves `script-src`
 out. Design previews run their own inline scripts in sandboxed `srcdoc` frames,
 and a `srcdoc` frame inherits its parent's policy, so a `script-src 'self'` policy
@@ -239,14 +239,25 @@ a colon, which names an alternate data stream; macOS bundles and scripts such as
 `.app`, `.command`, `.terminal`, `.workflow`, `.fileloc`, `.webloc`,
 `.mobileconfig`, `.dmg`, `.vncloc` and `.py`; `.jar` on every platform (off Windows, `.py` and `.jar` only for files, so a project folder named `x.py` still opens); any POSIX file with an execute bit) and anything that cannot be
 inspected are revealed in the file manager instead
-(`desktop/src/main/local-file-policy.ts`). A file name ending in a dot or space
+(`desktop/src-tauri/src/files.rs`). A file name ending in a dot or space
 is not handled: `stat` fails on it on Windows, so it is revealed.
 
-Packaged builds set Electron fuses in `desktop/electron-builder.config.ts`:
-RunAsNode, `NODE_OPTIONS` and the `--inspect` flags are off, the app loads only
-from `app.asar` with embedded integrity validation, and `file://` gets no extra
-privileges. The sidecar runs through `utilityProcess`, so nothing needs
-RunAsNode.
+The Rust host has no JavaScript runtime of its own, so Electron's fuses
+(RunAsNode, `NODE_OPTIONS`, `--inspect`, asar integrity) have nothing left to
+turn off. The renderer and its assets are embedded in the host binary and
+served through the `oc://` protocol, which refuses requests from the browser's
+child webview (`protocol.rs`). The server sidecar is a separate Bun binary in
+the bundle; it, the dictation engine and the native addon are covered only by
+the OS code signature of the bundle, not by an app-level integrity check.
+
+Main windows block subframe navigation other than `about:srcdoc`,
+`about:blank` and file viewer frames. On Windows this is the WebView2
+`FrameNavigationStarting` handler (`guard_frames` in `windows.rs`), as in
+Electron. On macOS and Linux the system webview gives the navigation policy
+no frame information, so a subframe goes through the main frame's policy: an
+`http(s)` or `mailto` navigation is cancelled and the URL is opened with the
+system browser, and `data:` and `blob:` navigations are allowed. Design frames
+keep their sandbox and CSP either way.
 
 ## Managed server controls
 
@@ -424,7 +435,7 @@ The setup dialog ([ADR-013](../adr/ADR-013-built-in-harness-setup.md),
 
 Known gap: anyone who can read the user's data folder can read stored harness
 keys. That is the same exposure as `auth.json`; OS-keychain storage would need
-the desktop main process.
+the desktop host.
 
 ## Harness usage limits
 
@@ -941,22 +952,22 @@ read (with lower priority than the Tenon names), so a repository configured for
 upstream OpenCode still configures Tenon Workbench: the same project-config
 trust limits below apply to both names.
 
-Resolved: the Electron app IDs are `io.github.torriider97.tenonworkbench[.dev|.beta]`
-(`APP_IDS` in `desktop/src/main/index.ts`), separate from upstream OpenCode
-Desktop's `ai.opencode.desktop[.dev|.beta]`. Electron `userData`
-(electron-store files, logs, and server state via `XDG_STATE_HOME`) and the
+Resolved: the desktop app IDs are `io.github.torriider97.tenonworkbench[.dev|.beta]`
+(`APP_IDS` in `desktop/src-tauri/src/main.rs`), separate from upstream OpenCode
+Desktop's `ai.opencode.desktop[.dev|.beta]`. The `userData` folder
+(store files, logs, and server state via `XDG_STATE_HOME`) and the
 Windows install identity no longer collide with an upstream install. Related
 changes:
 
 - The deep-link scheme is `tenon://`, so Tenon Workbench no longer
   registers for, or takes over, upstream's `opencode://` handler.
-- Background CLI discovery (`desktop/src/main/background-cli.ts`) checks only
-  Tenon Workbench's own `userData` folders and cannot attach to upstream OpenCode
-  Desktop's background service.
-- The upstream Tauri `.dat` import (`desktop/src/main/migrate.ts`), which read
+- Background CLI discovery isn't part of the Rust host yet (see the
+  [migration record](../records/rust-migration-2026-12-19.md#known-gaps)), so the
+  app cannot attach to any background service.
+- The upstream Tauri `.dat` import, which read
   upstream OpenCode app data from `ai.opencode.desktop*` folders, was removed.
 - Only the dev channel copies the old `ai.opencode.desktop.dev` `userData`
-  (`desktop/src/main/user-data-migration.ts`). Beta and prod do not read the
+  (`desktop/src-tauri/src/app.rs`). Beta and prod do not read the
   `ai.opencode.desktop` and `ai.opencode.desktop.beta` folders, which belong to
   upstream OpenCode Desktop. The copy leaves the old folder unchanged.
 
@@ -1032,7 +1043,7 @@ Notes, Project timelines and Project logs are stored in the Tenon vault
 workspace. This is the first Second Brain store outside the request's
 location, so it has its own containment instead of `LocationMutation`:
 
-- The root comes only from `TENON_VAULT_DIR` (set by the desktop main process:
+- The root comes only from `TENON_VAULT_DIR` (set by the desktop host:
   the folder the user picked in a native dialog through `choose-vault-folder`,
   else `app.getPath("documents")/Tenon`) or `<home>/Documents/Tenon`. No route
   takes a vault root or an absolute path from the renderer.
@@ -1041,7 +1052,7 @@ location, so it has its own containment instead of `LocationMutation`:
   `vault_inside_workspace`, so vault writes never land in a code folder. The
   desktop picker also refuses a folder at or below a `.git` or
   `.tenon/workspace.json` under the home folder (`error: "inside_workspace"`,
-  not saved; `desktop/src/main/vault-folder.ts`).
+  not saved; `desktop/src-tauri/src/app.rs`).
 - A request reaches only its own workspace's vault folder, chosen by the
   server from the request's workspace directory. Page paths must be relative,
   `/`-separated `.md` names: absolute and drive paths, backslashes, `..`, empty
@@ -1308,7 +1319,7 @@ Claude Code marks the `agentId` as internal, so the page never shows it.
 
 ## Email accounts
 
-Mail lives in the desktop main process (`desktop/src/main/mail/`; see
+Mail lives in the desktop host (`desktop/src-tauri/src/mail.rs`; see
 [architecture](../architecture/README.md#mail-accounts)).
 
 - **Draft only.** No provider calls a send endpoint (Gmail `messages/send`
@@ -1325,22 +1336,22 @@ Mail lives in the desktop main process (`desktop/src/main/mail/`; see
   and `offline_access` through a public Microsoft identity client
   (`MAIN_VITE_MICROSOFT_CLIENT_ID`, no secret) with PKCE. Both sign-ins use a
   one-shot loopback redirect that checks `state` and refuses other requests.
-- **Credentials.** Refresh tokens and IMAP app passwords are encrypted with
-  `safeStorage` (DPAPI on Windows, Keychain on macOS) in the main-owned
-  `tenon.mail` store; adding an account is refused when encryption is not
-  available. The renderer sees only account IDs, providers and addresses.
-  Secrets use the async `safeStorage` API; when Electron reports a rotated
-  key on decrypt, the secret is re-encrypted and stored again (the Google
-  calendar store does the same). Removing an account deletes its stored secret; refresh tokens are not
+- **Credentials.** Refresh tokens and IMAP app passwords are sealed by
+  `secrets.rs` (AES-256-GCM under a master key kept in the Credential Manager,
+  the Keychain or the Secret Service) in the host-owned `tenon.mail` store;
+  adding an account is refused when the keyring is not available. The renderer
+  sees only account IDs, providers and addresses. Secrets sealed by the old
+  Electron app's `safeStorage` can't be opened, so those accounts must be
+  connected again. Removing an account deletes its stored secret; refresh tokens are not
   revoked at the provider (revoke them in the Google or Microsoft account
   page).
-- **Loopback endpoint.** `startMailEndpoint` listens on `127.0.0.1` at a random
+- **Loopback endpoint.** `start_endpoint` listens on `127.0.0.1` at a random
   port and needs `Authorization: Bearer <32 random bytes>` (compared in
   constant time); requests with an `Origin` header are refused. Only the
   server process receives the URL and token (`TENON_MAIL_URL`,
-  `TENON_MAIL_TOKEN`): the main process adds them, and the browser bridge's
-  pair, to the server's environment only (`spawnLocalServer`, again on each
-  supervised restart), never to its own `process.env`, so editors, terminals
+  `TENON_MAIL_TOKEN`): the host adds them, and the browser bridge's
+  pair, to the server's environment only (`bridge_env` in `services.rs`, again
+  on each supervised restart), never to its own environment, so editors, terminals
   and other children it starts don't inherit them. The WSL server doesn't get
   them. `ChildEnv.from` removes both pairs from every child the server builds. Routes are `/search`, `/thread` and `/draft`; bodies
   are capped at 256 KiB. Logs record the route and error message, never mail
@@ -1395,7 +1406,7 @@ server can read in the PTY list.
 ## Local dictation
 
 The composer's mic records through `tenon-dictation`, a Rust child process of
-the Electron main process (see [architecture](../architecture/README.md#local-dictation)).
+the Rust host (see [architecture](../architecture/README.md#local-dictation)).
 
 - **Audio stays local.** The engine captures the microphone, detects speech and
   transcribes on this machine. It opens no network connection; audio is held in
@@ -1511,7 +1522,7 @@ local folder, or a folder the person can see in their own Google Drive
 outside Tenon's trust boundary; only computers holding the sync key are
 trusted. The server's sync manager calls the engine through
 `/api/thread-sync`, behind the server's existing authorization; the desktop
-main process signs in to Google Drive and keeps the key (Settings › Sync).
+host signs in to Google Drive and keeps the key (Settings › Sync).
 
 - **What is encrypted.** Every object the engine writes is sealed with
   AES-256-GCM (WebCrypto) under the sync key with a fresh random nonce: event
@@ -1565,7 +1576,7 @@ main process signs in to Google Drive and keeps the key (Settings › Sync).
     thread back by writing an older genuine manifest as the new winner (see
     Integrity) or make it unreadable. They cannot read or forge content
     without the key. The token lives only in memory in the server for one
-    call; the desktop keeps the refresh token sealed with `safeStorage` and the
+    call; the desktop keeps the refresh token sealed by `secrets.rs` and the
     access token (about an hour) in memory.
 - **Integrity.** Authenticated encryption plus additional data bind each
   segment to its session ID and to the hash of the segment before it, and the
@@ -1599,19 +1610,19 @@ main process signs in to Google Drive and keeps the key (Settings › Sync).
   before replay, and the replay runs in one transaction, so a pull leaves
   no event, project row or owner change behind.
 - **Where the key lives.** The engine only receives the key as bytes. The
-  desktop main process keeps it, base64url, sealed with Electron `safeStorage`
-  (DPAPI on Windows, the macOS Keychain) in the `tenon.thread-sync` store in
+  desktop host keeps it, base64url, sealed by `secrets.rs` (AES-256-GCM under a
+  master key in the OS keyring) in the `tenon.thread-sync` store in
   the user data folder, beside the sealed client secret and refresh token and
-  the plain client ID; without `safeStorage` (or with Linux's `basic_text`)
-  nothing is saved and sync cannot start. Settings › Sync shows the recovery
+  the plain client ID; without a keyring nothing is saved and sync cannot
+  start. Settings › Sync shows the recovery
   phrase once, when the key is made, and takes a phrase from another computer;
   no IPC call, status or log returns the key or phrase afterwards (a test
   searches the store and the status for the key in hex, base64, base64url and
-  the phrase). Anyone who can run code as the user can ask `safeStorage` to
-  unseal it, as with any credential the user's account holds. It is never
+  the phrase). Anyone who can run code as the user can read the master key from the
+  keyring and unseal it, as with any credential the user's account holds. It is never
   stored in Google Drive, in `tenon.db`, in logs or in the renderer's storage.
   The server never stores the
-  key or the Google Drive token: the manager asks the desktop main process
+  key or the Google Drive token: the manager asks the desktop host
   for them on each operation over the loopback bridge (`POST /sync_key`,
   `POST /sync_token`, bearer `TENON_BROWSER_TOKEN`, bound to `127.0.0.1`) and
   holds them only in memory for that call. Both bridge calls are outside the
@@ -1796,13 +1807,13 @@ managed in Settings › Servers › Phone access.
   workspace is forwarded there with that workspace's configured credentials,
   as the owner's would be, so the same reach extends to its threads. The
   owner revokes it with `DELETE /api/remote/devices/:id`.
-- **The second listener** (`desktop/src/main/remote-access/`). Off by default;
+- **The second listener** (`desktop/src-tauri/src/remote_access.rs`). Off by default;
   while off nothing but the loopback server listens. The owner turns it on in
   Settings › Servers › Phone access and picks one of this computer's
   non-internal addresses (never `0.0.0.0`, `::`, loopback or link-local IPv6)
   and a port from 1024 to 65535 (default 47100); the choice is kept in the
   `tenon.remote-access` desktop store and re-applied at start only if the
-  address still exists. It is a reverse proxy in Electron main to the
+  address still exists. It is a reverse proxy in the Rust host to the
   loopback server and forwards only device requests: a non-empty
   `Authorization: Bearer` with no `auth_token` query, `POST /remote/pair`, or a
   `GET` with a `ticket` query. Anything else, including any `Basic`
@@ -2188,10 +2199,10 @@ sanitizing, is the control (`session-ui/src/components/design-fence.ts`,
   `x-dns-prefetch-control: off` and a guard script that makes
   `RTCPeerConnection`, `webkitRTCPeerConnection` and `RTCDataChannel`
   undefined, non-writable and non-configurable before any page script runs.
-- Electron main sets `disable_non_proxied_udp` as the WebRTC IP handling
-  policy of every app window (`desktop/src/main/windows.ts`); the app doesn't
-  use WebRTC, and without a proxy this stops all UDP STUN/ICE traffic, also
-  from frames nested inside a design.
+- The app doesn't use WebRTC. Electron set `disable_non_proxied_udp` as the
+  WebRTC IP handling policy of every window; the system webviews have no such
+  setting, so the guard script above is the only control, and frames nested
+  inside a design aren't covered by it.
 - Only assistant text parts render `html` blocks as designs; tool output, user
   text, reasoning, subagent tabs and the note preview show them as code.
 - Designs over 512 KB (UTF-8) show a notice instead of a frame.
@@ -2228,15 +2239,17 @@ sanitizing, is the control (`session-ui/src/components/design-fence.ts`,
   angle brackets) or fall back to a default, and every value embedded in the
   bootstrap is JSON-encoded with `<` escaped as `<`, so a value can't
   close the script, open a comment or break out of the outline style.
-- The main window keeps `contextIsolation`, `sandbox` and no
-  `nodeIntegrationInSubFrames`, so the preload never runs in frames. Electron
-  main's `will-frame-navigate` handler drops any subframe navigation other than
-  `about:srcdoc` and `about:blank` (`isSubframeDocumentURL` in
-  `desktop/src/main/external-url.ts`), so a frame can't navigate itself to a
-  page outside its CSP. It logs only the redacted URL and never opens it. This
-  also covers the SVG frames.
-- The existing permission handlers deny subframe origins (camera,
-  notifications and so on), because they aren't the trusted renderer URL.
+- Frames can't call the host: IPC is accepted only from a window's own
+  webview showing the renderer URL. On Windows, a subframe navigation other
+  than `about:srcdoc`, `about:blank` or a file viewer frame is dropped
+  (`guard_frames` in `desktop/src-tauri/src/windows.rs`), and only the redacted
+  URL is logged. On macOS and Linux the webview doesn't say which frame is
+  navigating, so a frame's `http(s)` navigation is cancelled but opened in the
+  system browser, and `data:` and `blob:` navigations are allowed (see
+  [Renderer content policy](#renderer-content-policy)).
+- The host has no permission handler. Each engine's default applies:
+  WebKitGTK denies camera, microphone and location requests, and WKWebView and
+  WebView2 ask the user.
 
 Known gap: the in-frame WebRTC guard is defence in depth only, because a page
 can reach the constructors again through a nested frame it creates. There the
@@ -2312,7 +2325,7 @@ or binary file sends it to its default app on desktop through
 
 On desktop, a referenced file that the server reads as binary and that isn't
 an image or other media type opens in its default app instead of the panel
-(`platform.openLocalFile` → `openLocalFileURL` in the main process). Main
+(`platform.openLocalFile` → `open_local_file_url` in the host). The host
 stats the path first, and executables, or anything it can't stat, are
 revealed in the file manager, never run. The path is the thread folder plus
 the checked relative path, so a reply can't open a file outside its thread
@@ -2502,7 +2515,7 @@ domains; `bun run test:engine` runs core and server suites. `bun run lint`
 checks `tenon/`, and `bun run check:generated` fails when the generated
 client is stale. These commands are defined in the root `package.json`.
 Relevant focused tests include
-`tenon/packages/desktop/src/main/google-calendar-domain.test.ts`,
+`tenon/packages/desktop/src-tauri/src/google_domain.rs` (its `cargo test` cases),
 `tenon/packages/tenon/test/project/brain.test.ts`,
 `tenon/packages/session-ui/src/components/svg-window.test.ts`, and the note tests
 under `tenon/packages/tenon/test/knowledge/`. Run server tests from
@@ -2529,13 +2542,13 @@ audit. Recheck the implementation and its tests before changing a boundary.
 ## Session export boundary
 
 `save-session-export` accepts a JSON string and a basename, not a renderer
-filesystem path. Main validates the basename, JSON syntax, and a 32 MiB size
-limit, then asks the user to choose the destination with Electron's native
+filesystem path. The host validates the basename, JSON syntax, and a 32 MiB size
+limit, then asks the user to choose the destination with the native
 save dialog. Cancellation returns false; success follows the completed write.
 This operation does not grant general renderer write access. Exports contain
 private session content and are written only to the destination chosen by
 the user. The IPC handler delegates validation and writing to
-`packages/desktop/src/main/session-export.ts`.
+`packages/desktop/src-tauri/src/files.rs`.
 
 Native session fork and diff endpoints use the existing session-location
 middleware and authenticated HTTP boundary. Forks receive new message IDs;
@@ -2696,7 +2709,7 @@ Not covered: commands run through a shell, such as agent shell commands, keep
 ## Known gaps
 
 Found during the 2026-10-02 scope audit. Paths are relative to
-`tenon/packages/desktop/src/main/`. Entries move back into the model once a
+`tenon/packages/desktop/src-tauri/src`. Entries move back into the model once a
 fix lands.
 
 - `open-path` (`ipc.ts`) opens any renderer-supplied absolute path.
@@ -2761,12 +2774,12 @@ fix lands.
   app. The macOS entitlements are `allow-jit`, `allow-unsigned-executable-memory`
   and `device.audio-input` (dictation). `disable-executable-page-protection`,
   `allow-dyld-environment-variables` and `disable-library-validation` were
-  removed: they let `DYLD_INSERT_LIBRARIES` or an unsigned library load into the
-  app, undoing the Electron fuses. Not yet confirmed on a signed macOS build;
+  removed from Developer ID builds: they let `DYLD_INSERT_LIBRARIES` or an
+  unsigned library load into the app. Not yet confirmed on a signed macOS build;
   if a native module fails to load there, it needs signing with the app's
   team ID, not the entitlement back.
 - `drafts.sqlite` stores unsent draft content unencrypted in the profile, the
   same as the session database next to it. The file and its `-wal`/`-shm`
-  companions are owner-only (`0600`) on macOS and Linux (`draft-store.ts`).
+  companions are owner-only (`0600`) on macOS and Linux (`drafts.rs`).
   Encrypting drafts alone would not protect conversations already stored in
   the session database.

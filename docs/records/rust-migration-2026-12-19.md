@@ -1,0 +1,143 @@
+# Rust desktop host migration, 2026-12-19
+
+This record covers phase 1 of moving the desktop app from Electron to Rust. The
+decision and its consequences are in
+[ADR-014](../adr/ADR-014-rust-desktop-host.md).
+
+## What changed
+
+| Before (Electron) | After (Rust) |
+| --- | --- |
+| `desktop/src/main` (Node, Electron main) | `desktop/src-tauri/src` (Rust, Tauri 2) |
+| `desktop/src/preload` (`contextBridge`) | `desktop/src/bridge` (the same `window.api` built on Tauri `invoke` and events) |
+| electron-vite renderer build | Vite (`desktop/vite.config.ts`), same plugins and output |
+| Tenon server in an Electron utility process | `tenon-server`, a `bun build --compile` sidecar the host supervises |
+| electron-builder (`electron-builder.config.ts`) | `tauri build`, configured per channel by `tauriConfig` in `desktop/scripts/channel.ts` |
+| electron-store files | `store.rs`: the same JSON files and keys |
+| `safeStorage` | `secrets.rs`: a master key in the OS keyring with AES-256-GCM |
+| imapflow, `net.fetch`, node-pty | `async-imap`, `reqwest`; no PTY yet (see the WSL gap) |
+| Chromium `WebContentsView` browser | A child webview (`browser.rs`) |
+| Chromium `capturePage` | `capture.rs`: WebKitGTK, WKWebView and WebView2 snapshot APIs |
+
+Every preload channel has a Rust handler: windows and title bar, deep links,
+files and file viewer, drafts, logging and diagnostics, Google accounts and the
+calendar and tasks domain, mail with Gmail and IMAP, thread sync, harness sync,
+remote access, dictation, the embedded browser and its agent bridge, device
+tools, the computer-use indicator, the SVG renderer and the WSL server
+controller. The renderer source (`tenon/packages/app`) is unchanged.
+
+## Performance
+
+Measured with `desktop/scripts/bench-startup.ts`: 5 runs after a warm-up run,
+medians, a fresh profile for each run, 20 s settle (raw samples in
+[rust-migration-2026-12-19-bench.json](rust-migration-2026-12-19-bench.json)). The machine was Linux
+6.18 x86_64 with 4 vCPUs under Xvfb, with no GPU. Electron 45 used the
+`dist/dev/linux-unpacked` build. Tauri used the release `.deb` build of the
+dev channel on WebKitGTK 2.52.6.
+
+| Metric | Electron | Rust (Tauri) | Change |
+| --- | ---: | ---: | ---: |
+| Installed size | 367.8 MiB | 146.3 MiB¹ | −60 % |
+| Installer | — | 68.9 MiB `.deb` | |
+| Window ready to show | 1,238 ms | 363 ms | −71 % |
+| First route rendered | 1,945 ms | 1,146 ms | −41 % |
+| Bootstrap settled | 2,509 ms | 2,654 ms | +6 %³ |
+| Server listening | 1,046 ms | 1,349 ms | +29 % |
+| Processes | 7 | 4 | −3 |
+| Memory (PSS), host and webview | 383.6 MiB | 552.2 MiB² | +44 % |
+| Memory (PSS), server | 357.6 MiB | 362.1 MiB | +1 % |
+| Memory (PSS), total | 741.2 MiB | 922.0 MiB² | +24 % |
+
+¹ The size does not include WebKitGTK, a system library (about 80 MiB with
+JavaScriptCore), because the OS shares it between apps. It also does not
+include the 5.2 MiB ripgrep resource that the Electron build had, because that
+resource is copied only when it is staged. Renderer source maps are left out
+of the package, as electron-builder did.
+
+² Without a GPU, WebKitGTK composites through Mesa's software renderer, which
+adds about 200 MiB of anonymous memory to `WebKitWebProcess`. With
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` the same build measured:
+
+| Metric | Rust (Tauri), no DMA-BUF renderer | Change against Electron |
+| --- | ---: | ---: |
+| Window ready to show | 367 ms | −70 % |
+| First route rendered | 1,084 ms | −44 % |
+| Bootstrap settled | 2,349 ms | −6 %³ |
+| Memory (PSS), host and webview | 341.2 MiB | −11 % |
+| Memory (PSS), total | 697.1 MiB | −6 % |
+
+³ Bootstrap settled is within run-to-run noise: Electron ranged from 2,327 to
+2,623 ms, Tauri from 2,281 to 2,680 ms and Tauri without DMA-BUF from 2,079 to
+2,529 ms. Most of it is the server's workspace bootstrap, which is unchanged.
+
+Notes:
+
+- The server starts later because the compiled Bun binary is 124 MiB and is
+  read from disk, while Electron's utility process reused its already loaded
+  Node runtime. The server's memory is the same.
+- These are Linux numbers only. macOS (WKWebView) and Windows (WebView2) were
+  type-checked through cross-compilation but not run, so their numbers are
+  still unmeasured.
+
+## Known gaps
+
+These behaviours differ from the Electron app, or haven't been ported yet:
+
+- **Windows and focus:** there is no `setForceFocus`, no unresponsive-renderer
+  sampler, and no "render process gone" dialog. The system webviews don't expose
+  these the same way.
+- **Storage:** Chromium `localStorage` and IndexedDB from the Electron profile
+  aren't migrated. Secrets sealed with `safeStorage` can't be decrypted, so
+  Google, mail and sync accounts must reconnect once.
+- **Platform webviews:** WebKitGTK has no inline PDF viewer. On Windows,
+  drag-and-drop of files doesn't give file paths to the page. Rendering differs
+  by engine.
+- **Frames and permissions:** on macOS and Linux the system webview doesn't
+  tell the navigation policy which frame navigates. A frame's `http(s)`
+  navigation is cancelled and opened in the system browser instead of being
+  dropped, and `data:` and `blob:` frame navigations are allowed. Windows keeps
+  Electron's rule. Main windows have no permission handler, so each engine's
+  default applies. Electron's `disable_non_proxied_udp` WebRTC policy has no
+  equivalent.
+- **Startup:** the host waits for the sidecar's `ready` message (60 s stall
+  limit) and doesn't poll `/global/health` afterwards as Electron did.
+- **Updater:** it is disabled, as it was in the Electron candidate builds.
+- **Background CLI:** the v2 background-cli sidecar isn't ported.
+- **Dictation:** there is no microphone permission preflight and no free-disk
+  (`statfs`) check before the model download.
+- **IMAP:** an append returns `<drafts>:appended` and not the server's UID.
+- **Embedded browser:**
+  - There is no permission handler and no subresource blocking. Only
+    navigations are blocked, and the Tenon server requires auth anyway.
+  - There are no load-failure or certificate events and no network log.
+  - The console log covers only the current page.
+  - The element picker runs in the page's main world.
+  - The consent dialog uses the info style.
+  - Subframe navigations can ask for consent.
+  - On WebKit, `canGoBack` falls back to the host's own history.
+  - On macOS before 14, the browser shares the default data store.
+- **WSL:** the distro install runs without a PTY.
+- **SVG renderer:** it rasterizes with a canvas in a hidden window, which
+  WebView2 may throttle. This is unverified on Windows.
+- **Computer-use indicator:** on Linux, its transparent window needs a
+  compositor.
+- **Linux packaging:** WebKitGTK 4.1 is a package dependency, not bundled.
+- **Development builds:** the deep-link scheme isn't registered and Tauri logs
+  a warning.
+
+## Roadmap
+
+The remaining TypeScript is about 520,000 lines. The phases keep the HTTP API
+and the UI behaviour fixed, so each step can be shipped and measured on its own.
+
+| Phase | Scope | Size (TypeScript lines) | Status |
+| --- | --- | ---: | --- |
+| 1 | Desktop host: Electron main and preload to Rust | 15,000 Rust lines written | Done |
+| 2 | Server domains into the Rust host, one at a time, behind the same HTTP API routes: the Second Brain stores first, then planner, mail and Google, then sessions, then the agent runtime and providers | `tenon` 142k, `core` 101k, `llm` 19k, `codemode` 11k, others 12k | Not started |
+| 3 | UI from SolidJS to Leptos with the same CSS and i18n keys, route by route | `app` 157k, `session-ui` 22k, `ui` 14k | Not started |
+| 4 | Remove Bun and the TypeScript toolchain from the desktop build | — | Not started |
+
+Each phase 2 domain needs the existing contract tests in `packages/tenon/test`
+to pass against both the TypeScript and the Rust handler before the TypeScript
+one is deleted. Phase 3 needs the Playwright suites in `packages/app/e2e` to
+pass unchanged.
