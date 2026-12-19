@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "renderer",
+  "description": "The Tenon renderer windows: the preload bridge and the notification polyfill",
+  "local": true,
+  "windows": ["main-*", "widget"],
+  "permissions": ["core:event:default", "notification:default"]
+}

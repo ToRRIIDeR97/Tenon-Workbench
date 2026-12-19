@@ -45,9 +45,7 @@ async function start(command: StartCommand) {
     state.listener = await Server.listen({
       port: command.port,
       hostname: command.hostname,
-      username: "opencode",
-      password: command.password,
-      cors: ["oc://renderer", "http://oc.renderer", "https://oc.renderer"],
+      cors: ["oc://renderer", "http://oc.localhost"],
     })
     send({ type: "ready" })
   } catch (error) {
