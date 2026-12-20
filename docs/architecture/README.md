@@ -62,9 +62,10 @@ and a coverage index are in [the UML architecture views](uml.md).
   the project timeline sync. Wiki links are in the engine too
   (`engine/src/knowledge/wiki_links.rs`); `tenon/src/knowledge/wiki-links.ts`
   passes page text to it as strings and the vault index build calls it once
-  per page. Front matter parsing is in the engine (`engine/src/frontmatter.rs`,
-  `engine/src/yaml/`); `Frontmatter.parse` rebuilds its JSON graph, and
-  `Frontmatter.stringify` still uses gray-matter.
+  per page. Front matter is in the engine (`engine/src/frontmatter.rs`,
+  `engine/src/yaml/`): `Frontmatter.parse` rebuilds the engine's JSON graph,
+  and `Frontmatter.stringify` sends its data as one and appends the body to
+  the `---` block the engine returns.
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves

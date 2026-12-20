@@ -111,17 +111,18 @@ writer.
   page body in and creating the result strings. A snippet call costs about
   0.5 µs of boundary overhead, so it passes only the snippet window. Those
   costs go away when the vault index itself moves to Rust.
-- Front matter parsing has moved (`engine/src/frontmatter.rs` and
-  `engine/src/yaml/`): the gray-matter 4.0.3 parse path and a hand port of the
-  js-yaml 3.15.2 `safeLoad` loader with its default safe schema, plus a
-  `JSON.parse` port for `---json` blocks. It adds no dependency. The 64 KiB and
+- Front matter has moved (`engine/src/frontmatter.rs` and
+  `engine/src/yaml/`): the gray-matter 4.0.3 parse and stringify paths, a hand
+  port of the js-yaml 3.15.2 `safeLoad` loader and `safeDump` dumper with
+  their default safe schema, and a `JSON.parse` port for `---json` blocks. It
+  adds no dependency, and `gray-matter` (with js-yaml 3) is gone from `core`
+  and `tenon`. The 64 KiB and
   25-alias guards and the `---js` refusal run in the engine.
   `Frontmatter.parse` in `core/src/frontmatter.ts` keeps its signature, calls
   `frontmatterParse` and rebuilds the result. The engine returns the data as a
   JSON graph so that shared and cyclic anchors, `Date`s, `Buffer`s, `NaN`,
   `-0` and `undefined` come back as js-yaml built them. It returns the body as
-  an offset into the source. Writing (`Frontmatter.stringify`) still uses
-  gray-matter and js-yaml `safeDump`; that port is next.
+  an offset into the source.
 
   Errors read the same: a `YAMLException` with js-yaml's message, line,
   column and source snippet; gray-matter's `Error` for an unknown engine; the
@@ -139,6 +140,23 @@ writer.
   `"[object Object]"`. The engine reports them as unregistered engines.
   `---__proto__` throws the same `TypeError` as before.
 
+  `Frontmatter.stringify` keeps its signature. It encodes a shallow copy of
+  the data as the same kind of JSON graph (with object identity, so shared
+  and cyclic values keep their `&ref_N` and `*ref_N` numbering) and calls
+  `frontmatterStringify`. The engine returns only the `---` block, and the
+  wrapper appends the body with a trailing newline, as gray-matter does, so
+  the body never crosses the boundary. The output is byte-identical: scalar
+  styles (plain, quoted, literal and folded with js-yaml's 80-column folding,
+  double-quoted escapes), the quoted YAML 1.1 booleans, `.nan`, `.inf` and
+  `-0.0`, ISO dates, `!!binary` for `Buffer`s and js-yaml's quirks for boxed
+  `Boolean`, `Number` and `String` values. Values js-yaml can't dump throw the
+  same `YAMLException`, and an invalid `Date` throws the runtime's own
+  `RangeError`. A differential run of 100,000 random data objects (15 seeds,
+  UTC and America/Los_Angeles) compared the output and the error's class and
+  message, and found no mismatches. Dumping is bounded like parsing, but at
+  10,100 levels: js-yaml's own stack ran out between about 9,100 and 10,000
+  levels, so anything it could write the engine writes too.
+
   Nesting is bounded so a hostile note can't crash the server. js-yaml ran
   out of JavaScript stack and threw `RangeError: Maximum call stack size
   exceeded.` somewhere between 5,000 and 8,180 levels, depending on the
@@ -154,3 +172,5 @@ writer.
   | --- | ---: | ---: |
   | Parse 10,000 vault pages (9 fields, 2 KB body) | 128–142 ms | 92–113 ms |
   | Parse 2,000 Project cards (40 links) | 176–190 ms | 130–148 ms |
+  | Stringify 20,000 vault pages (7 fields, 1 KB body) | 236–285 ms | 200–222 ms |
+  | Stringify 20,000 Project cards (6 fields, checklist) | 170–236 ms | 168–200 ms |

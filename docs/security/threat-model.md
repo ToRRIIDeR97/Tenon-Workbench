@@ -101,9 +101,10 @@ YAML nesting past 8,000 levels throws a `RangeError`. Deeply nested blocks
 are parsed on a thread with a 64 MiB stack, so a hostile note can't overflow
 the server's stack and crash the process. Every writer
 (Project cards, vault pages, the CLI agent generator) goes through
-`Frontmatter.stringify`, which passes the body to gray-matter as an object, so
-a body is never parsed (a string body would merge its own front matter into
-the page and run a `---js` block). Cards and the manifest over 1 MiB, notes over 5 MiB
+`Frontmatter.stringify`. Only the data goes to the engine's dumper; the body
+is appended to the `---` block as it is and never parsed, so a body can't
+merge its own front matter into the page. Dumping is bounded at 10,100
+nesting levels on the same 64 MiB thread. Cards and the manifest over 1 MiB, notes over 5 MiB
 and the calendar over 16 MiB are refused after a `stat`, before they are read.
 The calendar lives at `.tenon/calendar-v1.json` inside the workspace, resolved
 through `LocationMutation` like the other Second Brain files; a file left at the

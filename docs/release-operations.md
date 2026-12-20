@@ -195,8 +195,8 @@ planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
 `<temp>/tenon-locks/`, compare-and-swap writes) and the wiki links
 (`wikiLinks`, `wikiBacklinks`, `wikiLinksTo`, `wikiRewriteLinks`,
 `wikiSnippet`, `wikiPageKeys`, `wikiTargetKey`, `wikiNormalize`) and front
-matter parsing (`frontmatterParse`), which work on strings only and touch no
-files.
+matter parsing and writing (`frontmatterParse`, `frontmatterStringify`),
+which work on strings only and touch no files.
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to
