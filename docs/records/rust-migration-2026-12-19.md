@@ -151,12 +151,13 @@ share one implementation. The HTTP routes move after their domains.
 
 | Domain | Moved to Rust | Gate | Still TypeScript |
 | --- | --- | --- | --- |
-| Wiki links | Link finding outside code, link and page keys, link rewrite after a page move, backlink index entries, snippets | `test/knowledge` (49 tests) and engine unit tests. Differential run: 88,000 random bodies, all eight functions, no mismatches. | Front matter (YAML), the vault index and page files; the index build calls the engine once per page |
+| Wiki links | Link finding outside code, link and page keys, link rewrite after a page move, backlink index entries, snippets | `test/knowledge` (49 tests) and engine unit tests. Differential run: 88,000 random bodies, all eight functions, no mismatches. | The vault index and page files; the index build calls the engine once per page |
+| Front matter | Parsing: gray-matter's parse path, the js-yaml 3.15.2 safe loader and `JSON.parse`, with the size, alias and `---js` guards | `core/test/frontmatter.test.ts`, `test/knowledge`, `test/skill`, `test/config`, `test/project`, `test/server/httpapi-second-brain*.test.ts` (412 tests) and engine unit tests. Differential run: 360,000 random documents across 12 seeds and 3 time zones, data and errors, no mismatches. | Writing (`safeDump`) |
 | Planner calendar | Document decode and migration, validation, normalisation, encode (byte-identical files), real-date check; the store (file I/O, cross-process lock, CAS writes, legacy move, corrupt-file move); `GET`/`PUT /second-brain/calendar` served by the desktop gateway | `test/planner`, `test/server/httpapi-second-brain.test.ts`, `test/agents/second-brain-app-tools.test.ts`, `test/project/brain.test.ts` and `test/knowledge`: 102 tests pass against both implementations, 110 calendar tests on the engine store. Differential runs: 380,000 random documents and inputs across 10 seeds; 3,700 HTTP requests, gateway against the TypeScript server. No mismatches. | Project timeline sync (the gateway calls the server for it), the TypeScript route for the standalone server and remote access |
 
 The ADRs have the timings and the behaviour differences:
-[ADR-015](../adr/ADR-015-rust-domain-engine.md) for the codec and the wiki
-links,
+[ADR-015](../adr/ADR-015-rust-domain-engine.md) for the codec, the wiki
+links and front matter,
 [ADR-016](../adr/ADR-016-desktop-gateway.md) for the route.
 
 ### Phase 3 progress

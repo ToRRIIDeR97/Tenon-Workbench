@@ -92,9 +92,11 @@ schema (x and y in 0–100, zoom 1–4); an invalid frame is rejected.
 
 Markdown front matter in notes, Project cards, skills and agent configs is
 parsed through `Frontmatter.parse` (`tenon/packages/core/src/frontmatter.ts`),
-which refuses gray-matter's `---js` engine (it would `eval` the block) and any
-front matter over 64 KiB or with more than 25 YAML aliases (a billion-laughs
-bomb), and reads front matter behind a UTF-8 byte order mark. Every writer
+which calls the Rust engine (`engine/src/frontmatter.rs`, a port of
+gray-matter's parse path and the js-yaml safe loader). It refuses the `---js`
+engine (gray-matter would `eval` the block) and any front matter over 64 KiB
+or with more than 25 YAML aliases (a billion-laughs bomb), caps merge keys at
+10,000 as js-yaml does, and reads front matter behind a UTF-8 byte order mark. Every writer
 (Project cards, vault pages, the CLI agent generator) goes through
 `Frontmatter.stringify`, which passes the body to gray-matter as an object, so
 a body is never parsed (a string body would merge its own front matter into

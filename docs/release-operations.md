@@ -194,8 +194,9 @@ planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
 `plannerCalendarSave`: file I/O, the cross-process lock in
 `<temp>/tenon-locks/`, compare-and-swap writes) and the wiki links
 (`wikiLinks`, `wikiBacklinks`, `wikiLinksTo`, `wikiRewriteLinks`,
-`wikiSnippet`, `wikiPageKeys`, `wikiTargetKey`, `wikiNormalize`), which work
-on strings only and touch no files.
+`wikiSnippet`, `wikiPageKeys`, `wikiTargetKey`, `wikiNormalize`) and front
+matter parsing (`frontmatterParse`), which work on strings only and touch no
+files.
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to

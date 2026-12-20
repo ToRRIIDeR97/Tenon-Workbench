@@ -111,3 +111,37 @@ writer.
   page body in and creating the result strings. A snippet call costs about
   0.5 µs of boundary overhead, so it passes only the snippet window. Those
   costs go away when the vault index itself moves to Rust.
+- Front matter parsing has moved (`engine/src/frontmatter.rs` and
+  `engine/src/yaml/`): the gray-matter 4.0.3 parse path and a hand port of the
+  js-yaml 3.15.2 `safeLoad` loader with its default safe schema, plus a
+  `JSON.parse` port for `---json` blocks. It adds no dependency. The 64 KiB and
+  25-alias guards and the `---js` refusal run in the engine.
+  `Frontmatter.parse` in `core/src/frontmatter.ts` keeps its signature, calls
+  `frontmatterParse` and rebuilds the result. The engine returns the data as a
+  JSON graph so that shared and cyclic anchors, `Date`s, `Buffer`s, `NaN`,
+  `-0` and `undefined` come back as js-yaml built them. It returns the body as
+  an offset into the source. Writing (`Frontmatter.stringify`) still uses
+  gray-matter and js-yaml `safeDump`; that port is next.
+
+  Errors read the same: a `YAMLException` with js-yaml's message, line,
+  column and source snippet; gray-matter's `Error` for an unknown engine; the
+  runtime's own `SyntaxError` for bad `---json` (the wrapper re-runs
+  `JSON.parse` on the block the engine points at). A differential run of
+  360,000 random documents compared data, body and the error's class, name and
+  message. The runs covered 12 seeds in three time zones (UTC,
+  America/New_York and Asia/Kolkata), and found no mismatches. The documents
+  included anchors and merges, every tag and implicit type, `!!binary`,
+  `!!omap`, `!!pairs` and `!!set`, complex and date keys, directives, tabs,
+  bare carriage returns, byte order marks and lone surrogates. One known
+  difference remains. gray-matter looks engines up on a plain object, so
+  `---toString`, `---valueOf` and the other `Object.prototype` names run that
+  method as a parser and return nonsense such as the string
+  `"[object Object]"`. The engine reports them as unregistered engines.
+  `---__proto__` throws the same `TypeError` as before.
+
+  Medians of 7 runs with `bun`, both versions in one process:
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | Parse 10,000 vault pages (9 fields, 2 KB body) | 128–140 ms | 92–113 ms |
+  | Parse 2,000 Project cards (40 links) | 176–190 ms | 130–137 ms |
