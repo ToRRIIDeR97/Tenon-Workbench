@@ -69,6 +69,7 @@ export interface NativeAddon {
   wikiPageKeys?(path: string, title: string): string[]
   wikiTargetKey?(reference: string): string
   wikiNormalize?(value: string): string
+  frontmatterStringify?(data: string): string | { failure: "kind" | "date" | "range" | "input"; message: string }
   frontmatterParse?(
     source: string,
   ):
@@ -108,6 +109,7 @@ const engineFunctions = [
   "wikiTargetKey",
   "wikiNormalize",
   "frontmatterParse",
+  "frontmatterStringify",
 ] as const
 
 export type NativeEngine = Required<Pick<NativeAddon, (typeof engineFunctions)[number]>>

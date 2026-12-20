@@ -1,6 +1,5 @@
 export * as Frontmatter from "./frontmatter"
 
-import matter from "gray-matter"
 import { Native } from "./native"
 
 export class RejectedError extends Error {
@@ -80,9 +79,56 @@ function revive(text: string): unknown {
 }
 
 export function stringify(body: string, data: Record<string, unknown>) {
-  return matter.stringify({ content: body }, data, { engines: { javascript: disabledJavaScript } })
+  const written = Native.engine().frontmatterStringify(encode(Object.assign({}, data)))
+  if (typeof written === "string") return written + (body.endsWith("\n") ? body : body + "\n")
+  if (written.failure === "kind") throw new YAMLException(written.message)
+  if (written.failure === "range") throw new RangeError(written.message)
+  if (written.failure === "date") new Date(NaN).toISOString()
+  throw new Error(written.message)
 }
 
-function disabledJavaScript(): never {
-  throw new RejectedError("javascript_disabled")
+function encode(root: object) {
+  const ids = new Map<object, number>()
+  const nodes: unknown[] = []
+  const item = (value: unknown): unknown => {
+    if (value === null || typeof value === "boolean" || typeof value === "string") return value
+    if (typeof value === "number")
+      return Number.isFinite(value) && !Object.is(value, -0)
+        ? value
+        : ["n", Object.is(value, -0) ? "-0" : String(value)]
+    if (value === undefined) return ["u"]
+    if (typeof value !== "object") return ["x", Object.prototype.toString.call(value)]
+    const known = ids.get(value)
+    if (known !== undefined) return [known]
+    const kind = Object.prototype.toString.call(value)
+    const boxed = value instanceof Boolean || value instanceof Number || value instanceof String
+    const shaped =
+      boxed ||
+      value instanceof Date ||
+      Buffer.isBuffer(value) ||
+      kind === "[object Array]" ||
+      kind === "[object Object]"
+    if (!shaped) return ["x", kind]
+    const id = nodes.length
+    ids.set(value, id)
+    nodes.push(undefined)
+    if (value instanceof Boolean) nodes[id] = ["B"]
+    else if (value instanceof Number) nodes[id] = ["N", Object.is(value.valueOf(), -0) ? 0 : item(value.valueOf())]
+    else if (value instanceof String) nodes[id] = ["S", value.valueOf()]
+    else if (value instanceof Date) nodes[id] = ["d", value.getTime()]
+    else if (Buffer.isBuffer(value)) nodes[id] = ["b", ...value]
+    else if (kind === "[object Array]") {
+      const list = value as unknown[]
+      const out: unknown[] = ["a"]
+      for (let index = 0; index < list.length; index++) out.push(item(list[index]))
+      nodes[id] = out
+    } else {
+      const out: unknown[] = ["o"]
+      for (const key of Object.keys(value)) out.push(key, item((value as Record<string, unknown>)[key]))
+      nodes[id] = out
+    }
+    return [id]
+  }
+  const top = item(root)
+  return JSON.stringify([top, ...nodes])
 }

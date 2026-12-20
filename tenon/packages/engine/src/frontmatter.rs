@@ -1,10 +1,12 @@
 use crate::json::is_js_space;
+use crate::yaml::dump::{self, Error as DumpError};
 use crate::yaml::load::{load, Error as LoadError};
 use crate::yaml::value::{Graph, Node, Object, Text, Value};
 
 pub const MAX_LENGTH: usize = 64 * 1024;
 pub const MAX_ALIASES: usize = 25;
 pub const MAX_NESTING: usize = 8000;
+pub const MAX_DUMP_NESTING: usize = 10_100;
 const INLINE_NESTING: usize = 512;
 const DEEP_STACK: usize = 64 << 20;
 
@@ -530,6 +532,49 @@ impl Json<'_> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteFailure {
+    Kind(Vec<u16>),
+    InvalidDate,
+    Depth,
+    Input,
+}
+
+pub fn stringify(encoded: &[u16]) -> Result<Vec<u16>, WriteFailure> {
+    let (nodes, root) = dump::decode(encoded).ok_or(WriteFailure::Input)?;
+    let run = |max_depth| dump::dump(&nodes, &root, max_depth);
+    let inline = (nodes.len() <= INLINE_NESTING)
+        .then(|| run(INLINE_NESTING + 2))
+        .filter(|result| *result != Err(DumpError::Depth));
+    let dumped = match inline {
+        Some(result) => result,
+        None => on_deep_stack(|| run(MAX_DUMP_NESTING)).ok_or(WriteFailure::Depth)?,
+    };
+    let dumped = dumped.map_err(|error| match error {
+        DumpError::Kind(kind) => {
+            let mut message: Vec<u16> = "unacceptable kind of an object to dump "
+                .encode_utf16()
+                .collect();
+            message.extend(kind);
+            WriteFailure::Kind(message)
+        }
+        DumpError::InvalidDate => WriteFailure::InvalidDate,
+        DumpError::Depth => WriteFailure::Depth,
+    })?;
+    let matter = trim(&dumped);
+    if matter == [0x7B, 0x7D] {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(matter.len() + 9);
+    out.extend_from_slice(&[DASH, DASH, DASH, NEWLINE]);
+    out.extend_from_slice(matter);
+    if out.last() != Some(&NEWLINE) {
+        out.push(NEWLINE);
+    }
+    out.extend_from_slice(&[DASH, DASH, DASH, NEWLINE]);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,6 +710,58 @@ mod tests {
                 .0
                 .len()
                 > 30_000
+        );
+    }
+
+    fn written(encoded: &str) -> Result<String, WriteFailure> {
+        stringify(&units(encoded)).map(|out| String::from_utf16(&out).unwrap())
+    }
+
+    #[test]
+    fn writes_front_matter_like_gray_matter() {
+        assert_eq!(
+            written(r#"[[0],["o","title","T","n",1]]"#).unwrap(),
+            "---\ntitle: T\n'n': 1\n---\n"
+        );
+        assert_eq!(written(r#"[[0],["o"]]"#).unwrap(), "");
+        assert_eq!(
+            written(
+                r#"[[0],["o","a",[1],"b",[1],"at",[2],"raw",[3],"on","yes","text","a\nb\n"],["a",1],["d",0],["b",104,105]]"#
+            )
+            .unwrap(),
+            "---\na: &ref_0\n  - 1\nb: *ref_0\nat: 1970-01-01T00:00:00.000Z\nraw: !<tag:yaml.org,2002:binary> aGk=\n'on': 'yes'\ntext: |\n  a\n  b\n---\n"
+        );
+    }
+
+    #[test]
+    fn writes_boxed_values_the_way_js_yaml_does() {
+        assert_eq!(
+            written(r#"[[0],["o","t",[1],"n",[2],"i",[3],"s",[4],"l",[5]],["B"],["N",0],["N",["n","Infinity"]],["S","yes"],["S","\n"]]"#).unwrap(),
+            "---\nt: true\n'n': 0\ni: Infinity\ns: yes\nl: |\n---\n"
+        );
+    }
+
+    #[test]
+    fn refuses_values_js_yaml_cannot_dump() {
+        assert_eq!(
+            written(r#"[[0],["o","f",["x","[object Function]"]]]"#),
+            Err(WriteFailure::Kind(units(
+                "unacceptable kind of an object to dump [object Function]"
+            )))
+        );
+        assert_eq!(
+            written(r#"[[0],["o","d",[1]],["d",null]]"#),
+            Err(WriteFailure::InvalidDate)
+        );
+        assert_eq!(written("[0"), Err(WriteFailure::Input));
+        let depth = 20_000;
+        let nodes = (1..=depth)
+            .map(|id| format!(r#"["a",[{}]]"#, id + 1))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(
+            written(&format!(r#"[[0],["o","b",[1]],{nodes},["a"]]"#)),
+            Err(WriteFailure::Depth)
         );
     }
 }

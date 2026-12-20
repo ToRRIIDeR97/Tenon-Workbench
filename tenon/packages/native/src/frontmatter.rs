@@ -1,6 +1,6 @@
 use napi::{Env, JsObject, JsString};
 use napi_derive::napi;
-use tenon_engine::frontmatter::{self, Failure};
+use tenon_engine::frontmatter::{self, Failure, WriteFailure};
 
 use crate::wiki::{string, units};
 
@@ -20,12 +20,41 @@ pub fn frontmatter_parse(env: Env, source: JsString) -> napi::Result<JsObject> {
                 Failure::Yaml(message) => ("yaml", string(&env, &message)?),
                 Failure::Engine(message) => ("engine", string(&env, &message)?),
                 Failure::Shape(message) => ("shape", string(&env, &message)?),
-                Failure::Json(start, end) => ("json", env.create_string(&format!("{start}:{end}"))?),
-                Failure::Depth => ("range", env.create_string("Maximum call stack size exceeded.")?),
+                Failure::Json(start, end) => {
+                    ("json", env.create_string(&format!("{start}:{end}"))?)
+                }
+                Failure::Depth => (
+                    "range",
+                    env.create_string("Maximum call stack size exceeded.")?,
+                ),
             };
             result.set_named_property("failure", env.create_string(kind)?)?;
             result.set_named_property("message", message)?;
         }
     }
     Ok(result)
+}
+
+#[napi(
+    ts_return_type = "string | { failure: \"kind\" | \"date\" | \"range\" | \"input\"; message: string }"
+)]
+pub fn frontmatter_stringify(env: Env, data: JsString) -> napi::Result<napi::JsUnknown> {
+    match frontmatter::stringify(&units(data)?) {
+        Ok(text) => Ok(string(&env, &text)?.into_unknown()),
+        Err(failure) => {
+            let (kind, message) = match failure {
+                WriteFailure::Kind(message) => ("kind", string(&env, &message)?),
+                WriteFailure::InvalidDate => ("date", env.create_string("Invalid Date")?),
+                WriteFailure::Depth => (
+                    "range",
+                    env.create_string("Maximum call stack size exceeded.")?,
+                ),
+                WriteFailure::Input => ("input", env.create_string("invalid front matter data")?),
+            };
+            let mut result = env.create_object()?;
+            result.set_named_property("failure", env.create_string(kind)?)?;
+            result.set_named_property("message", message)?;
+            Ok(result.into_unknown())
+        }
+    }
 }
