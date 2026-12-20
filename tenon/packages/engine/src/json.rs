@@ -373,20 +373,32 @@ pub fn js_number(value: f64) -> String {
     if value == 0.0 {
         return "0".into();
     }
-    let magnitude = value.abs();
-    if !(1e-6..1e21).contains(&magnitude) {
-        let text = format!("{value:e}");
-        return match text.split_once('e') {
-            Some((mantissa, exponent)) if !exponent.starts_with('-') => {
-                format!("{mantissa}e+{exponent}")
-            }
-            _ => text,
+    let sign = if value < 0.0 { "-" } else { "" };
+    let scientific = format!("{:e}", value.abs());
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let k = digits.len() as i64;
+    let n = exponent.parse::<i64>().unwrap_or(0) + 1;
+    let body = if k <= n && n <= 21 {
+        format!("{digits}{}", "0".repeat((n - k) as usize))
+    } else if 0 < n && n <= 21 {
+        format!("{}.{}", &digits[..n as usize], &digits[n as usize..])
+    } else if -6 < n && n <= 0 {
+        format!("0.{}{digits}", "0".repeat((-n) as usize))
+    } else {
+        let tail = if k > 1 {
+            format!(".{}", &digits[1..])
+        } else {
+            String::new()
         };
-    }
-    if value.fract() == 0.0 {
-        return format!("{value:.0}");
-    }
-    format!("{value}")
+        let e = n - 1;
+        format!(
+            "{}{tail}e{}{e}",
+            &digits[..1],
+            if e >= 0 { "+" } else { "" }
+        )
+    };
+    format!("{sign}{body}")
 }
 
 pub fn write_string(out: &mut Vec<u8>, text: &str) {

@@ -4,7 +4,7 @@ use napi::{Env, JsObject, JsString};
 use napi_derive::napi;
 use tenon_engine::knowledge::wiki_links;
 
-fn units(value: JsString) -> napi::Result<Vec<u16>> {
+pub(crate) fn units(value: JsString) -> napi::Result<Vec<u16>> {
     let mut units = value.into_utf16()?.as_slice().to_vec();
     if units.last() == Some(&0) {
         units.pop();
@@ -16,7 +16,7 @@ fn key_set(keys: Vec<JsString>) -> napi::Result<HashSet<Vec<u16>>> {
     keys.into_iter().map(units).collect()
 }
 
-fn string(env: &Env, units: &[u16]) -> napi::Result<JsString> {
+pub(crate) fn string(env: &Env, units: &[u16]) -> napi::Result<JsString> {
     if units.iter().all(|unit| *unit < 0x100) {
         let bytes: Vec<u8> = units.iter().map(|unit| *unit as u8).collect();
         return env.create_string_latin1(&bytes);

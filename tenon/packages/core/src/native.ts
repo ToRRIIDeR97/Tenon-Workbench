@@ -69,6 +69,9 @@ export interface NativeAddon {
   wikiPageKeys?(path: string, title: string): string[]
   wikiTargetKey?(reference: string): string
   wikiNormalize?(value: string): string
+  frontmatterParse?(
+    source: string,
+  ): { data: string; content: number } | { failure: "rejected" | "yaml" | "engine" | "shape" | "json"; message: string }
 }
 
 export interface NativeWikiLink {
@@ -102,6 +105,7 @@ const engineFunctions = [
   "wikiPageKeys",
   "wikiTargetKey",
   "wikiNormalize",
+  "frontmatterParse",
 ] as const
 
 export type NativeEngine = Required<Pick<NativeAddon, (typeof engineFunctions)[number]>>

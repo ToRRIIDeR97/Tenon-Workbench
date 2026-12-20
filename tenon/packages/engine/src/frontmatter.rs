@@ -1,0 +1,595 @@
+use crate::json::is_js_space;
+use crate::yaml::load::load;
+use crate::yaml::value::{Graph, Node, Object, Text, Value};
+
+pub const MAX_LENGTH: usize = 64 * 1024;
+pub const MAX_ALIASES: usize = 25;
+
+const DASH: u16 = b'-' as u16;
+const NEWLINE: u16 = b'\n' as u16;
+const RETURN: u16 = b'\r' as u16;
+const BOM: u16 = 0xFEFF;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Rejected(&'static str),
+    Yaml(Vec<u16>),
+    Engine(Vec<u16>),
+    Shape(Vec<u16>),
+    Json(usize, usize),
+}
+
+pub struct Parsed {
+    pub data: String,
+    pub content: usize,
+}
+
+fn space(unit: u16) -> bool {
+    if unit < 0x80 {
+        return matches!(unit, 0x09..=0x0D | 0x20);
+    }
+    char::from_u32(unit as u32).is_some_and(is_js_space)
+}
+
+fn line_terminator(unit: u16) -> bool {
+    matches!(unit, 0x0A | 0x0D | 0x2028 | 0x2029)
+}
+
+fn find(haystack: &[u16], needle: &[u16], from: usize) -> Option<usize> {
+    if from > haystack.len() {
+        return None;
+    }
+    haystack[from..]
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .map(|at| at + from)
+}
+
+fn starts_with_dashes(text: &[u16]) -> bool {
+    text.starts_with(&[DASH, DASH, DASH])
+}
+
+fn block_length(source: &[u16]) -> usize {
+    if !starts_with_dashes(source) {
+        return 0;
+    }
+    find(source, &[NEWLINE, DASH, DASH, DASH], 3).unwrap_or(source.len())
+}
+
+fn alias_name(unit: u16) -> bool {
+    unit < 0x80 && ((unit as u8).is_ascii_alphanumeric() || unit == b'_' as u16 || unit == DASH)
+}
+
+pub fn count_aliases(block: &[u16]) -> usize {
+    let star = b'*' as u16;
+    let mut count = 0;
+    let mut at = 0;
+    let name_end = |from: usize| {
+        let mut end = from;
+        while end < block.len() && alias_name(block[end]) {
+            end += 1;
+        }
+        end
+    };
+    while at < block.len() {
+        let line_start = at == 0 || line_terminator(block[at - 1]);
+        if line_start && block[at] == star {
+            let end = name_end(at + 1);
+            if end > at + 1 {
+                count += 1;
+                at = end;
+                continue;
+            }
+        }
+        let before = block[at];
+        if (space(before) || matches!(before, 0x2C | 0x5B | 0x5D | 0x7B | 0x7D | 0x3A))
+            && block.get(at + 1) == Some(&star)
+        {
+            let end = name_end(at + 2);
+            if end > at + 2 {
+                count += 1;
+                at = end;
+                continue;
+            }
+        }
+        at += 1;
+    }
+    count
+}
+
+fn only_comments(matter: &[u16]) -> bool {
+    let hash = b'#' as u16;
+    let mut covered = vec![false; matter.len()];
+    let mut at = 0;
+    while at < matter.len() {
+        let line_start = at == 0 || line_terminator(matter[at - 1]);
+        if line_start {
+            let mut next = at;
+            while next < matter.len() && space(matter[next]) {
+                next += 1;
+            }
+            if matter.get(next) == Some(&hash)
+                && matter.get(next + 1).is_some_and(|unit| *unit != NEWLINE)
+            {
+                let mut end = next + 1;
+                while end < matter.len() && matter[end] != NEWLINE {
+                    end += 1;
+                }
+                covered[at..end].iter_mut().for_each(|flag| *flag = true);
+                at = end;
+                continue;
+            }
+        }
+        at += 1;
+    }
+    matter
+        .iter()
+        .zip(covered)
+        .all(|(unit, removed)| removed || space(*unit))
+}
+
+fn language_end(text: &[u16]) -> Option<usize> {
+    (0..text.len()).find(|at| {
+        text[*at] == NEWLINE || (text[*at] == RETURN && text.get(at + 1) == Some(&NEWLINE))
+    })
+}
+
+fn trim(text: &[u16]) -> &[u16] {
+    let start = text
+        .iter()
+        .position(|unit| !space(*unit))
+        .unwrap_or(text.len());
+    let end = text
+        .iter()
+        .rposition(|unit| !space(*unit))
+        .map_or(start, |last| last + 1);
+    &text[start..end]
+}
+
+enum Engine {
+    Yaml,
+    Json,
+    JavaScript,
+    Inherited,
+}
+
+fn engine(name: &str) -> Option<Engine> {
+    let pick = |name: &str| match name {
+        "yaml" => Some(Engine::Yaml),
+        "json" => Some(Engine::Json),
+        "javascript" => Some(Engine::JavaScript),
+        "__proto__" => Some(Engine::Inherited),
+        _ => None,
+    };
+    pick(name).or_else(|| match name.to_lowercase().as_str() {
+        "js" | "javascript" => Some(Engine::JavaScript),
+        "yaml" | "yml" => Some(Engine::Yaml),
+        _ => None,
+    })
+}
+
+fn offset(source: &[u16], part: &[u16]) -> usize {
+    (part.as_ptr() as usize - source.as_ptr() as usize) / std::mem::size_of::<u16>()
+}
+
+fn empty_object(graph: &mut Graph) -> Value {
+    graph.add(Node::Object(Object::default()))
+}
+
+pub fn parse(source: &[u16]) -> Result<Parsed, Failure> {
+    let normalized = source.strip_prefix(&[BOM]).unwrap_or(source);
+    let length = block_length(normalized);
+    if length > MAX_LENGTH {
+        return Err(Failure::Rejected("too_large"));
+    }
+    if length > 0 && count_aliases(&normalized[..length]) > MAX_ALIASES {
+        return Err(Failure::Rejected("too_many_aliases"));
+    }
+    let mut graph = Graph::default();
+    if normalized.is_empty() {
+        let data = empty_object(&mut graph);
+        return Ok(Parsed {
+            data: graph.encode(&data),
+            content: source.len(),
+        });
+    }
+    let content = normalized.strip_prefix(&[BOM]).unwrap_or(normalized);
+    if !starts_with_dashes(content) || content.get(3) == Some(&DASH) {
+        let data = empty_object(&mut graph);
+        return Ok(Parsed {
+            data: graph.encode(&data),
+            content: offset(source, content),
+        });
+    }
+    let mut text = &content[3..];
+    let total = text.len();
+    let raw = match language_end(text) {
+        Some(end) => &text[..end],
+        None => &text[..total.saturating_sub(1)],
+    };
+    let name = trim(raw);
+    let language: Vec<u16> = if name.is_empty() {
+        "yaml".encode_utf16().collect()
+    } else {
+        name.to_vec()
+    };
+    if !name.is_empty() {
+        text = &text[raw.len()..];
+    }
+    let close = find(text, &[NEWLINE, DASH, DASH, DASH], 0).unwrap_or(total);
+    let matter = &text[..close.min(text.len())];
+    let data = if only_comments(matter) {
+        empty_object(&mut graph)
+    } else {
+        let name = String::from_utf16_lossy(&language);
+        let quoted = |before: &str, after: &str| {
+            let mut text: Vec<u16> = before.encode_utf16().collect();
+            text.extend_from_slice(&language);
+            text.extend(after.encode_utf16());
+            text
+        };
+        match engine(&name) {
+            Some(Engine::Yaml) => {
+                let (value, loaded) =
+                    load(matter, graph).map_err(|error| Failure::Yaml(error.0))?;
+                graph = loaded;
+                value
+            }
+            Some(Engine::Json) => {
+                let start = offset(source, matter);
+                Json {
+                    text: matter,
+                    at: 0,
+                    graph: &mut graph,
+                }
+                .document()
+                .map_err(|_| Failure::Json(start, start + matter.len()))?
+            }
+            Some(Engine::JavaScript) => return Err(Failure::Rejected("javascript_disabled")),
+            Some(Engine::Inherited) => {
+                return Err(Failure::Shape(quoted(
+                    "expected \"",
+                    ".parse\" to be a function",
+                )))
+            }
+            None => {
+                return Err(Failure::Engine(quoted(
+                    "gray-matter engine \"",
+                    "\" is not registered",
+                )))
+            }
+        }
+    };
+    let data = match data {
+        Value::Null | Value::Undefined => empty_object(&mut graph),
+        other => other,
+    };
+    let body = if close == total {
+        source.len()
+    } else {
+        let mut rest = &text[close + 4..];
+        if rest.first() == Some(&RETURN) {
+            rest = &rest[1..];
+        }
+        if rest.first() == Some(&NEWLINE) {
+            rest = &rest[1..];
+        }
+        offset(source, rest)
+    };
+    Ok(Parsed {
+        data: graph.encode(&data),
+        content: body,
+    })
+}
+
+struct Json<'a> {
+    text: &'a [u16],
+    at: usize,
+    graph: &'a mut Graph,
+}
+
+impl Json<'_> {
+    fn fail<T>(&self) -> Result<T, Failure> {
+        Err(Failure::Json(self.at, self.at))
+    }
+
+    fn skip(&mut self) {
+        while matches!(self.text.get(self.at), Some(0x09 | 0x0A | 0x0D | 0x20)) {
+            self.at += 1;
+        }
+    }
+
+    fn document(mut self) -> Result<Value, Failure> {
+        self.skip();
+        let value = self.value()?;
+        self.skip();
+        if self.at != self.text.len() {
+            return self.fail();
+        }
+        Ok(value)
+    }
+
+    fn literal(&mut self, word: &str, value: Value) -> Result<Value, Failure> {
+        let units: Vec<u16> = word.encode_utf16().collect();
+        if self.text[self.at..].starts_with(&units) {
+            self.at += units.len();
+            return Ok(value);
+        }
+        self.fail()
+    }
+
+    fn value(&mut self) -> Result<Value, Failure> {
+        match self.text.get(self.at).copied() {
+            Some(0x7B) => self.object(),
+            Some(0x5B) => self.array(),
+            Some(0x22) => Ok(Value::String(Text::units(&self.string()?))),
+            Some(0x74) => self.literal("true", Value::Bool(true)),
+            Some(0x66) => self.literal("false", Value::Bool(false)),
+            Some(0x6E) => self.literal("null", Value::Null),
+            Some(0x2D | 0x30..=0x39) => self.number(),
+            _ => self.fail(),
+        }
+    }
+
+    fn digits(&mut self) -> usize {
+        let start = self.at;
+        while matches!(self.text.get(self.at), Some(0x30..=0x39)) {
+            self.at += 1;
+        }
+        self.at - start
+    }
+
+    fn number(&mut self) -> Result<Value, Failure> {
+        let start = self.at;
+        if self.text.get(self.at) == Some(&0x2D) {
+            self.at += 1;
+        }
+        match self.text.get(self.at) {
+            Some(0x30) => self.at += 1,
+            Some(0x31..=0x39) => {
+                self.digits();
+            }
+            _ => return self.fail(),
+        }
+        if self.text.get(self.at) == Some(&0x2E) {
+            self.at += 1;
+            if self.digits() == 0 {
+                return self.fail();
+            }
+        }
+        if matches!(self.text.get(self.at), Some(0x65 | 0x45)) {
+            self.at += 1;
+            if matches!(self.text.get(self.at), Some(0x2B | 0x2D)) {
+                self.at += 1;
+            }
+            if self.digits() == 0 {
+                return self.fail();
+            }
+        }
+        let literal: String = self.text[start..self.at]
+            .iter()
+            .map(|unit| *unit as u8 as char)
+            .collect();
+        Ok(Value::Number(literal.parse().unwrap_or(f64::NAN)))
+    }
+
+    fn string(&mut self) -> Result<Vec<u16>, Failure> {
+        self.at += 1;
+        let mut out = Vec::new();
+        loop {
+            let Some(unit) = self.text.get(self.at).copied() else {
+                return self.fail();
+            };
+            self.at += 1;
+            match unit {
+                0x22 => return Ok(out),
+                0x5C => {
+                    let Some(escape) = self.text.get(self.at).copied() else {
+                        return self.fail();
+                    };
+                    self.at += 1;
+                    match escape {
+                        0x22 | 0x5C | 0x2F => out.push(escape),
+                        0x62 => out.push(0x08),
+                        0x66 => out.push(0x0C),
+                        0x6E => out.push(0x0A),
+                        0x72 => out.push(0x0D),
+                        0x74 => out.push(0x09),
+                        0x75 => {
+                            let mut code: u32 = 0;
+                            for _ in 0..4 {
+                                let digit = self
+                                    .text
+                                    .get(self.at)
+                                    .and_then(|unit| char::from_u32(*unit as u32))
+                                    .and_then(|c| c.to_digit(16));
+                                let Some(digit) = digit else {
+                                    return self.fail();
+                                };
+                                code = code * 16 + digit;
+                                self.at += 1;
+                            }
+                            out.push(code as u16);
+                        }
+                        _ => return self.fail(),
+                    }
+                }
+                unit if unit < 0x20 => return self.fail(),
+                unit => out.push(unit),
+            }
+        }
+    }
+
+    fn array(&mut self) -> Result<Value, Failure> {
+        self.at += 1;
+        let mut items = Vec::new();
+        self.skip();
+        if self.text.get(self.at) == Some(&0x5D) {
+            self.at += 1;
+            return Ok(self.graph.add(Node::Array(items)));
+        }
+        loop {
+            self.skip();
+            items.push(self.value()?);
+            self.skip();
+            match self.text.get(self.at) {
+                Some(0x2C) => self.at += 1,
+                Some(0x5D) => {
+                    self.at += 1;
+                    return Ok(self.graph.add(Node::Array(items)));
+                }
+                _ => return self.fail(),
+            }
+        }
+    }
+
+    fn object(&mut self) -> Result<Value, Failure> {
+        self.at += 1;
+        let mut object = Object::default();
+        self.skip();
+        if self.text.get(self.at) == Some(&0x7D) {
+            self.at += 1;
+            return Ok(self.graph.add(Node::Object(object)));
+        }
+        loop {
+            self.skip();
+            if self.text.get(self.at) != Some(&0x22) {
+                return self.fail();
+            }
+            let key = self.string()?;
+            self.skip();
+            if self.text.get(self.at) != Some(&0x3A) {
+                return self.fail();
+            }
+            self.at += 1;
+            self.skip();
+            let value = self.value()?;
+            object.set(Text::units(&key), value);
+            self.skip();
+            match self.text.get(self.at) {
+                Some(0x2C) => self.at += 1,
+                Some(0x7D) => {
+                    self.at += 1;
+                    return Ok(self.graph.add(Node::Object(object)));
+                }
+                _ => return self.fail(),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    fn parsed(source: &str) -> (String, String) {
+        let source = units(source);
+        let parsed = parse(&source).unwrap();
+        (
+            parsed.data,
+            String::from_utf16(&source[parsed.content..]).unwrap(),
+        )
+    }
+
+    fn failure(source: &str) -> Failure {
+        parse(&units(source)).err().unwrap()
+    }
+
+    fn message(failure: Failure) -> String {
+        match failure {
+            Failure::Yaml(text) | Failure::Engine(text) | Failure::Shape(text) => {
+                String::from_utf16(&text).unwrap()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn encodes_values_as_a_graph() {
+        let (data, content) =
+            parsed("---\ntitle: Plan\ntags: [a, 2]\nwhen: 2024-01-02\nnone: ~\n---\nbody\n");
+        assert_eq!(
+            data,
+            r#"[[0],["o","title","Plan","tags",[1],"when",[2],"none",null],["a","a",2],["d",1704153600000]]"#
+        );
+        assert_eq!(content, "body\n");
+    }
+
+    #[test]
+    fn keeps_shared_and_cyclic_nodes() {
+        let (data, _) = parsed("---\na: &x [1]\nb: *x\nc: &c {self: *c}\n---\n");
+        assert_eq!(
+            data,
+            r#"[[0],["o","a",[1],"b",[1],"c",[2]],["a",1],["o","self",[2]]]"#
+        );
+    }
+
+    #[test]
+    fn leaves_documents_without_front_matter_alone() {
+        assert_eq!(parsed(""), ("[[0],[\"o\"]]".into(), "".into()));
+        assert_eq!(
+            parsed("\u{FEFF}plain\n"),
+            ("[[0],[\"o\"]]".into(), "plain\n".into())
+        );
+        assert_eq!(parsed("----\nx\n").1, "----\nx\n");
+        assert_eq!(parsed("---\n# only\n---\r\nbody").1, "body");
+    }
+
+    #[test]
+    fn rejects_guarded_input() {
+        assert_eq!(
+            failure("---js\n{}\n---\n"),
+            Failure::Rejected("javascript_disabled")
+        );
+        assert_eq!(
+            failure(&format!("---\na: {}\n---\n", "x".repeat(MAX_LENGTH))),
+            Failure::Rejected("too_large")
+        );
+        let aliases = (0..26)
+            .map(|index| format!("k{index}: *a"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            failure(&format!("---\nb: &a 1\n{aliases}\n---\n")),
+            Failure::Rejected("too_many_aliases")
+        );
+    }
+
+    #[test]
+    fn reports_errors_like_js_yaml() {
+        assert_eq!(
+            message(failure("---\na: 1\na: 2\n---\n")),
+            "duplicated mapping key at line 3, column 1:\n    a: 2\n    ^"
+        );
+        assert_eq!(
+            message(failure("---\nx: *nope\n---\n")),
+            "unidentified alias \"nope\" at line 2, column 9:\n    x: *nope\n            ^"
+        );
+        assert_eq!(message(failure("---\nx: !!map [1]\n---\n")), "unknown tag !<tag:yaml.org,2002:map> at line 2, column 13:\n    x: !!map [1]\n                ^");
+        assert_eq!(
+            message(failure("---toml\nx = 1\n---\n")),
+            "gray-matter engine \"toml\" is not registered"
+        );
+        assert_eq!(
+            message(failure("---__proto__\nx\n---\n")),
+            "expected \"__proto__.parse\" to be a function"
+        );
+    }
+
+    #[test]
+    fn points_json_failures_at_the_block() {
+        let source = "---json\n{bad}\n---\n";
+        let Failure::Json(start, end) = failure(source) else {
+            panic!()
+        };
+        assert_eq!(&source[start..end], "\n{bad}");
+        assert_eq!(
+            parsed("---json\n{\"a\": [1, -0]}\n---\nx").0,
+            r#"[[0],["o","a",[1]],["a",1,["n","-0"]]]"#
+        );
+    }
+}

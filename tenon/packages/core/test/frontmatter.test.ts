@@ -24,4 +24,33 @@ describe("Frontmatter", () => {
     expect((globalThis as { __tenonFrontmatterRan?: boolean }).__tenonFrontmatterRan).toBeUndefined()
     expect(written).toBe(`---\ntitle: T\n---\n${code}\n`)
   })
+
+  test("rebuilds dates, binaries, shared nodes and special numbers", () => {
+    const parsed = Frontmatter.parse(
+      "---\nwhen: 2024-01-02\nblob: !!binary aGk=\nnums: [.nan, -.inf, -0.0]\nkey: &k [1]\nsame: *k\n2024-01-02: dated\n---\r\nbody",
+    )
+    const data = parsed.data as Record<string, unknown>
+    expect(data.when).toEqual(new Date(Date.UTC(2024, 0, 2)))
+    expect(Buffer.isBuffer(data.blob) && data.blob.toString()).toBe("hi")
+    expect(Object.is((data.nums as number[])[2], -0)).toBe(true)
+    expect(Number.isNaN((data.nums as number[])[0])).toBe(true)
+    expect(data.same).toBe(data.key)
+    expect(data[String(new Date(Date.UTC(2024, 0, 2)))]).toBe("dated")
+    expect(parsed.content).toBe("body")
+  })
+
+  test("reports YAML errors the way js-yaml words them", () => {
+    const error = (() => {
+      try {
+        Frontmatter.parse("---\na: 1\na: 2\n---\n")
+      } catch (caught) {
+        return caught as Error
+      }
+    })()
+    expect(error).toBeInstanceOf(Frontmatter.YAMLException)
+    expect(error?.name).toBe("YAMLException")
+    expect(error?.message).toBe("duplicated mapping key at line 3, column 1:\n    a: 2\n    ^")
+    expect(() => Frontmatter.parse("---json\n{bad}\n---\n")).toThrow(SyntaxError)
+    expect(() => Frontmatter.parse("---toml\nx = 1\n---\n")).toThrow('gray-matter engine "toml" is not registered')
+  })
 })
