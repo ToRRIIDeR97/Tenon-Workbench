@@ -81,6 +81,20 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       )
     })
 
+    const syncCalendarTimelines = Effect.fn("SecondBrain.syncCalendarTimelines")(function* (ctx: {
+      payload: { readonly projectIds?: ReadonlyArray<string> }
+    }) {
+      return yield* serialized(
+        filesystem(
+          Effect.gen(function* () {
+            const snapshot = yield* PlannerCalendarStore.read()
+            yield* PlannerCalendarStore.syncTimelines(snapshot, ctx.payload.projectIds)
+            return {}
+          }),
+        ),
+      ).pipe(failure("syncCalendarTimelines", CALENDAR_PATH))
+    })
+
     const listProjects = Effect.fn("SecondBrain.listProjects")(function* () {
       return yield* filesystem(BrainProject.list()).pipe(failure("listProjects"))
     })
@@ -477,6 +491,7 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       )
       .handle("readCalendar", readCalendar)
       .handle("writeCalendar", writeCalendar)
+      .handle("syncCalendarTimelines", syncCalendarTimelines)
       .handle("listProjects", listProjects)
       .handle("createProject", createProject)
       .handle("listProjectThreads", listProjectThreads)

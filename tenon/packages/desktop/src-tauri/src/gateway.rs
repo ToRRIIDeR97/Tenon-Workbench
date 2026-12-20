@@ -1,0 +1,523 @@
+use crate::logging::{self, Level};
+use base64::Engine as _;
+use bytes::Bytes;
+use http_body_util::{combinators::BoxBody, BodyExt, Full, Limited};
+use hyper::body::Incoming;
+use hyper::header::{
+    HeaderMap, HeaderName, HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CONNECTION, CONTENT_ENCODING,
+    CONTENT_LENGTH, CONTENT_TYPE, HOST, ORIGIN, UPGRADE, VARY,
+};
+use hyper::http::request::Parts;
+use hyper::{Method, Request, Response, StatusCode, Version};
+use hyper_util::client::legacy::{connect::HttpConnector, Client};
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tenon_engine::planner::store;
+
+const CALENDAR: &str = "/second-brain/calendar";
+const TIMELINES: &str = "/second-brain/calendar/timelines";
+const MAX_BODY: u64 = 32 * 1024 * 1024;
+const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
+const LOOPBACK_ORIGINS: [&str; 2] = ["http://localhost:", "http://127.0.0.1:"];
+const HOP_BY_HOP: [&str; 8] =
+    ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade"];
+const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+type Body = BoxBody<Bytes, hyper::Error>;
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+
+struct Upstream {
+    authority: String,
+    authorization: HeaderValue,
+    client: Client<HttpConnector, Body>,
+}
+
+struct Target {
+    raw: String,
+    directory: PathBuf,
+    origin: Option<HeaderValue>,
+}
+
+enum Served {
+    Done(Response<Body>),
+    Pass(Body),
+}
+
+pub async fn start(authority: &str, password: &str) -> std::io::Result<String> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let port = listener.local_addr()?.port();
+    let token = base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"));
+    let upstream = Arc::new(Upstream {
+        authority: authority.to_string(),
+        authorization: HeaderValue::from_str(&format!("Basic {token}")).map_err(std::io::Error::other)?,
+        client: Client::builder(TokioExecutor::new()).build_http(),
+    });
+    tokio::spawn(async move {
+        loop {
+            let stream = match listener.accept().await {
+                Ok((stream, _)) => stream,
+                Err(_) => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            };
+            let _ = stream.set_nodelay(true);
+            let upstream = upstream.clone();
+            tokio::spawn(async move {
+                let service = hyper::service::service_fn(move |request| {
+                    let upstream = upstream.clone();
+                    async move { handle(request, upstream).await.map_err(std::io::Error::other) }
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(TokioIo::new(stream), service)
+                    .with_upgrades()
+                    .await;
+            });
+        }
+    });
+    Ok(format!("http://127.0.0.1:{port}"))
+}
+
+async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<Response<Body>, Failure> {
+    let upstream = upstream.as_ref();
+    if request.headers().contains_key(UPGRADE) {
+        return tunnel(request, upstream).await;
+    }
+    if request.uri().path() != CALENDAR {
+        return forward(request.map(BodyExt::boxed), upstream).await;
+    }
+    let (parts, body) = request.into_parts();
+    match calendar(&parts, body, upstream).await {
+        Served::Done(response) => Ok(response),
+        Served::Pass(body) => forward(Request::from_parts(parts, body), upstream).await,
+    }
+}
+
+async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served {
+    let Some(target) = admit(parts, &upstream.authorization) else {
+        return Served::Pass(body.boxed());
+    };
+    if parts.method == Method::GET {
+        let directory = target.directory.clone();
+        return match tokio::task::spawn_blocking(move || store::read(&directory)).await {
+            Ok(Ok(read)) => {
+                report(&read.notes);
+                Served::Done(snapshot(read.snapshot, target.origin))
+            }
+            _ => Served::Pass(body.boxed()),
+        };
+    }
+    if parts.method != Method::PUT {
+        return Served::Pass(body.boxed());
+    }
+    let length = single(&parts.headers, CONTENT_LENGTH.as_str())
+        .flatten()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|length| *length <= MAX_BODY);
+    let json = single(&parts.headers, CONTENT_TYPE.as_str()).flatten().is_some_and(|value| {
+        value.split(';').next().is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+    });
+    let (Some(length), true, false) = (length, json, parts.headers.contains_key(CONTENT_ENCODING)) else {
+        return Served::Pass(body.boxed());
+    };
+    let Ok(collected) = Limited::new(body, length as usize).collect().await else {
+        return Served::Done(empty(StatusCode::BAD_REQUEST));
+    };
+    let bytes = collected.to_bytes();
+    let directory = target.directory.clone();
+    let source = bytes.clone();
+    let saved = tokio::task::spawn_blocking(move || {
+        let text = std::str::from_utf8(&source).ok()?;
+        store::save_payload(&directory, text, &revision())?.ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(saved) = saved else {
+        return Served::Pass(Full::new(bytes).map_err(|never| match never {}).boxed());
+    };
+    report(&saved.notes);
+    if saved.touched.as_ref().is_none_or(|touched| !touched.is_empty()) {
+        timelines(upstream, &target.raw, saved.touched).await;
+    }
+    Served::Done(snapshot(saved.snapshot, target.origin))
+}
+
+fn admit(parts: &Parts, authorization: &HeaderValue) -> Option<Target> {
+    let headers = &parts.headers;
+    let mut auth = headers.get_all(AUTHORIZATION).iter();
+    if auth.next() != Some(authorization) || auth.next().is_some() {
+        return None;
+    }
+    if let Some(host) = single(headers, HOST.as_str())? {
+        if !loopback_host(host) {
+            return None;
+        }
+    }
+    let origin = single(headers, ORIGIN.as_str())?;
+    if origin.is_some_and(|origin| !allowed_origin(origin)) {
+        return None;
+    }
+    let mut query = None;
+    for (key, value) in url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes()) {
+        if key != "directory" {
+            return None;
+        }
+        query.get_or_insert(value);
+    }
+    let raw = match query.filter(|value| !value.is_empty()) {
+        Some(value) => value.into_owned(),
+        None => {
+            let tenon = single(headers, "x-tenon-directory")?.filter(|value| !value.is_empty());
+            let legacy = single(headers, "x-opencode-directory")?.filter(|value| !value.is_empty());
+            tenon.or(legacy)?.to_string()
+        }
+    };
+    let decoded = store::windows_path(&decode_component(&raw));
+    if !Path::new(&decoded).is_absolute() {
+        return None;
+    }
+    Some(Target {
+        directory: store::resolve_directory(&decoded).ok()?,
+        raw,
+        origin: origin.and_then(|origin| HeaderValue::from_str(origin).ok()),
+    })
+}
+
+fn single<'a>(headers: &'a HeaderMap, name: &str) -> Option<Option<&'a str>> {
+    let mut values = headers.get_all(name).iter();
+    let first = values.next();
+    if values.next().is_some() {
+        return None;
+    }
+    match first {
+        None => Some(None),
+        Some(value) => value.to_str().ok().map(Some),
+    }
+}
+
+fn loopback_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    ["127.0.0.1", "localhost", "[::1]"].iter().any(|name| {
+        host.strip_prefix(name).is_some_and(|rest| {
+            rest.is_empty()
+                || rest.strip_prefix(':').is_some_and(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+    })
+}
+
+fn allowed_origin(origin: &str) -> bool {
+    RENDERER_ORIGINS.contains(&origin)
+        || LOOPBACK_ORIGINS.iter().any(|prefix| {
+            origin
+                .strip_prefix(prefix)
+                .is_some_and(|port| !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+}
+
+fn decode_component(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] != b'%' {
+            out.push(bytes[index]);
+            index += 1;
+            continue;
+        }
+        let pair = bytes.get(index + 1..index + 3).filter(|pair| pair.iter().all(u8::is_ascii_hexdigit));
+        let Some(value) = pair.and_then(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()) else {
+            return input.to_string();
+        };
+        out.push(value);
+        index += 3;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+fn revision() -> String {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis()).unwrap_or_default();
+    let random: u128 = rand::random::<u128>() >> 48;
+    let value = ((time & 0xFFFF_FFFF_FFFF) << 80) | random;
+    (0..26).map(|index| CROCKFORD[((value >> (125 - index * 5)) & 31) as usize] as char).collect()
+}
+
+fn report(notes: &store::Notes) {
+    if notes.migrated {
+        logging::write("gateway", "Moved the Second Brain calendar into .tenon", serde_json::Value::Null, Level::Info);
+    }
+    if let Some(reason) = notes.moved_aside {
+        logging::write(
+            "gateway",
+            "Moved an undecodable Second Brain calendar aside",
+            json!({ "path": ".tenon/calendar-v1.json", "reason": reason }),
+            Level::Warn,
+        );
+    }
+}
+
+async fn timelines(upstream: &Upstream, raw: &str, touched: Option<Vec<String>>) {
+    let query: String = url::form_urlencoded::Serializer::new(String::new()).append_pair("directory", raw).finish();
+    let payload = match touched {
+        Some(ids) => json!({ "projectIds": ids }),
+        None => json!({}),
+    };
+    let request = Request::post(format!("http://{}{TIMELINES}?{query}", upstream.authority))
+        .header(AUTHORIZATION, upstream.authorization.clone())
+        .header(CONTENT_TYPE, "application/json")
+        .body(Full::new(Bytes::from(payload.to_string())).map_err(|never| match never {}).boxed());
+    let Ok(request) = request else { return };
+    let status = match upstream.client.request(request).await {
+        Ok(response) => {
+            let status = response.status();
+            let _ = response.into_body().collect().await;
+            status.is_success()
+        }
+        Err(_) => false,
+    };
+    if !status {
+        logging::write(
+            "gateway",
+            "Second Brain project timeline sync failed; project timelines may be stale",
+            serde_json::Value::Null,
+            Level::Warn,
+        );
+    }
+}
+
+fn snapshot(body: String, origin: Option<HeaderValue>) -> Response<Body> {
+    let mut response = Response::new(Full::new(Bytes::from(body)).map_err(|never| match never {}).boxed());
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    if let Some(origin) = origin {
+        headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    }
+    headers.insert(VARY, HeaderValue::from_static("Origin"));
+    response
+}
+
+fn empty(status: StatusCode) -> Response<Body> {
+    let mut response = Response::new(Full::new(Bytes::new()).map_err(|never| match never {}).boxed());
+    *response.status_mut() = status;
+    response
+}
+
+fn strip(headers: &mut HeaderMap) {
+    let named: Vec<HeaderName> = headers
+        .get_all(CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|name| HeaderName::from_bytes(name.trim().as_bytes()).ok())
+        .collect();
+    for name in HOP_BY_HOP {
+        headers.remove(name);
+    }
+    for name in named {
+        headers.remove(name);
+    }
+}
+
+async fn forward(request: Request<Body>, upstream: &Upstream) -> Result<Response<Body>, Failure> {
+    let (mut parts, body) = request.into_parts();
+    let path = parts.uri.path_and_query().map(|value| value.as_str()).unwrap_or("/");
+    parts.uri = format!("http://{}{path}", upstream.authority).parse()?;
+    parts.version = Version::HTTP_11;
+    parts.extensions = Default::default();
+    strip(&mut parts.headers);
+    let response = upstream.client.request(Request::from_parts(parts, body)).await?;
+    let (mut parts, body) = response.into_parts();
+    strip(&mut parts.headers);
+    Ok(Response::from_parts(parts, body.boxed()))
+}
+
+async fn tunnel(mut request: Request<Incoming>, upstream: &Upstream) -> Result<Response<Body>, Failure> {
+    let downstream = hyper::upgrade::on(&mut request);
+    let (mut parts, body) = request.into_parts();
+    parts.uri = parts.uri.path_and_query().map(|value| value.as_str()).unwrap_or("/").parse()?;
+    parts.version = Version::HTTP_11;
+    parts.extensions = Default::default();
+    let stream = tokio::net::TcpStream::connect(&upstream.authority).await?;
+    let _ = stream.set_nodelay(true);
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    tokio::spawn(connection.with_upgrades());
+    let mut response = sender.send_request(Request::from_parts(parts, body)).await?;
+    if response.status() == StatusCode::SWITCHING_PROTOCOLS {
+        let upstream = hyper::upgrade::on(&mut response);
+        tokio::spawn(async move {
+            let (Ok(client), Ok(server)) = tokio::join!(downstream, upstream) else { return };
+            let _ = tokio::io::copy_bidirectional(&mut TokioIo::new(client), &mut TokioIo::new(server)).await;
+        });
+    }
+    let (parts, body) = response.into_parts();
+    Ok(Response::from_parts(parts, body.boxed()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parts(uri: &str, headers: &[(&str, &str)]) -> Parts {
+        let mut builder = Request::get(uri);
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+        builder.body(()).expect("request").into_parts().0
+    }
+
+    #[test]
+    fn decodes_components_like_javascript() {
+        assert_eq!(decode_component("%2Ftmp%2Fa%20b"), "/tmp/a b");
+        assert_eq!(decode_component("%E2%9C%93"), "\u{2713}");
+        assert_eq!(decode_component("100%"), "100%");
+        assert_eq!(decode_component("%+f"), "%+f");
+        assert_eq!(decode_component("%ED%A0%80"), "%ED%A0%80");
+        assert_eq!(decode_component("%zz/x%41"), "%zz/x%41");
+    }
+
+    #[test]
+    fn checks_hosts_and_origins() {
+        for host in ["127.0.0.1:4096", "localhost", "LOCALHOST:1", "[::1]:80", "[::1]"] {
+            assert!(loopback_host(host), "{host}");
+        }
+        for host in ["127.1:4", "example.com", "127.0.0.1:x", "127.0.0.1:", "[::2]:1", "localhost.evil:1"] {
+            assert!(!loopback_host(host), "{host}");
+        }
+        for origin in ["oc://renderer", "http://oc.localhost", "http://localhost:5173", "http://127.0.0.1:1"] {
+            assert!(allowed_origin(origin), "{origin}");
+        }
+        for origin in ["http://localhost", "https://localhost:1", "http://evil.com", "null", "http://127.0.0.1:1/"] {
+            assert!(!allowed_origin(origin), "{origin}");
+        }
+    }
+
+    #[test]
+    fn admits_only_the_exact_desktop_request() {
+        let auth = HeaderValue::from_static("Basic b3BlbmNvZGU6cw==");
+        let dir = std::env::temp_dir();
+        let shown = dir.to_string_lossy().to_string();
+        let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("directory", &shown).finish();
+        let uri = format!("http://127.0.0.1:1{CALENDAR}?{query}");
+        let base = [("authorization", "Basic b3BlbmNvZGU6cw=="), ("host", "127.0.0.1:1")];
+        let admitted = admit(&parts(&uri, &base), &auth).expect("admitted");
+        assert_eq!(admitted.raw, shown);
+        assert!(admitted.origin.is_none());
+        let with_origin = [base[0], base[1], ("origin", "oc://renderer")];
+        assert!(admit(&parts(&uri, &with_origin), &auth).expect("origin").origin.is_some());
+        let encoded: String = url::form_urlencoded::byte_serialize(shown.as_bytes()).collect();
+        let header = [base[0], base[1], ("x-opencode-directory", encoded.as_str())];
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &header), &auth).is_some());
+        assert!(admit(&parts(&uri, &[base[1]]), &auth).is_none());
+        assert!(admit(&parts(&uri, &[("authorization", "Basic eA=="), base[1]]), &auth).is_none());
+        assert!(admit(&parts(&uri, &[base[0], ("host", "example.com")]), &auth).is_none());
+        assert!(admit(&parts(&uri, &[base[0], base[1], ("origin", "http://evil.com")]), &auth).is_none());
+        assert!(admit(&parts(&format!("{uri}&workspace=w"), &base), &auth).is_none());
+        assert!(admit(&parts(&format!("{uri}&auth_token=t"), &base), &auth).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &base), &auth).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}?directory=relative"), &base), &auth).is_none());
+    }
+
+    async fn upstream(request: Request<Incoming>, seen: Arc<std::sync::Mutex<Vec<String>>>) -> Result<Response<Body>, std::convert::Infallible> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut request = request;
+        seen.lock().unwrap().push(format!("{} {}", request.method(), request.uri()));
+        if !request.headers().contains_key(UPGRADE) {
+            return Ok(Response::new(Full::new(Bytes::from_static(b"upstream")).map_err(|never| match never {}).boxed()));
+        }
+        let upgrade = hyper::upgrade::on(&mut request);
+        tokio::spawn(async move {
+            let Ok(io) = upgrade.await else { return };
+            let mut io = TokioIo::new(io);
+            let mut buffer = [0u8; 4];
+            if io.read_exact(&mut buffer).await.is_ok() {
+                let _ = io.write_all(&buffer).await;
+            }
+        });
+        let mut response = empty(StatusCode::SWITCHING_PROTOCOLS);
+        response.headers_mut().insert(CONNECTION, HeaderValue::from_static("upgrade"));
+        response.headers_mut().insert(UPGRADE, HeaderValue::from_static("echo"));
+        Ok(response)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn serves_the_calendar_and_proxies_everything_else() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let authority = listener.local_addr().unwrap().to_string();
+        let log = seen.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let log = log.clone();
+                tokio::spawn(async move {
+                    let service = hyper::service::service_fn(move |request| upstream(request, log.clone()));
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(stream), service)
+                        .with_upgrades()
+                        .await;
+                });
+            }
+        });
+        let gateway = start(&authority, "pw").await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let directory = dir.path().to_string_lossy().to_string();
+        let calendar = format!("{gateway}{CALENDAR}?directory={}", url::form_urlencoded::byte_serialize(directory.as_bytes()).collect::<String>());
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        let health = client.get(format!("{gateway}/global/health")).send().await.unwrap();
+        assert_eq!(health.text().await.unwrap(), "upstream");
+
+        let read = client.get(&calendar).basic_auth("opencode", Some("pw")).header("origin", "oc://renderer").send().await.unwrap();
+        assert_eq!(read.headers()["access-control-allow-origin"], "oc://renderer");
+        assert_eq!(read.headers()["vary"], "Origin");
+        assert_eq!(read.text().await.unwrap(), r#"{"version":2,"revision":"","events":[],"tasks":[]}"#);
+
+        let anonymous = client.get(&calendar).send().await.unwrap();
+        assert_eq!(anonymous.text().await.unwrap(), "upstream");
+
+        let event = r#"{"events":[{"id":"e1","title":"T","date":"2026-03-04","projectId":"project_x","source":"local","syncState":"local"}],"tasks":[]}"#;
+        let saved = client
+            .put(&calendar)
+            .basic_auth("opencode", Some("pw"))
+            .header("content-type", "application/json")
+            .body(event)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), 200);
+        assert!(saved.text().await.unwrap().contains(r#""projectId":"project_x""#));
+        assert!(dir.path().join(".tenon/calendar-v1.json").exists());
+
+        let mut stream = tokio::net::TcpStream::connect(gateway.trim_start_matches("http://")).await.unwrap();
+        stream.write_all(b"GET /pty HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n").await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            let mut byte = [0u8; 1];
+            stream.read_exact(&mut byte).await.unwrap();
+            head.push(byte[0]);
+        }
+        assert!(head.starts_with(b"HTTP/1.1 101"));
+        stream.write_all(b"ping").await.unwrap();
+        let mut echo = [0u8; 4];
+        stream.read_exact(&mut echo).await.unwrap();
+        assert_eq!(&echo, b"ping");
+
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/calendar")).count(), 1);
+        assert!(seen.iter().any(|line| line.starts_with("POST /second-brain/calendar/timelines?directory=")));
+        assert!(seen.iter().any(|line| line == "GET /pty"));
+    }
+
+    #[test]
+    fn revisions_are_sortable_ulids() {
+        let first = revision();
+        std::thread::sleep(Duration::from_millis(2));
+        let second = revision();
+        assert_eq!(first.len(), 26);
+        assert!(first.bytes().all(|byte| CROCKFORD.contains(&byte)));
+        assert!(first[..10] < second[..10]);
+    }
+}

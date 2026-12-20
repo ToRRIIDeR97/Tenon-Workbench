@@ -10,6 +10,7 @@ mod drafts;
 mod endpoint;
 mod file_viewer;
 mod files;
+mod gateway;
 mod google_calendar;
 mod google_domain;
 mod harness_sync;

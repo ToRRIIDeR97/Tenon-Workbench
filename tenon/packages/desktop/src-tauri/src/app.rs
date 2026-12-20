@@ -347,20 +347,22 @@ pub fn start_server(app: AppHandle) {
         logging::info("sidecar connection started", json!({ "version": "v1" }));
         load_shell_env().await;
         ensure_loopback_no_proxy();
-        let result = launch().await;
-        match &result {
-            Ok(value) => {
-                let url = value.get("url").and_then(Value::as_str).unwrap_or_default().to_string();
-                crate::services::server_ready(&app, &url);
+        let result = match launch().await {
+            Ok((value, sidecar)) => {
+                crate::services::server_ready(&app, &sidecar);
                 logging::info("loading task finished", Value::Null);
+                Ok(value)
             }
-            Err(error) => logging::error("loading task failed", json!({ "error": error })),
-        }
+            Err(error) => {
+                logging::error("loading task failed", json!({ "error": error }));
+                Err(error)
+            }
+        };
         state().ready.send_replace(Some(result));
     });
 }
 
-async fn launch() -> ServerReady {
+async fn launch() -> Result<(Value, String), String> {
     let fixed = std::env::var("TENON_PORT").ok().and_then(|value| value.parse::<u16>().ok());
     let password = uuid::Uuid::new_v4().to_string();
     let env = crate::services::bridge_env().await;
@@ -398,7 +400,19 @@ async fn launch() -> ServerReady {
             }
         }
     }
-    Ok(json!({ "url": format!("http://{HOSTNAME}:{port}"), "username": "opencode", "password": password }))
+    let sidecar = format!("http://{HOSTNAME}:{port}");
+    let url = match crate::gateway::start(&format!("{HOSTNAME}:{port}"), &password).await {
+        Ok(url) => {
+            crate::services::block_browser_origin(&url);
+            logging::info("gateway listening", json!({ "url": url }));
+            url
+        }
+        Err(error) => {
+            logging::warn("gateway unavailable, using the sidecar directly", json!({ "error": error.to_string() }));
+            sidecar.clone()
+        }
+    };
+    Ok((json!({ "url": url, "username": "opencode", "password": password }), sidecar))
 }
 
 pub async fn kill_sidecar() {

@@ -54,6 +54,7 @@ const errors = [
 
 export const SecondBrainPaths = {
   calendar: "/second-brain/calendar",
+  calendarTimelines: "/second-brain/calendar/timelines",
   projects: "/second-brain/projects",
   project: "/second-brain/project",
   projectCover: "/second-brain/project/cover",
@@ -101,6 +102,12 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         query: Schema.Struct(WorkspaceRoutingQueryFields),
         payload: PlannerCalendar.WriteInput,
         success: described(PlannerCalendar.Snapshot, "Calendar saved"),
+        error: errors,
+      }),
+      HttpApiEndpoint.post("syncCalendarTimelines", SecondBrainPaths.calendarTimelines, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        payload: Schema.Struct({ projectIds: Schema.optional(Schema.Array(Schema.String)) }),
+        success: described(Schema.Struct({}), "Project timelines rewritten from the saved calendar"),
         error: errors,
       }),
       HttpApiEndpoint.get("listProjects", SecondBrainPaths.projects, {
