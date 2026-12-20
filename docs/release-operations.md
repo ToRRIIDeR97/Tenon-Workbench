@@ -192,7 +192,10 @@ server domain rules that have moved out of TypeScript; today that is the
 planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
 `plannerCalendarRealDate`) and its store (`plannerCalendarRead`,
 `plannerCalendarSave`: file I/O, the cross-process lock in
-`<temp>/tenon-locks/`, compare-and-swap writes).
+`<temp>/tenon-locks/`, compare-and-swap writes) and the wiki links
+(`wikiLinks`, `wikiBacklinks`, `wikiLinksTo`, `wikiRewriteLinks`,
+`wikiSnippet`, `wikiPageKeys`, `wikiTargetKey`, `wikiNormalize`), which work
+on strings only and touch no files.
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to

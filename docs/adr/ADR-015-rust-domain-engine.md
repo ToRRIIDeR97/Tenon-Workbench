@@ -32,8 +32,10 @@ writer.
   services, file I/O, locks and HTTP handlers for now, and calls the engine for
   the domain rules. There is one implementation, so internal callers and HTTP
   handlers behave the same.
-- Data crosses the boundary as JSON text. The engine parses straight into typed
-  records and writes its output directly, without building a generic JSON tree.
+- Records cross the boundary as JSON text. The engine parses straight into
+  typed records and writes its output directly, without building a generic JSON
+  tree. Text functions take and return JavaScript strings as UTF-16 code units,
+  so indices, lone surrogates and lengths match JavaScript exactly.
 - The engine part of the addon is required. `Native.engine()` throws
   `EngineUnavailableError` when the addon is missing or out of date. The
   calendar store treats that as a defect, so it never moves a calendar aside
@@ -84,3 +86,28 @@ writer.
     moves the file aside as `calendar-v1.json.corrupt-<time>`.
   - A number outside the `f64` range, such as `1e400`, makes the file
     `invalid_json`. JavaScript reads it as `Infinity`.
+- Wiki links have moved (`engine/src/knowledge/wiki_links.rs`): finding
+  `[[links]]` outside code spans and fences, link keys, page keys, the rewrite
+  after a page move, the backlink index entries and search snippets.
+  `tenon/src/knowledge/wiki-links.ts` keeps its exports and calls the engine.
+  There are no behaviour differences. The scanner follows the old regular
+  expression's leftmost-first alternation and backtracking, and lower-casing
+  follows JavaScript, including the final sigma. A differential run of 88,000
+  random bodies (code fences, backtick runs, escapes, pipes, anchors, every
+  JavaScript whitespace character, lone surrogates, emoji) compared all eight
+  functions and found no mismatches. The index build makes one call per page,
+  which returns each page's unique keys and snippets. Medians on a 5,000-page
+  vault (20.9 MB, 116,000 links) with `bun`, both versions alternating in one
+  process:
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | Backlink index build | 229–248 ms | 198–217 ms |
+  | Rewrite links after a rename, every page | 92–118 ms | 64–78 ms |
+  | Find a link to a page, every page | 87–98 ms | 65–66 ms |
+  | 5,000 search snippets | 4.5–6.0 ms | 5.5–6.3 ms |
+
+  The engine alone builds the index in about 126 ms; the rest is copying each
+  page body in and creating the result strings. A snippet call costs about
+  0.5 µs of boundary overhead, so it passes only the snippet window. Those
+  costs go away when the vault index itself moves to Rust.

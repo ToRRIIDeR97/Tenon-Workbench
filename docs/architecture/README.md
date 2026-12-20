@@ -59,7 +59,10 @@ and a coverage index are in [the UML architecture views](uml.md).
   calendar store is in the engine too (`engine/src/planner/store.rs`: file I/O,
   an OS file lock in `<temp>/tenon-locks/`, compare-and-swap writes, the legacy
   move and the corrupt-file move); `calendar-store.ts` wraps it and still runs
-  the project timeline sync.
+  the project timeline sync. Wiki links are in the engine too
+  (`engine/src/knowledge/wiki_links.rs`); `tenon/src/knowledge/wiki-links.ts`
+  passes page text to it as strings and the vault index build calls it once
+  per page.
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
