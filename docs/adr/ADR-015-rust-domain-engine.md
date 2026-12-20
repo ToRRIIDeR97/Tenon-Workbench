@@ -1,6 +1,7 @@
 # ADR-015: Move server domain logic into a Rust engine crate before the HTTP layer
 
-- Status: accepted
+- Status: accepted; the calendar store and route later moved too, see
+  [ADR-016](ADR-016-desktop-gateway.md)
 - Date: 2026-12-20
 - Extends: [ADR-014](ADR-014-rust-desktop-host.md), phase 2 of the
   [migration roadmap](../records/rust-migration-2026-12-19.md#roadmap)

@@ -115,7 +115,9 @@ bun run build
 fails) when changing `tenon/packages/core`, `tenon/packages/tenon`,
 `tenon/packages/engine` or `tenon/packages/native`. Server domain rules that
 moved to Rust live in `tenon/packages/engine` (see
-[ADR-015](docs/adr/ADR-015-rust-domain-engine.md)); `bun run build:native`
+[ADR-015](docs/adr/ADR-015-rust-domain-engine.md)), and the desktop host
+serves migrated routes from its loopback gateway (`desktop/src-tauri/src/gateway.rs`,
+[ADR-016](docs/adr/ADR-016-desktop-gateway.md)); `bun run build:native`
 builds the addon that carries them, and the server tests need it. `bun run test:routes` when changing
 navigation or routing, and `bun run test:host` (the Rust host's `cargo test`)
 when changing `tenon/packages/desktop/src-tauri`. `bun install` inside `tenon/` also installs a git

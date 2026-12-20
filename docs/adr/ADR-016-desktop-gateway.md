@@ -1,0 +1,119 @@
+# ADR-016: Serve migrated routes from a loopback gateway in the desktop host
+
+- Status: accepted
+- Date: 2026-12-20
+- Extends: [ADR-015](ADR-015-rust-domain-engine.md), phase 2 of the
+  [migration roadmap](../records/rust-migration-2026-12-19.md#roadmap)
+
+## Context
+
+ADR-015 moved the planner calendar codec into `tenon-engine`, but the store
+around it (file I/O, the lock, the legacy move, moving an undecodable file
+aside) stayed in TypeScript. Its objection to an HTTP gateway was that two
+writers would share the calendar file and the TypeScript per-directory lock
+would not cover the Rust one.
+
+That objection goes away once the whole store is in the engine. The TypeScript
+store and a Rust route would then call the same code, and the same OS file lock
+would serialize them.
+
+## Decision
+
+- The calendar store moves into the engine (`engine/src/planner/store.rs`):
+  - directory resolution, as `FSUtil.resolve` does it
+  - location checks (symlink escape, non-directory ancestor)
+  - the legacy `.second-brain` move
+  - the 16 MiB limit
+  - compare-and-swap writes through a temp file, fsync and rename
+  - moving an undecodable file aside
+  - the set of touched projects
+
+  Writers take an OS file lock in `<temp>/tenon-locks/`, keyed by the hash of
+  the calendar's canonical path, so a TypeScript writer and a Rust writer
+  exclude each other. The TypeScript `PlannerCalendarStore` keeps its
+  interface, calls the engine through the addon, and maps engine error codes
+  to its tagged errors.
+- The desktop host runs a gateway (`desktop/src-tauri/src/gateway.rs`) on
+  `127.0.0.1:0`. The renderer gets its URL from `await-initialization` in
+  place of the sidecar's.
+  - Remote access, WSL and the host's own clients keep the sidecar URL.
+  - If the gateway cannot bind, the host logs it and hands out the sidecar
+    URL.
+- The gateway serves `GET` and `PUT /second-brain/calendar` itself only on the
+  fast path, where it is certain the TypeScript server would answer `200`:
+  - the exact desktop Basic credential
+  - a loopback `Host`
+  - no `Origin`, or one on the server's CORS allowlist
+  - `directory` as the only query parameter, or the directory headers, giving
+    an absolute path
+  - for `PUT`: a JSON body within the server's 32 MiB limit that conforms to
+    the request schema, and an engine save that succeeds
+
+  It then answers with the same status, `content-type`,
+  `access-control-allow-origin`, `vary` and body as the server.
+- Everything else goes to the sidecar unchanged: same `Host`, `Origin`,
+  credentials, method and body. That includes:
+  - preflights and unauthenticated requests
+  - other workspaces
+  - schema failures, conflicts, I/O errors and every other route
+
+  The server's own middleware and error responses still decide those. HTTP
+  bodies stream in both directions, and WebSocket upgrades are tunnelled byte
+  for byte. If the sidecar cannot be reached, the gateway drops the connection
+  without a response, so the renderer sees the same network failure as
+  before.
+- A save still rewrites the Brain project timelines before it answers:
+  - The project cards are YAML and are not ported yet.
+  - The gateway calls a new internal route,
+    `POST /second-brain/calendar/timelines {projectIds?}`, on the sidecar.
+  - That route reads the saved calendar and runs the same `syncTouched` as a
+    TypeScript save.
+  - The call is skipped when no project was touched.
+- The gateway generates the revision, a ULID, itself. It logs the legacy move
+  and the move-aside as the server does, with no calendar content.
+- The TypeScript route stays for the standalone server, the CLI and remote
+  access until phase 4.
+
+## Consequences
+
+- Verified by a differential run against the TypeScript server:
+  - 3,700 random requests over three seeds, with two workspaces driven in
+    lockstep.
+  - Mixed into the stream:
+    - bad credentials and foreign origins
+    - `workspace` and `auth_token` queries
+    - a symlinked directory and header-supplied directories
+    - wrong content types and malformed JSON
+    - schema failures, stale revisions and corrupt files on disk
+    - project-linked items
+  - Compared after every request: status, the CORS and auth headers, the
+    body, the calendar file, the moved-aside files and the project timeline
+    file.
+  - Result: no mismatches.
+- Measured on this container: release build, `bun` `fetch` client, medians
+  over 25–600 requests.
+
+  | Request | TypeScript server | Gateway |
+  | --- | ---: | ---: |
+  | `GET` calendar, empty | 0.59 ms | 0.14 ms |
+  | `GET` calendar, 3 MB | 37.4 ms | 15.7 ms |
+  | `PUT` 1 event, no project | 1.42 ms | 0.52 ms |
+  | `PUT` 1 event linked to a project | 1.95 ms | 2.19 ms |
+  | `PUT` 4 MB | 105.6 ms | 72.0 ms |
+  | Any other route (proxied `GET /global/health`) | 0.15 ms | 0.21 ms |
+
+  A project-linked save is about 0.2 ms slower, because the timeline rewrite
+  is a second loopback request into TypeScript. That cost goes away when the
+  project domain moves to the engine. Every other route pays about 0.06 ms for
+  the extra loopback hop.
+- Differences that cannot be seen from the renderer:
+  - The gateway answers without `Keep-Alive: timeout=5` and does not compress
+    (the server doesn't compress these responses either).
+  - A fast-path request does not create the server's per-directory instance.
+    The renderer always loads other routes for a workspace before its
+    calendar, so the instance exists anyway.
+- The next domains follow the same pattern:
+  1. Move the domain's store into the engine.
+  2. Pass the same contract tests against both implementations.
+  3. Add its routes to the gateway's fast path, with a differential run
+     against the server.

@@ -141,13 +141,13 @@ def states_platform():
 
 
 def seq_startup():
-    s = SVG(900, 800, "Sequence: desktop startup",
+    s = SVG(900, 820, "Sequence: desktop startup",
             "UML sequence for desktop startup: the Rust host launches the compiled server sidecar, waits "
-            "for ready, hands credentials to the renderer through bridge IPC, with the startup failure path and shutdown.")
-    s.heading("Sequence: desktop startup and shutdown", "desktop/src-tauri/src: main.rs · app.rs · sidecar.rs · renderer/index.tsx")
+            "for ready, starts the loopback gateway, hands its URL and credentials to the renderer through bridge IPC, with the startup failure path and shutdown.")
+    s.heading("Sequence: desktop startup and shutdown", "desktop/src-tauri/src: main.rs · app.rs · sidecar.rs · gateway.rs · renderer/index.tsx")
     M, L, S, R = 110, 320, 530, 760
     s.lifelines([("Rust host", M, "main.rs, app.rs"), ("Sidecar supervisor", L, "sidecar.rs"),
-                 ("Tenon server", S, "tenon-server sidecar"), ("Renderer", R, "bridge + app")], 64, 780, w=170)
+                 ("Tenon server", S, "tenon-server sidecar"), ("Renderer", R, "bridge + app")], 64, 800, w=170)
     s.msg(M, M, 124, "single-instance lock · migrate · shell env probe (async)")
     s.msg(M, M, 156, "setup: IPC, protocols, Google service")
     s.msg(M, R, 200, "restoreMainWindows → oc://renderer (splash)")
@@ -160,13 +160,14 @@ def seq_startup():
     s.msg(L, S, 399, "kill child")
     s.msg(L, R, 434, "await-initialization rejects → error page (no retry)", reply=True)
     s.msg(L, S, 478, "port taken by a race: retry on a new port, ≤ 3 tries")
-    s.msg(M, R, 512, "{url, username, password}", reply=True)
-    s.msg(R, S, 546, "GET /api/health, /global/health (capabilities)")
-    s.msg(R, S, 576, "SSE /global/event · bootstrap queries")
-    s.frag(40, 596, 820, 70, "opt", "[exit after ready]")
-    s.msg(L, S, 640, "restart: same port and password, 1–30 s backoff, ≤ 5 per 10 min")
-    s.frag(40, 684, 820, 86, "opt", "[quit · relaunch · SIGTERM]")
-    s.msg(M, S, 735, "quit waits ≤ 8 s: stdin {type: stop} · kill after 6 s · drafts flush/close")
+    s.msg(M, M, 504, "gateway.rs: listen 127.0.0.1:0, proxy to the sidecar")
+    s.msg(M, R, 536, "{gateway url, username, password}", reply=True)
+    s.msg(R, S, 566, "GET /api/health, /global/health via gateway (capabilities)")
+    s.msg(R, S, 596, "SSE /global/event · bootstrap queries via gateway")
+    s.frag(40, 616, 820, 70, "opt", "[exit after ready]")
+    s.msg(L, S, 660, "restart: same port and password, 1–30 s backoff, ≤ 5 per 10 min")
+    s.frag(40, 704, 820, 86, "opt", "[quit · relaunch · SIGTERM]")
+    s.msg(M, S, 755, "quit waits ≤ 8 s: stdin {type: stop} · kill after 6 s · drafts flush/close")
     s.save(f"{OUT}/sequence-startup.svg")
 
 

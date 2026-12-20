@@ -133,7 +133,7 @@ and the UI behaviour fixed, so each step can be shipped and measured on its own.
 | Phase | Scope | Size (TypeScript lines) | Status |
 | --- | --- | ---: | --- |
 | 1 | Desktop host: Electron main and preload to Rust | 15,000 Rust lines written | Done |
-| 2 | Server domains into the Rust host, one at a time, behind the same HTTP API routes: the Second Brain stores first, then planner, mail and Google, then sessions, then the agent runtime and providers | `tenon` 142k, `core` 101k, `llm` 19k, `codemode` 11k, others 12k | In progress: domain logic moves first into `tenon/packages/engine` ([ADR-015](../adr/ADR-015-rust-domain-engine.md)); the planner calendar codec is done |
+| 2 | Server domains into the Rust host, one at a time, behind the same HTTP API routes: the Second Brain stores first, then planner, mail and Google, then sessions, then the agent runtime and providers | `tenon` 142k, `core` 101k, `llm` 19k, `codemode` 11k, others 12k | In progress: domain logic moves first into `tenon/packages/engine` ([ADR-015](../adr/ADR-015-rust-domain-engine.md)); the planner calendar codec and store are done, and the desktop host serves the calendar route itself ([ADR-016](../adr/ADR-016-desktop-gateway.md)) |
 | 3 | UI from SolidJS to Leptos with the same CSS and i18n keys, route by route | `app` 157k, `session-ui` 22k, `ui` 14k | Not started |
 | 4 | Remove Bun and the TypeScript toolchain from the desktop build | — | Not started |
 
@@ -151,7 +151,9 @@ share one implementation. The HTTP routes move after their domains.
 
 | Domain | Moved to Rust | Gate | Still TypeScript |
 | --- | --- | --- | --- |
-| Planner calendar | Document decode and migration, validation, normalisation, encode (byte-identical files), real-date check | `test/planner`, `test/server/httpapi-second-brain.test.ts`, `test/agents/second-brain-app-tools.test.ts`, `test/project/brain.test.ts` and `test/knowledge`: 102 tests pass against both implementations. Differential run: 380,000 random documents and inputs across 10 seeds, no mismatches. | `calendar-store.ts` (file I/O, CAS writes, legacy move, corrupt-file move, timeline sync), HTTP handler |
+| Planner calendar | Document decode and migration, validation, normalisation, encode (byte-identical files), real-date check; the store (file I/O, cross-process lock, CAS writes, legacy move, corrupt-file move); `GET`/`PUT /second-brain/calendar` served by the desktop gateway | `test/planner`, `test/server/httpapi-second-brain.test.ts`, `test/agents/second-brain-app-tools.test.ts`, `test/project/brain.test.ts` and `test/knowledge`: 102 tests pass against both implementations, 110 calendar tests on the engine store. Differential runs: 380,000 random documents and inputs across 10 seeds; 3,700 HTTP requests, gateway against the TypeScript server. No mismatches. | Project timeline sync (the gateway calls the server for it), the TypeScript route for the standalone server and remote access |
 
-The ADR has the timings and the behaviour differences.
+The ADRs have the timings and the behaviour differences:
+[ADR-015](../adr/ADR-015-rust-domain-engine.md) for the codec,
+[ADR-016](../adr/ADR-016-desktop-gateway.md) for the route.
 

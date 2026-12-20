@@ -14,7 +14,7 @@ Detailed permission and request flows are in
 | Boundary                   | Current control and location                                                                                                                                                                                                                                                                                                                                           |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Renderer to native process | The renderer runs in the system webview with no Node or filesystem access. `tenon/packages/desktop/src/bridge/index.ts` exposes specific IPC methods implemented in `tenon/packages/desktop/src-tauri/src/ipc.rs`; the Tauri capability (`src-tauri/capabilities/default.json`) grants only the four Tenon commands, events, window dragging and notifications, and `withGlobalTauri` is off. Every call must come from a known window's own webview showing the renderer URL (`sender` and `trusted` in `ipc.rs`), so the browser's child webview and frames can't call it. The desktop widget's window (`create_widget_window`) has the same checks; its IPC (`widget-*`) only toggles, hides and sizes that window, and `widget-open-in-app` accepts app routes starting with `/` (not `//`). Release builds always load the bundled renderer; see Renderer content policy for remote media.                                     |
-| Renderer to managed server | The Rust host starts the Tenon server sidecar on `127.0.0.1` with a generated password. Server authorization checks credentials for protected routes. See `tenon/packages/desktop/src-tauri/src/main.rs` and `tenon/packages/tenon/src/server/routes/instance/httpapi/middleware/authorization.ts`.                                                                         |
+| Renderer to managed server | The Rust host starts the Tenon server sidecar on `127.0.0.1` with a generated password and puts the renderer gateway in front of it (`gateway.rs`, see [Managed server controls](#managed-server-controls)). Server authorization checks credentials for protected routes. See `tenon/packages/desktop/src-tauri/src/main.rs` and `tenon/packages/tenon/src/server/routes/instance/httpapi/middleware/authorization.ts`. |
 | Server to workspace files  | Second Brain handlers run in an instance location context. Project code and the vault migration resolve workspace targets through `LocationMutation` before reading or writing files. See `tenon/packages/tenon/src/server/routes/instance/httpapi/handlers/second-brain.ts`, `tenon/packages/tenon/src/knowledge/vault.ts`, and `tenon/packages/tenon/src/project/brain.ts`. |
 | Server to the Tenon vault  | Vault pages, timelines and logs live outside the workspace, under `TENON_VAULT_DIR` (default `<Documents>/Tenon`). Every vault path is a validated relative path resolved inside the workspace's vault folder, with its real path checked; see [Tenon vault](#tenon-vault) and `tenon/packages/tenon/src/knowledge/vault.ts`. |
 | Desktop to Google          | Calendar and Tasks integration uses OAuth in the Rust host. The service keeps any number of accounts, encrypts each account's client secret and refresh token with AES-256-GCM under a master key in the OS keyring (`secrets.rs`), and disables connection when secure storage is unavailable. Access tokens are cached per account, writes are routed to the account named by the item, and the loopback callback ignores requests without the expected state. See `tenon/packages/desktop/src-tauri/src/google_calendar.rs`. |
@@ -295,6 +295,26 @@ keep their sandbox and CSP either way.
   server's own web UI), else 403, whatever the route or method. CLI and TUI
   clients send no `Origin`. A listener bound wider (with a password) keeps
   only the CORS and credential checks (`httpapi/middleware/host-guard.ts`).
+- **Renderer gateway** (`desktop/src-tauri/src/gateway.rs`,
+  [ADR-016](../adr/ADR-016-desktop-gateway.md)). The renderer talks to a second
+  loopback listener in the host (`127.0.0.1:0`), not to the sidecar. It grants
+  nothing the server would refuse: it answers `GET` and `PUT
+  /second-brain/calendar` itself only when the request carries the exact
+  desktop Basic credential, a `Host` of `127.0.0.1`, `localhost` or `[::1]`
+  (numeric port or none), no `Origin` or one on the server's CORS allowlist,
+  `directory` as its only query parameter (or a directory header), an absolute
+  directory, and for `PUT` a declared `Content-Length` within 32 MiB, a JSON
+  content type, no content encoding and a body that conforms to the schema. The
+  engine then applies the same location checks as `LocationMutation` (symlink
+  escape, non-directory ancestor). Every other request, and every request the
+  engine rejects, goes to the sidecar with its `Host`, `Origin`, credentials and
+  body unchanged, so the host guard, origin check, authorization and error
+  responses above still decide it. WebSocket upgrades are tunnelled byte for
+  byte. The gateway logs moves of the calendar file, never its content. The
+  internal `POST /second-brain/calendar/timelines` route it calls is an ordinary
+  authenticated route: it takes only project IDs and rewrites the derived
+  timeline files from the stored calendar. The embedded browser blocks the
+  gateway's port as it does the server's.
 - **Provider keys file.** `auth.json` is written to a sibling temp file
   created with mode `0600` and renamed over the old one (Windows ignores the
   mode; the file inherits the profile ACL, and a rename blocked by a brief

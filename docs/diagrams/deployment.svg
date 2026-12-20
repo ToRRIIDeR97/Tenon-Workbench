@@ -78,10 +78,11 @@
 <text x="70" y="258" text-anchor="start" class="t">Sidecar “tenon-server”</text>
 <text x="70" y="274" text-anchor="start" class="s">compiled Bun binary (tenon/src/desktop-sidecar.ts)</text>
 <text x="70" y="290" text-anchor="start" class="s">listens on 127.0.0.1:&lt;ephemeral&gt;</text>
-<rect class="sub" x="60" y="322" width="200" height="64" rx="6"/>
+<rect class="sub" x="60" y="322" width="200" height="74" rx="6"/>
 <text x="70" y="340" text-anchor="start" class="t">Loopback listeners</text>
-<text x="70" y="356" text-anchor="start" class="s">OAuth 127.0.0.1:0, ≤5 min</text>
-<text x="70" y="372" text-anchor="start" class="s">browser bridge 127.0.0.1:0</text>
+<text x="70" y="356" text-anchor="start" class="s">renderer gateway 127.0.0.1:0</text>
+<text x="70" y="372" text-anchor="start" class="s">OAuth 127.0.0.1:0, ≤5 min</text>
+<text x="70" y="388" text-anchor="start" class="s">browser bridge 127.0.0.1:0</text>
 <rect class="sub" x="270" y="322" width="200" height="64" rx="6"/>
 <text x="280" y="340" text-anchor="start" class="t">opencode-cli daemon</text>
 <text x="280" y="356" text-anchor="start" class="s">opt-in v2: not in the Rust</text>
@@ -162,14 +163,14 @@
 <path class="e " d="M470,252 L495,252 L495,135 L510,135" marker-end="url(#a)"/>
 <path class="e " d="M470,266 L775,266 L775,210 L800,210" marker-end="url(#a)"/>
 <path class="e d" d="M740,150 L765,150 L765,195 L800,195" marker-end="url(#a)"/>
-<path class="e " d="M800,285 L790,285 L790,415 L160,415 L160,386" marker-end="url(#a)"/>
+<path class="e " d="M800,285 L790,285 L790,415 L160,415 L160,396" marker-end="url(#a)"/>
 <path class="e " d="M470,296 L625,296 L625,430" marker-end="url(#a)"/>
 <path class="e " d="M60,300 L30,300 L30,671 L40,671" marker-end="url(#a)"/>
 <path class="e " d="M470,280 L770,280 L770,510 L800,510" marker-end="url(#a)"/>
 <rect class="lblbg" x="167.2" y="222.0" width="35.5" height="13" rx="2"/>
 <text class="lbl" x="185" y="232" text-anchor="middle">spawn</text>
-<rect class="lblbg" x="377.5" y="222.0" width="65.0" height="13" rx="2"/>
-<text class="lbl" x="410" y="232" text-anchor="middle">HTTP + SSE</text>
+<rect class="lblbg" x="362.1" y="222.0" width="135.8" height="13" rx="2"/>
+<text class="lbl" x="430" y="232" text-anchor="middle">HTTP + SSE via gateway</text>
 <rect class="lblbg" x="343.8" y="56.0" width="212.5" height="13" rx="2"/>
 <text class="lbl" x="450" y="66" text-anchor="middle">HTTPS: OAuth token, Calendar, Tasks</text>
 <rect class="lblbg" x="622.2" y="250.0" width="35.5" height="13" rx="2"/>

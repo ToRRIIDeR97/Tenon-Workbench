@@ -186,7 +186,9 @@ The addon also exposes the Rust domain engine, `tenon/packages/engine` (crate
 `tenon-engine`, see [ADR-015](adr/ADR-015-rust-domain-engine.md)). It holds
 server domain rules that have moved out of TypeScript; today that is the
 planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
-`plannerCalendarRealDate`).
+`plannerCalendarRealDate`) and its store (`plannerCalendarRead`,
+`plannerCalendarSave`: file I/O, the cross-process lock in
+`<temp>/tenon-locks/`, compare-and-swap writes).
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to
@@ -427,7 +429,7 @@ up again.
 
 ## Desktop startup and quit
 
-`desktop/src-tauri/src/main.rs`, `app.rs` and `sidecar.rs`:
+`desktop/src-tauri/src/main.rs`, `app.rs`, `sidecar.rs` and `gateway.rs`:
 
 - A second launch hands its channel's deep links (`tenon://`, `tenon-dev://`)
   to the running app through the single-instance plugin and quits. It runs the
@@ -444,6 +446,14 @@ up again.
   `/usr/local/bin`, `~/.local/bin`, `~/.bun/bin` and `~/.opencode/bin` appended
   (`fallbackPath`), so harness CLIs and npm are still found. The server is
   spawned after the probe finishes.
+- Once the sidecar is ready, the host starts the renderer gateway
+  (`gateway.rs`, [ADR-016](adr/ADR-016-desktop-gateway.md)) on `127.0.0.1:0`
+  and hands its URL to the renderer. The main log records
+  `gateway listening` with the URL. If it cannot bind, the log says
+  `gateway unavailable, using the sidecar directly` and the renderer talks to
+  the sidecar as before. Calendar reads and saves the gateway serves itself
+  log under `gateway`; every other request appears only in the server log.
+  Remote access and WSL still target the sidecar port.
 - If the server exits after it was ready, it is restarted on the same port and
   password after 1, 2, 4, 8 and 16 s, at most 5 times in 10 minutes. Restarts
   are logged in the `utility` log; no IPC event tells the renderer, which

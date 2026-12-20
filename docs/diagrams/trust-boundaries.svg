@@ -177,8 +177,10 @@
 <text class="lbl" x="280" y="260" text-anchor="middle">bridge</text>
 <rect class="lblbg" x="268.1" y="263.0" width="23.7" height="13" rx="2"/>
 <text class="lbl" x="280" y="273" text-anchor="middle">IPC</text>
-<rect class="lblbg" x="230.7" y="103.0" width="88.6" height="13" rx="2"/>
-<text class="lbl" x="275" y="113" text-anchor="middle">HTTP 127.0.0.1</text>
+<rect class="lblbg" x="233.7" y="96.0" width="82.7" height="13" rx="2"/>
+<text class="lbl" x="275" y="106" text-anchor="middle">HTTP via host</text>
+<rect class="lblbg" x="251.3" y="109.0" width="47.3" height="13" rx="2"/>
+<text class="lbl" x="275" y="119" text-anchor="middle">gateway</text>
 <rect class="lblbg" x="625.5" y="172.0" width="59.1" height="13" rx="2"/>
 <text class="lbl" x="655" y="182" text-anchor="middle">validated</text>
 <rect class="lblbg" x="610.7" y="185.0" width="88.6" height="13" rx="2"/>

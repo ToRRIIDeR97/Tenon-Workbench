@@ -46,9 +46,19 @@ and a coverage index are in [the UML architecture views](uml.md).
 - The same addon carries the Rust domain engine (`tenon/packages/engine`,
   [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The
   planner calendar codec lives there: `PlannerCalendar.decode`, `encode` and
-  `realDate` in `tenon/src/planner/calendar.ts` call it with JSON text, and the
-  Effect store around it (`calendar-store.ts`: file I/O, compare-and-swap
-  writes, legacy move, timeline sync) is still TypeScript.
+  `realDate` in `tenon/src/planner/calendar.ts` call it with JSON text. The
+  calendar store is in the engine too (`engine/src/planner/store.rs`: file I/O,
+  an OS file lock in `<temp>/tenon-locks/`, compare-and-swap writes, the legacy
+  move and the corrupt-file move); `calendar-store.ts` wraps it and still runs
+  the project timeline sync.
+- The renderer reaches the server through a loopback gateway in the Rust host
+  (`desktop/src-tauri/src/gateway.rs`,
+  [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
+  `GET`/`PUT /second-brain/calendar` itself with `tenon-engine` when the request
+  is one the server would accept, then asks the server to rewrite the touched
+  project timelines (`POST /second-brain/calendar/timelines`). It forwards
+  everything else unchanged, streaming bodies and tunnelling WebSocket
+  upgrades.
 - Former Rust policy and release documents are historical requirements, not
   evidence of controls in the active desktop runtime.
 
