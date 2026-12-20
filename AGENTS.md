@@ -78,9 +78,15 @@
 - `tenon/` is the active product; root Tauri/Cargo/pnpm tooling is retired.
   `tenon/AGENTS.md` holds the inherited code style and package rules.
 - Install with `bun install --frozen-lockfile` inside `tenon/` (Bun 1.4.4,
-  Node.js 24, stable Rust; Linux also needs WebKitGTK 4.1, see
+  Node.js 24, stable Rust with the `wasm32-unknown-unknown` target and
+  `wasm-bindgen-cli` 0.2.130; Linux also needs WebKitGTK 4.1, see
   [release operations](docs/release-operations.md#local-checks)). Start the
   desktop app with `bun run dev` from the repository root.
+- UI components are moving from Solid to Leptos as islands
+  (`tenon/packages/ui-leptos`, [ADR-017](docs/adr/ADR-017-leptos-islands.md)).
+  A moved component must render the same elements, classes and i18n keys as
+  the Solid markup it replaces; check it with a before/after Playwright capture
+  and add its golden markup to `ui-leptos/test`.
 - Read the [design guide](docs/design.md) before any UI or visual change
   (tokens, type, surfaces, motion, accessibility), and update it when a design
   rule changes.

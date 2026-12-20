@@ -15,7 +15,11 @@ Windows 10), and Linux with WebKitGTK 4.1, 64-bit (x64/arm64) only.
 
 ## Local checks
 
-Use Bun 1.4.4, Node.js 24 and stable Rust. Linux also needs the WebKitGTK 4.1,
+Use Bun 1.4.4, Node.js 24 and stable Rust with the `wasm32-unknown-unknown`
+target and `wasm-bindgen-cli` 0.2.130 (`cargo install wasm-bindgen-cli --version
+0.2.130 --locked`); the app build compiles the Leptos components in
+`tenon/packages/ui-leptos` to WebAssembly ([ADR-017](adr/ADR-017-leptos-islands.md)).
+Linux also needs the WebKitGTK 4.1,
 AppIndicator, librsvg and D-Bus development packages (on Debian and Ubuntu:
 `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 libdbus-1-dev`). Install with `bun install --frozen-lockfile` inside `tenon/`,

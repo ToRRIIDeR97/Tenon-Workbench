@@ -10,7 +10,10 @@ available through its Open workspace actions.
 
 - Bun 1.4.4
 - Node.js 24 for desktop tests and release tooling
-- Stable Rust (`rustup`) for the desktop host
+- Stable Rust (`rustup`) for the desktop host, with the WebAssembly target and
+  a matching `wasm-bindgen` for the Leptos UI components:
+  `rustup target add wasm32-unknown-unknown` and
+  `cargo install wasm-bindgen-cli --version 0.2.130 --locked`
 - Windows: the WebView2 runtime (included in Windows 11) and the Visual Studio
   C++ Build Tools
 - Linux: WebKitGTK 4.1 and its build packages (on Debian and Ubuntu:

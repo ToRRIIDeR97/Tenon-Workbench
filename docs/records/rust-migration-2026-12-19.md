@@ -134,7 +134,7 @@ and the UI behaviour fixed, so each step can be shipped and measured on its own.
 | --- | --- | ---: | --- |
 | 1 | Desktop host: Electron main and preload to Rust | 15,000 Rust lines written | Done |
 | 2 | Server domains into the Rust host, one at a time, behind the same HTTP API routes: the Second Brain stores first, then planner, mail and Google, then sessions, then the agent runtime and providers | `tenon` 142k, `core` 101k, `llm` 19k, `codemode` 11k, others 12k | In progress: domain logic moves first into `tenon/packages/engine` ([ADR-015](../adr/ADR-015-rust-domain-engine.md)); the planner calendar codec and store are done, and the desktop host serves the calendar route itself ([ADR-016](../adr/ADR-016-desktop-gateway.md)) |
-| 3 | UI from SolidJS to Leptos with the same CSS and i18n keys, route by route | `app` 157k, `session-ui` 22k, `ui` 14k | Not started |
+| 3 | UI from SolidJS to Leptos with the same CSS and i18n keys, route by route | `app` 157k, `session-ui` 22k, `ui` 14k | In progress: components move as Leptos islands ([ADR-017](../adr/ADR-017-leptos-islands.md)); the build, loading and parity gate are in place, and the project card details are the first island |
 | 4 | Remove Bun and the TypeScript toolchain from the desktop build | — | Not started |
 
 Each phase 2 domain needs the existing contract tests in `packages/tenon/test`
@@ -156,4 +156,30 @@ share one implementation. The HTTP routes move after their domains.
 The ADRs have the timings and the behaviour differences:
 [ADR-015](../adr/ADR-015-rust-domain-engine.md) for the codec,
 [ADR-016](../adr/ADR-016-desktop-gateway.md) for the route.
+
+### Phase 3 progress
+
+[ADR-017](../adr/ADR-017-leptos-islands.md) moves the UI bottom-up. A Solid
+component hands its element to a Leptos component compiled to WebAssembly,
+which uses the same class strings and i18n keys.
+
+| Component | Gate | Result |
+| --- | --- | --- |
+| Project card details (Projects page) | Playwright capture before and after, over six variants: every status, trimmed outcomes, whitespace milestones, out-of-range progress, non-ASCII names. Golden-markup unit test. The `app` end-to-end suites. | DOM, text and screenshots identical (0 differing pixels). End-to-end: 237 pass and 6 fail; all 6 also fail on the base branch, which has 8 failures. |
+
+Timings come from a production `vite build` served by `vite preview` and
+driven by headless Chromium on Linux. Each figure is the median of 12 runs,
+not counting the first, cold run of each round. Startup is the time from
+navigation start to the first interactive Projects button. Render is the time
+from the Projects click until all 120 cards show their progress.
+
+| Measure | Solid | With the island |
+| --- | ---: | ---: |
+| Startup | 708 ms | 708 ms |
+| Render, 120 project cards | 33.4 ms | 44.7 ms |
+| Island module fetch | — | 12 ms, after first render |
+| Module size | — | 235 KB (66 KB gzipped) |
+
+Rendering is slower because each card is a separate island. Making each
+island a whole list or page, mounted once, is the next step.
 

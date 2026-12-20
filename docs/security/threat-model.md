@@ -215,7 +215,9 @@ The renderer's HTML is served with a partial Content-Security-Policy
 out. Design previews run their own inline scripts in sandboxed `srcdoc` frames,
 and a `srcdoc` frame inherits its parent's policy, so a `script-src 'self'` policy
 on `index.html` would block them; adding one needs the previews served from
-their own origin first. `img-src` and `media-src` are only reported
+their own origin first. Such a policy also needs `'wasm-unsafe-eval'`: the
+Leptos UI islands ([ADR-017](../adr/ADR-017-leptos-islands.md)) compile a
+WebAssembly module that ships in the renderer bundle. `img-src` and `media-src` are only reported
 (`Content-Security-Policy-Report-Only`, seen in the renderer console): read what
 they flag on a candidate before enforcing them, because that is what would back
 the Markdown rule above.
