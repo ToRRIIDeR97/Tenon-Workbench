@@ -50,6 +50,20 @@ export interface NativeAddon {
   indexWorkspace(basePath: string, limit?: number): Promise<NativeWorkspaceIndex>
   fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[]
   runProcess?(command: string, args: string[], options?: NativeProcessOptions): Promise<NativeProcessResult>
+  plannerCalendarDecode?(source: string): string
+  plannerCalendarEncode?(events: string, tasks: string, revision: string): string
+  plannerCalendarRealDate?(value: string): boolean
+}
+
+export type NativeEngine = Required<
+  Pick<NativeAddon, "plannerCalendarDecode" | "plannerCalendarEncode" | "plannerCalendarRealDate">
+>
+
+export class EngineUnavailableError extends Error {
+  constructor() {
+    super("The Tenon native engine is not built. Run `bun run build:native` from the repository root.")
+    this.name = "EngineUnavailableError"
+  }
 }
 
 const require = createRequire(import.meta.url)
@@ -67,12 +81,8 @@ const candidatePaths = () => {
 
 let addon: NativeAddon | null | undefined
 
-const load = (): NativeAddon | undefined => {
+const resolve = (): NativeAddon | undefined => {
   if (addon !== undefined) return addon ?? undefined
-  if (process.env.TENON_DISABLE_NATIVE === "true") {
-    addon = null
-    return undefined
-  }
   addon =
     candidatePaths().reduce<NativeAddon | undefined>((found, candidate) => {
       if (found) return found
@@ -84,6 +94,24 @@ const load = (): NativeAddon | undefined => {
       }
     }, undefined) ?? null
   return addon ?? undefined
+}
+
+const load = (): NativeAddon | undefined => (process.env.TENON_DISABLE_NATIVE === "true" ? undefined : resolve())
+
+export function engine(): NativeEngine {
+  const native = resolve()
+  if (
+    typeof native?.plannerCalendarDecode !== "function" ||
+    typeof native.plannerCalendarEncode !== "function" ||
+    typeof native.plannerCalendarRealDate !== "function"
+  )
+    throw new EngineUnavailableError()
+  return native as NativeEngine
+}
+
+export function engineReason(error: unknown): string | undefined {
+  if (!(error instanceof Error) || (error as { code?: unknown }).code !== "GenericFailure") return undefined
+  return error.message
 }
 
 const fallbackDiff = (fileName: string, oldText: string, newText: string, contextLines: number): NativeDiffResult => {

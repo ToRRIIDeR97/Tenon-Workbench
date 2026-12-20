@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { $ } from "bun"
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { cp, mkdir, rm } from "node:fs/promises"
@@ -32,6 +33,8 @@ const dictationEngine = path.join(
   dictationDir,
   process.platform === "win32" ? "tenon-dictation.exe" : "tenon-dictation",
 )
+await $`bun ${path.join(desktop, "scripts", "build-native.ts")}`
+
 const resource = (relative: string, label: string) => {
   const found = existsSync(path.join(desktop, relative))
   if (!found) console.warn(`${label} not found in ${relative}; the package will not include it`)

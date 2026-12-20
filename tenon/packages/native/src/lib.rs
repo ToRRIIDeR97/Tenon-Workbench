@@ -12,6 +12,27 @@ pub use diff::{DiffBatchResult, DiffItem, DiffResult};
 pub use search::{FuzzyHit, WorkspaceIndex};
 
 #[napi]
+pub fn planner_calendar_decode(source: String) -> napi::Result<String> {
+    tenon_engine::planner::calendar::decode(&source)
+        .map_err(|error| napi::Error::from_reason(error.0))
+}
+
+#[napi]
+pub fn planner_calendar_encode(
+    events: String,
+    tasks: String,
+    revision: String,
+) -> napi::Result<String> {
+    tenon_engine::planner::calendar::encode(&events, &tasks, &revision)
+        .map_err(|error| napi::Error::from_reason(error.0))
+}
+
+#[napi]
+pub fn planner_calendar_real_date(value: String) -> bool {
+    tenon_engine::time::is_real_date(&value)
+}
+
+#[napi]
 pub fn diff_unified(
     file_name: String,
     old_text: String,

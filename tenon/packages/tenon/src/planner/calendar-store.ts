@@ -55,26 +55,23 @@ const migrateCalendar = Effect.fn("PlannerCalendarStore.migrateCalendar")(functi
   yield* Effect.logInfo("Moved the Second Brain calendar into .tenon")
 })
 
-const decodeCalendar = (bytes: Uint8Array | undefined) =>
-  Effect.try({
-    try: () => PlannerCalendar.decode(bytes && new TextDecoder().decode(bytes)),
-    catch: (error) =>
-      error instanceof PlannerCalendar.InvalidError
-        ? error
-        : new PlannerCalendar.InvalidError({ reason: "invalid_document" }),
+const engineCall = <A>(call: () => A) =>
+  Effect.suspend(() => {
+    try {
+      return Effect.succeed(call())
+    } catch (error) {
+      return error instanceof PlannerCalendar.InvalidError ? Effect.fail(error) : Effect.die(error)
+    }
   })
+
+const decodeCalendar = (bytes: Uint8Array | undefined) =>
+  engineCall(() => PlannerCalendar.decode(bytes && new TextDecoder().decode(bytes)))
 
 export const save = Effect.fn("PlannerCalendarStore.save")(function* (input: PlannerCalendar.WriteInput) {
   const fs = yield* FSUtil.Service
   const files = yield* FileMutation.Service
   const file = yield* calendarFile()
-  const next = yield* Effect.try({
-    try: () => PlannerCalendar.encode(input.events, input.tasks),
-    catch: (error) =>
-      error instanceof PlannerCalendar.InvalidError
-        ? error
-        : new PlannerCalendar.InvalidError({ reason: "invalid_document" }),
-  })
+  const next = yield* engineCall(() => PlannerCalendar.encode(input.events, input.tasks))
   if (Buffer.byteLength(next.source, "utf8") > CALENDAR_LIMIT)
     return yield* new PlannerCalendar.InvalidError({ reason: "too_large" })
   const current = yield* decodeCalendar(file.bytes).pipe(

@@ -1,0 +1,11 @@
+[package]
+name = "tenon-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tenon Workbench domain logic shared by the server addon and the desktop host."
+publish = false
+
+[dependencies]
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }

@@ -5,6 +5,7 @@ import { buildSidecar, hostTriple } from "./sidecar"
 await $`bun ./scripts/copy-icons.ts ${process.env.TENON_CHANNEL ?? "dev"}`
 await $`bun ./scripts/native-strings.ts`
 await $`bun ./scripts/bridge.ts`
+await $`bun ./scripts/build-native.ts`
 await buildSidecar(hostTriple())
 await downloadCuaDriverToResources().catch((error: unknown) =>
   console.warn(
