@@ -166,20 +166,28 @@ which uses the same class strings and i18n keys.
 | Component | Gate | Result |
 | --- | --- | --- |
 | Project card details (Projects page) | Playwright capture before and after, over six variants: every status, trimmed outcomes, whitespace milestones, out-of-range progress, non-ASCII names. Golden-markup unit test. The `app` end-to-end suites. | DOM, text and screenshots identical (0 differing pixels). End-to-end: 237 pass and 6 fail; all 6 also fail on the base branch, which has 8 failures. |
+| Vault rows: search results and General pages (Projects page) | Playwright capture before and after of both lists: paused and active projects, progress −3 to 150, pages with a known, unknown or no project, long and non-ASCII titles, and the URL each click opens. Golden-markup and keyed-update unit tests. The `app` end-to-end suites. | DOM (attributes compared as a set), text, screenshots and click targets identical. End-to-end: 237 pass and 6 fail; all 6 also fail on the base branch. |
 
 Timings come from a production `vite build` served by `vite preview` and
-driven by headless Chromium on Linux. Each figure is the median of 12 runs,
-not counting the first, cold run of each round. Startup is the time from
-navigation start to the first interactive Projects button. Render is the time
-from the Projects click until all 120 cards show their progress.
+driven by headless Chromium on Linux. The two builds ran alternately, 8 rounds
+of 7 runs each. Each figure is the median of the 48 warm runs; the first run of
+each round is cold and not counted. Startup is the time from navigation start
+to the first interactive Projects button. Render is the time from the Projects
+click until every card or row is in the page.
 
-| Measure | Solid | With the island |
+| Measure | Solid | With the islands |
 | --- | ---: | ---: |
-| Startup | 708 ms | 708 ms |
-| Render, 120 project cards | 33.4 ms | 44.7 ms |
-| Island module fetch | — | 12 ms, after first render |
-| Module size | — | 235 KB (66 KB gzipped) |
+| Startup, 120 projects | 767 ms | 756 ms |
+| Startup, 300 pages | 589 ms | 573 ms |
+| Render, 120 project cards | 36.7 ms | 45.7 ms |
+| Render, 300 General pages | 56.0 ms | 64.1 ms |
+| Module size | — | 145 KB (60 KB gzipped) |
 
-Rendering is slower because each card is a separate island. Making each
-island a whole list or page, mounted once, is the next step.
+Run-to-run spread is wide. Medians for the same Solid build ranged from 37 to
+48 ms on the cards and 56 to 72 ms on the rows across sessions, so compare
+figures only within a table.
 
+Rendering is slower because Leptos builds each element a call at a time, where
+Solid clones a template. One island per list instead of one per row did not
+change that by itself. [ADR-017](../adr/ADR-017-leptos-islands.md#consequences)
+lists what narrowed the gap and what did not.

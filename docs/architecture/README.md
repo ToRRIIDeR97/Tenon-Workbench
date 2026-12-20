@@ -30,13 +30,14 @@ and a coverage index are in [the UML architecture views](uml.md).
 - The Solid renderer owns the desktop UI, including Brain, notes, projects,
   and calendar pages in `tenon/packages/app/src/pages/`. Components are moving
   to Leptos as WebAssembly islands (`tenon/packages/ui-leptos`,
-  [ADR-017](../adr/ADR-017-leptos-islands.md)): a Solid component mounts a
-  Leptos one into its element, passes props and the app's translator, and
-  calls `update` when they change. `loadIslands` loads the module once: behind
-  the splash on desktop, right after the first render on web and mobile. An
+  [ADR-017](../adr/ADR-017-leptos-islands.md)). A Solid component mounts a
+  Leptos one into its element with `useIsland` (`app/src/utils/island.ts`).
+  It passes props and the app's translator, and calls `update` when they
+  change. `loadIslands` loads the module once: behind the splash on desktop,
+  and at the first idle moment after first render on web and mobile. An
   island whose component mounts earlier waits for it. The Vite plugin builds
-  the module. The project card details on the Projects page are the first
-  island.
+  the module. Two islands are in: the project card details and the vault row
+  lists (search results and General pages), both on the Projects page.
 - The Tenon server owns sessions, workspace routing, and Second Brain HTTP
   handlers. `packages/tenon` mounts the native `/api` routes from
   `packages/server` (contracts in `packages/protocol`) next to its legacy

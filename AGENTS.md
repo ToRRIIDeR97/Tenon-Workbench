@@ -86,7 +86,8 @@
   (`tenon/packages/ui-leptos`, [ADR-017](docs/adr/ADR-017-leptos-islands.md)).
   A moved component must render the same elements, classes and i18n keys as
   the Solid markup it replaces; check it with a before/after Playwright capture
-  and add its golden markup to `ui-leptos/test`.
+  and add its golden markup to `ui-leptos/test`. Mount islands with
+  `useIsland` (`app/src/utils/island.ts`), and move a list as one island.
 - Read the [design guide](docs/design.md) before any UI or visual change
   (tokens, type, surfaces, motion, accessibility), and update it when a design
   rule changes.

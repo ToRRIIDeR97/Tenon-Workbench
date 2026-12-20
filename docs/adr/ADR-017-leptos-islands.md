@@ -26,8 +26,8 @@ Two constraints make a mixed app workable:
   `tenon-ui-leptos`, Leptos 0.8 client-side rendering, `wasm-bindgen`
   0.2.130, pinned).
   - `scripts/build.ts` compiles them to `wasm32-unknown-unknown` and runs
-    `wasm-bindgen --target web` into `pkg/`. That folder is generated and not
-    committed.
+    `wasm-bindgen --target web` into `pkg/`, dropping the debug name section.
+    That folder is generated and not committed.
   - The Vite plugin in `@tenon/app/vite` runs the build at `buildStart`, so
     every app build and dev server has a current `pkg/`.
 - Components move bottom-up, as islands. A Solid component keeps its element
@@ -35,25 +35,34 @@ Two constraints make a mixed app workable:
   `wasm-bindgen`:
   - The Rust side exports a class with a constructor (parent element, props,
     translator) plus `update` and `unmount`.
-  - The Solid side mounts it in `onMount`, calls `update` from an effect that
-    tracks the props and the locale, and unmounts it on cleanup.
+  - The Solid side calls `useIsland` (`app/src/utils/island.ts`). It mounts the
+    island on mount and unmounts it on cleanup. It calls `update` when the
+    tracked props or the locale change. Props are memos that compare by field
+    (`sameFields`), so a refetch that returns the same data sends nothing.
   - The island renders the same elements, attributes and class strings as the
     Solid markup it replaces. Leptos adds comment nodes as placeholders, which
-    neither layout nor accessibility sees.
+    neither layout nor accessibility sees. It writes `class` before the other
+    attributes, so attribute order can differ.
+  - A list moves as one island that renders every row, keyed by the row's
+    content and its translated text. Unchanged rows keep their DOM nodes, as
+    they did under Solid's `For`, and a language switch relabels them. A leaf island whose props rarely change renders a static view and
+    remounts on `update`, which avoids setting up a reactive root per instance.
 - The island calls the app's `language.t` with the same keys and parameters.
   The dictionaries move to Rust when the language context does.
 - The wasm module loads once and is shared by every island:
   - desktop: behind the splash, alongside the window-ID lookup
-  - web and mobile: right after the first `render`, so it never delays first
-    paint
+  - web and mobile: `preloadIslands()` after the first `render`, when the
+    browser is idle (at most 2 seconds later)
 
   `islands()` returns the loaded bindings, or nothing before the load ends. A
   component that mounts before then waits for `loadIslands()` and mounts the
-  island when it resolves, unless it has been disposed first.
+  island when it resolves, unless it has been disposed first. A failed load is
+  not cached, and `useIsland` tries once more.
 - Gate for each component:
   - A Playwright capture of the component before and after the change, over
     variants that exercise every branch, shows identical DOM (comment nodes
-    removed), identical text and identical pixels.
+    removed, attributes compared as a set), identical text, identical pixels
+    and the same navigation on click.
   - The component's golden markup becomes a unit test in
     `ui-leptos/test`, run under happy-dom.
   - The app's `e2e` suites pass unchanged.
@@ -86,23 +95,43 @@ Two constraints make a mixed app workable:
     DOM, text and screenshots were identical (0 differing pixels).
   - `acceptance/notes-f` and `regression/functional-audit-fixes`, which open
     project cards, pass.
-- Cost: the module is 235 KB (66 KB gzipped).
-  - Loading it after the first render keeps web startup level with the Solid
-    build. An earlier version loaded it alongside the locale, before render.
-    That added about 40 ms to startup and made two Command Centre end-to-end
-    tests, which press a shortcut straight after load, fail.
-  - Rendering 120 project cards takes about 11 ms longer: 45 ms, against 33 ms
-    for Solid. Each island mount builds its elements one call at a time and
-    sets up its own reactive root. Solid clones a template.
-  - Building the crate with `opt-level = 3` instead of `"z"` changed neither
-    figure and made the module 12 KB larger.
+- The second island is the vault row list on the Projects page (`VaultRows`, in
+  place of the Solid rows in `pages/projects.tsx`): the search results, which
+  mix project and page rows, and the General pages list.
+  - The capture covered paused and active projects, progress of −3 to 150,
+    pages with and without a known project, an unknown project, long titles
+    and non-ASCII titles. DOM, text and screenshots were identical, and
+    clicking a project or a page row opened the same URL.
+  - The first port dropped `data-project-row` from project rows and wrapped
+    the page icon's `<path>` in a `<g>`. The DOM comparison caught both before
+    commit.
+- Cost: the module is 145 KB (60 KB gzipped) with both islands.
+  - Web startup is level with the Solid build. An earlier version loaded the
+    module alongside the locale, before render. That added about 40 ms to
+    startup and made two Command Centre end-to-end tests fail; they press a
+    shortcut straight after load.
+  - Rendering is still slower than Solid: about 8 ms more for 300 page rows
+    and 9 ms more for 120 project cards. Solid clones one template per row.
+    Leptos builds elements a call at a time and crosses the
+    JavaScript–WebAssembly boundary for each string.
+  - What closed most of the gap:
+    - Static SVG goes in as an `InertElement`, cloned from a cached template.
+      Before, it was `inner_html` parsed per row, which cost 16% of the list's
+      render.
+    - Static leaf islands: the card mount went from 5.0 to 3.1 ms per 120
+      cards.
+    - Field-compared props: they stopped repeat updates while resources
+      settle.
+    - Dropping the debug name section: 58% of the module's bytes.
+  - What did not help:
+    - Leptos `template!`: no measurable gain over `view!` across 48 runs.
+      Tachys also never applies `style:` values when it hydrates a client
+      template.
+    - wasm-bindgen string interning: slightly slower overall.
+    - `opt-level = 3`: no faster, and larger.
 
   Timings are in the
   [migration record](../records/rust-migration-2026-12-19.md#phase-3-progress).
-- Each island crosses the JavaScript–WebAssembly boundary on mount, on every
-  props update, and once per translated string. That is cheap for leaf
-  components but would not be for large lists of small islands. Lists should
-  move as one island, not one island per row.
 - happy-dom's global object fails web-sys's `instanceof Window` check, so the
   unit test gives the global the `Window` prototype before it loads the module.
   The Playwright checks run in Chromium and need no shim.
