@@ -34,6 +34,7 @@
     "@tauri-apps/cli": "2.13.1",
     "@tenon/app": "workspace:*",
     "@tenon/ui": "workspace:*",
+    "@tenon/ui-leptos": "workspace:*",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@typescript/native-preview": "catalog:",

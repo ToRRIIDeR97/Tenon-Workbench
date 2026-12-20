@@ -1,0 +1,23 @@
+{
+  "name": "@tenon/ui-leptos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./pkg": {
+      "types": "./src/pkg.d.ts",
+      "default": "./pkg/tenon_ui_leptos.js"
+    }
+  },
+  "scripts": {
+    "build:wasm": "bun ./scripts/build.ts",
+    "typecheck": "tsgo --noEmit",
+    "test": "bun ./scripts/build.ts && bun test --preload ../app/happydom.ts ./test"
+  },
+  "devDependencies": {
+    "@tsconfig/bun": "catalog:",
+    "@types/bun": "catalog:",
+    "@typescript/native-preview": "catalog:"
+  }
+}

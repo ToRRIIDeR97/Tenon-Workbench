@@ -1,4 +1,5 @@
-import { Show } from "solid-js"
+import { islands, loadIslands, type Islands, type ProjectCard, type ProjectCardDetails } from "@tenon/ui-leptos"
+import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js"
 import { useLanguage } from "@/context/language"
 import type { ProjectRecord } from "./client"
 import { coverMorphing, PROJECT_COVER_MORPH, useProjectCoverImage } from "./project-cover-cache"
@@ -15,9 +16,35 @@ export function ProjectCoverCard(props: {
     () => props.directory,
     () => props.project,
   )
-  const percent = () => Math.max(0, Math.min(100, props.project.progressPercent))
+  const card = createMemo<ProjectCard>(() => ({
+    name: props.project.name,
+    status: props.project.status,
+    outcome: props.project.outcome,
+    progressPercent: props.project.progressPercent,
+    nextMilestone: props.project.nextMilestone,
+  }))
+  const translate = (key: string, params: Record<string, string>) =>
+    language.t(key as Parameters<typeof language.t>[0], params)
+  let button!: HTMLButtonElement
+  onMount(() => {
+    const island: { details?: ProjectCardDetails; disposed?: boolean } = {}
+    const mount = (bindings: Islands) => {
+      if (island.disposed) return
+      island.details = new bindings.ProjectCardDetails(button, card(), translate)
+    }
+    const loaded = islands()
+    if (loaded) mount(loaded)
+    else void loadIslands().then(mount)
+    createEffect(on([card, language.locale], () => island.details?.update(card(), translate), { defer: true }))
+    onCleanup(() => {
+      island.disposed = true
+      island.details?.unmount()
+      island.details?.free()
+    })
+  })
   return (
     <button
+      ref={button}
       type="button"
       data-project-row={props.project.id}
       class="group -m-1.5 flex min-w-0 flex-col gap-2.5 rounded-[18px] p-1.5 text-left animate-enter transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
@@ -30,39 +57,6 @@ export function ProjectCoverCard(props: {
         frame={props.project.coverFrame}
         morph={coverMorphing() === props.project.id ? PROJECT_COVER_MORPH : undefined}
       />
-      <span class="flex min-w-0 flex-col gap-1.5 px-1 pb-1">
-        <span class="flex min-w-0 items-center gap-2">
-          <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">{props.project.name}</span>
-          <Show when={props.project.status !== "active"}>
-            <span class="shrink-0 type-meta text-v2-text-text-muted">
-              {language.t(
-                props.project.status === "paused"
-                  ? "secondBrain.projects.filter.paused"
-                  : "secondBrain.projects.filter.archived",
-              )}
-            </span>
-          </Show>
-        </span>
-        <Show when={props.project.outcome.trim() && props.project.outcome.trim() !== props.project.name.trim()}>
-          <span class="truncate type-meta text-v2-text-text-muted">{props.project.outcome}</span>
-        </Show>
-        <span class="flex items-center gap-2.5">
-          <span
-            class="block h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-v2-background-bg-layer-03"
-            aria-hidden="true"
-          >
-            <span class="block h-full rounded-full bg-v2-background-bg-accent" style={{ width: `${percent()}%` }} />
-          </span>
-          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{percent()}%</span>
-        </span>
-        <Show when={props.project.nextMilestone?.trim()}>
-          {(milestone) => (
-            <span class="truncate type-meta text-v2-text-text-faint">
-              {language.t("secondBrain.projects.card.next", { milestone: milestone() })}
-            </span>
-          )}
-        </Show>
-      </span>
     </button>
   )
 }

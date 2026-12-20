@@ -72,6 +72,7 @@
     "@tenon/schema": "workspace:*",
     "@tenon/session-ui": "workspace:*",
     "@tenon/ui": "workspace:*",
+    "@tenon/ui-leptos": "workspace:*",
     "effect": "catalog:",
     "fuzzysort": "catalog:",
     "ghostty-web": "github:anomalyco/ghostty-web#83c0a07b8628b748aed073b232cb4b52a6ca11c1",

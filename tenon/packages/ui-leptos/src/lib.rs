@@ -1,0 +1,31 @@
+mod project_card;
+
+use js_sys::{Function, JsString, Number, Object, Reflect};
+use wasm_bindgen::prelude::*;
+
+pub use project_card::ProjectCardDetails;
+
+#[derive(Clone)]
+pub(crate) struct Translate(Function);
+
+impl Translate {
+    pub(crate) fn text(&self, key: &str, params: &[(&str, &str)]) -> String {
+        let object = Object::new();
+        for (name, value) in params {
+            let _ = Reflect::set(&object, &JsValue::from_str(name), &JsValue::from_str(value));
+        }
+        self.0
+            .call2(&JsValue::NULL, &JsValue::from_str(key), &object)
+            .ok()
+            .and_then(|value| value.as_string())
+            .unwrap_or_default()
+    }
+}
+
+pub(crate) fn trim(value: &str) -> String {
+    String::from(JsString::from(value).trim())
+}
+
+pub(crate) fn number(value: f64) -> String {
+    String::from(Number::from(value).to_string_with_radix(10).unwrap_or_else(|_| JsString::from("")))
+}

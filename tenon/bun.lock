@@ -536,6 +536,15 @@
         "solid-js": "^1.9.0",
       },
     },
+    "packages/ui-leptos": {
+      "name": "@tenon/ui-leptos",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "@typescript/native-preview": "catalog:",
+      },
+    },
   },
   "trustedDependencies": [
     "esbuild",
@@ -1375,6 +1384,8 @@
     "@tenon/session-ui": ["@tenon/session-ui@workspace:packages/session-ui"],
 
     "@tenon/ui": ["@tenon/ui@workspace:packages/ui"],
+
+    "@tenon/ui-leptos": ["@tenon/ui-leptos@workspace:packages/ui-leptos"],
 
     "@tsconfig/bun": ["@tsconfig/bun@1.0.9", "", {}, "sha512-4M0/Ivfwcpz325z6CwSifOBZYji3DFOEpY6zEUt0+Xi2qRhzwvmqQN9XAHJh3OVvRJuAqVTLU2abdCplvp6mwQ=="],
 
