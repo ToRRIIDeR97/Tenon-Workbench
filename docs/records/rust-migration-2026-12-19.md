@@ -133,7 +133,7 @@ and the UI behaviour fixed, so each step can be shipped and measured on its own.
 | Phase | Scope | Size (TypeScript lines) | Status |
 | --- | --- | ---: | --- |
 | 1 | Desktop host: Electron main and preload to Rust | 15,000 Rust lines written | Done |
-| 2 | Server domains into the Rust host, one at a time, behind the same HTTP API routes: the Second Brain stores first, then planner, mail and Google, then sessions, then the agent runtime and providers | `tenon` 142k, `core` 101k, `llm` 19k, `codemode` 11k, others 12k | Not started |
+| 2 | Server domains into the Rust host, one at a time, behind the same HTTP API routes: the Second Brain stores first, then planner, mail and Google, then sessions, then the agent runtime and providers | `tenon` 142k, `core` 101k, `llm` 19k, `codemode` 11k, others 12k | In progress: domain logic moves first into `tenon/packages/engine` ([ADR-015](../adr/ADR-015-rust-domain-engine.md)); the planner calendar codec is done |
 | 3 | UI from SolidJS to Leptos with the same CSS and i18n keys, route by route | `app` 157k, `session-ui` 22k, `ui` 14k | Not started |
 | 4 | Remove Bun and the TypeScript toolchain from the desktop build | — | Not started |
 
@@ -141,3 +141,17 @@ Each phase 2 domain needs the existing contract tests in `packages/tenon/test`
 to pass against both the TypeScript and the Rust handler before the TypeScript
 one is deleted. Phase 3 needs the Playwright suites in `packages/app/e2e` to
 pass unchanged.
+
+### Phase 2 progress
+
+[ADR-015](../adr/ADR-015-rust-domain-engine.md) changes the order inside
+phase 2. Domain rules move first into the `tenon-engine` crate. The server calls
+them through the native addon, so agent tools, search and the HTTP handlers
+share one implementation. The HTTP routes move after their domains.
+
+| Domain | Moved to Rust | Gate | Still TypeScript |
+| --- | --- | --- | --- |
+| Planner calendar | Document decode and migration, validation, normalisation, encode (byte-identical files), real-date check | `test/planner`, `test/server/httpapi-second-brain.test.ts`, `test/agents/second-brain-app-tools.test.ts`, `test/project/brain.test.ts` and `test/knowledge`: 102 tests pass against both implementations. Differential run: 380,000 random documents and inputs across 10 seeds, no mismatches. | `calendar-store.ts` (file I/O, CAS writes, legacy move, corrupt-file move, timeline sync), HTTP handler |
+
+The ADR has the timings and the behaviour differences.
+

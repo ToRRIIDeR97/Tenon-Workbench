@@ -182,17 +182,28 @@ Node's main thread no longer blocks while a large process forks.
 `runProcess` is used only under Node; under Bun, which includes the compiled
 desktop sidecar, snapshots keep `Bun.spawn`, which is already cheap there.
 
-Run `bun run --cwd tenon/packages/desktop build:native` before packaging. It
-runs `cargo build --release` for the host (or `$CARGO_TARGET_DIR`) and copies
-the library to `tenon/packages/native/tenon_native.node`. `scripts/bundle.ts`
-adds that file to the app's `native/` resources and warns when it is
-missing. Packaged builds set `TENON_NATIVE_ADDON` to it; development loads the
-copy in `packages/native`. Run `cargo test` inside `tenon/packages/native` for
-the Rust tests.
+The addon also exposes the Rust domain engine, `tenon/packages/engine` (crate
+`tenon-engine`, see [ADR-015](adr/ADR-015-rust-domain-engine.md)). It holds
+server domain rules that have moved out of TypeScript; today that is the
+planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
+`plannerCalendarRealDate`).
 
-Every caller has a JavaScript fallback (`diff`, the ripgrep walk, the fuzzy
-scorer, `AppProcess`), so a missing or broken addon only costs speed.
-`TENON_DISABLE_NATIVE=true` forces the fallbacks. The addon is built for the
+`bun run build:native` (from the repository root) runs `cargo build --release`
+for the host (or `$CARGO_TARGET_DIR`) and copies the library to
+`tenon/packages/native/tenon_native.node`. `test:second-brain`, `test:engine`,
+`bun run dev` (`predev`) and `scripts/bundle.ts` run it themselves; the first
+build takes about half a minute. `scripts/bundle.ts` adds the file to the app's
+`native/` resources. Packaged builds set `TENON_NATIVE_ADDON` to it; debug
+desktop builds point it at the copy in `packages/native`, and the server tests
+load that copy too. Run `cargo test` inside `tenon/packages/engine` and
+`tenon/packages/native` for the Rust tests (`test:engine` runs the engine's).
+
+The engine is required: without it the calendar routes and planner tools fail
+with `EngineUnavailableError` ("The Tenon native engine is not built") and
+leave the calendar file alone. The older helpers keep their JavaScript
+fallbacks (`diff`, the ripgrep walk, the fuzzy scorer, `AppProcess`), so for
+them a missing addon only costs speed, and `TENON_DISABLE_NATIVE=true` forces
+those fallbacks; it does not turn off the engine. The addon is built for the
 build machine's architecture; a macOS universal build needs both slices built
 and joined with `lipo` (not yet scripted). On macOS it is signed with the app.
 

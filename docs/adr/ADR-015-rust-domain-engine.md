@@ -1,0 +1,85 @@
+# ADR-015: Move server domain logic into a Rust engine crate before the HTTP layer
+
+- Status: accepted
+- Date: 2026-12-20
+- Extends: [ADR-014](ADR-014-rust-desktop-host.md), phase 2 of the
+  [migration roadmap](../records/rust-migration-2026-12-19.md#roadmap)
+
+## Context
+
+Phase 2 moves the Tenon server into Rust one domain at a time. The first plan
+was a Rust HTTP gateway in the desktop host. It would serve migrated routes
+itself and proxy the rest to the `tenon-server` sidecar.
+
+The Second Brain domains don't split cleanly at the HTTP boundary:
+
+- Agent tools (`src/agents/app-tools.ts`), knowledge search and Google sync call
+  the same domain modules as the HTTP handlers, and they write the same files.
+- Saving the calendar also rewrites the Brain project timelines.
+
+A gateway would leave two implementations writing the same files until every
+caller had moved. The TypeScript per-directory lock would not cover the Rust
+writer.
+
+## Decision
+
+- Domain logic moves first, into `tenon/packages/engine` (crate
+  `tenon-engine`). It is plain Rust that depends only on `serde` and
+  `serde_json`, with no Node, Tauri or async runtime.
+- The server reaches the engine through the existing N-API addon
+  (`tenon/packages/native`, `tenon_native.node`). TypeScript keeps the Effect
+  services, file I/O, locks and HTTP handlers for now, and calls the engine for
+  the domain rules. There is one implementation, so internal callers and HTTP
+  handlers behave the same.
+- Data crosses the boundary as JSON text. The engine parses straight into typed
+  records and writes its output directly, without building a generic JSON tree.
+- The engine part of the addon is required. `Native.engine()` throws
+  `EngineUnavailableError` when the addon is missing or out of date. The
+  calendar store treats that as a defect, so it never moves a calendar aside
+  because of a missing addon.
+- Gate for each domain:
+  - The existing tests in `packages/tenon/test` pass against both the
+    TypeScript and the Rust implementation.
+  - A differential run (random documents and inputs, compared output for
+    output) shows no mismatches.
+
+  The TypeScript implementation is deleted only after both pass.
+- The HTTP routes move to Rust after their domains are in the engine. The host
+  can then link `tenon-engine` directly, and no JSON crosses a JavaScript
+  boundary. Phase 4 removes Bun once nothing calls into TypeScript.
+
+## Consequences
+
+- `bun run build:native` must have run before the server tests:
+  - `test:second-brain` and `test:engine` run it themselves.
+  - `bun run dev` builds it in `predev`.
+  - `bundle.ts` builds it before packaging.
+  - Debug desktop builds point `TENON_NATIVE_ADDON` at the repository copy.
+
+  Rust is now required to run the server tests, not only to build the desktop
+  app.
+- The planner calendar codec has moved: decode, encode, validation and the
+  real-date check. On the same data it produces byte-identical files and
+  identical error reasons. Measured with `bun`, median times on this container:
+
+  | Items (events + tasks) | File | Encode TS | Encode Rust | Decode TS | Decode Rust |
+  | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 200 | 79 KiB | 0.25 ms | 0.45 ms | 0.38–0.61 ms | 0.31–0.50 ms |
+  | 2,000 | 791 KiB | 2.4–2.7 ms | 5.4–5.7 ms | 3.3–4.7 ms | 3.2–3.4 ms |
+  | 10,000 (limit) | 3.9 MiB | 10.7–12.0 ms | 31–39 ms | 17–19 ms | 16–19 ms |
+
+  Decoding is as fast as JavaScriptCore or slightly faster. Encoding is about
+  2–3× slower, because the inputs are serialized to JSON, passed to Rust, and
+  the result is parsed again. That cost goes away when the route itself moves
+  to Rust. At realistic sizes the difference is under 3 ms per save.
+- Known behaviour differences, all on input the app never writes:
+  - Task timestamps: JavaScriptCore's `Date.parse` accepts almost any text with
+    a number in it, such as `hello 2024`. The engine accepts ISO 8601 and RFC
+    3339 forms, RFC 2822, `Date.prototype.toString` output, `Mon D YYYY`, and
+    `M/D/YYYY` or `YYYY/M/D` dates. Anything else is rejected with
+    `invalid_task_timestamp`.
+  - Lone UTF-16 surrogates in a stored string make the file `invalid_json`.
+    JavaScript reads them. As with any undecodable calendar, the next save
+    moves the file aside as `calendar-v1.json.corrupt-<time>`.
+  - A number outside the `f64` range, such as `1e400`, makes the file
+    `invalid_json`. JavaScript reads it as `Infinity`.

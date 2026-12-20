@@ -110,8 +110,13 @@ bun run build
 ```
 
 `bun run test` skips the engine packages (`core`, `tenon`). Also run
-`bun run test:engine` (both packages, one after the other; it fails if either
-fails) when changing `tenon/packages/core` or `tenon/packages/tenon`, `bun run test:routes` when changing
+`bun run test:engine` (it builds the native addon, runs the Rust engine's
+`cargo test`, then both packages one after the other; it fails if any step
+fails) when changing `tenon/packages/core`, `tenon/packages/tenon`,
+`tenon/packages/engine` or `tenon/packages/native`. Server domain rules that
+moved to Rust live in `tenon/packages/engine` (see
+[ADR-015](docs/adr/ADR-015-rust-domain-engine.md)); `bun run build:native`
+builds the addon that carries them, and the server tests need it. `bun run test:routes` when changing
 navigation or routing, and `bun run test:host` (the Rust host's `cargo test`)
 when changing `tenon/packages/desktop/src-tauri`. `bun install` inside `tenon/` also installs a git
 pre-push hook (`tenon/.husky/pre-push`) that runs typecheck and lint.

@@ -43,6 +43,12 @@ and a coverage index are in [the UML architecture views](uml.md).
 - The server loads `tenon_native.node`, a Rust N-API addon, for diffs, the
   workspace walk, fuzzy filtering and snapshot `git` runs, with JavaScript
   fallbacks (see [release operations](../release-operations.md#native-addon-rust)).
+- The same addon carries the Rust domain engine (`tenon/packages/engine`,
+  [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The
+  planner calendar codec lives there: `PlannerCalendar.decode`, `encode` and
+  `realDate` in `tenon/src/planner/calendar.ts` call it with JSON text, and the
+  Effect store around it (`calendar-store.ts`: file I/O, compare-and-swap
+  writes, legacy move, timeline sync) is still TypeScript.
 - Former Rust policy and release documents are historical requirements, not
   evidence of controls in the active desktop runtime.
 
