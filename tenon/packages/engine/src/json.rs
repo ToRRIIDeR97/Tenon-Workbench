@@ -435,7 +435,20 @@ pub fn write_record_pretty(out: &mut Vec<u8>, record: &Record, fields: &[Field],
     let inner = &SPACES[..indent + 2];
     out.push(b'{');
     let mut first = true;
-    for key in &record.order {
+    let declared: Vec<Key> = if record.order.is_empty() {
+        (0..fields.len())
+            .filter(|index| record.slots[*index].present())
+            .map(Key::Known)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let keys = if record.order.is_empty() {
+        &declared
+    } else {
+        &record.order
+    };
+    for key in keys {
         if !first {
             out.push(b',');
         }

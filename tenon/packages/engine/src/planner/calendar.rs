@@ -251,9 +251,36 @@ fn decoded<'a>(
         .ok_or(Invalid(reason))
 }
 
-pub fn decode(source: &str) -> Result<String, Invalid> {
+pub struct Parsed<'a> {
+    pub revision: Cow<'a, str>,
+    pub events: Vec<Record<'a>>,
+    pub tasks: Vec<Record<'a>>,
+}
+
+impl Parsed<'_> {
+    pub fn render(&self, pretty: bool) -> String {
+        snapshot(&self.revision, &self.events, &self.tasks, pretty)
+    }
+
+    pub fn project_ids(&self) -> impl Iterator<Item = &str> {
+        self.events
+            .iter()
+            .filter_map(|record| record.get(event::PROJECT).text())
+            .chain(
+                self.tasks
+                    .iter()
+                    .filter_map(|record| record.get(task::PROJECT).text()),
+            )
+    }
+}
+
+pub fn decode_records(source: &str) -> Result<Parsed<'_>, Invalid> {
     if source.is_empty() {
-        return Ok(snapshot("", &[], &[], false));
+        return Ok(Parsed {
+            revision: Cow::Borrowed(""),
+            events: Vec::new(),
+            tasks: Vec::new(),
+        });
     }
     let document = parse_document(source)
         .map_err(|_| Invalid("invalid_json"))?
@@ -286,50 +313,150 @@ pub fn decode(source: &str) -> Result<String, Invalid> {
         .collect::<Result<Vec<_>, _>>()?;
     validate_events(&events)?;
     validate_tasks(&tasks)?;
-    Ok(snapshot(
-        document.revision.raw().unwrap_or(""),
-        &events,
-        &tasks,
-        false,
-    ))
+    let revision = match document.revision {
+        Slot::Str(revision) => revision,
+        _ => Cow::Borrowed(""),
+    };
+    Ok(Parsed {
+        revision,
+        events,
+        tasks,
+    })
 }
 
-fn normalize<'a>(
-    source: &'a str,
-    fields: &'static [Field],
-    trimmed: [usize; 2],
-) -> Result<Vec<Record<'a>>, Invalid> {
-    parse_list(source, Shape { fields, keep: true })
-        .ok()
-        .flatten()
-        .ok_or(Invalid("invalid_document"))?
-        .into_iter()
-        .map(|record| {
-            let mut record = record
-                .filter(|record| record.conforms(fields))
-                .ok_or(Invalid("invalid_document"))?;
-            let title = record.get(TITLE).trimmed();
-            record.set(TITLE, title);
-            for index in trimmed {
-                let value = record.get(index).trimmed();
-                record.set(
-                    index,
-                    if value.text().is_some() {
-                        value
-                    } else {
-                        Slot::Missing
-                    },
-                );
+pub fn decode(source: &str) -> Result<String, Invalid> {
+    decode_records(source).map(|parsed| parsed.render(false))
+}
+
+fn trim_record(record: &mut Record, trimmed: [usize; 2]) {
+    let title = record.get(TITLE).trimmed();
+    record.set(TITLE, title);
+    for index in trimmed {
+        let value = record.get(index).trimmed();
+        record.set(
+            index,
+            if value.text().is_some() {
+                value
+            } else {
+                Slot::Missing
+            },
+        );
+    }
+}
+
+const EVENT_TRIMMED: [usize; 2] = [event::DETAILS, event::PROJECT];
+const TASK_TRIMMED: [usize; 2] = [task::NOTES, task::PROJECT];
+
+pub struct Payload<'a> {
+    pub expected_revision: Option<Cow<'a, str>>,
+    pub events: Vec<Record<'a>>,
+    pub tasks: Vec<Record<'a>>,
+}
+
+struct PayloadVisitor;
+
+impl<'de> Visitor<'de> for PayloadVisitor {
+    type Value = Option<Payload<'de>>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut expected = Slot::Missing;
+        let mut events: List<'de> = None;
+        let mut tasks: List<'de> = None;
+        while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+            match key.as_ref() {
+                "expectedRevision" => expected = map.next_value()?,
+                "events" => {
+                    events = map.next_value_seed(ListShape(Shape {
+                        fields: EVENT,
+                        keep: false,
+                    }))?
+                }
+                "tasks" => {
+                    tasks = map.next_value_seed(ListShape(Shape {
+                        fields: TASK,
+                        keep: false,
+                    }))?
+                }
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
             }
-            Ok(record)
-        })
-        .collect()
+        }
+        let expected_revision = match expected {
+            Slot::Missing => None,
+            Slot::Str(text) => Some(text),
+            _ => return Ok(None),
+        };
+        let conforming = |list: List<'de>, fields: &[Field]| -> Option<Vec<Record<'de>>> {
+            list?
+                .into_iter()
+                .map(|record| record.filter(|record| record.conforms(fields)))
+                .collect()
+        };
+        let (Some(events), Some(tasks)) = (conforming(events, EVENT), conforming(tasks, TASK))
+        else {
+            return Ok(None);
+        };
+        Ok(Some(Payload {
+            expected_revision,
+            events,
+            tasks,
+        }))
+    }
 }
 
-pub fn encode(events: &str, tasks: &str, revision: &str) -> Result<String, Invalid> {
-    let events = normalize(events, EVENT, [event::DETAILS, event::PROJECT])?;
+pub fn parse_payload(source: &str) -> Option<Payload<'_>> {
+    let mut deserializer = serde_json::Deserializer::from_str(source);
+    let payload = deserializer.deserialize_any(PayloadVisitor).ok()?;
+    deserializer.end().ok()?;
+    payload
+}
+
+pub fn encode_records<'a>(
+    mut events: Vec<Record<'a>>,
+    mut tasks: Vec<Record<'a>>,
+    revision: &'a str,
+) -> Result<Parsed<'a>, Invalid> {
+    events
+        .iter_mut()
+        .for_each(|record| trim_record(record, EVENT_TRIMMED));
     validate_events(&events)?;
-    let tasks = normalize(tasks, TASK, [task::NOTES, task::PROJECT])?;
+    tasks
+        .iter_mut()
+        .for_each(|record| trim_record(record, TASK_TRIMMED));
     validate_tasks(&tasks)?;
     for record in &events {
         if !is_real_date(record.get(event::DATE).raw().unwrap_or("")) {
@@ -356,7 +483,37 @@ pub fn encode(events: &str, tasks: &str, revision: &str) -> Result<String, Inval
             return Err(Invalid("invalid_task_due"));
         }
     }
-    Ok(snapshot(revision, &events, &tasks, true))
+    Ok(Parsed {
+        revision: Cow::Borrowed(revision),
+        events,
+        tasks,
+    })
+}
+
+pub fn parse_lists<'a>(
+    events: &'a str,
+    tasks: &'a str,
+) -> Result<(Vec<Record<'a>>, Vec<Record<'a>>), Invalid> {
+    Ok((list(events, EVENT)?, list(tasks, TASK)?))
+}
+
+fn list<'a>(source: &'a str, fields: &'static [Field]) -> Result<Vec<Record<'a>>, Invalid> {
+    parse_list(source, Shape { fields, keep: true })
+        .ok()
+        .flatten()
+        .ok_or(Invalid("invalid_document"))?
+        .into_iter()
+        .map(|record| {
+            record
+                .filter(|record| record.conforms(fields))
+                .ok_or(Invalid("invalid_document"))
+        })
+        .collect()
+}
+
+pub fn encode(events: &str, tasks: &str, revision: &str) -> Result<String, Invalid> {
+    let (events, tasks) = parse_lists(events, tasks)?;
+    encode_records(events, tasks, revision).map(|parsed| parsed.render(true))
 }
 
 fn unique(records: &[Record]) -> bool {

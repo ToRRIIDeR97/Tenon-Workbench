@@ -907,6 +907,13 @@ export const syncTimelines = Effect.fn("BrainProject.syncTimelines")(function* (
             item.projectId ? [item.projectId] : [],
           ),
         )
+  return yield* syncTouched(snapshot, touched)
+})
+
+export const syncTouched = Effect.fn("BrainProject.syncTouched")(function* (
+  snapshot: PlannerCalendar.Snapshot,
+  touched: ReadonlySet<string> | undefined,
+) {
   if (touched !== undefined && touched.size === 0) return
   const projects = (yield* all()).filter((project) => touched === undefined || touched.has(project.id))
   const mutation = yield* LocationMutation.Service

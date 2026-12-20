@@ -27,6 +27,60 @@ pub fn planner_calendar_encode(
         .map_err(|error| napi::Error::from_reason(error.0))
 }
 
+#[napi(object)]
+pub struct CalendarRead {
+    pub snapshot: String,
+    pub migrated: bool,
+    pub moved_aside: Option<String>,
+}
+
+#[napi(object)]
+pub struct CalendarSaved {
+    pub snapshot: String,
+    pub touched: Option<Vec<String>>,
+    pub migrated: bool,
+    pub moved_aside: Option<String>,
+}
+
+fn store_error(error: tenon_engine::planner::store::StoreError) -> napi::Error {
+    napi::Error::from_reason(error.code())
+}
+
+#[napi]
+pub fn planner_calendar_read(directory: String) -> napi::Result<CalendarRead> {
+    let read = tenon_engine::planner::store::read(std::path::Path::new(&directory))
+        .map_err(store_error)?;
+    Ok(CalendarRead {
+        snapshot: read.snapshot,
+        migrated: read.notes.migrated,
+        moved_aside: read.notes.moved_aside.map(str::to_owned),
+    })
+}
+
+#[napi]
+pub fn planner_calendar_save(
+    directory: String,
+    events: String,
+    tasks: String,
+    expected_revision: Option<String>,
+    revision: String,
+) -> napi::Result<CalendarSaved> {
+    let saved = tenon_engine::planner::store::save_lists(
+        std::path::Path::new(&directory),
+        &events,
+        &tasks,
+        expected_revision.as_deref(),
+        &revision,
+    )
+    .map_err(store_error)?;
+    Ok(CalendarSaved {
+        snapshot: saved.snapshot,
+        touched: saved.touched,
+        migrated: saved.notes.migrated,
+        moved_aside: saved.notes.moved_aside.map(str::to_owned),
+    })
+}
+
 #[napi]
 pub fn planner_calendar_real_date(value: String) -> bool {
     tenon_engine::time::is_real_date(&value)

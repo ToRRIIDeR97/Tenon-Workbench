@@ -53,11 +53,35 @@ export interface NativeAddon {
   plannerCalendarDecode?(source: string): string
   plannerCalendarEncode?(events: string, tasks: string, revision: string): string
   plannerCalendarRealDate?(value: string): boolean
+  plannerCalendarRead?(directory: string): NativeCalendarRead
+  plannerCalendarSave?(
+    directory: string,
+    events: string,
+    tasks: string,
+    expectedRevision: string | undefined,
+    revision: string,
+  ): NativeCalendarSaved
 }
 
-export type NativeEngine = Required<
-  Pick<NativeAddon, "plannerCalendarDecode" | "plannerCalendarEncode" | "plannerCalendarRealDate">
->
+export interface NativeCalendarRead {
+  snapshot: string
+  migrated: boolean
+  movedAside?: string | null
+}
+
+export interface NativeCalendarSaved extends NativeCalendarRead {
+  touched?: string[] | null
+}
+
+const engineFunctions = [
+  "plannerCalendarDecode",
+  "plannerCalendarEncode",
+  "plannerCalendarRealDate",
+  "plannerCalendarRead",
+  "plannerCalendarSave",
+] as const
+
+export type NativeEngine = Required<Pick<NativeAddon, (typeof engineFunctions)[number]>>
 
 export class EngineUnavailableError extends Error {
   constructor() {
@@ -100,12 +124,7 @@ const load = (): NativeAddon | undefined => (process.env.TENON_DISABLE_NATIVE ==
 
 export function engine(): NativeEngine {
   const native = resolve()
-  if (
-    typeof native?.plannerCalendarDecode !== "function" ||
-    typeof native.plannerCalendarEncode !== "function" ||
-    typeof native.plannerCalendarRealDate !== "function"
-  )
-    throw new EngineUnavailableError()
+  if (!native || engineFunctions.some((name) => typeof native[name] !== "function")) throw new EngineUnavailableError()
   return native as NativeEngine
 }
 
