@@ -1,9 +1,11 @@
 mod project_card;
+mod vault_rows;
 
 use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 pub use project_card::ProjectCardDetails;
+pub use vault_rows::VaultRows;
 
 #[derive(Clone)]
 pub(crate) struct Translate(Function);
@@ -27,5 +29,9 @@ pub(crate) fn trim(value: &str) -> String {
 }
 
 pub(crate) fn number(value: f64) -> String {
-    String::from(Number::from(value).to_string_with_radix(10).unwrap_or_else(|_| JsString::from("")))
+    String::from(
+        Number::from(value)
+            .to_string_with_radix(10)
+            .unwrap_or_else(|_| JsString::from("")),
+    )
 }

@@ -50,6 +50,8 @@ import { matchProjects, newPagePath } from "@/features/second-brain/notes-timeli
 import { ProjectCreate, projectWorkPrompt } from "@/features/second-brain/project-details"
 import { ProjectView, sectionFromTab } from "@/features/second-brain/project-view"
 import { ProjectCoverCard } from "@/features/second-brain/project-cover-card"
+import { VaultRowList } from "@/features/second-brain/vault-row-list"
+import type { VaultRow } from "@tenon/ui-leptos"
 import { morphCover } from "@/features/second-brain/project-cover-cache"
 import { PageEmpty, PageFrame, PageHeader } from "@/components/page"
 import { searchFieldClass } from "@/components/surface-classes"
@@ -61,9 +63,6 @@ import { dismissToast, showToast } from "@/utils/toast"
 import { createUndoQueue } from "@/utils/undo-action"
 
 const NO_PAGES: ReadonlyArray<VaultPageInfo> = []
-const listRowClass =
-  "relative flex w-full min-w-0 rounded-[10px] px-3 py-2.5 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover active:bg-v2-overlay-simple-overlay-pressed focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
-
 export default function ProjectsPage() {
   const language = useLanguage()
   const navigate = useNavigate()
@@ -487,60 +486,25 @@ ${path}`
     </RevealShow>
   )
 
-  const projectRow = (record: ProjectRecord) => (
-    <li>
-      <button
-        type="button"
-        class={`${listRowClass} flex-col gap-1.5`}
-        data-project-row={record.id}
-        onClick={() => openProject(record.id)}
-      >
-        <span class="flex w-full min-w-0 items-center gap-2">
-          <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">{record.name}</span>
-          <Show when={record.status === "paused"}>
-            <span class="shrink-0 type-meta text-v2-text-text-muted">
-              {language.t("secondBrain.projects.filter.paused")}
-            </span>
-          </Show>
-          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{record.progressPercent}%</span>
-        </span>
-        <span class="block h-1 w-full overflow-hidden rounded-full bg-v2-background-bg-layer-03" aria-hidden="true">
-          <span
-            class="block h-full rounded-full bg-v2-background-bg-accent"
-            style={{ width: `${record.progressPercent}%` }}
-          />
-        </span>
-      </button>
-    </li>
-  )
-  const pageRow = (page: VaultPageInfo) => (
-    <li>
-      <button
-        type="button"
-        class={`${listRowClass} items-center gap-2.5 type-row-title`}
-        onClick={() => openPage(page.path)}
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 16 16"
-          fill="none"
-          aria-hidden="true"
-          class="shrink-0 text-v2-icon-icon-muted"
-        >
-          <path d="M4 1.5h5.5L12.5 4.5v10H4z" stroke="currentColor" />
-        </svg>
-        <span class="min-w-0 flex-1 truncate text-v2-text-text-base">{page.title}</span>
-        <Show when={page.projectId && known().has(page.projectId) ? page.projectId : undefined}>
-          {(id) => (
-            <span class="shrink-0 truncate type-meta text-v2-text-text-muted">
-              {projects().find((item) => item.id === id())?.name}
-            </span>
-          )}
-        </Show>
-      </button>
-    </li>
-  )
+  const projectRows = (records: ReadonlyArray<ProjectRecord>): VaultRow[] =>
+    records.map((record) => ({
+      kind: "project",
+      id: record.id,
+      name: record.name,
+      paused: record.status === "paused",
+      progressPercent: record.progressPercent,
+    }))
+  const pageRows = (pages: ReadonlyArray<VaultPageInfo>): VaultRow[] =>
+    pages.map((page) => ({
+      kind: "page",
+      id: page.path,
+      name: page.title,
+      project:
+        page.projectId && known().has(page.projectId)
+          ? (projects().find((item) => item.id === page.projectId)?.name ?? "")
+          : undefined,
+    }))
+  const openRow = (kind: VaultRow["kind"], id: string) => (kind === "project" ? openProject(id) : openPage(id))
   const sectionTitle = (id: string, text: string) => (
     <h2 id={id} class="px-3 pt-1 type-caption text-v2-text-text-muted">
       {text}
@@ -678,13 +642,12 @@ ${path}`
                     </PageEmpty>
                   }
                 >
-                  <ul
+                  <VaultRowList
                     class="-mx-3 flex max-w-[720px] flex-col gap-0.5"
-                    aria-label={language.t("secondBrain.vault.results")}
-                  >
-                    <For each={foundProjects()}>{(record) => projectRow(record)}</For>
-                    <For each={foundPages()}>{(page) => pageRow(page)}</For>
-                  </ul>
+                    label={language.t("secondBrain.vault.results")}
+                    rows={[...projectRows(foundProjects()), ...pageRows(foundPages())]}
+                    onOpen={openRow}
+                  />
                 </Show>
               </Show>
             }
@@ -774,9 +737,7 @@ ${path}`
                     </p>
                   }
                 >
-                  <ul class="-mx-3 flex flex-col gap-0.5">
-                    <For each={generalPages()}>{(page) => pageRow(page)}</For>
-                  </ul>
+                  <VaultRowList class="-mx-3 flex flex-col gap-0.5" rows={pageRows(generalPages())} onOpen={openRow} />
                 </Show>
               </Show>
             </section>

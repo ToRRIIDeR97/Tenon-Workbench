@@ -3,7 +3,7 @@ import { AppBaseProviders, AppInterface } from "@/app"
 import { loadInitialLocale } from "@/context/language"
 import { type Platform, PlatformProvider } from "@/context/platform"
 import { ServerConnection } from "@/context/server"
-import { loadIslands } from "@tenon/ui-leptos"
+import { preloadIslands } from "@tenon/ui-leptos"
 import { createBrowserDraftStore } from "@/utils/draft-store"
 import pkg from "../package.json"
 import { bearerFetch, companionSession, seedWorkspaces, threadDirectories, type Pairing } from "./companion"
@@ -53,7 +53,7 @@ async function start() {
   }
   await seedFromComputer(pairing)
   render(() => <Connected pairing={pairing} locale={locale} />, root)
-  void loadIslands()
+  preloadIslands()
 }
 
 async function seedFromComputer(pairing: Pairing) {

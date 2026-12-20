@@ -1,6 +1,6 @@
-import { islands, loadIslands, type Islands, type ProjectCard, type ProjectCardDetails } from "@tenon/ui-leptos"
-import { createEffect, createMemo, on, onCleanup, onMount } from "solid-js"
-import { useLanguage } from "@/context/language"
+import type { ProjectCard } from "@tenon/ui-leptos"
+import { createMemo } from "solid-js"
+import { sameFields, useIsland } from "@/utils/island"
 import type { ProjectRecord } from "./client"
 import { coverMorphing, PROJECT_COVER_MORPH, useProjectCoverImage } from "./project-cover-cache"
 import { ProjectCover } from "./project-home"
@@ -11,37 +11,27 @@ export function ProjectCoverCard(props: {
   index: number
   onOpen: () => void
 }) {
-  const language = useLanguage()
   const cover = useProjectCoverImage(
     () => props.directory,
     () => props.project,
   )
-  const card = createMemo<ProjectCard>(() => ({
-    name: props.project.name,
-    status: props.project.status,
-    outcome: props.project.outcome,
-    progressPercent: props.project.progressPercent,
-    nextMilestone: props.project.nextMilestone,
-  }))
-  const translate = (key: string, params: Record<string, string>) =>
-    language.t(key as Parameters<typeof language.t>[0], params)
+  const card = createMemo(
+    (): ProjectCard => ({
+      name: props.project.name,
+      status: props.project.status,
+      outcome: props.project.outcome,
+      progressPercent: props.project.progressPercent,
+      nextMilestone: props.project.nextMilestone,
+    }),
+    undefined,
+    { equals: sameFields },
+  )
   let button!: HTMLButtonElement
-  onMount(() => {
-    const island: { details?: ProjectCardDetails; disposed?: boolean } = {}
-    const mount = (bindings: Islands) => {
-      if (island.disposed) return
-      island.details = new bindings.ProjectCardDetails(button, card(), translate)
-    }
-    const loaded = islands()
-    if (loaded) mount(loaded)
-    else void loadIslands().then(mount)
-    createEffect(on([card, language.locale], () => island.details?.update(card(), translate), { defer: true }))
-    onCleanup(() => {
-      island.disposed = true
-      island.details?.unmount()
-      island.details?.free()
-    })
-  })
+  useIsland(
+    (bindings, translate) => new bindings.ProjectCardDetails(button, card(), translate),
+    card,
+    (island, translate) => island.update(card(), translate),
+  )
   return (
     <button
       ref={button}

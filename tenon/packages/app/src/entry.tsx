@@ -9,7 +9,7 @@ import { createBrowserDraftStore } from "@/utils/draft-store"
 import { dict as en } from "@/i18n/en"
 import { authFromToken } from "@/utils/server"
 import { migrateLegacyLocalStorage } from "@/utils/persist"
-import { loadIslands } from "@tenon/ui-leptos"
+import { preloadIslands } from "@tenon/ui-leptos"
 import pkg from "../package.json"
 import { ServerConnection } from "./context/server"
 
@@ -175,6 +175,6 @@ if (root instanceof HTMLElement) {
       ),
       root,
     )
-    void loadIslands()
+    preloadIslands()
   })
 }

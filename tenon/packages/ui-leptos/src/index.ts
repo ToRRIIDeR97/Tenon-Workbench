@@ -14,19 +14,52 @@ export interface ProjectCardDetails {
   free(): void
 }
 
+export type VaultRow =
+  | {
+      readonly kind: "project"
+      readonly id: string
+      readonly name: string
+      readonly paused: boolean
+      readonly progressPercent: number
+    }
+  | { readonly kind: "page"; readonly id: string; readonly name: string; readonly project?: string }
+
+export interface VaultRows {
+  update(rows: ReadonlyArray<VaultRow>, translate: Translate): void
+  unmount(): void
+  free(): void
+}
+
 export interface Islands {
   readonly ProjectCardDetails: new (parent: HTMLElement, card: ProjectCard, translate: Translate) => ProjectCardDetails
+  readonly VaultRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<VaultRow>,
+    translate: Translate,
+    open: (kind: VaultRow["kind"], id: string) => void,
+  ) => VaultRows
 }
 
 const state: { loaded?: Islands; loading?: Promise<Islands> } = {}
 
 export function loadIslands(source?: BufferSource | URL | string) {
-  state.loading ??= import("@tenon/ui-leptos/pkg").then(async (bindings) => {
-    await bindings.default(source === undefined ? undefined : { module_or_path: source })
-    state.loaded = bindings
-    return bindings
-  })
+  state.loading ??= import("@tenon/ui-leptos/pkg")
+    .then(async (bindings) => {
+      await bindings.default(source === undefined ? undefined : { module_or_path: source })
+      state.loaded = bindings
+      return bindings
+    })
+    .catch((error: unknown) => {
+      state.loading = undefined
+      throw error
+    })
   return state.loading
+}
+
+export function preloadIslands() {
+  const start = () => void loadIslands().catch(() => undefined)
+  if (typeof requestIdleCallback === "function") requestIdleCallback(start, { timeout: 2000 })
+  else setTimeout(start, 0)
 }
 
 export function islands() {
