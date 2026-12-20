@@ -61,6 +61,21 @@ export interface NativeAddon {
     expectedRevision: string | undefined,
     revision: string,
   ): NativeCalendarSaved
+  wikiLinks?(body: string): NativeWikiLink[]
+  wikiBacklinks?(body: string, radius: number): string[]
+  wikiLinksTo?(body: string, keys: string[]): number
+  wikiRewriteLinks?(body: string, keys: string[], target: string): { body: string; count: number } | null
+  wikiSnippet?(window: string, before: boolean, after: boolean): string
+  wikiPageKeys?(path: string, title: string): string[]
+  wikiTargetKey?(reference: string): string
+  wikiNormalize?(value: string): string
+}
+
+export interface NativeWikiLink {
+  index: number
+  length: number
+  reference: string
+  key: string
 }
 
 export interface NativeCalendarRead {
@@ -79,6 +94,14 @@ const engineFunctions = [
   "plannerCalendarRealDate",
   "plannerCalendarRead",
   "plannerCalendarSave",
+  "wikiLinks",
+  "wikiBacklinks",
+  "wikiLinksTo",
+  "wikiRewriteLinks",
+  "wikiSnippet",
+  "wikiPageKeys",
+  "wikiTargetKey",
+  "wikiNormalize",
 ] as const
 
 export type NativeEngine = Required<Pick<NativeAddon, (typeof engineFunctions)[number]>>

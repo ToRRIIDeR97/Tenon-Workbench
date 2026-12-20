@@ -610,7 +610,7 @@ export const movePage = Effect.fn("KnowledgeVault.movePage")(function* (vault: V
   const newKeys = WikiLinks.pageKeys(page.info)
   const others = (yield* everyPage(vault, after)).filter((item) => item.info.path !== next)
   const otherKeys = new Set(others.flatMap((item) => [...WikiLinks.pageKeys(item.info)]))
-  const stale = (key: string) => oldKeys.has(key) && !newKeys.has(key) && !otherKeys.has(key)
+  const stale = new Set([...oldKeys].filter((key) => !newKeys.has(key) && !otherKeys.has(key)))
   let updatedLinks = 0
   for (const other of others) {
     const rewritten = WikiLinks.rewriteLinks(other.body, stale, title)
@@ -1248,16 +1248,13 @@ const getVaultIndex = Effect.fnUntraced(function* (vault: Vault) {
     )
   const backlinkMap = new Map<string, Backlink[]>()
   for (const page of pages) {
-    const seenKeys = new Set<string>()
-    for (const link of WikiLinks.links(page.body)) {
-      if (seenKeys.has(link.key)) continue
-      seenKeys.add(link.key)
+    for (const link of WikiLinks.backlinks(page.body)) {
       const bucket = backlinkMap.get(link.key) ?? []
       bucket.push({
         path: page.info.path,
         title: page.info.title,
         projectId: page.info.projectId,
-        snippet: WikiLinks.snippet(page.body, link.index, link.length),
+        snippet: link.snippet,
       })
       backlinkMap.set(link.key, bucket)
     }

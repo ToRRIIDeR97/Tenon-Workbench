@@ -1,6 +1,7 @@
 mod diff;
 mod process;
 mod search;
+mod wiki;
 
 use std::collections::HashMap;
 
