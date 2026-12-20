@@ -5,7 +5,10 @@ use super::types::{self, Implicit};
 use super::value::{number_text, Graph, Node, Object, Text, Value};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error(pub Vec<u16>);
+pub enum Error {
+    Yaml(Vec<u16>),
+    Depth,
+}
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -240,9 +243,11 @@ pub struct Loader {
     result: Value,
     scalar: Vec<u16>,
     pub graph: Graph,
+    depth: usize,
+    max_depth: usize,
 }
 
-pub fn load(source: &[u16], graph: Graph) -> Result<(Value, Graph)> {
+pub fn load(source: &[u16], graph: Graph, max_depth: usize) -> Result<(Value, Graph)> {
     let mut input = source.to_vec();
     if !input.is_empty() {
         if !matches!(input.last(), Some(0x0A | 0x0D)) {
@@ -271,6 +276,8 @@ pub fn load(source: &[u16], graph: Graph) -> Result<(Value, Graph)> {
         result: Value::Null,
         scalar: Vec::new(),
         graph,
+        depth: 0,
+        max_depth,
     };
     if let Some(at) = loader.input.iter().position(|unit| *unit == 0) {
         loader.position = at;
@@ -288,7 +295,7 @@ pub fn load(source: &[u16], graph: Graph) -> Result<(Value, Graph)> {
     match documents.len() {
         0 => Ok((Value::Undefined, loader.graph)),
         1 => Ok((documents.remove(0), loader.graph)),
-        _ => Err(Error(units(
+        _ => Err(Error::Yaml(units(
             "expected a single document in the stream, but found more",
         ))),
     }
@@ -375,7 +382,7 @@ impl Loader {
             text.extend(units(":\n"));
             text.extend(snippet);
         }
-        Err(Error(text))
+        Err(Error::Yaml(text))
     }
 
     fn capture(&mut self, start: usize, end: usize, check_json: bool) -> Result<()> {
@@ -1327,6 +1334,22 @@ impl Loader {
     }
 
     fn compose(
+        &mut self,
+        parent_indent: i64,
+        context: u8,
+        allow_to_seek: bool,
+        allow_compact: bool,
+    ) -> Result<bool> {
+        if self.depth >= self.max_depth {
+            return Err(Error::Depth);
+        }
+        self.depth += 1;
+        let composed = self.compose_node(parent_indent, context, allow_to_seek, allow_compact);
+        self.depth -= 1;
+        composed
+    }
+
+    fn compose_node(
         &mut self,
         parent_indent: i64,
         context: u8,

@@ -24,6 +24,7 @@ export function parse(source: string): Parsed {
 function failure(source: string, kind: string, message: string) {
   if (kind === "rejected") return new RejectedError(message as RejectedError["reason"])
   if (kind === "shape") return new TypeError(message)
+  if (kind === "range") return new RangeError(message)
   if (kind === "yaml") return new YAMLException(message)
   if (kind === "json") {
     const [start, end] = message.split(":").map(Number)

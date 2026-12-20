@@ -1,9 +1,12 @@
 use crate::json::is_js_space;
-use crate::yaml::load::load;
+use crate::yaml::load::{load, Error as LoadError};
 use crate::yaml::value::{Graph, Node, Object, Text, Value};
 
 pub const MAX_LENGTH: usize = 64 * 1024;
 pub const MAX_ALIASES: usize = 25;
+pub const MAX_NESTING: usize = 8000;
+const INLINE_NESTING: usize = 512;
+const DEEP_STACK: usize = 64 << 20;
 
 const DASH: u16 = b'-' as u16;
 const NEWLINE: u16 = b'\n' as u16;
@@ -17,6 +20,7 @@ pub enum Failure {
     Engine(Vec<u16>),
     Shape(Vec<u16>),
     Json(usize, usize),
+    Depth,
 }
 
 pub struct Parsed {
@@ -168,6 +172,58 @@ fn engine(name: &str) -> Option<Engine> {
     })
 }
 
+fn nesting_bound(matter: &[u16]) -> usize {
+    matter
+        .iter()
+        .filter(|unit| matches!(**unit, 0x2D | 0x3A | 0x3F | 0x5B | 0x7B))
+        .count()
+}
+
+fn on_deep_stack<T: Send>(run: impl FnOnce() -> T + Send) -> Option<T> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(DEEP_STACK)
+            .spawn_scoped(scope, run)
+            .ok()?
+            .join()
+            .ok()
+    })
+}
+
+fn load_yaml(matter: &[u16]) -> Result<(Value, Graph), Failure> {
+    let failure = |error| match error {
+        LoadError::Yaml(message) => Failure::Yaml(message),
+        LoadError::Depth => Failure::Depth,
+    };
+    if nesting_bound(matter) <= INLINE_NESTING {
+        match load(matter, Graph::default(), INLINE_NESTING + 2) {
+            Err(LoadError::Depth) => {}
+            other => return other.map_err(failure),
+        }
+    }
+    on_deep_stack(|| load(matter, Graph::default(), MAX_NESTING))
+        .ok_or(Failure::Depth)?
+        .map_err(failure)
+}
+
+fn load_json(matter: &[u16]) -> Option<(Value, Graph)> {
+    let run = || {
+        let mut graph = Graph::default();
+        let value = Json {
+            text: matter,
+            at: 0,
+            graph: &mut graph,
+        }
+        .document()
+        .ok()?;
+        Some((value, graph))
+    };
+    if nesting_bound(matter) <= INLINE_NESTING {
+        return run();
+    }
+    on_deep_stack(run)?
+}
+
 fn offset(source: &[u16], part: &[u16]) -> usize {
     (part.as_ptr() as usize - source.as_ptr() as usize) / std::mem::size_of::<u16>()
 }
@@ -230,20 +286,16 @@ pub fn parse(source: &[u16]) -> Result<Parsed, Failure> {
         };
         match engine(&name) {
             Some(Engine::Yaml) => {
-                let (value, loaded) =
-                    load(matter, graph).map_err(|error| Failure::Yaml(error.0))?;
+                let (value, loaded) = load_yaml(matter)?;
                 graph = loaded;
                 value
             }
             Some(Engine::Json) => {
                 let start = offset(source, matter);
-                Json {
-                    text: matter,
-                    at: 0,
-                    graph: &mut graph,
-                }
-                .document()
-                .map_err(|_| Failure::Json(start, start + matter.len()))?
+                let (value, loaded) =
+                    load_json(matter).ok_or(Failure::Json(start, start + matter.len()))?;
+                graph = loaded;
+                value
             }
             Some(Engine::JavaScript) => return Err(Failure::Rejected("javascript_disabled")),
             Some(Engine::Inherited) => {
@@ -590,6 +642,29 @@ mod tests {
         assert_eq!(
             parsed("---json\n{\"a\": [1, -0]}\n---\nx").0,
             r#"[[0],["o","a",[1]],["a",1,["n","-0"]]]"#
+        );
+    }
+
+    #[test]
+    fn survives_deep_nesting() {
+        let deep = |open: &str, close: &str, depth: usize| {
+            format!("{}{}", open.repeat(depth), close.repeat(depth))
+        };
+        assert_eq!(
+            failure(&format!("---\nx: {}\n---\n", deep("[", "]", 20_000))),
+            Failure::Depth
+        );
+        assert!(
+            parsed(&format!("---\nx: {}\n---\n", deep("[", "]", 5_000)))
+                .0
+                .len()
+                > 5_000
+        );
+        assert!(
+            parsed(&format!("---json\n{}\n---\n", deep("[", "]", 30_000)))
+                .0
+                .len()
+                > 30_000
         );
     }
 }

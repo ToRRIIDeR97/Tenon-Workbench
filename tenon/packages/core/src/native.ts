@@ -71,7 +71,9 @@ export interface NativeAddon {
   wikiNormalize?(value: string): string
   frontmatterParse?(
     source: string,
-  ): { data: string; content: number } | { failure: "rejected" | "yaml" | "engine" | "shape" | "json"; message: string }
+  ):
+    | { data: string; content: number }
+    | { failure: "rejected" | "yaml" | "engine" | "shape" | "json" | "range"; message: string }
 }
 
 export interface NativeWikiLink {
