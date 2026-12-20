@@ -139,9 +139,18 @@ writer.
   `"[object Object]"`. The engine reports them as unregistered engines.
   `---__proto__` throws the same `TypeError` as before.
 
+  Nesting is bounded so a hostile note can't crash the server. js-yaml ran
+  out of JavaScript stack and threw `RangeError: Maximum call stack size
+  exceeded.` somewhere between 5,000 and 8,180 levels, depending on the
+  construct. The engine throws the same error past 8,000 levels. A block with
+  at most 512 nesting indicators (`-`, `:`, `?`, `[`, `{`) is parsed on the
+  calling thread. Anything else is parsed on a scoped thread with a 64 MiB
+  stack, so neither depth overflows the caller's stack. `---json` has no
+  depth limit, as with `JSON.parse`.
+
   Medians of 7 runs with `bun`, both versions in one process:
 
   | Operation | TypeScript | Rust |
   | --- | ---: | ---: |
-  | Parse 10,000 vault pages (9 fields, 2 KB body) | 128–140 ms | 92–113 ms |
-  | Parse 2,000 Project cards (40 links) | 176–190 ms | 130–137 ms |
+  | Parse 10,000 vault pages (9 fields, 2 KB body) | 128–142 ms | 92–113 ms |
+  | Parse 2,000 Project cards (40 links) | 176–190 ms | 130–148 ms |
