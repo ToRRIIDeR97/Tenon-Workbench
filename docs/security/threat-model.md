@@ -315,7 +315,7 @@ keep their sandbox and CSP either way.
   byte. The gateway logs moves of the calendar file, never its content. The
   internal `POST /second-brain/calendar/timelines` route it calls is an ordinary
   authenticated route: it takes only project IDs and rewrites the derived
-  timeline files from the stored calendar. The embedded browser blocks the
+  timeline files from the stored calendar. Companion devices are denied it. The embedded browser blocks the
   gateway's port as it does the server's.
 - **Provider keys file.** `auth.json` is written to a sibling temp file
   created with mode `0600` and renamed over the old one (Windows ignores the
@@ -2098,6 +2098,7 @@ managed in Settings › Servers › Phone access.
 | `DELETE` | `/second-brain/project/icon` | denied |
 | `DELETE` | `/second-brain/vault/page` | denied |
 | `POST` | `/second-brain/vault/migrate` | denied |
+| `POST` | `/second-brain/calendar/timelines` | denied |
 | `POST` | `/second-brain/writes/:undo/undo` | denied |
 | `POST` | `/second-brain/routines/:id/run` | denied |
 | `POST` | `/second-brain/routines/:id/approve` | denied |

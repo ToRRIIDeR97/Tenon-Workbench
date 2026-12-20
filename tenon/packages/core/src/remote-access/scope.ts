@@ -222,6 +222,7 @@ export const denied: ReadonlyArray<Route> = [
   ["DELETE", "/second-brain/project/icon"],
   ["DELETE", "/second-brain/vault/page"],
   ["POST", "/second-brain/vault/migrate"],
+  ["POST", "/second-brain/calendar/timelines"],
   ["POST", "/second-brain/writes/:undo/undo"],
   ["POST", "/second-brain/routines/:id/run"],
   ["POST", "/second-brain/routines/:id/approve"],
