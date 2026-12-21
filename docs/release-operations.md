@@ -202,7 +202,8 @@ cap) on the libuv worker threads and answers listing, search and backlinks,
 and the vault file functions (`vaultFileRead`, `vaultFileCreate`,
 `vaultFileWriteIfUnchanged`, `vaultFileRemove`, `vaultFileAppend`,
 `vaultFileEntries`), which read and write page, history, timeline and log
-files on the same threads.
+files on the same threads, and the `ProjectCards` class, which finds, caches
+and parses Project cards for `BrainProject.list`.
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to

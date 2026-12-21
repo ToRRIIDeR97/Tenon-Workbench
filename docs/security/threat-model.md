@@ -106,6 +106,10 @@ is appended to the `---` block as it is and never parsed, so a body can't
 merge its own front matter into the page. Dumping is bounded at 10,100
 nesting levels on the same 64 MiB thread. Cards and the manifest over 1 MiB, notes over 5 MiB
 and the calendar over 16 MiB are refused after a `stat`, before they are read.
+Project card listings read the cards in the Rust engine
+(`engine/src/planner/cards.rs`): each card path goes through the same
+`realpath` containment as `LocationMutation` and the 1 MiB cap before it is
+read, and only parsed front matter comes back to TypeScript for validation.
 The calendar lives at `.tenon/calendar-v1.json` inside the workspace, resolved
 through `LocationMutation` like the other Second Brain files; a file left at the
 old `.second-brain/calendar-v1.json` is moved there on the first read. The

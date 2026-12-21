@@ -238,3 +238,20 @@ writer.
   | 100 timeline writes | 153–192 ms | 83–108 ms |
   | 200 log appends | 138–155 ms | 88–109 ms |
   | Move a page linked from 500 pages | 616–718 ms | 234–266 ms |
+- Project card listing has moved (`engine/src/planner/cards.rs`, the
+  `ProjectCards` class). The engine finds `project.md` and `project_*.md`
+  cards in the managed `.tenon/projects` and legacy `projects` layouts the
+  way the old glob did (symlinked folders are entered, directories skipped,
+  dangling links listed and then reported missing), resolves each path with
+  the calendar store's port of `LocationMutation.resolve`, keeps the stat
+  cache, enforces the 1 MiB cap and parses the front matter. `brain.ts`
+  revives the data, decodes and validates the card with the same schema and
+  orders the list, and logs skipped cards with the same error tags. A
+  differential run of 4,800 listings over 40 seeds of random card trees
+  found no mismatches. Times for 300 cards, both versions in turn in one
+  process (5 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | First listing | 38–107 ms | 10–17 ms |
+  | 10 listings, cached | 188–259 ms | 32–49 ms |

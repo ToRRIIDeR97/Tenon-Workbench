@@ -75,7 +75,11 @@ and a coverage index are in [the UML architecture views](uml.md).
   (`engine/src/knowledge/vault_files.rs`, the `vaultFile*` functions):
   containment, size caps, create without replace, compare-and-swap writes and
   log appends. `vault.ts` keeps the rules (paths, properties, front matter,
-  revisions in the response, timeline validation, log parsing).
+  revisions in the response, timeline validation, log parsing). Project card
+  listings are in the engine as well (`engine/src/planner/cards.rs`, the
+  `ProjectCards` class): it finds the cards in the three layouts, applies the
+  location containment check and the 1 MiB cap, keeps the stat cache and
+  parses the front matter; `brain.ts` decodes and orders them.
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
