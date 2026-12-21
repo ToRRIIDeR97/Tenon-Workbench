@@ -207,6 +207,17 @@ Two constraints make a mixed app workable:
   - The capture covered a granted and a missing permission and hover. DOM
     and both screenshots were identical.
   - The module is 361 KB (125 KB gzipped) with twelve islands.
+- The thirteenth island is the weekly review's row lists (`ReviewRows`, in
+  `review.tsx`): one island per list, used for "Needs attention", each
+  "Coming up" day, and the done, threads and pages tabs. Each row is the
+  icon (a sprite `<use>` by name), the title, an optional note and an
+  optional detail. The Solid side builds the strings and keeps a click
+  handler per row key; repeated keys get a suffix so each row stays keyed.
+  - The capture covered all eight lists, hover, the three tabs, a narrow
+    width that hides the notes, and opening a page, a Project and an event.
+    DOM, the URLs and all seven screenshots were identical; the weekly
+    review acceptance tests pass.
+  - The module is 380 KB (128 KB gzipped) with thirteen islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

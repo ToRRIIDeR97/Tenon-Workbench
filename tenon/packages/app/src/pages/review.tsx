@@ -1,17 +1,17 @@
 import { useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
-import { Icon, type IconProps } from "@tenon/ui/v2/icon"
+import type { IconProps } from "@tenon/ui/v2/icon"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
 import { createMemo, createResource, For, Match, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { PageEmpty, PageFrame, PageHeader, pageDashboardColumnClass } from "@/components/page"
-import { listRowClass } from "@/components/surface-classes"
 import { useBrainProjects } from "@/components/sidebar/sidebar-controller"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
+import { sameFields, useIsland } from "@/utils/island"
 import { listVaultPages, readCalendar } from "@/features/second-brain/client"
 import { CountUp } from "@/features/second-brain/project-home"
 import { weeklyReview, type ReviewThread, type UpcomingItem } from "@/features/second-brain/weekly-review"
@@ -129,29 +129,6 @@ export default function ReviewPage() {
     </div>
   )
   const empty = (text: string) => <p class="px-3 py-2 type-meta text-v2-text-text-muted">{text}</p>
-  const row = (input: {
-    icon: IconProps["name"]
-    title: string
-    note?: string
-    detail?: string
-    onClick: () => void
-  }) => (
-    <li>
-      <button type="button" class={listRowClass} onClick={input.onClick}>
-        <Icon name={input.icon} class="shrink-0 text-v2-icon-icon-muted" />
-        <span class="min-w-0 flex-1 truncate">{input.title}</span>
-        <Show when={input.note}>
-          <span class="hidden shrink-0 truncate type-meta text-v2-text-text-muted @min-[560px]:inline">
-            {input.note}
-          </span>
-        </Show>
-        <Show when={input.detail}>
-          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{input.detail}</span>
-        </Show>
-      </button>
-    </li>
-  )
-  const list = (children: JSX.Element) => <ul class="m-0 flex list-none flex-col gap-0.5 p-0">{children}</ul>
 
   return (
     <PageFrame labelledBy="review-title" class="@container">
@@ -251,33 +228,28 @@ export default function ReviewPage() {
                       {caption(language.t("secondBrain.review.attention"), attention())}
                       {card(
                         <Show when={attention() > 0} fallback={empty(language.t("secondBrain.review.attention.empty"))}>
-                          {list(
-                            <>
-                              <For each={value().overdue}>
-                                {(task) =>
-                                  row({
-                                    icon: "warning",
-                                    title: task.title,
-                                    detail: language.plural(
-                                      "secondBrain.review.late",
-                                      wholeDays(task.dueDate!, today()),
-                                    ),
-                                    onClick: () => openTask(task.id),
-                                  })
-                                }
-                              </For>
-                              <For each={value().stalled}>
-                                {(project) =>
-                                  row({
-                                    icon: "folder",
-                                    title: project.name,
-                                    detail: language.t("secondBrain.review.quiet"),
-                                    onClick: () => navigate(`/projects?project=${encodeURIComponent(project.id)}`),
-                                  })
-                                }
-                              </For>
-                            </>,
-                          )}
+                          <ReviewList
+                            rows={[
+                              ...value().overdue.map(
+                                (task): ReviewItem => ({
+                                  key: `task:${task.id}`,
+                                  icon: "warning",
+                                  title: task.title,
+                                  detail: language.plural("secondBrain.review.late", wholeDays(task.dueDate!, today())),
+                                  onClick: () => openTask(task.id),
+                                }),
+                              ),
+                              ...value().stalled.map(
+                                (project): ReviewItem => ({
+                                  key: `project:${project.id}`,
+                                  icon: "folder",
+                                  title: project.name,
+                                  detail: language.t("secondBrain.review.quiet"),
+                                  onClick: () => navigate(`/projects?project=${encodeURIComponent(project.id)}`),
+                                }),
+                              ),
+                            ]}
+                          />
                         </Show>,
                       )}
                     </section>
@@ -300,18 +272,17 @@ export default function ReviewPage() {
                                     <span class="text-v2-text-text-base">{dayLabel(group.date)}</span>
                                     <span class="tabular-nums text-v2-text-text-muted">{day(group.date)}</span>
                                   </h3>
-                                  {list(
-                                    <For each={group.items}>
-                                      {(item) =>
-                                        row({
-                                          icon: item.kind === "event" ? "calendar" : "task",
-                                          title: item.title,
-                                          detail: upcomingTime(item),
-                                          onClick: () => openUpcoming(item),
-                                        })
-                                      }
-                                    </For>,
-                                  )}
+                                  <ReviewList
+                                    rows={group.items.map(
+                                      (item): ReviewItem => ({
+                                        key: `${item.kind}:${item.id}`,
+                                        icon: item.kind === "event" ? "calendar" : "task",
+                                        title: item.title,
+                                        detail: upcomingTime(item),
+                                        onClick: () => openUpcoming(item),
+                                      }),
+                                    )}
+                                  />
                                 </div>
                               )}
                             </For>
@@ -354,18 +325,17 @@ export default function ReviewPage() {
                               when={value().completed.length > 0}
                               fallback={empty(language.t("secondBrain.review.completed.empty"))}
                             >
-                              {list(
-                                <For each={value().completed}>
-                                  {(task) =>
-                                    row({
-                                      icon: "check",
-                                      title: task.title,
-                                      detail: task.completedAt ? day(localDate(new Date(task.completedAt))) : undefined,
-                                      onClick: () => openTask(task.id),
-                                    })
-                                  }
-                                </For>,
-                              )}
+                              <ReviewList
+                                rows={value().completed.map(
+                                  (task): ReviewItem => ({
+                                    key: `task:${task.id}`,
+                                    icon: "check",
+                                    title: task.title,
+                                    detail: task.completedAt ? day(localDate(new Date(task.completedAt))) : undefined,
+                                    onClick: () => openTask(task.id),
+                                  }),
+                                )}
+                              />
                             </Show>
                           </div>
                         </Match>
@@ -375,23 +345,20 @@ export default function ReviewPage() {
                               when={threadTotal() > 0}
                               fallback={empty(language.t("secondBrain.review.threads.empty"))}
                             >
-                              {list(
-                                <For each={value().threads}>
-                                  {(group) => (
-                                    <For each={group.threads}>
-                                      {(thread) =>
-                                        row({
-                                          icon: "speech-bubble",
-                                          title: thread.title,
-                                          note: projectName(group.projectId),
-                                          detail: day(localDate(new Date(thread.updated))),
-                                          onClick: () => navigate(sessionHref(server.key, thread.id)),
-                                        })
-                                      }
-                                    </For>
-                                  )}
-                                </For>,
-                              )}
+                              <ReviewList
+                                rows={value().threads.flatMap((group) =>
+                                  group.threads.map(
+                                    (thread): ReviewItem => ({
+                                      key: `thread:${thread.id}`,
+                                      icon: "speech-bubble",
+                                      title: thread.title,
+                                      note: projectName(group.projectId),
+                                      detail: day(localDate(new Date(thread.updated))),
+                                      onClick: () => navigate(sessionHref(server.key, thread.id)),
+                                    }),
+                                  ),
+                                )}
+                              />
                             </Show>
                           </div>
                         </Match>
@@ -401,19 +368,18 @@ export default function ReviewPage() {
                               when={value().pages.length > 0}
                               fallback={empty(language.t("secondBrain.review.pages.empty"))}
                             >
-                              {list(
-                                <For each={value().pages}>
-                                  {(page) =>
-                                    row({
-                                      icon: "document",
-                                      title: page.title,
-                                      note: page.projectId ? projectName(page.projectId) : undefined,
-                                      detail: day(localDate(new Date(page.updatedAt))),
-                                      onClick: () => navigate(`/projects?page=${encodeURIComponent(page.path)}`),
-                                    })
-                                  }
-                                </For>,
-                              )}
+                              <ReviewList
+                                rows={value().pages.map(
+                                  (page): ReviewItem => ({
+                                    key: `page:${page.path}`,
+                                    icon: "document",
+                                    title: page.title,
+                                    note: page.projectId ? projectName(page.projectId) : undefined,
+                                    detail: day(localDate(new Date(page.updatedAt))),
+                                    onClick: () => navigate(`/projects?page=${encodeURIComponent(page.path)}`),
+                                  }),
+                                )}
+                              />
                             </Show>
                           </div>
                         </Match>
@@ -428,4 +394,48 @@ export default function ReviewPage() {
       </div>
     </PageFrame>
   )
+}
+
+type ReviewItem = {
+  key: string
+  icon: IconProps["name"]
+  title: string
+  note?: string
+  detail?: string
+  onClick: () => void
+}
+
+function ReviewList(props: { rows: ReadonlyArray<ReviewItem> }) {
+  const keyed = createMemo(() => {
+    const seen = new Map<string, number>()
+    return props.rows.map((row) => {
+      const count = seen.get(row.key) ?? 0
+      seen.set(row.key, count + 1)
+      return { ...row, key: count === 0 ? row.key : `${row.key}#${count}` }
+    })
+  })
+  const rows = createMemo(
+    () =>
+      keyed().map((row) => ({
+        key: row.key,
+        icon: row.icon,
+        title: row.title,
+        note: row.note ?? "",
+        detail: row.detail ?? "",
+      })),
+    [],
+    { equals: (a, b) => a.length === b.length && a.every((row, index) => sameFields(row, b[index]!)) },
+  )
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) =>
+      new bindings.ReviewRows(list, rows(), (key) =>
+        keyed()
+          .find((row) => row.key === key)
+          ?.onClick(),
+      ),
+    rows,
+    (island) => island.update(rows()),
+  )
+  return <ul ref={list} class="m-0 flex list-none flex-col gap-0.5 p-0" />
 }

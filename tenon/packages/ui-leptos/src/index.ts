@@ -125,6 +125,20 @@ export interface GrantRows {
   free(): void
 }
 
+export type ReviewRow = {
+  readonly key: string
+  readonly icon: string
+  readonly title: string
+  readonly note: string
+  readonly detail: string
+}
+
+export interface ReviewRows {
+  update(rows: ReadonlyArray<ReviewRow>): void
+  unmount(): void
+  free(): void
+}
+
 export type PageTile = {
   readonly path: string
   readonly title: string
@@ -177,6 +191,11 @@ export interface Islands {
     open: (path: string) => void,
     create: () => void,
   ) => PageTiles
+  readonly ReviewRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<ReviewRow>,
+    open: (key: string) => void,
+  ) => ReviewRows
   readonly SectionLinks: new (
     parent: HTMLElement,
     sections: ReadonlyArray<Section>,
