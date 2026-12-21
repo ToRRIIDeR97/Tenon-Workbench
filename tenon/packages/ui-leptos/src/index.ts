@@ -61,6 +61,14 @@ export interface SessionRows {
   free(): void
 }
 
+export type ProjectRow = { readonly id: string; readonly name: string; readonly progressPercent: number }
+
+export interface ProjectRows {
+  update(rows: ReadonlyArray<ProjectRow>): void
+  unmount(): void
+  free(): void
+}
+
 export interface Islands {
   readonly BacklinkRows: new (
     parent: HTMLElement,
@@ -68,6 +76,11 @@ export interface Islands {
     open: (path: string) => void,
   ) => BacklinkRows
   readonly ProjectCardDetails: new (parent: HTMLElement, card: ProjectCard, translate: Translate) => ProjectCardDetails
+  readonly ProjectRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<ProjectRow>,
+    open: (id: string) => void,
+  ) => ProjectRows
   readonly SessionRows: new (
     parent: HTMLElement,
     resume: boolean,

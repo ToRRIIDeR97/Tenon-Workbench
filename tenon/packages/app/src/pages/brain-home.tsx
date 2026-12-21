@@ -1,5 +1,5 @@
 import { useNavigate } from "@solidjs/router"
-import type { SessionRow } from "@tenon/ui-leptos"
+import type { ProjectRow, SessionRow } from "@tenon/ui-leptos"
 import { Meter } from "@/components/meter"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
@@ -392,27 +392,14 @@ export default function BrainHomePage() {
                 title={language.t("secondBrain.home.projects")}
                 onTitle={() => navigate("/projects")}
               >
-                <ul class="flex flex-col">
-                  <For each={activeProjects()}>
-                    {(project) => (
-                      <li>
-                        <button
-                          type="button"
-                          class={pageRowClass}
-                          onClick={() => navigate(`/projects?project=${encodeURIComponent(project.id)}`)}
-                        >
-                          <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                            {project.name}
-                          </span>
-                          <Meter class="w-16 shrink-0" value={project.progressPercent} />
-                          <span class="w-9 shrink-0 text-right type-meta tabular-nums text-v2-text-text-muted">
-                            {project.progressPercent}%
-                          </span>
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
+                <ProjectList
+                  rows={activeProjects().map((project) => ({
+                    id: project.id,
+                    name: project.name,
+                    progressPercent: project.progressPercent,
+                  }))}
+                  onOpen={(id) => navigate(`/projects?project=${encodeURIComponent(id)}`)}
+                />
               </PageSection>
             </Show>
           </div>
@@ -432,6 +419,20 @@ function SessionList(props: { resume: boolean; rows: ReadonlyArray<SessionRow>; 
     (bindings, translate) => new bindings.SessionRows(list, props.resume, rows(), translate, (id) => props.onOpen(id)),
     rows,
     (island, translate) => island.update(rows(), translate),
+  )
+  return <ul ref={list} class="flex flex-col" />
+}
+
+const sameProjects = (a: ReadonlyArray<ProjectRow>, b: ReadonlyArray<ProjectRow>) =>
+  a.length === b.length && a.every((row, index) => sameFields(row, b[index]!))
+
+function ProjectList(props: { rows: ReadonlyArray<ProjectRow>; onOpen: (id: string) => void }) {
+  const rows = createMemo(() => props.rows, [], { equals: sameProjects })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.ProjectRows(list, rows(), (id) => props.onOpen(id)),
+    rows,
+    (island) => island.update(rows()),
   )
   return <ul ref={list} class="flex flex-col" />
 }

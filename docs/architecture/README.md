@@ -36,10 +36,10 @@ and a coverage index are in [the UML architecture views](uml.md).
   change. `loadIslands` loads the module once: behind the splash on desktop,
   and at the first idle moment after first render on web and mobile. An
   island whose component mounts earlier waits for it. The Vite plugin builds
-  the module. Five islands are in: the project card details and the vault row
+  the module. Six islands are in: the project card details and the vault row
   lists (search results and General pages) on the Projects page, a note's
-  backlink list and version history list, and the Brain home's Running work
-  and Resume session lists.
+  backlink list and version history list, and the Brain home's Running work,
+  Resume and Projects lists.
 - The Tenon server owns sessions, workspace routing, and Second Brain HTTP
   handlers. `packages/tenon` mounts the native `/api` routes from
   `packages/server` (contracts in `packages/protocol`) next to its legacy

@@ -131,6 +131,15 @@ Two constraints make a mixed app workable:
     shows), then opened a Resume row. DOM (attributes and class tokens as
     sets), text, the opened URL and all 7 screenshots were identical.
   - The module is 211 KB (81 KB gzipped) with five islands.
+- The sixth island is the Brain home's Projects list (`ProjectRows`): name,
+  the unlabelled progress meter and the percent. The meter's width follows
+  the Solid `Meter` rule (rounded half up, clamped to 2–100 %), and the
+  percent text is the number as JavaScript prints it.
+  - The capture mocked seven Projects (one paused, progress of −3, 7.25,
+    12.5 and 150, a long and a non-ASCII name, more than five active so the
+    oldest drops off), then opened one. DOM, text, the opened URL and all 6
+    screenshots were identical.
+  - The module is 225 KB (85 KB gzipped) with six islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
