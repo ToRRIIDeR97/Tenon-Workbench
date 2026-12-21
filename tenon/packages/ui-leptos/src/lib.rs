@@ -1,4 +1,5 @@
 mod backlink_rows;
+mod github_rows;
 mod overview_rows;
 mod page_tiles;
 mod project_card;
@@ -13,6 +14,7 @@ use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 pub use backlink_rows::BacklinkRows;
+pub use github_rows::GithubTaskRows;
 pub use overview_rows::OverviewRows;
 pub use page_tiles::PageTiles;
 pub use project_card::ProjectCardDetails;

@@ -116,8 +116,10 @@ describe("AC-12 GitHub task rows and threads", () => {
 
   test("the task item opens the PR's thread", () => {
     const view = readFileSync(join(import.meta.dir, "project-github-tasks.tsx"), "utf8")
-    expect(view).toContain('data-action="github-task-thread"')
+    const island = readFileSync(join(import.meta.dir, "../../../../ui-leptos/src/github_rows.rs"), "utf8")
+    expect(island).toContain('data-action="github-task-thread"')
     expect(view).toContain("secondBrain.github.fromThread")
+    expect(view).toContain("props.openThread(id)")
   })
 })
 

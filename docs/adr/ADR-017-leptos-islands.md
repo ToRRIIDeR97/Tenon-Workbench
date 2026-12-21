@@ -188,6 +188,18 @@ Two constraints make a mixed app workable:
     hover, a modified click and a plain click. DOM, the URLs and both
     screenshots were identical.
   - The module is 299 KB (106 KB gzipped) with ten islands.
+- The eleventh island is the Project page's GitHub task list
+  (`GithubTaskRows`, in `project-github-tasks.tsx`): one row per issue or
+  pull request with the done check, the title, the detail line, the status
+  or "Issue" badge, and the button that opens the pull request's thread
+  (the `ButtonV2` markup, written out). The Solid side builds every string
+  (detail, badge, thread label) with the app's language and keeps the
+  header, refresh button and empty states.
+  - The capture covered open and all rows: issues with and without an
+    author, a long title, failing checks, changes requested, draft, in
+    review, a merged and a closed row, and a row with a thread, then opened
+    that thread. DOM, the URL and all three screenshots were identical.
+  - The module is 334 KB (117 KB gzipped) with eleven islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

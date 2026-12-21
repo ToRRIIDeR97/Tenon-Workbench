@@ -1,8 +1,8 @@
 import { useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
-import { Icon } from "@tenon/ui/v2/icon"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
-import { For, Match, Show, Switch, createMemo } from "solid-js"
+import { Match, Show, Switch, createMemo } from "solid-js"
+import type { GithubTaskRow as IslandRow } from "@tenon/ui-leptos"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
@@ -11,6 +11,7 @@ import { useServerSDK } from "@/context/server-sdk"
 import { sessionHref } from "@/utils/session-route"
 import { projectGithubWork } from "@/utils/server"
 import { createCachedResource } from "@/utils/page-cache"
+import { sameFields, useIsland } from "@/utils/island"
 import { githubTaskRows, type GithubTaskRow, type GithubWork } from "./github-tasks"
 
 const [repoSaves, setRepoSaves] = createStore<Record<string, number>>({})
@@ -88,106 +89,88 @@ export function ProjectGithubTasks(props: {
               <p class="px-4 py-2 type-meta text-v2-text-text-muted">{language.t("secondBrain.github.none")}</p>
             </Match>
           </Switch>
-          <ul class="flex flex-col divide-y divide-v2-border-border-muted">
-            <For each={rows()}>
-              {(row) => (
-                <GithubTaskItem
-                  row={row}
-                  open={(url) => platform.openExternal(url)}
-                  openThread={(id) => navigate(sessionHref(server.key, id))}
-                />
-              )}
-            </For>
-          </ul>
+          <GithubTaskList
+            rows={rows()}
+            open={(url) => platform.openExternal(url)}
+            openThread={(id) => navigate(sessionHref(server.key, id))}
+          />
         </div>
       )}
     </Show>
   )
 }
 
-function GithubTaskItem(props: { row: GithubTaskRow; open: (url: string) => void; openThread: (id: string) => void }) {
+function GithubTaskList(props: {
+  rows: ReadonlyArray<GithubTaskRow>
+  open: (url: string) => void
+  openThread: (id: string) => void
+}) {
   const language = useLanguage()
-  const pull = () => props.row.pulls.find((item) => item.state === "open") ?? props.row.pulls[0]
-  const detail = () =>
-    [
-      props.row.kind === "pull" ? "" : `#${props.row.number}`,
-      pull()
-        ? props.row.kind === "issue" && props.row.done && pull()!.state === "merged"
-          ? language.t("secondBrain.github.doneWhenMerged", { number: pull()!.number })
-          : language.t("secondBrain.github.pull", { number: pull()!.number })
+  const view = (row: GithubTaskRow): IslandRow => {
+    const pull = row.pulls.find((item) => item.state === "open") ?? row.pulls[0]
+    const detail = [
+      row.kind === "pull" ? "" : `#${row.number}`,
+      pull
+        ? row.kind === "issue" && row.done && pull.state === "merged"
+          ? language.t("secondBrain.github.doneWhenMerged", { number: pull.number })
+          : language.t("secondBrain.github.pull", { number: pull.number })
         : "",
-      props.row.author ? language.t("secondBrain.github.by", { author: props.row.author }) : "",
+      row.author ? language.t("secondBrain.github.by", { author: row.author }) : "",
     ]
       .filter(Boolean)
       .join(" · ")
-  return (
-    <li class="flex items-center">
-      <button
-        type="button"
-        data-github-issue={props.row.kind === "issue" ? props.row.number : undefined}
-        data-github-pull={props.row.kind === "pull" ? props.row.number : undefined}
-        class="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 py-1.5 text-left outline-none hover:bg-v2-overlay-simple-overlay-hover focus-visible:shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)]"
-        onClick={() => props.open(props.row.url)}
-      >
-        <span
-          aria-hidden="true"
-          class="flex size-4 shrink-0 items-center justify-center rounded-[5px] shadow-[inset_0_0_0_1.5px_var(--v2-border-border-base)]"
-          classList={{ "bg-v2-background-bg-accent text-v2-text-text-on-accent !shadow-none": props.row.done }}
-        >
-          <Show when={props.row.done}>
-            <Icon name="check" size="small" />
-          </Show>
-        </span>
-        <span class="flex min-w-0 flex-1 flex-col">
-          <span
-            class="truncate text-[13px] text-v2-text-text-base"
-            classList={{ "line-through text-v2-text-text-muted": props.row.done }}
-          >
-            {props.row.title}
-          </span>
-          <span class="truncate type-meta text-v2-text-text-muted">{detail()}</span>
-        </span>
-        <Show
-          when={props.row.status}
-          fallback={
-            <Show when={!props.row.done}>
-              <span class="shrink-0 rounded-full bg-v2-background-bg-layer-02 px-2 text-[11px] leading-5 text-v2-text-text-muted">
-                {language.t("secondBrain.github.issue")}
-              </span>
-            </Show>
+    const badge = row.status
+      ? language.t(`secondBrain.github.status.${row.status}`)
+      : row.done
+        ? ""
+        : language.t("secondBrain.github.issue")
+    const tone = !row.status
+      ? "issue"
+      : row.status === "checks-failing" || row.status === "changes-requested"
+        ? "warn"
+        : "muted"
+    return {
+      key: `${row.kind}:${row.number}`,
+      pull: row.kind === "pull",
+      number: row.number,
+      url: row.url,
+      done: row.done,
+      title: row.title,
+      detail,
+      badge,
+      tone,
+      thread: row.thread
+        ? {
+            id: row.thread.id,
+            title: row.thread.title,
+            label: language.t("secondBrain.github.fromThread", { title: row.thread.title }),
           }
-        >
-          {(status) => (
-            <span
-              class="shrink-0 rounded-full px-2 text-[11px] leading-5"
-              classList={{
-                "bg-v2-state-bg-warning text-v2-state-fg-warning":
-                  status() === "checks-failing" || status() === "changes-requested",
-                "bg-v2-background-bg-layer-02 text-v2-text-text-muted":
-                  status() !== "checks-failing" && status() !== "changes-requested",
-              }}
-            >
-              {language.t(`secondBrain.github.status.${status()}`)}
-            </span>
-          )}
-        </Show>
-      </button>
-      <Show when={props.row.thread}>
-        {(thread) => (
-          <ButtonV2
-            size="small"
-            variant="ghost-muted"
-            data-action="github-task-thread"
-            class="mr-2 max-w-48 shrink-0"
-            title={thread().title}
-            onClick={() => props.openThread(thread().id)}
-          >
-            <span class="truncate">{language.t("secondBrain.github.fromThread", { title: thread().title })}</span>
-          </ButtonV2>
-        )}
-      </Show>
-    </li>
+        : null,
+    }
+  }
+  const rows = createMemo(() => props.rows.map(view), [], {
+    equals: (a, b) =>
+      a.length === b.length &&
+      a.every((row, index) => {
+        const other = b[index]!
+        const { thread, ...rest } = row
+        const { thread: next, ...others } = other
+        return sameFields(rest, others) && (thread === next || (!!thread && !!next && sameFields(thread, next)))
+      }),
+  })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) =>
+      new bindings.GithubTaskRows(
+        list,
+        rows(),
+        (url) => props.open(url),
+        (id) => props.openThread(id),
+      ),
+    rows,
+    (island) => island.update(rows()),
   )
+  return <ul ref={list} class="flex flex-col divide-y divide-v2-border-border-muted" />
 }
 
 export function ProjectRepository(props: { folder: string | undefined }) {

@@ -94,6 +94,25 @@ export interface OverviewRows {
 
 export type Section = { readonly id: string; readonly label: string }
 
+export type GithubTaskRow = {
+  readonly key: string
+  readonly pull: boolean
+  readonly number: number
+  readonly url: string
+  readonly done: boolean
+  readonly title: string
+  readonly detail: string
+  readonly badge: string
+  readonly tone: "issue" | "warn" | "muted"
+  readonly thread: { readonly id: string; readonly title: string; readonly label: string } | null
+}
+
+export interface GithubTaskRows {
+  update(rows: ReadonlyArray<GithubTaskRow>): void
+  unmount(): void
+  free(): void
+}
+
 export type PageTile = {
   readonly path: string
   readonly title: string
@@ -119,6 +138,12 @@ export interface Islands {
     rows: ReadonlyArray<Backlink>,
     open: (path: string) => void,
   ) => BacklinkRows
+  readonly GithubTaskRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<GithubTaskRow>,
+    open: (url: string) => void,
+    thread: (id: string) => void,
+  ) => GithubTaskRows
   readonly OverviewRows: new (
     parent: HTMLElement,
     notes: boolean,
