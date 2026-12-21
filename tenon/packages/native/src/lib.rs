@@ -36,6 +36,16 @@ pub fn usage_summarize(input: String) -> napi::Result<String> {
 }
 
 #[napi]
+pub fn edit_replace(
+    content: String,
+    old: String,
+    new: String,
+    all: bool,
+) -> napi::Result<String> {
+    tenon_engine::edit::replace(&content, &old, &new, all).map_err(napi::Error::from_reason)
+}
+
+#[napi]
 pub fn patch_parse(text: String, strict: bool) -> napi::Result<String> {
     tenon_engine::patch::parse(&text, strict)
         .map(|hunks| tenon_engine::patch::hunks_json(&hunks, strict))

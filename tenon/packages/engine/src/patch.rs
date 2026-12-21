@@ -289,7 +289,13 @@ fn parse_strict(lines: &[&str], start: usize, end: usize) -> Result<Vec<Hunk>, S
 
 pub fn hunks_json(hunks: &[Hunk], strict: bool) -> String {
     let keys = if strict {
-        ["movePath", "oldLines", "newLines", "changeContext", "endOfFile"]
+        [
+            "movePath",
+            "oldLines",
+            "newLines",
+            "changeContext",
+            "endOfFile",
+        ]
     } else {
         [
             "move_path",
@@ -358,7 +364,12 @@ fn split_bom(text: &str) -> (bool, &str) {
     }
 }
 
-pub fn derive(path: &str, chunks: &[Chunk], original: &str, strict: bool) -> Result<Update, String> {
+pub fn derive(
+    path: &str,
+    chunks: &[Chunk],
+    original: &str,
+    strict: bool,
+) -> Result<Update, String> {
     let (bom, text) = split_bom(original);
     let mut lines: Vec<&str> = text.split('\n').collect();
     if lines.last() == Some(&"") {
@@ -367,7 +378,11 @@ pub fn derive(path: &str, chunks: &[Chunk], original: &str, strict: bool) -> Res
     let mut replacements: Vec<(usize, usize, &[String])> = Vec::new();
     let mut at = 0;
     for chunk in chunks {
-        if let Some(context) = chunk.context.as_deref().filter(|context| !context.is_empty()) {
+        if let Some(context) = chunk
+            .context
+            .as_deref()
+            .filter(|context| !context.is_empty())
+        {
             let found = seek(&lines, &[context], at, false)
                 .ok_or_else(|| format!("Failed to find context '{context}' in {path}"))?;
             at = found + 1;

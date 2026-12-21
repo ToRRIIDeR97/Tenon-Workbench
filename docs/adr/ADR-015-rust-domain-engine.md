@@ -575,6 +575,23 @@ writer.
   results and error messages. A strict patch whose match falls through to the
   folded pass: 200 lines 0.08 ms (was 0.22), 5,000 lines 1.7 ms (was 5.0),
   50,000 lines 21 ms (was 41).
+- The `edit` tool's text replacement is in the engine (`engine/src/edit.rs`,
+  `editReplace`): the nine passes in order (exact, trimmed lines, block
+  anchors scored by Levenshtein distance over UTF-16 code units, collapsed
+  whitespace with the word pattern, flexible indentation, unescaped text,
+  trimmed boundaries, context lines and repeated matches), the guard against
+  a span much larger than `oldString`, the uniqueness check and the error
+  messages. With `replaceAll` the replacement text keeps JavaScript's `$$`,
+  `$&`, `` $` `` and `$'` patterns. The content is split and trimmed once for
+  all passes, and searches use `memchr`'s `memmem` (already built in through
+  `serde_json`), since `str::find` was slower than V8 on long needles. One
+  difference: when a pass matches the empty string and `replaceAll` is set,
+  JavaScript inserts between UTF-16 code units and splits surrogate pairs;
+  the engine inserts between characters. 20,000 random edits over 4 seeds
+  gave the same result or error in all others. A 31-line block anchor match:
+  200 lines 0.17 ms (was 0.45), 2,000 lines 0.31 ms (was 0.48), 20,000
+  lines 2.5 ms (was 3.0); a miss that runs every pass, 20,000 lines 37 ms
+  (was 57).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

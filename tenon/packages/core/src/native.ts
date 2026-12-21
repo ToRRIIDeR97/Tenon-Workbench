@@ -54,6 +54,7 @@ export interface NativeAddon {
   plannerCalendarDecode?(source: string): string
   usageSummarize?(input: string): string
   patchParse?(text: string, strict: boolean): string
+  editReplace?(content: string, oldString: string, newString: string, replaceAll: boolean): string
   patchDerive?(path: string, chunks: string, original: string, strict: boolean): NativePatchUpdate
   plannerCalendarEncode?(events: string, tasks: string, revision: string): string
   plannerCalendarRealDate?(value: string): boolean
@@ -234,6 +235,7 @@ const engineFunctions = [
   "plannerCalendarDecode",
   "usageSummarize",
   "patchParse",
+  "editReplace",
   "patchDerive",
   "plannerCalendarEncode",
   "plannerCalendarRealDate",
