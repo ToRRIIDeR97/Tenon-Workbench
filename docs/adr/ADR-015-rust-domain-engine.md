@@ -530,6 +530,22 @@ writer.
   workspaces (missing, plain, empty, byte-order-marked, invalid UTF-8,
   oversized, symlinked inside, outside and dangling, a folder and a link loop
   named `AGENTS.md`, a missing workspace) gave the same results and errors.
+- Summing the token usage is in the engine (`engine/src/usage.rs`,
+  `usageSummarize`): totals, cost, the days in the given time zone offset
+  (with JavaScript's `Date` range and its `Invalid time value` error), the
+  per-harness totals, each thread's root through the parent chain, its
+  subagents and thread children, the heaviest harness and model (the first
+  of equal counts winning) and the three sort orders. `TokenUsage.read` still
+  runs the SQL and the subagent traces in TypeScript and passes the rows as
+  JSON. The engine's `serde_json` now keeps key order and round-trips floats
+  exactly, so costs read back as the same numbers. 4,000 random inputs
+  (cycles in the parent chain, missing parents, empty and repeated names,
+  ties, fractional and out-of-range times) gave the same summary as the
+  TypeScript code, or the same error. Times, JSON both ways included: 1,000
+  rows 2.4 ms (was 4.3 to 4.8), 20,000 rows 20 to 33 ms (was 23 to 34),
+  100,000 rows 136 to 148 ms (was 108 to 120); at that size the JSON
+  crossing is most of the time, and moving the SQL read into the engine
+  would remove it.
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

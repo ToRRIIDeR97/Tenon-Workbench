@@ -52,6 +52,7 @@ export interface NativeAddon {
   fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[]
   runProcess?(command: string, args: string[], options?: NativeProcessOptions): Promise<NativeProcessResult>
   plannerCalendarDecode?(source: string): string
+  usageSummarize?(input: string): string
   plannerCalendarEncode?(events: string, tasks: string, revision: string): string
   plannerCalendarRealDate?(value: string): boolean
   plannerCalendarRead?(directory: string): NativeCalendarRead
@@ -216,6 +217,7 @@ export interface NativeCalendarSaved extends NativeCalendarRead {
 
 const engineFunctions = [
   "plannerCalendarDecode",
+  "usageSummarize",
   "plannerCalendarEncode",
   "plannerCalendarRealDate",
   "plannerCalendarRead",

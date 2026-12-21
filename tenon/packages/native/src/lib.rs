@@ -30,6 +30,11 @@ pub fn planner_calendar_encode(
         .map_err(|error| napi::Error::from_reason(error.0))
 }
 
+#[napi]
+pub fn usage_summarize(input: String) -> napi::Result<String> {
+    tenon_engine::usage::summarize_json(&input).map_err(napi::Error::from_reason)
+}
+
 #[napi(object)]
 pub struct CalendarRead {
     pub snapshot: String,

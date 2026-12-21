@@ -2,6 +2,7 @@ export * as TokenUsage from "./token-usage"
 
 import { Database } from "@tenon/core/database/database"
 import { Global } from "@tenon/core/global"
+import { Native } from "@tenon/core/native"
 import { HarnessSubagentTrace } from "@tenon/core/harness/subagent-trace"
 import { sql } from "drizzle-orm"
 import { Cause, Effect, Schema } from "effect"
@@ -103,20 +104,8 @@ export type Row = {
 
 export type SessionRow = { id: string; title: string; directory: string; parent?: string }
 
-type MutableTokens = { -readonly [K in keyof Tokens]: Tokens[K] }
-
-export const empty = (): MutableTokens => ({ input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
-
 export const sum = (tokens: Tokens) =>
   tokens.input + tokens.output + tokens.reasoning + tokens.cacheRead + tokens.cacheWrite
-
-const add = (into: MutableTokens, from: Tokens) => {
-  into.input += from.input
-  into.output += from.output
-  into.reasoning += from.reasoning
-  into.cacheRead += from.cacheRead
-  into.cacheWrite += from.cacheWrite
-}
 
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0)
 
@@ -173,25 +162,6 @@ export function dayOf(at: number, offsetMinutes: number) {
   return new Date(at - offsetMinutes * 60_000).toISOString().slice(0, 10)
 }
 
-type ThreadAcc = {
-  id: string
-  main: number
-  cost: number
-  at: number
-  harness: Map<string, number>
-  model: Map<string, number>
-  subagents: Subagent[]
-  unreported: number
-}
-
-const heaviest = (counts: Map<string, number>) => [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
-
-const SORT_KEY: Record<Sort, (thread: Thread) => number> = {
-  tokens: (thread) => thread.total,
-  cost: (thread) => thread.cost,
-  recent: (thread) => thread.at,
-}
-
 export function availableOptions(rows: ReadonlyArray<Row>) {
   const found = new Map<string, Set<string>>()
   rows.forEach((row) => {
@@ -218,157 +188,7 @@ export function summarize(input: {
   sort?: Sort
   available?: ReadonlyArray<typeof Option.Type>
 }): Summary {
-  const sessions = new Map(input.sessions.map((session) => [session.id, session]))
-  const rootOf = (id: string) => {
-    const seen = new Set<string>()
-    let current = id
-    while (!seen.has(current)) {
-      seen.add(current)
-      const parent = sessions.get(current)?.parent
-      if (!parent || !sessions.has(parent)) return current
-      current = parent
-    }
-    return current
-  }
-
-  const totals = empty()
-  let cost = 0
-  const days = new Map<string, { fresh: number; cached: number }>()
-  const harnesses = new Map<
-    string,
-    { models: Set<string>; total: number; subagents: number; unreported: number; cost: number }
-  >()
-  const threads = new Map<string, ThreadAcc>()
-  const childTotals = new Map<string, { root: string; total: number }>()
-
-  const addDay = (at: number, tokens: Tokens) => {
-    const key = dayOf(at, input.offsetMinutes)
-    const day = days.get(key) ?? { fresh: 0, cached: 0 }
-    day.cached += tokens.cacheRead
-    day.fresh += sum(tokens) - tokens.cacheRead
-    days.set(key, day)
-  }
-
-  for (const row of input.rows) {
-    const root = rootOf(row.session)
-    const child = root !== row.session
-    const harness =
-      harnesses.get(row.harness) ??
-      harnesses
-        .set(row.harness, { models: new Set(), total: 0, subagents: 0, unreported: 0, cost: 0 })
-        .get(row.harness)!
-    if (row.model) harness.models.add(row.model)
-    const thread =
-      threads.get(root) ??
-      threads
-        .set(root, {
-          id: root,
-          main: 0,
-          cost: 0,
-          at: 0,
-          harness: new Map(),
-          model: new Map(),
-          subagents: [],
-          unreported: 0,
-        })
-        .get(root)!
-    thread.at = Math.max(thread.at, row.at)
-    thread.cost += row.cost
-    harness.cost += row.cost
-    cost += row.cost
-
-    if (row.tokens) {
-      const amount = sum(row.tokens)
-      add(totals, row.tokens)
-      addDay(row.at, row.tokens)
-      harness.total += amount
-      if (child) {
-        harness.subagents += amount
-        const held = childTotals.get(row.session) ?? { root, total: 0 }
-        held.total += amount
-        childTotals.set(row.session, held)
-      } else {
-        thread.main += amount
-        thread.harness.set(row.harness, (thread.harness.get(row.harness) ?? 0) + amount)
-        if (row.model) thread.model.set(row.model, (thread.model.get(row.model) ?? 0) + amount)
-      }
-    }
-
-    for (const call of row.subagents) {
-      if (!call.usage) {
-        harness.unreported += 1
-        thread.unreported += 1
-        continue
-      }
-      const amount = sum(call.usage)
-      add(totals, call.usage)
-      addDay(row.at, call.usage)
-      harness.total += amount
-      harness.subagents += amount
-      thread.subagents.push({
-        name: call.name ?? "subagent",
-        ...(call.description ? { description: call.description } : {}),
-        total: amount,
-        source: call.source ?? "harness",
-      })
-    }
-  }
-
-  for (const [id, held] of childTotals) {
-    const thread = threads.get(held.root)
-    if (!thread) continue
-    thread.subagents.push({
-      name: sessions.get(id)?.title || "Thread",
-      total: held.total,
-      source: "thread",
-      sessionID: id,
-    })
-  }
-
-  const heaviestThreads = [...threads.values()]
-    .map((thread): Thread => {
-      const subagents = [...thread.subagents].sort((a, b) => (b.total ?? 0) - (a.total ?? 0))
-      const subTotal = subagents.reduce((total, item) => total + (item.total ?? 0), 0)
-      const info = sessions.get(thread.id)
-      const model = heaviest(thread.model)
-      return {
-        id: thread.id,
-        title: info?.title ?? "",
-        directory: info?.directory ?? "",
-        harness: heaviest(thread.harness) ?? BUILT_IN,
-        ...(model ? { model } : {}),
-        total: thread.main + subTotal,
-        main: thread.main,
-        cost: thread.cost,
-        at: thread.at,
-        subagents: subagents.slice(0, SUBAGENT_LIMIT),
-        subagentCount: subagents.length,
-        unreported: thread.unreported,
-      }
-    })
-    .filter((thread) => thread.total > 0)
-    .sort((a, b) => SORT_KEY[input.sort ?? "tokens"](b) - SORT_KEY[input.sort ?? "tokens"](a) || b.total - a.total)
-
-  return {
-    since: input.since,
-    totals,
-    cost,
-    threads: heaviestThreads.length,
-    days: [...days].map(([day, value]) => ({ day, ...value })).sort((a, b) => a.day.localeCompare(b.day)),
-    harnesses: [...harnesses]
-      .map(([id, value]) => ({
-        harness: id,
-        models: [...value.models].sort(),
-        total: value.total,
-        subagents: value.subagents,
-        unreported: value.unreported,
-        cost: value.cost,
-      }))
-      .filter((item) => item.total > 0 || item.unreported > 0)
-      .sort((a, b) => b.total - a.total),
-    heaviest: heaviestThreads.slice(0, input.limit ?? THREAD_LIMIT),
-    available: input.available ?? availableOptions(input.rows),
-  }
+  return JSON.parse(Native.engine().usageSummarize(JSON.stringify(input)))
 }
 
 type UsageEntryRow = {
