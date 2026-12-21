@@ -647,6 +647,18 @@ writer.
   offsets past the end) gave the same page or error; lone surrogates become
   U+FFFD. On a 9.6 MB file, including the engine's file read: from line 1
   0.9 ms (was 2.9 without reading), from line 150,000 51 ms (was 149).
+- File listing for the glob and find tools runs in the addon
+  (`native/src/files.rs`, `filesList` on a worker thread) and no longer
+  spawns the bundled `rg --files`. It uses the walker from ripgrep's own
+  `ignore` crate with the settings `rg --no-config --files` uses: hidden files
+  only on request, `.gitignore` inside a repository, `.ignore`, `.rgignore`,
+  the global and repository excludes, ignore files in parent folders, and the
+  `--glob` overrides with `!**/.git/**` last. An invalid glob gives an empty
+  list, as rg's exit code 2 did. The order is still whatever the parallel walk
+  produces, as with rg. Over 3 folders, 10 globs, and hidden and follow on
+  and off, all 120 configurations listed the same files as rg 15.1.0. On this
+  repository: `*.ts` with a limit of 100 2.0 ms (was 18.7), every `*.ts` 7.4
+  ms (was 17.5), every file 187 ms (was 424). Grep still runs the bundled rg.
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

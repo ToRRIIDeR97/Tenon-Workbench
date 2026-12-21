@@ -55,6 +55,7 @@ export interface NativeAddon {
   usageSummarize?(input: string): string
   patchParse?(text: string, strict: boolean): string
   editReplace?(content: string, oldString: string, newString: string, replaceAll: boolean): string
+  filesList?(cwd: string, globs: string[], hidden: boolean, follow: boolean, limit: number): Promise<string[]>
   readPage?(
     path: string,
     first: number,
@@ -268,6 +269,7 @@ const engineFunctions = [
   "permissionLastRule",
   "readLines",
   "readPage",
+  "filesList",
   "patchDerive",
   "plannerCalendarEncode",
   "plannerCalendarRealDate",

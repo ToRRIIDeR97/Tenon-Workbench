@@ -7,6 +7,7 @@ import { makeGlobalNode } from "./effect/app-node"
 import { AppProcess, collectStream, waitForAbort } from "./process"
 import { NonNegativeInt, PositiveInt, RelativePath } from "./schema"
 import { RipgrepBinary } from "./ripgrep/binary"
+import { Native } from "./native"
 
 const ERROR_BYTES = 8 * 1024
 const MAX_RECORD_BYTES = 64 * 1024
@@ -144,69 +145,40 @@ const layer = Layer.effect(
       )
     }
 
-    return Service.of({
-      glob: (input) =>
-        run<string>({
-          cwd: input.cwd,
-          limit: input.limit,
-          signal: input.signal,
-          args: [
-            "--no-config",
-            "--files",
-            ...(input.hidden ? ["--hidden"] : []),
-            ...(input.follow ? ["--follow"] : []),
-            `--glob=${input.pattern}`,
-            "--glob=!**/.git/**",
-            ".",
-          ],
-          parse: (line) =>
-            Effect.succeed(
-              line
-                .replace(/^(?:\.[\\/])+/u, "")
-                .replace(/^[\\/]+/u, "")
-                .replaceAll("\\", "/"),
-            ),
-        }).pipe(
-          Effect.map((result) =>
-            result.items.map((relative) =>
-              Entry.make({
-                path: RelativePath.make(relative),
-                type: "file",
-              }),
-            ),
+    const files = (input: {
+      readonly cwd: string
+      readonly globs: string[]
+      readonly limit: number
+      readonly hidden?: boolean
+      readonly follow?: boolean
+      readonly signal?: AbortSignal
+    }) => {
+      const program = Effect.tryPromise({
+        try: () =>
+          Native.engine().filesList(
+            input.cwd,
+            [...input.globs, "!**/.git/**"],
+            input.hidden ?? false,
+            input.follow ?? false,
+            input.limit,
           ),
-          Effect.catchTag("Ripgrep.InvalidPatternError", (cause) => Effect.fail(failure(cause.message, cause))),
-        ),
+        catch: (cause) => failure("ripgrep execution failed", cause),
+      }).pipe(Effect.map((list) => list.map((relative) => Entry.make({ path: RelativePath.make(relative), type: "file" }))))
+      if (!input.signal) return program
+      return program.pipe(
+        Effect.raceFirst(waitForAbort(input.signal)),
+        Effect.mapError((cause) => (cause instanceof Error ? cause : failure("ripgrep execution failed", cause))),
+      )
+    }
+
+    return Service.of({
+      glob: (input) => files({ ...input, globs: [input.pattern] }),
       find: (input) =>
-        run<Entry>({
-          cwd: input.cwd,
-          limit: input.limit,
-          signal: input.signal,
-          args: [
-            "--no-config",
-            "--files",
-            ...(input.hidden ? ["--hidden"] : []),
-            ...(input.follow ? ["--follow"] : []),
-            ...(input.pattern === "*" ? [] : [`--glob=${input.pattern}`]),
-            "--glob=!**/.git/**",
-            ".",
-          ],
-          parse: (line) => {
-            const relative = line
-              .replace(/^(?:\.[\\/])+/u, "")
-              .replace(/^[\\/]+/u, "")
-              .replaceAll("\\", "/")
-            return Effect.succeed(
-              Entry.make({
-                path: RelativePath.make(relative),
-                type: "file",
-              }),
-            )
-          },
-          onItem: input.onEntry,
-        }).pipe(
-          Effect.map((result) => result.items),
-          Effect.catchTag("Ripgrep.InvalidPatternError", (cause) => Effect.fail(failure(cause.message, cause))),
+        files({ ...input, globs: input.pattern === "*" ? [] : [input.pattern] }).pipe(
+          Effect.tap((entries) => {
+            const onEntry = input.onEntry
+            return onEntry ? Effect.forEach(entries, onEntry, { discard: true }) : Effect.void
+          }),
         ),
       grep: (input) =>
         run<RawMatchData>({
