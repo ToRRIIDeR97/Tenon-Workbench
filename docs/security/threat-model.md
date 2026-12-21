@@ -335,10 +335,12 @@ keep their sandbox and CSP either way.
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The renderer talks to a second
   loopback listener in the host (`127.0.0.1:0`), not to the sidecar. It grants
   nothing the server would refuse: it answers `GET` and `PUT
-  /second-brain/calendar` and `GET /second-brain/projects` itself only when the request carries the exact
+  /second-brain/calendar`, `GET /second-brain/projects` and `GET
+  /second-brain/project` itself only when the request carries the exact
   desktop Basic credential, a `Host` of `127.0.0.1`, `localhost` or `[::1]`
   (numeric port or none), no `Origin` or one on the server's CORS allowlist,
-  `directory` as its only query parameter (or a directory header), an absolute
+  `directory` as its only query parameter besides a single `id` for the
+  Project read (or a directory header), an absolute
   directory, and for `PUT` a declared `Content-Length` within 32 MiB, a JSON
   content type, no content encoding and a body that conforms to the schema. The
   engine then applies the same location checks as `LocationMutation` (symlink

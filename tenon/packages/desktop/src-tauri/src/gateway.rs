@@ -19,6 +19,7 @@ use tenon_engine::planner::{projects, store, timelines};
 
 const CALENDAR: &str = "/second-brain/calendar";
 const PROJECTS: &str = "/second-brain/projects";
+const PROJECT: &str = "/second-brain/project";
 const PROJECT_LIMIT: usize = 1_000;
 const MAX_BODY: u64 = 32 * 1024 * 1024;
 const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
@@ -39,6 +40,7 @@ struct Upstream {
 struct Target {
     directory: PathBuf,
     origin: Option<HeaderValue>,
+    extra: Option<String>,
 }
 
 enum Served {
@@ -87,9 +89,14 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
         return tunnel(request, upstream).await;
     }
     let path = request.uri().path();
-    if path == PROJECTS && request.method() == Method::GET {
+    if (path == PROJECTS || path == PROJECT) && request.method() == Method::GET {
         let (parts, body) = request.into_parts();
-        return match project_list(&parts, upstream).await {
+        let served = if parts.uri.path() == PROJECTS {
+            project_list(&parts, upstream).await
+        } else {
+            project_read(&parts, upstream).await
+        };
+        return match served {
             Some(response) => Ok(response),
             None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
         };
@@ -105,7 +112,7 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
 }
 
 async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served {
-    let Some(target) = admit(parts, &upstream.authorization) else {
+    let Some(target) = admit(parts, &upstream.authorization, None) else {
         return Served::Pass(body.boxed());
     };
     if parts.method == Method::GET {
@@ -156,8 +163,16 @@ async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served 
     Served::Done(snapshot(saved.snapshot, target.origin))
 }
 
+async fn project_read(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+    let target = admit(parts, &upstream.authorization, Some("id"))?;
+    let directory = target.directory.clone();
+    let id = target.extra.clone()?;
+    let info = tokio::task::spawn_blocking(move || projects::read(&directory, &id)).await.ok()??;
+    Some(snapshot(info, target.origin))
+}
+
 async fn project_list(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
-    let target = admit(parts, &upstream.authorization)?;
+    let target = admit(parts, &upstream.authorization, None)?;
     let directory = target.directory.clone();
     let listed = tokio::task::spawn_blocking(move || {
         projects::Listing::default().list(&directory, Some(PROJECT_LIMIT))
@@ -168,7 +183,7 @@ async fn project_list(parts: &Parts, upstream: &Upstream) -> Option<Response<Bod
     Some(snapshot(listed.json, target.origin))
 }
 
-fn admit(parts: &Parts, authorization: &HeaderValue) -> Option<Target> {
+fn admit(parts: &Parts, authorization: &HeaderValue, extra: Option<&str>) -> Option<Target> {
     let headers = &parts.headers;
     let mut auth = headers.get_all(AUTHORIZATION).iter();
     if auth.next() != Some(authorization) || auth.next().is_some() {
@@ -184,11 +199,21 @@ fn admit(parts: &Parts, authorization: &HeaderValue) -> Option<Target> {
         return None;
     }
     let mut query = None;
+    let mut found = None;
     for (key, value) in url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes()) {
+        if Some(key.as_ref()) == extra {
+            if found.replace(value.into_owned()).is_some() {
+                return None;
+            }
+            continue;
+        }
         if key != "directory" {
             return None;
         }
         query.get_or_insert(value);
+    }
+    if extra.is_some() && found.is_none() {
+        return None;
     }
     let raw = match query.filter(|value| !value.is_empty()) {
         Some(value) => value.into_owned(),
@@ -205,6 +230,7 @@ fn admit(parts: &Parts, authorization: &HeaderValue) -> Option<Target> {
     Some(Target {
         directory: store::resolve_directory(&decoded).ok()?,
         origin: origin.and_then(|origin| HeaderValue::from_str(origin).ok()),
+        extra: found,
     })
 }
 
@@ -432,22 +458,27 @@ mod tests {
         let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("directory", &shown).finish();
         let uri = format!("http://127.0.0.1:1{CALENDAR}?{query}");
         let base = [("authorization", "Basic b3BlbmNvZGU6cw=="), ("host", "127.0.0.1:1")];
-        let admitted = admit(&parts(&uri, &base), &auth).expect("admitted");
+        let admitted = admit(&parts(&uri, &base), &auth, None).expect("admitted");
         assert_eq!(admitted.directory, store::resolve_directory(&shown).unwrap());
         assert!(admitted.origin.is_none());
         let with_origin = [base[0], base[1], ("origin", "oc://renderer")];
-        assert!(admit(&parts(&uri, &with_origin), &auth).expect("origin").origin.is_some());
+        assert!(admit(&parts(&uri, &with_origin), &auth, None).expect("origin").origin.is_some());
         let encoded: String = url::form_urlencoded::byte_serialize(shown.as_bytes()).collect();
         let header = [base[0], base[1], ("x-opencode-directory", encoded.as_str())];
-        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &header), &auth).is_some());
-        assert!(admit(&parts(&uri, &[base[1]]), &auth).is_none());
-        assert!(admit(&parts(&uri, &[("authorization", "Basic eA=="), base[1]]), &auth).is_none());
-        assert!(admit(&parts(&uri, &[base[0], ("host", "example.com")]), &auth).is_none());
-        assert!(admit(&parts(&uri, &[base[0], base[1], ("origin", "http://evil.com")]), &auth).is_none());
-        assert!(admit(&parts(&format!("{uri}&workspace=w"), &base), &auth).is_none());
-        assert!(admit(&parts(&format!("{uri}&auth_token=t"), &base), &auth).is_none());
-        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &base), &auth).is_none());
-        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}?directory=relative"), &base), &auth).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &header), &auth, None).is_some());
+        assert!(admit(&parts(&uri, &[base[1]]), &auth, None).is_none());
+        assert!(admit(&parts(&uri, &[("authorization", "Basic eA=="), base[1]]), &auth, None).is_none());
+        assert!(admit(&parts(&uri, &[base[0], ("host", "example.com")]), &auth, None).is_none());
+        assert!(admit(&parts(&uri, &[base[0], base[1], ("origin", "http://evil.com")]), &auth, None).is_none());
+        assert!(admit(&parts(&format!("{uri}&workspace=w"), &base), &auth, None).is_none());
+        assert!(admit(&parts(&format!("{uri}&auth_token=t"), &base), &auth, None).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &base), &auth, None).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}?directory=relative"), &base), &auth, None).is_none());
+        let id = Some("id");
+        assert_eq!(admit(&parts(&format!("{uri}&id=project_A"), &base), &auth, id).and_then(|target| target.extra).as_deref(), Some("project_A"));
+        assert!(admit(&parts(&uri, &base), &auth, id).is_none());
+        assert!(admit(&parts(&format!("{uri}&id=project_A&id=project_B"), &base), &auth, id).is_none());
+        assert!(admit(&parts(&format!("{uri}&id=project_A"), &base), &auth, None).is_none());
     }
 
     async fn upstream(request: Request<Incoming>, seen: Arc<std::sync::Mutex<Vec<String>>>) -> Result<Response<Body>, std::convert::Infallible> {
@@ -536,6 +567,12 @@ mod tests {
         let created = client.post(&projects).basic_auth("opencode", Some("pw")).body("{}").send().await.unwrap();
         assert_eq!(created.text().await.unwrap(), "upstream");
         assert_eq!(client.get(&projects).send().await.unwrap().text().await.unwrap(), "upstream");
+        let project = format!("{}&id=project_X1", calendar.replacen(CALENDAR, PROJECT, 1));
+        let read = client.get(&project).basic_auth("opencode", Some("pw")).send().await.unwrap();
+        let read: serde_json::Value = serde_json::from_str(&read.text().await.unwrap()).unwrap();
+        assert_eq!(read["id"], "project_X1");
+        let missing = project.replace("project_X1", "project_NONE");
+        assert_eq!(client.get(&missing).basic_auth("opencode", Some("pw")).send().await.unwrap().text().await.unwrap(), "upstream");
 
         let mut stream = tokio::net::TcpStream::connect(gateway.trim_start_matches("http://")).await.unwrap();
         stream.write_all(b"GET /pty HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n").await.unwrap();
@@ -557,6 +594,7 @@ mod tests {
         assert!(seen.iter().any(|line| line == "GET /pty"));
         assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/projects")).count(), 1);
         assert_eq!(seen.iter().filter(|line| line.starts_with("POST /second-brain/projects")).count(), 1);
+        assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/project?")).count(), 1);
     }
 
     #[test]

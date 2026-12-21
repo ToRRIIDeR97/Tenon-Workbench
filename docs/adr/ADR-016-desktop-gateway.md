@@ -84,6 +84,17 @@ would serialize them.
   those writes, so a cache could return a stale card after a same-size
   rewrite in the same millisecond. `POST` (create) and every other Project
   route still go to the sidecar.
+- `GET /second-brain/project?id=` is served the same way, with `id` as the
+  one extra query parameter (exactly once). The engine
+  (`projects::read`) picks the card path as `brain.ts` does (managed card,
+  then the legacy folder card, then the legacy file), reads it through the
+  location containment with the 1 MiB cap, decodes it and checks that its id
+  matches the path. Only a card that passes all of that is answered by the
+  gateway; a bad id, a missing or broken card, a mismatched id or any I/O
+  error goes to the sidecar, which returns its usual error. 3,745 random
+  reads (every layout, a byte order mark, broken YAML, invalid UTF-8, wrong
+  ids, symlinks out of the workspace, oversized cards, folders in place of
+  cards, odd ids) matched the TypeScript route's result.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote

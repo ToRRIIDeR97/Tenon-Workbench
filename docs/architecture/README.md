@@ -106,8 +106,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   `GET`/`PUT /second-brain/calendar` itself with `tenon-engine` when the request
   is one the server would accept, then rewrites the touched project timelines
   with the engine (`engine/src/planner/timelines.rs`). It also serves
-  `GET /second-brain/projects` from the engine's Project listing
-  (`engine/src/planner/projects.rs`). It forwards
+  `GET /second-brain/projects` and `GET /second-brain/project` from the
+  engine's Project listing and card read (`engine/src/planner/projects.rs`). It forwards
   everything else unchanged, streaming bodies and tunnelling WebSocket
   upgrades.
 - Former Rust policy and release documents are historical requirements, not

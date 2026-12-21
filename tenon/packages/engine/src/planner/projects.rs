@@ -3,11 +3,52 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::card;
 use super::cards::{Cards, Found};
+use super::store;
 use super::timelines::{path_id, rank, Skipped};
 use crate::collate;
+use crate::knowledge::vault_files;
 
 const INVALID: &str = "BrainProject.InvalidError";
+const CARD_LIMIT: u64 = 1024 * 1024;
+
+fn valid_id(id: &str) -> bool {
+    id.len() > 8
+        && id.is_char_boundary(8)
+        && id[..8].eq_ignore_ascii_case("project_")
+        && id[8..].bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn card_path(directory: &Path, id: &str) -> String {
+    [
+        format!(".tenon/projects/{id}/project.md"),
+        format!("projects/{id}/project.md"),
+    ]
+    .into_iter()
+    .find(|candidate| directory.join(candidate).exists())
+    .unwrap_or_else(|| format!("projects/{id}.md"))
+}
+
+pub fn read(directory: &Path, id: &str) -> Option<String> {
+    if !valid_id(id) {
+        return None;
+    }
+    let path = card_path(directory, id);
+    let target = store::resolve_in_location(directory, &path).ok()?;
+    let bytes = vault_files::read_capped(&target, CARD_LIMIT).ok()??;
+    let text = String::from_utf8_lossy(&bytes);
+    let source = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let decoded = card::decode(source, &path).ok()?;
+    let expected = path_id(&path)?;
+    decoded
+        .card
+        .id
+        .iter()
+        .copied()
+        .eq(expected.encode_utf16())
+        .then(|| card::info_json(&decoded.card))
+}
 
 struct Entry {
     json: String,
@@ -213,6 +254,54 @@ mod tests {
             ["project_B", "project_C"]
         );
         assert_eq!(second.skipped.len(), 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_one_card_from_the_first_layout_that_has_it() {
+        let root = std::env::temp_dir().join(format!("tenon-project-read-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("projects/project_B")).unwrap();
+        fs::write(
+            root.join("projects/project_A.md"),
+            card("project_A", "Flat", "active", "2026-01-01T00:00:00.000Z"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("projects/project_B/project.md"),
+            format!(
+                "\u{feff}{}",
+                card("project_B", "Folder", "paused", "2026-01-01T00:00:00.000Z")
+            ),
+        )
+        .unwrap();
+        fs::write(
+            root.join("projects/project_B.md"),
+            card(
+                "project_B",
+                "Shadowed",
+                "active",
+                "2026-01-01T00:00:00.000Z",
+            ),
+        )
+        .unwrap();
+        fs::write(root.join("projects/project_C.md"), "---\nid: [\n---\n").unwrap();
+        fs::write(
+            root.join("projects/project_E.md"),
+            card("project_F", "Other", "active", "2026-01-01T00:00:00.000Z"),
+        )
+        .unwrap();
+        assert_eq!(read(&root, "project_E"), None);
+        assert!(read(&root, "project_A")
+            .unwrap()
+            .contains("\"name\":\"Flat\""));
+        assert!(read(&root, "project_B")
+            .unwrap()
+            .contains("\"name\":\"Folder\""));
+        assert_eq!(read(&root, "project_C"), None);
+        assert_eq!(read(&root, "project_D"), None);
+        assert_eq!(read(&root, "project_../x"), None);
+        assert_eq!(read(&root, "project_"), None);
         let _ = fs::remove_dir_all(&root);
     }
 }
