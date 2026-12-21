@@ -4,6 +4,7 @@ import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { diffLines, formatPatch, structuredPatch } from "diff"
+import { systemError, type SystemErrorTag } from "effect/PlatformError"
 
 export interface NativeDiffItem {
   fileName: string
@@ -96,6 +97,11 @@ export interface NativeAddon {
     expected: Buffer,
   ): Promise<NativeVaultWritten>
   vaultFileRemove?(base: string, relative: string): Promise<NativeVaultWritten>
+  fileMutationCreate?(path: string, content: Buffer): Promise<NativeVaultWritten>
+  fileMutationWrite?(path: string, content: Buffer): Promise<NativeVaultWritten>
+  fileMutationWritePreservingBom?(path: string, text: string): Promise<NativeVaultWritten>
+  fileMutationWriteIfUnchanged?(path: string, content: Buffer, expected: Buffer): Promise<NativeVaultWritten>
+  fileMutationRemove?(path: string): Promise<NativeVaultWritten>
   vaultFileAppend?(base: string, relative: string, content: string): Promise<string>
   vaultFileEntries?(
     base: string,
@@ -187,6 +193,11 @@ const engineFunctions = [
   "vaultFileCreate",
   "vaultFileWriteIfUnchanged",
   "vaultFileRemove",
+  "fileMutationCreate",
+  "fileMutationWrite",
+  "fileMutationWritePreservingBom",
+  "fileMutationWriteIfUnchanged",
+  "fileMutationRemove",
   "vaultFileAppend",
   "vaultFileEntries",
 ] as const
@@ -241,6 +252,27 @@ export function engine(): NativeEngine {
 export function engineReason(error: unknown): string | undefined {
   if (!(error instanceof Error) || (error as { code?: unknown }).code !== "GenericFailure") return undefined
   return error.message
+}
+
+const systemTags: Record<string, SystemErrorTag> = {
+  NotFound: "NotFound",
+  PermissionDenied: "PermissionDenied",
+  AlreadyExists: "AlreadyExists",
+  ResourceBusy: "Busy",
+  TimedOut: "TimedOut",
+  UnexpectedEof: "UnexpectedEof",
+  WouldBlock: "WouldBlock",
+  WriteZero: "WriteZero",
+  InvalidData: "InvalidData",
+  NotADirectory: "BadResource",
+  IsADirectory: "BadResource",
+  DirectoryNotEmpty: "BadResource",
+  FilesystemLoop: "BadResource",
+}
+
+export function engineSystemError(code: string) {
+  const [, method = "", detail = ""] = code.split(":")
+  return systemError({ _tag: systemTags[detail] ?? "Unknown", module: "FileSystem", method })
 }
 
 const fallbackDiff = (fileName: string, oldText: string, newText: string, contextLines: number): NativeDiffResult => {

@@ -480,3 +480,51 @@ pub fn location_file_remove(directory: String, relative: String) -> AsyncTask<Fi
         Ok(FileOut::Written(done, shown(&target)))
     })
 }
+
+#[napi]
+pub fn file_mutation_create(path: String, content: Buffer) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    file_task(move || {
+        let done = vault_files::create(path.as_ref(), &content)?;
+        Ok(FileOut::Written(done, path))
+    })
+}
+
+#[napi]
+pub fn file_mutation_write(path: String, content: Buffer) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    file_task(move || {
+        let existed = vault_files::write(path.as_ref(), &content)?;
+        Ok(FileOut::Written(existed, path))
+    })
+}
+
+#[napi]
+pub fn file_mutation_write_preserving_bom(path: String, text: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let existed = vault_files::write_preserving_bom(path.as_ref(), &text)?;
+        Ok(FileOut::Written(existed, path))
+    })
+}
+
+#[napi]
+pub fn file_mutation_write_if_unchanged(
+    path: String,
+    content: Buffer,
+    expected: Buffer,
+) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    let expected = expected.to_vec();
+    file_task(move || {
+        let done = vault_files::write_if_unchanged(path.as_ref(), &content, &expected)?;
+        Ok(FileOut::Written(done, path))
+    })
+}
+
+#[napi]
+pub fn file_mutation_remove(path: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let existed = vault_files::remove(path.as_ref())?;
+        Ok(FileOut::Written(existed, path))
+    })
+}

@@ -10,7 +10,6 @@ import { Native } from "@tenon/core/native"
 import { LocationMutation } from "@tenon/core/location-mutation"
 import { ProjectV2 } from "@tenon/core/project"
 import { Effect, Option, Schema } from "effect"
-import { systemError, type SystemErrorTag } from "effect/PlatformError"
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync, watch, type FSWatcher } from "node:fs"
 import { lstat, readdir, readFile, rmdir } from "node:fs/promises"
@@ -1379,26 +1378,10 @@ function parents(file: string) {
   return segments.flatMap((_, index) => (index >= stop ? [segments.slice(0, index + 1).join("/")] : []))
 }
 
-const systemTags: Record<string, SystemErrorTag> = {
-  NotFound: "NotFound",
-  PermissionDenied: "PermissionDenied",
-  AlreadyExists: "AlreadyExists",
-  ResourceBusy: "Busy",
-  TimedOut: "TimedOut",
-  UnexpectedEof: "UnexpectedEof",
-  WouldBlock: "WouldBlock",
-  WriteZero: "WriteZero",
-  InvalidData: "InvalidData",
-  NotADirectory: "BadResource",
-  IsADirectory: "BadResource",
-  DirectoryNotEmpty: "BadResource",
-  FilesystemLoop: "BadResource",
-}
-
 function fileError(code: string) {
-  const [kind = "", reason = "", detail = ""] = code.split(":")
+  const [kind = "", reason = ""] = code.split(":")
   if (kind === "invalid") return new InvalidError({ reason })
-  return systemError({ _tag: systemTags[detail] ?? "Unknown", module: "FileSystem", method: reason })
+  return Native.engineSystemError(code)
 }
 
 const engineFiles = <A>(run: (engine: Native.NativeEngine) => Promise<A>) =>

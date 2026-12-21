@@ -125,8 +125,36 @@ pub fn create(path: &Path, content: &[u8]) -> Result<bool, StoreError> {
     })
 }
 
-pub fn write(path: &Path, content: &[u8]) -> Result<(), StoreError> {
-    with_lock(path, || replace(path, content))
+pub fn write(path: &Path, content: &[u8]) -> Result<bool, StoreError> {
+    with_lock(path, || {
+        let existed = fs::metadata(path).is_ok();
+        replace(path, content)?;
+        Ok(existed)
+    })
+}
+
+const BOM: &[u8] = &[0xef, 0xbb, 0xbf];
+
+pub fn write_preserving_bom(path: &Path, text: &str) -> Result<bool, StoreError> {
+    with_lock(path, || {
+        let stripped = text.trim_start_matches('\u{FEFF}');
+        let current = match fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(error) => return Err(io("readFile")(error)),
+        };
+        let bom = stripped.len() != text.len()
+            || current
+                .as_deref()
+                .is_some_and(|bytes| bytes.starts_with(BOM));
+        let content = if bom {
+            [BOM, stripped.as_bytes()].concat()
+        } else {
+            stripped.as_bytes().to_vec()
+        };
+        replace(path, &content)?;
+        Ok(current.is_some())
+    })
 }
 
 pub fn write_if_unchanged(
@@ -145,10 +173,16 @@ pub fn write_if_unchanged(
 }
 
 pub fn remove(path: &Path) -> Result<bool, StoreError> {
-    with_lock(path, || match retry(|| fs::remove_file(path)) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(io("remove")(error)),
+    let unknown = || StoreError::Io("remove", "Unknown".into());
+    with_lock(path, || match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => Err(unknown()),
+        Err(error) if error.kind() == ErrorKind::NotADirectory => Err(unknown()),
+        _ => match retry(|| fs::remove_file(path)) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) if error.kind() == ErrorKind::NotADirectory => Err(unknown()),
+            Err(error) => Err(io("remove")(error)),
+        },
     })
 }
 
@@ -280,5 +314,23 @@ mod tests {
         assert!(remove(&page).unwrap());
         assert!(!remove(&page).unwrap());
         assert_eq!(entries(&base.join("A")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn keeps_one_bom_and_refuses_to_remove_folders() {
+        let base = vault("bom");
+        let page = base.join("p.txt");
+        assert!(!write_preserving_bom(&page, "\u{FEFF}\u{FEFF}a").unwrap());
+        assert_eq!(fs::read(&page).unwrap(), b"\xef\xbb\xbfa");
+        assert!(write_preserving_bom(&page, "b").unwrap());
+        assert_eq!(fs::read(&page).unwrap(), b"\xef\xbb\xbfb");
+        assert!(write(&page, b"c").unwrap());
+        assert!(!write_preserving_bom(&base.join("q.txt"), "d").unwrap());
+        assert_eq!(fs::read(base.join("q.txt")).unwrap(), b"d");
+        assert_eq!(remove(&base).unwrap_err().code(), "io:remove:Unknown");
+        assert_eq!(
+            remove(&page.join("x")).unwrap_err().code(),
+            "io:remove:Unknown"
+        );
     }
 }

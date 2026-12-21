@@ -12,7 +12,6 @@ import { SessionTable } from "@tenon/core/session/sql"
 import { WorkspaceInstructions } from "@tenon/core/workspace-instructions"
 import { and, count, inArray, isNull, max } from "drizzle-orm"
 import { Effect, Option, Schema } from "effect"
-import { systemError, type SystemErrorTag } from "effect/PlatformError"
 import path from "node:path"
 import { ulid } from "ulid"
 import type { PlannerCalendar } from "../planner/calendar"
@@ -888,28 +887,12 @@ export const syncTouched = Effect.fn("BrainProject.syncTouched")(function* (
   )
 })
 
-const systemTags: Record<string, SystemErrorTag> = {
-  NotFound: "NotFound",
-  PermissionDenied: "PermissionDenied",
-  AlreadyExists: "AlreadyExists",
-  ResourceBusy: "Busy",
-  TimedOut: "TimedOut",
-  UnexpectedEof: "UnexpectedEof",
-  WouldBlock: "WouldBlock",
-  WriteZero: "WriteZero",
-  InvalidData: "InvalidData",
-  NotADirectory: "BadResource",
-  IsADirectory: "BadResource",
-  DirectoryNotEmpty: "BadResource",
-  FilesystemLoop: "BadResource",
-}
-
 function fileError(path: string, code: string) {
-  const [kind = "", reason = "", detail = ""] = code.split(":")
+  const [kind = "", reason = ""] = code.split(":")
   if (kind === "invalid") return new InvalidError({ reason })
   if (kind === "path")
     return new LocationMutation.PathError({ path, reason: reason as LocationMutation.PathError["reason"] })
-  return systemError({ _tag: systemTags[detail] ?? "Unknown", module: "FileSystem", method: reason })
+  return Native.engineSystemError(code)
 }
 
 const locationCall = <A>(path: string, run: (engine: Native.NativeEngine, directory: string) => Promise<A>) =>

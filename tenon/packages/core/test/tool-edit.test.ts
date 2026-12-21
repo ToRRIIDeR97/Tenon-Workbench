@@ -66,12 +66,25 @@ const filesystem = Layer.effect(
               Effect.sync(() => reads++).pipe(Effect.andThen(Effect.suspend(() => afterRead(target, content)))),
             ),
           ),
-      writeWithDirs: (target, content, mode) =>
-        Effect.sync(() => writes.push(target)).pipe(Effect.andThen(fs.writeWithDirs(target, content, mode))),
-      rename: (from, to) => Effect.sync(() => writes.push(to)).pipe(Effect.andThen(fs.rename(from, to))),
     })
   }),
 ).pipe(Layer.provide(LayerNode.compile(FSUtil.node)))
+
+const recordedFiles = Layer.effect(
+  FileMutation.Service,
+  Effect.gen(function* () {
+    const files = yield* FileMutation.Service
+    const record = <A extends { readonly target: string }, E>(effect: Effect.Effect<A, E>) =>
+      effect.pipe(Effect.tap((result) => Effect.sync(() => writes.push(result.target))))
+    return FileMutation.Service.of({
+      ...files,
+      create: (input) => record(files.create(input)),
+      write: (input) => record(files.write(input)),
+      writeTextPreservingBom: (input) => record(files.writeTextPreservingBom(input)),
+      writeIfUnchanged: (input) => record(files.writeIfUnchanged(input)),
+    })
+  }),
+).pipe(Layer.provide(LayerNode.compile(FileMutation.node)))
 
 const withTool = <A, E, R>(directory: string, body: (registry: ToolRegistry.Interface) => Effect.Effect<A, E, R>) => {
   const activeLocation = Layer.succeed(
@@ -83,15 +96,10 @@ const withTool = <A, E, R>(directory: string, body: (registry: ToolRegistry.Inte
   }).pipe(
     Effect.provide(
       AppNodeBuilder.build(
-        LayerNode.group([
-          ToolRegistry.node,
-          ToolRegistry.toolsNode,
-          LocationMutation.node,
-          FileMutation.node,
-          EditTool.node,
-        ]),
+        LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, LocationMutation.node, EditTool.node]),
         [
           [FSUtil.node, filesystem],
+          [FileMutation.node, recordedFiles],
           [Location.node, activeLocation],
           [PermissionV2.node, permission],
           [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
