@@ -224,6 +224,36 @@ export interface UsageThreadRows {
   free(): void
 }
 
+export type ApprovalQueueView = {
+  readonly rows: ReadonlyArray<{
+    readonly id: string
+    readonly kind: string
+    readonly risky: boolean
+    readonly title: string
+    readonly project: string
+    readonly ago: string
+    readonly summary: string
+    readonly patterns: ReadonlyArray<string>
+    readonly more: string
+    readonly question?: string
+    readonly busy: boolean
+    readonly failed: boolean
+  }>
+  readonly labels: {
+    readonly once: string
+    readonly always: string
+    readonly deny: string
+    readonly open: string
+    readonly failed: string
+  }
+}
+
+export interface ApprovalQueueRows {
+  update(view: ApprovalQueueView): void
+  unmount(): void
+  free(): void
+}
+
 export type CommandActionView = {
   readonly rows: ReadonlyArray<{
     readonly id: string
@@ -370,6 +400,13 @@ export interface Islands {
     selected: string,
     select: (revision: string) => void,
   ) => VersionRows
+  readonly ApprovalQueueRows: new (
+    parent: HTMLElement,
+    view: ApprovalQueueView,
+    answer: (id: string, reply: "once" | "always" | "reject") => void,
+    open: (id: string) => void,
+    more: (id: string) => void,
+  ) => ApprovalQueueRows
   readonly CommandActionRows: new (
     parent: HTMLElement,
     view: CommandActionView,

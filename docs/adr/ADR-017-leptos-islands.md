@@ -288,6 +288,18 @@ Two constraints make a mixed app workable:
     two-line steer text, one with a title that truncates), hovering Open and
     clicking it. DOM, both screenshots and the thread URL were identical.
   - The module is 564 KB (179 KB gzipped) with nineteen islands.
+- The twentieth island is the Command Centre's "Waiting on you" queue
+  (`ApprovalQueueRows`): each request's card with its title, Project and age,
+  the permission summary, the patterns with Show more, the question text,
+  Allow once, Always allow (not for risky requests), Deny, Open thread and the
+  failure message. Solid keeps the reply, the busy and failed state and the
+  expanded cards, and passes them in; disabled buttons carry Kobalte's
+  `disabled` and `data-disabled` attributes.
+  - The capture held one reply to show the busy card, then failed it, and
+    recorded four requests (a risky one, one with seven patterns) before and
+    after Show more, busy and failed, then opened a question's thread. DOM,
+    all four screenshots and the thread URL were identical.
+  - The module is 612 KB (196 KB gzipped) with twenty islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
