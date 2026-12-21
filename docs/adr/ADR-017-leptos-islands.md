@@ -311,6 +311,18 @@ Two constraints make a mixed app workable:
     items without dates). DOM and all five screenshots were identical. The
     agent write suites, typing and reduced motion included, pass unchanged.
   - The module is 656 KB (209 KB gzipped) with twenty-one islands.
+- The twenty-second island is the Calendar page's agenda (`CalendarAgenda`):
+  one island for every day and its rows, keyed by date and by event or task.
+  Solid keeps the schedule, the peek state and the task toggle, and passes
+  each day's rows in with their text already translated; the island calls
+  back with the row key to open it or toggle its task, and keeps the same
+  elements when a row is selected or completed.
+  - The capture showed three events and four tasks across four days at a
+    fixed clock, selected an event, then completed an overdue task. DOM, all
+    three screenshots, the checkbox states and the saved request were
+    identical, apart from an empty `style` attribute that Playwright's
+    screenshot leaves on elements the island keeps.
+  - The module is 709 KB (220 KB gzipped) with twenty-two islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

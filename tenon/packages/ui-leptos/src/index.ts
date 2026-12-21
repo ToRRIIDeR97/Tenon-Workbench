@@ -282,6 +282,30 @@ export interface ApprovalQueueRows {
   free(): void
 }
 
+export type CalendarAgendaDay = {
+  readonly key: string
+  readonly weekday: string
+  readonly day: string
+  readonly today: boolean
+  readonly items: ReadonlyArray<{
+    readonly key: string
+    readonly task: boolean
+    readonly title: string
+    readonly time: string
+    readonly project: string
+    readonly source: string
+    readonly selected: boolean
+    readonly label: string
+    readonly checked: boolean
+  }>
+}
+
+export interface CalendarAgenda {
+  update(days: ReadonlyArray<CalendarAgendaDay>): void
+  unmount(): void
+  free(): void
+}
+
 export type CommandActionView = {
   readonly rows: ReadonlyArray<{
     readonly id: string
@@ -436,6 +460,12 @@ export interface Islands {
     open: (id: string) => void,
     more: (id: string) => void,
   ) => ApprovalQueueRows
+  readonly CalendarAgenda: new (
+    parent: HTMLElement,
+    days: ReadonlyArray<CalendarAgendaDay>,
+    open: (key: string) => void,
+    toggle: (key: string) => void,
+  ) => CalendarAgenda
   readonly CommandActionRows: new (
     parent: HTMLElement,
     view: CommandActionView,

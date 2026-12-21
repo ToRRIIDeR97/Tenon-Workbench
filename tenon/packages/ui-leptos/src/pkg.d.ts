@@ -19,6 +19,7 @@ export declare const UsageDayBars: Islands["UsageDayBars"]
 export declare const UsageThreadRows: Islands["UsageThreadRows"]
 export declare const VaultRows: Islands["VaultRows"]
 export declare const VersionRows: Islands["VersionRows"]
+export declare const CalendarAgenda: Islands["CalendarAgenda"]
 export declare const CommandActionRows: Islands["CommandActionRows"]
 export declare const WidgetStatusRows: Islands["WidgetStatusRows"]
 export default function init(input?: { module_or_path: BufferSource | URL | string }): Promise<unknown>

@@ -1,4 +1,5 @@
 mod action_rows;
+mod agenda_rows;
 mod backlink_rows;
 mod github_rows;
 mod grant_rows;
@@ -24,6 +25,7 @@ use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 pub use action_rows::CommandActionRows;
+pub use agenda_rows::CalendarAgenda;
 pub use backlink_rows::BacklinkRows;
 pub use github_rows::GithubTaskRows;
 pub use grant_rows::GrantRows;
