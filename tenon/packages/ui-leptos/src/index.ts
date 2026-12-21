@@ -356,6 +356,56 @@ export interface HubNeedRows {
   free(): void
 }
 
+export type HarnessLogoView = {
+  readonly kind: "tenon" | "provider" | "brand" | "letter"
+  readonly href: string
+  readonly letter: string
+  readonly color: string
+}
+
+export type HubAgentView = {
+  readonly rows: ReadonlyArray<{
+    readonly id: string
+    readonly logo: HarnessLogoView
+    readonly name: string
+    readonly meta: string
+    readonly title: string
+    readonly needs: boolean
+    readonly status: string
+    readonly progress: string
+    readonly delay: string
+  }>
+  readonly running: string
+}
+
+export type HubProjectView = {
+  readonly rows: ReadonlyArray<{
+    readonly id: string
+    readonly name: string
+    readonly outcome: string
+    readonly next: string
+    readonly harnesses: ReadonlyArray<{ readonly logo: HarnessLogoView; readonly name: string }>
+    readonly label: string
+    readonly state: "needs" | "running" | "paused" | "idle"
+    readonly status: string
+    readonly progress: string
+    readonly delay: string
+  }>
+  readonly running: string
+}
+
+export interface HubAgentRows {
+  update(view: HubAgentView): void
+  unmount(): void
+  free(): void
+}
+
+export interface HubProjectRows {
+  update(view: HubProjectView): void
+  unmount(): void
+  free(): void
+}
+
 export type CommandActionView = {
   readonly rows: ReadonlyArray<{
     readonly id: string
@@ -523,6 +573,8 @@ export interface Islands {
     toggle: (id: string) => void,
   ) => CalendarTaskRows
   readonly HubActivityRows: new (parent: HTMLElement, rows: ReadonlyArray<HubActivityRow>) => HubActivityRows
+  readonly HubAgentRows: new (parent: HTMLElement, view: HubAgentView, open: (id: string) => void) => HubAgentRows
+  readonly HubProjectRows: new (parent: HTMLElement, view: HubProjectView, select: (id: string) => void) => HubProjectRows
   readonly HubNeedRows: new (
     parent: HTMLElement,
     view: HubNeedView,

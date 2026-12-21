@@ -1,6 +1,7 @@
 import { Match, Switch } from "solid-js"
 import { Mark } from "@tenon/ui/logo"
-import { ProviderIcon } from "@tenon/ui/provider-icon"
+import { ProviderIcon, providerIconHref } from "@tenon/ui/provider-icon"
+import type { HarnessLogoView } from "@tenon/ui-leptos"
 import { harnessBrandColor, harnessLogo } from "./harness-logo"
 import antigravity from "../assets/harness-logos/antigravity.png"
 import commandCode from "../assets/harness-logos/command-code.png"
@@ -58,4 +59,13 @@ export function HarnessIcon(props: { instance?: { id: string; name: string }; cl
       </Match>
     </Switch>
   )
+}
+
+export function harnessLogoView(instance: { id: string; name: string }, tone?: "brand"): HarnessLogoView {
+  const logo = harnessLogo(instance)
+  const color = (tone === "brand" ? harnessBrandColor(logo) : undefined) ?? ""
+  if (logo.kind === "provider") return { kind: "provider", href: providerIconHref(logo.id), letter: "", color }
+  if (logo.kind === "brand") return { kind: "brand", href: BRAND_SRC[logo.id], letter: "", color }
+  if (logo.kind === "letter") return { kind: "letter", href: "", letter: logo.letter, color }
+  return { kind: "tenon", href: "", letter: "", color }
 }

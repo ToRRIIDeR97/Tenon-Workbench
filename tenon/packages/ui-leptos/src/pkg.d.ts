@@ -23,6 +23,8 @@ export declare const CalendarAgenda: Islands["CalendarAgenda"]
 export declare const CalendarTaskRows: Islands["CalendarTaskRows"]
 export declare const HubActivityRows: Islands["HubActivityRows"]
 export declare const HubNeedRows: Islands["HubNeedRows"]
+export declare const HubAgentRows: Islands["HubAgentRows"]
+export declare const HubProjectRows: Islands["HubProjectRows"]
 export declare const CommandActionRows: Islands["CommandActionRows"]
 export declare const WidgetStatusRows: Islands["WidgetStatusRows"]
 export default function init(input?: { module_or_path: BufferSource | URL | string }): Promise<unknown>

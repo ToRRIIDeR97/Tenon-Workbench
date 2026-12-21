@@ -351,6 +351,19 @@ Two constraints make a mixed app workable:
     four screenshots, the replies and the opened thread were identical; the
     Command Centre suite passes unchanged.
   - The module is 782 KB (236 KB gzipped) with twenty-five islands.
+- The twenty-sixth and twenty-seventh islands are the hub's At work list
+  (`HubAgentRows`) and Projects list (`HubProjectRows`). They share a Leptos
+  harness logo (`harness.rs`) that draws the Tenon mark, a provider sprite
+  icon, a brand image or a letter as `HarnessIcon` does; Solid resolves the
+  logo with `harnessLogoView`, so sprite and image URLs stay Vite's, and
+  `@tenon/ui` exports `providerIconHref` for it. Progress is passed as its
+  number and the island adds the `%` as its own text node, as Solid did:
+  one node kerned "0%" differently.
+  - The capture showed both lists with running and with waiting threads,
+    opened an agent and selected a Project. DOM, screenshots and both URLs
+    were identical; the logo kinds the board fixture lacks are covered by
+    markup tests written from `HarnessIcon`. The Command Centre suite passes.
+  - The module is 861 KB (256 KB gzipped) with twenty-seven islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
