@@ -139,6 +139,20 @@ export interface ReviewRows {
   free(): void
 }
 
+export type RunRow = {
+  readonly id: string
+  readonly status: string
+  readonly name: string
+  readonly state: string
+  readonly project: string
+}
+
+export interface RunRows {
+  update(runs: ReadonlyArray<RunRow>, selected: string): void
+  unmount(): void
+  free(): void
+}
+
 export type PageTile = {
   readonly path: string
   readonly title: string
@@ -196,6 +210,12 @@ export interface Islands {
     rows: ReadonlyArray<ReviewRow>,
     open: (key: string) => void,
   ) => ReviewRows
+  readonly RunRows: new (
+    parent: HTMLElement,
+    runs: ReadonlyArray<RunRow>,
+    selected: string,
+    select: (id: string) => void,
+  ) => RunRows
   readonly SectionLinks: new (
     parent: HTMLElement,
     sections: ReadonlyArray<Section>,

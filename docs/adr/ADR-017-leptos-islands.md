@@ -218,6 +218,17 @@ Two constraints make a mixed app workable:
     DOM, the URLs and all seven screenshots were identical; the weekly
     review acceptance tests pass.
   - The module is 380 KB (128 KB gzipped) with thirteen islands.
+- The fourteenth island is the Command Centre's workflow run list
+  (`RunRows`, in `workflow-run-view.tsx`): each run's workflow name, short
+  status and Project, with `aria-current` and the pressed style on the
+  selected run. The names and labels come from the Solid side. The island
+  lives in its own component inside the `<Show>`, so a list that appears
+  later or is recreated gets its own island.
+  - The capture covered four runs (running, done, over budget, paused), a
+    deleted workflow, an unknown Project, hover and selecting a run. DOM, the
+    URL and all three screenshots were identical. The Command Centre
+    acceptance spec gives the same result with and without the island (29
+    pass; the same three tests fail on the branch either way).
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
