@@ -9,5 +9,6 @@ pub mod read;
 pub mod time;
 pub mod truncate;
 pub mod usage;
+pub mod wildcard;
 pub mod workspace;
 pub mod yaml;

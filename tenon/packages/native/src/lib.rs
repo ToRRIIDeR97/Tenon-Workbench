@@ -62,6 +62,17 @@ pub fn truncate_cut(text: String, max_lines: f64, max_bytes: f64, tail: bool) ->
 }
 
 #[napi]
+pub fn wildcard_match(input: String, pattern: String) -> bool {
+    tenon_engine::wildcard::matches(&input, &pattern, cfg!(windows))
+}
+
+#[napi]
+pub fn permission_last_rule(permission: String, pattern: String, permissions: Vec<String>, patterns: Vec<String>) -> i32 {
+    tenon_engine::wildcard::last_rule(&permission, &pattern, &permissions, &patterns, cfg!(windows))
+        .map_or(-1, |index| index as i32)
+}
+
+#[napi]
 pub fn patch_parse(text: String, strict: bool) -> napi::Result<String> {
     tenon_engine::patch::parse(&text, strict)
         .map(|hunks| tenon_engine::patch::hunks_json(&hunks, strict))

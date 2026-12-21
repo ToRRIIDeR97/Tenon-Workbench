@@ -57,6 +57,8 @@ export interface NativeAddon {
   editReplace?(content: string, oldString: string, newString: string, replaceAll: boolean): string
   readLines?(path: string, offset: number, limit: number): Promise<NativeReadLines>
   truncateCut?(text: string, maxLines: number, maxBytes: number, tail: boolean): NativeTruncateCut | null
+  wildcardMatch?(input: string, pattern: string): boolean
+  permissionLastRule?(permission: string, pattern: string, permissions: string[], patterns: string[]): number
   patchDerive?(path: string, chunks: string, original: string, strict: boolean): NativePatchUpdate
   plannerCalendarEncode?(events: string, tasks: string, revision: string): string
   plannerCalendarRealDate?(value: string): boolean
@@ -252,6 +254,8 @@ const engineFunctions = [
   "patchParse",
   "editReplace",
   "truncateCut",
+  "wildcardMatch",
+  "permissionLastRule",
   "readLines",
   "patchDerive",
   "plannerCalendarEncode",

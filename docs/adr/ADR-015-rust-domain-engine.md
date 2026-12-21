@@ -610,6 +610,16 @@ writer.
   over 5 seeds gave the same result; lone surrogates become U+FFFD. A
   400,000-line file 0.3 ms (was 60 ms), a 3,000,000-line 26 MB file 25 ms
   (was 270). The test that counted streamed bytes became an engine test.
+- Wildcard patterns and permission rules are matched in the engine
+  (`engine/src/wildcard.rs`, `wildcardMatch`, `permissionLastRule`): `*` and
+  `?` over UTF-16 units, `[*]` and `[?]` as literals, backslashes read as
+  slashes, a trailing ` *` that also matches nothing, and on Windows the
+  case-insensitive comparison JavaScript's `i` flag makes. `Permission.evaluate`
+  sends a ruleset's patterns once and gets the last matching rule back, in
+  place of building two regular expressions per rule. 600,000 random inputs
+  and patterns over 3 seeds, lone surrogates and newlines included, gave the
+  same answer. One match 0.34 to 0.38 µs (was 0.46 to 0.55); a 40-rule
+  evaluation 8 to 11 µs (was 26 to 33).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the
