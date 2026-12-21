@@ -116,6 +116,10 @@ engine (`locationFile*`), with the same `LocationMutation` containment, size
 caps and atomic writes as `FileMutation`. The vault's `project.json` and
 `workspace.json` scans and the conflict-copy listing run in the engine too,
 without following symlinked folders.
+`FileMutation`, which agent tools and the file HTTP handler write through,
+runs in the engine too (`fileMutation*`). It only receives canonical targets
+that `LocationMutation` has already resolved and checked, and keeps the same
+atomic replace, file mode, writability check and per-file lock.
 The calendar lives at `.tenon/calendar-v1.json` inside the workspace, resolved
 through `LocationMutation` like the other Second Brain files; a file left at the
 old `.second-brain/calendar-v1.json` is moved there on the first read. The

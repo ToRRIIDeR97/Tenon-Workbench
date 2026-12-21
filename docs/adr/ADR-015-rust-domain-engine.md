@@ -272,3 +272,26 @@ writer.
   | 60 card creates | 272–328 ms | 177–214 ms |
   | 60 card updates | 121–140 ms | 70–105 ms |
   | 60 card reads | 42–51 ms | 29–40 ms |
+- `FileMutation` (`core/src/file-mutation.ts`) now calls the engine
+  (`fileMutation*` in `native/src/vault.rs`, `engine/src/knowledge/vault_files.rs`).
+  Agent tools (`write`, `edit`, `apply_patch`), the file HTTP handler,
+  `AGENTS.md` and the workspace manifest therefore share the vault's
+  per-file lock in Rust. The service keeps its interface, its
+  `StaleContentError` and `TargetExistsError` and its results. The callers
+  still resolve targets with `LocationMutation` and pass the canonical path.
+  The engine's `remove` now reports a folder or a path under a file as
+  `Unknown`, as Node's `fs.rm` does, on every platform. The tests that
+  injected faults into `FSUtil` calls are gone; the concurrency tests now
+  run real concurrent writes. A differential run of 18,000 random creates,
+  writes, BOM-preserving writes, compare-and-swap writes and removals over
+  300 seeds (folders, paths under a file, symlinks, a dangling link, a
+  read-only file, missing parents) found no mismatches. Times for 200 files
+  of 5 KB, both versions in turn (3 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | 200 creates | 117–213 ms | 59–64 ms |
+  | 200 writes | 134–215 ms | 77–99 ms |
+  | 200 BOM-preserving writes | 148–212 ms | 68–90 ms |
+  | 200 compare-and-swap writes | 152–172 ms | 79–107 ms |
+  | 200 removes | 32–40 ms | 24–25 ms |

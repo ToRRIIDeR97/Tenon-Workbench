@@ -82,8 +82,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   parses the front matter; `brain.ts` decodes and orders them. Single card
   reads, card creates and updates, cover and icon files and the derived
   Project timeline files go through the engine's location file functions
-  (`locationFile*`); `AGENTS.md` and the workspace manifest, which agents
-  also write, stay on `FileMutation`.
+  (`locationFile*`). `FileMutation`, used by agent tools, the file HTTP
+  handler, `AGENTS.md` and the workspace manifest, calls the engine
+  (`fileMutation*`), so every writer shares one per-file lock in Rust.
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
