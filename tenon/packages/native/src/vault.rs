@@ -990,3 +990,23 @@ pub fn project_image_decode(data_url: String) -> ProjectImage {
 pub fn project_image_data_url(name: String, bytes: Buffer) -> Option<String> {
     tenon_engine::planner::image::data_url(&name, &bytes)
 }
+
+#[napi]
+pub fn workspace_instructions_read(root: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        use tenon_engine::workspace::{read_instructions, Instructions};
+        let mut out = Vec::new();
+        match read_instructions(root.as_ref())? {
+            Instructions::Missing => out.extend_from_slice(b"{\"content\":null}"),
+            Instructions::Refused(reason) => {
+                out.extend_from_slice(format!("{{\"reason\":\"{reason}\"}}").as_bytes())
+            }
+            Instructions::Found(content) => {
+                out.extend_from_slice(b"{\"content\":");
+                json::write_string(&mut out, &content);
+                out.push(b'}');
+            }
+        }
+        Ok(FileOut::Path(String::from_utf8(out).unwrap_or_default()))
+    })
+}

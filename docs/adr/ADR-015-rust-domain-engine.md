@@ -498,6 +498,15 @@ writer.
   existing vault pages and Project folders, damaged `project.json`) gave the
   same results, warnings and files in every run except 5, all of them that
   naming order.
+- Reading the workspace's `AGENTS.md` is in the engine
+  (`engine/src/workspace.rs`, `workspaceInstructionsRead`): the real path
+  must stay in the workspace's real path, files over 256 KiB are refused, a
+  missing or unreadable file reads as none, and the text is decoded as
+  `TextDecoder` does (byte order mark dropped, invalid bytes replaced).
+  Writing and removing still go through `FileMutation`. 600 random
+  workspaces (missing, plain, empty, byte-order-marked, invalid UTF-8,
+  oversized, symlinked inside, outside and dangling, a folder and a link loop
+  named `AGENTS.md`, a missing workspace) gave the same results and errors.
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

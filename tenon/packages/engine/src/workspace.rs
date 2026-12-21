@@ -5,6 +5,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::collate;
+use crate::planner::store::{canonical, io, StoreError};
 
 const MANIFEST: &str = ".tenon/workspace.json";
 const MANIFEST_LIMIT: u64 = 1024 * 1024;
@@ -126,6 +127,46 @@ fn decode_manifest(text: &str) -> Option<Value> {
     Some(Value::Object(out))
 }
 
+pub const INSTRUCTIONS: &str = "AGENTS.md";
+const INSTRUCTIONS_READ_LIMIT: u64 = 256 * 1024;
+
+pub enum Instructions {
+    Missing,
+    Found(String),
+    Refused(&'static str),
+}
+
+pub fn read_instructions(root: &Path) -> Result<Instructions, StoreError> {
+    let real = match canonical(&root.join(INSTRUCTIONS)) {
+        Ok(real) => real,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Instructions::Missing),
+        Err(error) => return Err(io("realPath")(error)),
+    };
+    let root = canonical(root).map_err(io("realPath"))?;
+    if !real.starts_with(&root) {
+        return Ok(Instructions::Refused("outside_workspace"));
+    }
+    if fs::metadata(&real).map_err(io("stat"))?.len() > INSTRUCTIONS_READ_LIMIT {
+        return Ok(Instructions::Refused("too_large"));
+    }
+    let bytes = match fs::read(&real) {
+        Ok(bytes) => bytes,
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::PermissionDenied
+            ) =>
+        {
+            return Ok(Instructions::Missing)
+        }
+        Err(error) => return Err(io("readFile")(error)),
+    };
+    let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    Ok(Instructions::Found(
+        String::from_utf8_lossy(text).into_owned(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,5 +203,26 @@ mod tests {
         assert!(!is_project_id("project_"));
         assert!(!is_project_id("project_a-b"));
         assert!(!is_project_id("projécts"));
+    }
+
+    #[test]
+    fn reads_instructions_inside_the_workspace() {
+        let root = std::env::temp_dir().join(format!("tenon-instructions-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        assert!(matches!(
+            read_instructions(&root),
+            Ok(Instructions::Missing)
+        ));
+        fs::write(root.join(INSTRUCTIONS), b"\xEF\xBB\xBFhi \xFF").unwrap();
+        assert!(
+            matches!(read_instructions(&root), Ok(Instructions::Found(text)) if text == "hi \u{FFFD}")
+        );
+        fs::write(root.join(INSTRUCTIONS), vec![b'a'; 256 * 1024 + 1]).unwrap();
+        assert!(matches!(
+            read_instructions(&root),
+            Ok(Instructions::Refused("too_large"))
+        ));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

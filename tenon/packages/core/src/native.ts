@@ -134,6 +134,7 @@ export interface NativeAddon {
   projectImageDecode?(dataUrl: string): { extension?: string; bytes?: Buffer; reason?: string }
   projectImageDataUrl?(name: string, bytes: Uint8Array): string | null
   workspaceProjectFolders?(root: string): Promise<string[]>
+  workspaceInstructionsRead?(root: string): Promise<string>
   workspaceManifestRead?(root: string): Promise<string>
   vaultProjectFolders?(directory: string): Promise<string>
   vaultWorkspaceFolders?(root: string): Promise<string>
@@ -260,6 +261,7 @@ const engineFunctions = [
   "projectImageDecode",
   "projectImageDataUrl",
   "workspaceProjectFolders",
+  "workspaceInstructionsRead",
   "workspaceManifestRead",
   "vaultProjectFolders",
   "vaultWorkspaceFolders",

@@ -54,7 +54,8 @@ Workspace Projects add three file surfaces:
 - `GET`/`PUT`/`DELETE /second-brain/instructions` read, write (64 KiB cap) and
   remove `AGENTS.md` in the request's directory only, through
   `LocationMutation`. A read refuses an `AGENTS.md` whose real path leaves the
-  folder (a symlink) or that is larger than 256 KiB. Session instruction
+  folder (a symlink) or that is larger than 256 KiB; the engine applies both
+  checks (`engine/src/workspace.rs`). Session instruction
   lookup applies the same rule: a discovered `AGENTS.md` must really live in
   the workspace, linked folder or project it was found in, and files over
   256 KiB are not injected. `AGENTS.md` is agent instructions: the app injects it

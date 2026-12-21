@@ -518,23 +518,22 @@ export type InstructionsInput = typeof InstructionsInput.Type
 
 const instructionsFile = "AGENTS.md"
 const instructionsLimit = 64 * 1024
-const instructionsReadLimit = 256 * 1024
 
 export const readInstructions = Effect.fn("BrainProject.readInstructions")(function* () {
   const location = yield* Location.Service
-  const fs = yield* FSUtil.Service
   const file = path.join(location.directory, instructionsFile)
-  const real = yield* fs.realPath(file).pipe(
-    Effect.map((value): string | undefined => value),
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
+  const read = yield* Effect.tryPromise({
+    try: () => Native.engine().workspaceInstructionsRead(location.directory),
+    catch: (error) => error,
+  }).pipe(
+    Effect.catch((error) => {
+      const code = Native.engineReason(error)
+      return code === undefined ? Effect.die(error) : Effect.fail(Native.engineSystemError(code))
+    }),
   )
-  if (real === undefined) return { path: file, content: null }
-  const root = yield* fs.realPath(location.directory)
-  if (!FSUtil.contains(root, real)) return yield* new InvalidError({ reason: "outside_workspace" })
-  const stat = yield* fs.stat(real)
-  if (Number(stat.size) > instructionsReadLimit) return yield* new InvalidError({ reason: "too_large" })
-  const content = yield* fs.readFileStringSafe(real)
-  return { path: file, content: content ?? null }
+  const result = JSON.parse(read) as { content: string | null } | { reason: string }
+  if ("reason" in result) return yield* new InvalidError({ reason: result.reason })
+  return { path: file, content: result.content }
 })
 
 export const writeInstructions = Effect.fn("BrainProject.writeInstructions")(function* (input: InstructionsInput) {
