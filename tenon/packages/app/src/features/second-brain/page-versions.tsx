@@ -1,9 +1,11 @@
 import { useDialog } from "@tenon/ui/context/dialog"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@tenon/ui/v2/dialog-v2"
-import { createResource, For, Show } from "solid-js"
+import type { Version } from "@tenon/ui-leptos"
+import { createMemo, createResource, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
+import { sameFields, useIsland } from "@/utils/island"
 import { listVaultPageVersions, readVaultPageVersion } from "./client"
 
 type VaultClient = Parameters<typeof listVaultPageVersions>[0]
@@ -49,30 +51,12 @@ export function DialogPageVersions(props: {
           }
         >
           <div class="grid h-[min(420px,60vh)] min-h-0 grid-cols-[180px_minmax(0,1fr)] gap-3">
-            <ul
-              class="flex min-h-0 flex-col gap-px overflow-y-auto"
-              aria-label={language.t("secondBrain.vault.versions")}
-            >
-              <For each={list()}>
-                {(item) => (
-                  <li>
-                    <button
-                      type="button"
-                      aria-pressed={state.selected === item.revision}
-                      classList={{
-                        "w-full rounded-[12px] px-2.5 py-1.5 text-left text-[13px] tabular-nums transition-colors duration-short ease-standard motion-reduce:transition-none": true,
-                        "bg-v2-background-bg-layer-02 text-v2-text-text-base": state.selected === item.revision,
-                        "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover":
-                          state.selected !== item.revision,
-                      }}
-                      onClick={() => setState("selected", item.revision)}
-                    >
-                      {label(item.updatedAt)}
-                    </button>
-                  </li>
-                )}
-              </For>
-            </ul>
+            <VersionList
+              label={language.t("secondBrain.vault.versions")}
+              versions={list().map((item) => ({ revision: item.revision, label: label(item.updatedAt) }))}
+              selected={state.selected}
+              onSelect={(revision) => setState("selected", revision)}
+            />
             <pre class="min-h-0 overflow-y-auto whitespace-pre-wrap break-words rounded-[16px] bg-v2-background-bg-layer-01 px-3 py-2 font-sans text-[13px] leading-5 text-v2-text-text-base">
               {preview() ?? ""}
             </pre>
@@ -106,4 +90,23 @@ export function DialogPageVersions(props: {
       </DialogFooter>
     </Dialog>
   )
+}
+
+const sameVersions = (a: ReadonlyArray<Version>, b: ReadonlyArray<Version>) =>
+  a.length === b.length && a.every((version, index) => sameFields(version, b[index]!))
+
+function VersionList(props: {
+  label: string
+  versions: ReadonlyArray<Version>
+  selected: string
+  onSelect: (revision: string) => void
+}) {
+  const versions = createMemo(() => props.versions, [], { equals: sameVersions })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.VersionRows(list, versions(), props.selected, (revision) => props.onSelect(revision)),
+    () => [versions(), props.selected],
+    (island) => island.update(versions(), props.selected),
+  )
+  return <ul ref={list} class="flex min-h-0 flex-col gap-px overflow-y-auto" aria-label={props.label} />
 }

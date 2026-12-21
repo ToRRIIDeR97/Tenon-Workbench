@@ -1,11 +1,15 @@
+mod backlink_rows;
 mod project_card;
 mod vault_rows;
+mod version_rows;
 
 use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
+pub use backlink_rows::BacklinkRows;
 pub use project_card::ProjectCardDetails;
 pub use vault_rows::VaultRows;
+pub use version_rows::VersionRows;
 
 #[derive(Clone)]
 pub(crate) struct Translate(Function);

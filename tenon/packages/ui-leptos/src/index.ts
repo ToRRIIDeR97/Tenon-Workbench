@@ -30,7 +30,28 @@ export interface VaultRows {
   free(): void
 }
 
+export type Backlink = { readonly path: string; readonly title: string; readonly snippet: string }
+
+export interface BacklinkRows {
+  update(rows: ReadonlyArray<Backlink>): void
+  unmount(): void
+  free(): void
+}
+
+export type Version = { readonly revision: string; readonly label: string }
+
+export interface VersionRows {
+  update(rows: ReadonlyArray<Version>, selected: string): void
+  unmount(): void
+  free(): void
+}
+
 export interface Islands {
+  readonly BacklinkRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<Backlink>,
+    open: (path: string) => void,
+  ) => BacklinkRows
   readonly ProjectCardDetails: new (parent: HTMLElement, card: ProjectCard, translate: Translate) => ProjectCardDetails
   readonly VaultRows: new (
     parent: HTMLElement,
@@ -38,6 +59,12 @@ export interface Islands {
     translate: Translate,
     open: (kind: VaultRow["kind"], id: string) => void,
   ) => VaultRows
+  readonly VersionRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<Version>,
+    selected: string,
+    select: (revision: string) => void,
+  ) => VersionRows
 }
 
 const state: { loaded?: Islands; loading?: Promise<Islands> } = {}

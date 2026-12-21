@@ -1,5 +1,7 @@
 import type { Islands } from "./index"
 
+export declare const BacklinkRows: Islands["BacklinkRows"]
 export declare const ProjectCardDetails: Islands["ProjectCardDetails"]
 export declare const VaultRows: Islands["VaultRows"]
+export declare const VersionRows: Islands["VersionRows"]
 export default function init(input?: { module_or_path: BufferSource | URL | string }): Promise<unknown>

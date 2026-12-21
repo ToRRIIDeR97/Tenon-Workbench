@@ -105,7 +105,20 @@ Two constraints make a mixed app workable:
   - The first port dropped `data-project-row` from project rows and wrapped
     the page icon's `<path>` in a `<g>`. The DOM comparison caught both before
     commit.
-- Cost: the module is 145 KB (60 KB gzipped) with both islands.
+- The third and fourth islands are a note's backlink list (`BacklinkRows`, in
+  `page-links.tsx`) and the version list in the version history dialog
+  (`VersionRows`, in `page-versions.tsx`). The dates stay formatted by the
+  Solid side with the app's locale, and the selected version comes in as a
+  prop, so the island only renders rows and reports clicks.
+  - The capture opened a note with three backlinks (a long title, a long
+    snippet, a non-ASCII title with an empty snippet), clicked one, then
+    opened the version history with three versions and selected the second.
+    DOM (attributes and class tokens compared as sets), text, the opened URL,
+    the previewed body and all 12 screenshots were identical. Only the order
+    of class tokens differs after a selection change: Solid toggles tokens
+    in place, the island writes the whole attribute.
+  - The module grew from 145 KB to 184 KB (72 KB gzipped) with these two.
+- Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
     startup and made two Command Centre end-to-end tests fail; they press a
