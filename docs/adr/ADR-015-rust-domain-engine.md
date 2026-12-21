@@ -25,8 +25,8 @@ writer.
 ## Decision
 
 - Domain logic moves first, into `tenon/packages/engine` (crate
-  `tenon-engine`). It is plain Rust that depends only on `serde` and
-  `serde_json`, with no Node, Tauri or async runtime.
+  `tenon-engine`). It is plain Rust that depends only on `serde`,
+  `serde_json` and `sha2`, with no Node, Tauri or async runtime.
 - The server reaches the engine through the existing N-API addon
   (`tenon/packages/native`, `tenon_native.node`). TypeScript keeps the Effect
   services, file I/O, locks and HTTP handlers for now, and calls the engine for
@@ -295,3 +295,32 @@ writer.
   | 200 BOM-preserving writes | 148–212 ms | 68–90 ms |
   | 200 compare-and-swap writes | 152–172 ms | 79–107 ms |
   | 200 removes | 32–40 ms | 24–25 ms |
+- Project timelines and logs in the vault have moved
+  (`engine/src/knowledge/vault_project.rs`, `vaultTimeline*` and `vaultLog*`).
+  The engine decodes `timeline.json` as the schema did. A damaged file still
+  reads as empty and is moved aside on the next write. The engine also
+  validates and cleans written items, writes the file byte for byte as
+  `JSON.stringify(…, null, 2)` did, and hashes it with SHA-256 for the
+  revision (the `sha2` crate, the engine's first dependency beyond serde).
+  It lists and parses the log files as the old regular expression did, and
+  removes a log entry under the per-file lock that appends use. `vault.ts`
+  still finds the Project folder and sorts log entries, because the order
+  uses `localeCompare`. Lone surrogates in a timeline make it damaged, as in
+  the calendar. A differential run of 16,000 random timeline reads and
+  writes, log reads, appends and removals over 400 seeds found no
+  mismatches. The timeline file was valid, damaged, a folder, non-UTF-8 or
+  had duplicate keys. The log files had CRLF, a stray carriage return,
+  U+2028, a byte order mark, upper-case `.MD` names, symlinks, folders and an
+  oversized file. Times through the server, both versions in turn
+  (3 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | 200 timeline writes, 50 items | 175–300 ms | 223–246 ms |
+  | 200 timeline reads | 52–75 ms | 62–77 ms |
+  | 100 log reads, 900 lines | 79–109 ms | 120–128 ms |
+  | 100 log appends and removals | 53–96 ms | 44–59 ms |
+
+  Log reads are slower through the server: the parsed lines cross to
+  JavaScript as JSON to be sorted. They get faster once the host serves the
+  route itself.
