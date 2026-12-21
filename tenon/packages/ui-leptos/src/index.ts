@@ -94,6 +94,19 @@ export interface OverviewRows {
 
 export type Section = { readonly id: string; readonly label: string }
 
+export type PageTile = {
+  readonly path: string
+  readonly title: string
+  readonly href: string
+  readonly date: string
+}
+
+export interface PageTiles {
+  update(tiles: ReadonlyArray<PageTile>, label: string, creating: boolean): void
+  unmount(): void
+  free(): void
+}
+
 export interface SectionLinks {
   update(sections: ReadonlyArray<Section>, active: string): void
   unmount(): void
@@ -118,6 +131,14 @@ export interface Islands {
     rows: ReadonlyArray<ProjectRow>,
     open: (id: string) => void,
   ) => ProjectRows
+  readonly PageTiles: new (
+    parent: HTMLElement,
+    tiles: ReadonlyArray<PageTile>,
+    label: string,
+    creating: boolean,
+    open: (path: string) => void,
+    create: () => void,
+  ) => PageTiles
   readonly SectionLinks: new (
     parent: HTMLElement,
     sections: ReadonlyArray<Section>,

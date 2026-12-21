@@ -2,11 +2,13 @@ import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { RevealShow } from "@tenon/ui/v2/reveal"
 import { TextareaV2 } from "@tenon/ui/v2/textarea-v2"
-import { For, Show, type JSX } from "solid-js"
+import { createMemo, Show, type JSX } from "solid-js"
+import type { Translate } from "@tenon/ui-leptos"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
 import { PageEmpty } from "@/components/page"
 import { focusWhenConnected } from "@/utils/focus-when-connected"
+import { sameFields, useIsland } from "@/utils/island"
 import type { VaultPageInfo } from "./client"
 import { labelClass, type ProjectCard } from "./project-details"
 
@@ -192,49 +194,37 @@ export function PagesGrid(props: {
   pageError: string
   dateLabel: (value: string) => string
 }) {
-  const language = useLanguage()
-  const tile =
-    "flex h-[72px] w-full flex-col gap-1 rounded-[12px] p-2.5 text-left transition-colors duration-short ease-standard motion-reduce:transition-none"
+  const tiles = createMemo(
+    () =>
+      props.pages.map((page) => ({
+        path: page.path,
+        title: page.title,
+        href: props.pageHref(page.path),
+        date: Number.isFinite(Date.parse(page.updatedAt))
+          ? props.dateLabel(new Date(page.updatedAt).toISOString())
+          : "",
+      })),
+    [],
+    { equals: (a, b) => a.length === b.length && a.every((tile, index) => sameFields(tile, b[index]!)) },
+  )
+  const label = (translate: Translate) => translate("secondBrain.vault.newPage", {})
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings, translate) =>
+      new bindings.PageTiles(
+        list,
+        tiles(),
+        label(translate),
+        props.creatingPage,
+        (path) => props.onPage(path),
+        () => props.onNewPage(),
+      ),
+    () => [tiles(), props.creatingPage],
+    (island, translate) => island.update(tiles(), label(translate), props.creatingPage),
+  )
   return (
     <div class="flex flex-col gap-2">
-      <ul class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
-        <For each={props.pages}>
-          {(page) => (
-            <li class="min-w-0">
-              <a
-                href={props.pageHref(page.path)}
-                class={`${tile} bg-v2-background-bg-base shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)] hover:bg-v2-background-bg-layer-02`}
-                onClick={(event) => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
-                  event.preventDefault()
-                  props.onPage(page.path)
-                }}
-              >
-                <span class="line-clamp-2 break-words type-row-title text-v2-text-text-base" title={page.title}>
-                  {page.title}
-                </span>
-                <Show when={Number.isFinite(Date.parse(page.updatedAt))}>
-                  <span class="mt-auto type-caption tabular-nums text-v2-text-text-muted">
-                    {props.dateLabel(new Date(page.updatedAt).toISOString())}
-                  </span>
-                </Show>
-              </a>
-            </li>
-          )}
-        </For>
-        <li class="min-w-0">
-          <button
-            type="button"
-            data-action="project-new-page"
-            disabled={props.creatingPage}
-            class={`${tile} items-center justify-center type-control text-v2-text-text-muted shadow-[inset_0_0_0_1px_var(--v2-border-border-base)] hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base disabled:opacity-50`}
-            onClick={props.onNewPage}
-          >
-            <Icon name="plus" size="small" />
-            {language.t("secondBrain.vault.newPage")}
-          </button>
-        </li>
-      </ul>
+      <ul ref={list} class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2" />
       <RevealShow when={props.pageError}>
         {(error) => (
           <p role="alert" class="type-caption text-v2-text-text-critical">

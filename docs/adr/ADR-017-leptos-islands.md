@@ -177,6 +177,17 @@ Two constraints make a mixed app workable:
     first link. All five elements matched byte for byte, and the screenshots
     were identical.
   - The module is 280 KB (101 KB gzipped) with nine islands.
+- The tenth island is the Project page's pages grid (`PageTiles`, in
+  `project-rail.tsx`): one tile per page with its title and short date, and
+  the "New page" tile with its plus icon (the same `<use>` sprite reference
+  the Solid icon renders). A plain click opens the page through the Solid
+  callback; a click with a modifier or another button is left to the link.
+  The dates and the label are prepared on the Solid side, and the error
+  message under the grid stays in Solid.
+  - The capture covered a dated page, a long title, a page with a bad date,
+    hover, a modified click and a plain click. DOM, the URLs and both
+    screenshots were identical.
+  - The module is 299 KB (106 KB gzipped) with ten islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

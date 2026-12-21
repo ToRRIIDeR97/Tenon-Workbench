@@ -1,5 +1,6 @@
 mod backlink_rows;
 mod overview_rows;
+mod page_tiles;
 mod project_card;
 mod project_rows;
 mod section_links;
@@ -13,6 +14,7 @@ use wasm_bindgen::prelude::*;
 
 pub use backlink_rows::BacklinkRows;
 pub use overview_rows::OverviewRows;
+pub use page_tiles::PageTiles;
 pub use project_card::ProjectCardDetails;
 pub use project_rows::ProjectRows;
 pub use section_links::SectionLinks;
