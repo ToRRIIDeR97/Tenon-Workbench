@@ -182,6 +182,25 @@ export interface UsageThreadRows {
   free(): void
 }
 
+export type WidgetStatus = {
+  readonly runs: ReadonlyArray<{
+    readonly id: string
+    readonly title: string
+    readonly project: string
+    readonly approval: boolean
+  }>
+  readonly done: ReadonlyArray<{ readonly id: string; readonly title: string }>
+  readonly empty: string
+  readonly review: string
+  readonly finished: string
+}
+
+export interface WidgetStatusRows {
+  update(view: WidgetStatus): void
+  unmount(): void
+  free(): void
+}
+
 export type PageTile = {
   readonly path: string
   readonly title: string
@@ -284,6 +303,7 @@ export interface Islands {
     selected: string,
     select: (revision: string) => void,
   ) => VersionRows
+  readonly WidgetStatusRows: new (parent: HTMLElement, view: WidgetStatus, open: (id: string) => void) => WidgetStatusRows
 }
 
 const state: { loaded?: Islands; loading?: Promise<Islands> } = {}

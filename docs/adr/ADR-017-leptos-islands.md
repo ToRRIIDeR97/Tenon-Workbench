@@ -244,6 +244,15 @@ Two constraints make a mixed app workable:
     switching and closing rows, hover, and opening a delegated thread and a
     thread. DOM, the URLs and all three screenshots were identical.
   - The module is 452 KB (148 KB gzipped) with fifteen islands.
+- The sixteenth island is the desktop widget's Status face
+  (`WidgetStatusRows`, in `desktop-widget.tsx`): running threads with their
+  Project, threads waiting for approval with the Review button, recently
+  finished threads, and the empty message. The Solid side still works out
+  which threads run, ask or finished; the island draws them.
+  - The capture ran the widget surface with four busy threads, an approval
+    arriving as an event, two threads finishing, hover, and a reload with
+    nothing running. DOM and all four screenshots were identical.
+  - The module is 488 KB (158 KB gzipped) with sixteen islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
