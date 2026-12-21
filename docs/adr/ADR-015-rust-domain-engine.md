@@ -626,6 +626,14 @@ writer.
   when that line alone is over the byte limit. 400,000 random outputs and
   limits over 4 seeds gave the same result. 200 KB 0.10 to 0.12 ms (was 0.33
   to 0.46), 5 MB 2.1 to 3.3 ms (was 3.1 to 3.3).
+- A whole-tree `git diff` is split into per-file patches in the engine
+  (`engine/src/vcs.rs`, `vcsSplitPatch`): it takes git's output bytes without
+  a copy, finds each `diff --git` chunk, names its file from the `+++`, `---`
+  or `diff --git` line with git's quoting read as before, and returns the
+  names with UTF-16 offsets, so `Vcs` still slices its own decoded text.
+  400,000 random patches over 4 seeds gave the same chunks and names.
+  0.1 MB 0.02 ms (was 0.04), 0.7 MB 0.18 ms (was 0.32), 7.4 MB 1.5 to 1.8 ms
+  (was 2.5 to 2.8).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

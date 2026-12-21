@@ -61,6 +61,30 @@ pub fn truncate_cut(text: String, max_lines: f64, max_bytes: f64, tail: bool) ->
     })
 }
 
+#[napi(object)]
+pub struct VcsPatchChunks {
+    pub files: Vec<Option<String>>,
+    pub starts: Vec<f64>,
+}
+
+#[napi]
+pub fn vcs_split_patch(stdout: Buffer, truncated: bool) -> VcsPatchChunks {
+    let text = std::str::from_utf8(&stdout).map_or_else(|_| String::from_utf8_lossy(&stdout), std::borrow::Cow::Borrowed);
+    let chunks = tenon_engine::vcs::split_patch(&text, truncated);
+    let mut starts = Vec::with_capacity(chunks.len() + 1);
+    let mut offset = 0usize;
+    let mut units = 0usize;
+    for chunk in &chunks {
+        let start = chunk.patch.as_ptr() as usize - text.as_ptr() as usize;
+        units += tenon_engine::vcs::utf16_len(&text.as_bytes()[offset..start]);
+        starts.push(units as f64);
+        units += tenon_engine::vcs::utf16_len(chunk.patch.as_bytes());
+        offset = start + chunk.patch.len();
+    }
+    starts.push(units as f64);
+    VcsPatchChunks { files: chunks.into_iter().map(|chunk| chunk.file).collect(), starts }
+}
+
 #[napi]
 pub fn shell_tail(text: String, max_lines: f64, max_bytes: f64) -> Option<String> {
     tenon_engine::truncate::shell_tail(&text, max_lines, max_bytes)
