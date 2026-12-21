@@ -12,6 +12,7 @@ export declare const RunRows: Islands["RunRows"]
 export declare const SectionLinks: Islands["SectionLinks"]
 export declare const SessionRows: Islands["SessionRows"]
 export declare const TodayRows: Islands["TodayRows"]
+export declare const UsageThreadRows: Islands["UsageThreadRows"]
 export declare const VaultRows: Islands["VaultRows"]
 export declare const VersionRows: Islands["VersionRows"]
 export default function init(input?: { module_or_path: BufferSource | URL | string }): Promise<unknown>

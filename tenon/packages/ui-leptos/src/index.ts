@@ -153,6 +153,35 @@ export interface RunRows {
   free(): void
 }
 
+export type UsageSubRow = {
+  readonly label: string
+  readonly detail: string
+  readonly source: string
+  readonly value: string
+  readonly session: string
+}
+
+export type UsageThreadRow = {
+  readonly id: string
+  readonly title: string
+  readonly tip: string
+  readonly badge: string
+  readonly meta: string
+  readonly total: string
+  readonly toggle: string
+  readonly open: boolean
+  readonly main: UsageSubRow
+  readonly subs: ReadonlyArray<UsageSubRow>
+  readonly more: string
+  readonly unreported: string
+}
+
+export interface UsageThreadRows {
+  update(rows: ReadonlyArray<UsageThreadRow>): void
+  unmount(): void
+  free(): void
+}
+
 export type PageTile = {
   readonly path: string
   readonly title: string
@@ -237,6 +266,12 @@ export interface Islands {
     open: (kind: TodayRow["kind"] | "", id: string) => void,
     toggle: (kind: "task", id: string) => void,
   ) => TodayRows
+  readonly UsageThreadRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<UsageThreadRow>,
+    open: (id: string) => void,
+    toggle: (id: string) => void,
+  ) => UsageThreadRows
   readonly VaultRows: new (
     parent: HTMLElement,
     rows: ReadonlyArray<VaultRow>,

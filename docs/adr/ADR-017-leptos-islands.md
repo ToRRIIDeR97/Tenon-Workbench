@@ -229,6 +229,21 @@ Two constraints make a mixed app workable:
     URL and all three screenshots were identical. The Command Centre
     acceptance spec gives the same result with and without the island (29
     pass; the same three tests fail on the branch either way).
+- The fifteenth island is the Usage page's heaviest threads list
+  (`UsageThreadRows`, in `pages/usage.tsx`): each thread's title, subagent
+  count, folder, harness and model, the token total, the expand button and
+  the subagent rows (main thread, each subagent with its source, the hidden
+  and unreported counts), with links to delegated threads. The Solid side
+  formats the numbers and words and keeps which row is open. Two details
+  keep the markup and pixels the same: the chevron's `<use>` is set as inner
+  HTML (built in a reactive closure, Leptos wraps SVG children in `<g>`),
+  and the space before a subagent's description is its own text node, as in
+  Solid (one joined text node shifted the glyphs by a pixel).
+  - The capture covered four threads (subagents of every source, hidden and
+    unreported counts, no title, no folder, a long title), expanding,
+    switching and closing rows, hover, and opening a delegated thread and a
+    thread. DOM, the URLs and all three screenshots were identical.
+  - The module is 452 KB (148 KB gzipped) with fifteen islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
