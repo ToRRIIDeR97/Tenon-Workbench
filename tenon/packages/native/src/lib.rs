@@ -1,5 +1,6 @@
 mod diff;
 mod files;
+mod grep;
 mod frontmatter;
 mod process;
 mod search;

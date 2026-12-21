@@ -55,6 +55,13 @@ export interface NativeAddon {
   usageSummarize?(input: string): string
   patchParse?(text: string, strict: boolean): string
   editReplace?(content: string, oldString: string, newString: string, replaceAll: boolean): string
+  grepSearch?(
+    cwd: string,
+    pattern: string,
+    file: string | undefined,
+    include: string | undefined,
+    limit: number,
+  ): Promise<{ lines: string[]; invalid?: string | null }>
   filesList?(cwd: string, globs: string[], hidden: boolean, follow: boolean, limit: number): Promise<string[]>
   readPage?(
     path: string,
@@ -270,6 +277,7 @@ const engineFunctions = [
   "readLines",
   "readPage",
   "filesList",
+  "grepSearch",
   "patchDerive",
   "plannerCalendarEncode",
   "plannerCalendarRealDate",

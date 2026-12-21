@@ -658,7 +658,27 @@ writer.
   produces, as with rg. Over 3 folders, 10 globs, and hidden and follow on
   and off, all 120 configurations listed the same files as rg 15.1.0. On this
   repository: `*.ts` with a limit of 100 2.0 ms (was 18.7), every `*.ts` 7.4
-  ms (was 17.5), every file 187 ms (was 424). Grep still runs the bundled rg.
+  ms (was 17.5), every file 187 ms (was 424).
+- Grep runs in the addon too (`native/src/grep.rs`, `grepSearch` on a worker
+  thread), built from the crates rg is made of (`grep-regex`,
+  `grep-searcher`, `grep-printer`) with rg 15.1.0's settings: the Rust regex
+  matcher as rg builds it (case sensitive, Unicode, `\n` banned, NUL banned),
+  line numbers, BOM sniffing and UTF-16 transcoding, NUL quitting a walked
+  file and converting in a named one, a named file searched in memory as rg's
+  memory map does (not on macOS, where rg doesn't map either), the same walk
+  with hidden files, and rg's JSON match records. `Ripgrep.grep` parses those
+  records exactly as before. A pattern rg would reject comes back with rg's
+  `rg: regex parse error…` text as `InvalidPatternError`; one it would refuse
+  for another reason gives no matches, as rg's exit code 2 did. Each file gets
+  a fresh searcher, so a file with a NUL after its first 64 KB always reports
+  the matches before it, like a fresh rg search. rg itself varies there,
+  depending on which thread's buffer had grown. 188 searches (12 patterns
+  including invalid ones, empty matches and NULs, 5 targets, 3 include
+  globs, BOM, UTF-16, CRLF, Latin-1, long lines, hidden and ignored files,
+  symlinks) gave the same match records as rg, three runs in a row; the late
+  NUL file matched a single-threaded rg. On `tenon/packages`: `Effect`,
+  first 100, 2.9 ms (was 8.0); every `Effect` 53 ms (was 182); a miss 25 ms
+  (was 32).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the
