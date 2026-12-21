@@ -323,6 +323,19 @@ export interface CalendarTaskRows {
   free(): void
 }
 
+export type HubActivityRow = {
+  readonly id: string
+  readonly title: string
+  readonly text: string
+  readonly ago: string
+}
+
+export interface HubActivityRows {
+  update(rows: ReadonlyArray<HubActivityRow>): void
+  unmount(): void
+  free(): void
+}
+
 export type CommandActionView = {
   readonly rows: ReadonlyArray<{
     readonly id: string
@@ -489,6 +502,7 @@ export interface Islands {
     open: (id: string) => void,
     toggle: (id: string) => void,
   ) => CalendarTaskRows
+  readonly HubActivityRows: new (parent: HTMLElement, rows: ReadonlyArray<HubActivityRow>) => HubActivityRows
   readonly CommandActionRows: new (
     parent: HTMLElement,
     view: CommandActionView,

@@ -334,6 +334,14 @@ Two constraints make a mixed app workable:
     the checkbox states and the saved request were identical, apart from the
     empty `style` attribute Playwright's screenshot leaves on kept elements.
   - The module is 735 KB (225 KB gzipped) with twenty-three islands.
+- The twenty-fourth island is the Command Centre hub's Activity list for a
+  Project (`HubActivityRows`): each action's title, its text after a colon,
+  and how long ago it happened. Solid keeps the filter to the Project's
+  threads and the relative time.
+  - The capture used four actions at a fixed clock, one of them on a thread
+    outside the Project and one with text. DOM, text and the screenshot were
+    identical; the Command Centre suite passes unchanged.
+  - The module is 753 KB (229 KB gzipped) with twenty-four islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

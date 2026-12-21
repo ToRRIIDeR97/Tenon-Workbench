@@ -42,6 +42,8 @@ import { agentRunStatus, needsYou } from "@/pages/activity-runs"
 import { rememberedHarnesses } from "@/utils/server"
 import { sessionTitle } from "@/utils/session-title"
 import { getRelativeTime } from "@/utils/time"
+import { useIsland } from "@/utils/island"
+import type { HubActivityRow } from "@tenon/ui-leptos"
 
 const HARNESS_NAMES: Record<string, string> = {
   [Harness.OpenCodeAcp]: "OpenCode",
@@ -762,19 +764,9 @@ export function CommandHub(props: {
               </p>
             }
           >
-            <ul class="flex flex-col">
-              <For each={today()}>
-                {(action) => (
-                  <li class="flex gap-2.5 py-2 shadow-[inset_0_-1px_0_var(--v2-border-border-muted)]">
-                    <span class="flex-1 type-body text-v2-text-text-muted">
-                      <span class="[font-weight:500] text-v2-text-text-base">{action.title}</span>
-                      <Show when={action.text}>{(text) => <>: {text()}</>}</Show>
-                    </span>
-                    <span class="shrink-0 type-meta text-v2-text-text-faint">{ago(action.at)}</span>
-                  </li>
-                )}
-              </For>
-            </ul>
+            <ActivityRows
+              rows={today().map((action) => ({ id: action.id, title: action.title, text: action.text ?? "", ago: ago(action.at) }))}
+            />
           </Show>
         </section>
       </div>
@@ -1058,4 +1050,14 @@ function StepMark(props: { status: string }) {
       </Match>
     </Switch>
   )
+}
+
+function ActivityRows(props: { rows: ReadonlyArray<HubActivityRow> }) {
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.HubActivityRows(list, props.rows),
+    () => props.rows,
+    (island) => island.update(props.rows),
+  )
+  return <ul ref={list} class="flex flex-col" />
 }
