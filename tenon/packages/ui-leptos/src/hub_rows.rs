@@ -261,3 +261,162 @@ fn project(state: Projects, id: String, select: Function) -> impl IntoView {
         </li>
     }
 }
+
+const CARD: &str = "animate-enter flex min-w-0 flex-col gap-2.5 rounded-[16px] px-4 py-3.5 text-left transition-colors duration-short ease-standard hover:bg-v2-background-bg-layer-02 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus";
+const ICON: &str = r#"data-slot="icon-svg" width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true""#;
+
+#[derive(Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+struct Card {
+    id: String,
+    logo: Logo,
+    name: String,
+    sub: String,
+    title: String,
+    state: String,
+    status: String,
+    step: String,
+    ago: String,
+    progress: String,
+    delay: String,
+    selected: bool,
+    started: String,
+}
+
+#[derive(Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+struct Crew {
+    cards: Vec<Card>,
+    running: String,
+}
+
+type Cards = RwSignal<Crew, LocalStorage>;
+
+#[wasm_bindgen]
+pub struct HubCrewCards {
+    state: Cards,
+    handle: Option<Box<dyn Any>>,
+}
+
+#[wasm_bindgen]
+impl HubCrewCards {
+    #[wasm_bindgen(constructor)]
+    pub fn new(parent: HtmlElement, view: JsValue, select: Function) -> Result<HubCrewCards, JsError> {
+        let view: Crew = serde_wasm_bindgen::from_value(view)?;
+        let state = RwSignal::new_local(view);
+        let handle = mount_to(parent, move || {
+            view! {
+                <For
+                    each=move || state.with(|view| view.cards.iter().map(|card| card.id.clone()).collect::<Vec<_>>())
+                    key=String::clone
+                    children=move |id| card(state, id, select.clone())
+                />
+            }
+        });
+        Ok(HubCrewCards {
+            state,
+            handle: Some(Box::new(handle)),
+        })
+    }
+
+    pub fn update(&self, view: JsValue) -> Result<(), JsError> {
+        self.state.set(serde_wasm_bindgen::from_value(view)?);
+        Ok(())
+    }
+
+    pub fn unmount(&mut self) {
+        self.handle.take();
+    }
+}
+
+fn icon(name: &str) -> String {
+    format!(r##"<svg {ICON}><use href="#tenon-v2-icon-{name}"></use></svg>"##)
+}
+
+fn card(state: Cards, id: String, select: Function) -> impl IntoView {
+    let lookup = id.clone();
+    let row = Memo::new(move |_| {
+        state.with(|view| view.cards.iter().find(|card| card.id == lookup).cloned().unwrap_or_default())
+    });
+    let icon_logo = Memo::new(move |_| row.with(|row| row.logo.clone()));
+    let kind = Memo::new(move |_| row.with(|row| row.state.clone()));
+    let started = Memo::new(move |_| row.with(|row| row.started.clone()));
+    let selected = move || row.with(|row| row.selected);
+    let class = move || {
+        row.with(|row| {
+            let mut class = CARD.to_string();
+            if row.state == "needs" {
+                class.push_str(" bg-v2-background-bg-layer-02");
+            } else if !row.selected {
+                class.push_str(" bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]");
+            }
+            if row.selected {
+                class.push_str(" bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1.5px_var(--v2-border-border-focus)]");
+            }
+            class
+        })
+    };
+    let status = move || row.with(|row| row.status.clone());
+    let mark = move || {
+        let text = started.get();
+        (!text.is_empty()).then(|| {
+            view! {
+                <span class="ml-auto flex shrink-0 items-center text-v2-icon-icon-muted" role="img" aria-label=text.clone() title=text inner_html=icon("command-centre")></span>
+            }
+        })
+    };
+    let body = move || match kind.get().as_str() {
+        "needs" => view! {
+            <span class="flex shrink-0 text-v2-state-fg-warning" aria-hidden="true" inner_html=icon("warning")></span>
+            <span class="truncate type-meta text-v2-state-fg-warning">{status}</span>
+        }
+        .into_any(),
+        "running" => view! {
+            {move || dot(state.with(|view| view.running.clone()))}
+            <span class="truncate type-meta text-v2-text-text-base">
+                {status}
+                {move || {
+                    let step = row.with(|row| row.step.clone());
+                    (!step.is_empty()).then(|| view! { <span class="tabular-nums text-v2-text-text-muted">" · "{step}</span> })
+                }}
+            </span>
+        }
+        .into_any(),
+        _ => view! {
+            <span class="flex shrink-0 text-v2-icon-icon-muted" aria-hidden="true" inner_html=icon("check")></span>
+            <span class="truncate type-meta text-v2-text-text-muted">{status}" · "{move || row.with(|row| row.ago.clone())}</span>
+        }
+        .into_any(),
+    };
+    view! {
+        <button
+            type="button"
+            data-hub-agent=id.clone()
+            aria-pressed=move || if selected() { "true" } else { "false" }
+            class=class
+            style:animation-delay=move || row.with(|row| row.delay.clone())
+            on:click=move |_| call(&select, &id)
+        >
+            <div class="flex w-full min-w-0 items-center gap-2.5">
+                <div class="flex min-w-0 items-center gap-2.5">
+                    <span class="flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-v2-background-bg-layer-02">
+                        {move || icon_logo.with(|value| logo(value, "size-4"))}
+                    </span>
+                    <div class="flex min-w-0 flex-col">
+                        <span class="truncate type-row-title [font-weight:600] text-v2-text-text-base">{move || row.with(|row| row.name.clone())}</span>
+                        <span class="truncate type-meta text-v2-text-text-muted">{move || row.with(|row| row.sub.clone())}</span>
+                    </div>
+                </div>
+                {mark}
+            </div>
+            <span class="line-clamp-2 min-h-10 type-body text-v2-text-text-base">{move || row.with(|row| row.title.clone())}</span>
+            <div class="flex min-w-0 items-center gap-2">{body}</div>
+            <div class="overflow-hidden rounded-full bg-v2-background-bg-layer-02 h-0.5">
+                <div
+                    class="h-full rounded-full bg-v2-background-bg-accent transition-[width] duration-medium ease-emphasized-decelerate motion-reduce:transition-none"
+                    style:width=move || row.with(|row| row.progress.clone())
+                ></div>
+            </div>
+        </button>
+    }
+}

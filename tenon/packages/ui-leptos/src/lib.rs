@@ -35,7 +35,7 @@ pub use agenda_rows::CalendarAgenda;
 pub use backlink_rows::BacklinkRows;
 pub use github_rows::GithubTaskRows;
 pub use grant_rows::GrantRows;
-pub use hub_rows::{HubAgentRows, HubProjectRows};
+pub use hub_rows::{HubAgentRows, HubCrewCards, HubProjectRows};
 pub use need_rows::HubNeedRows;
 pub use overview_rows::OverviewRows;
 pub use page_tiles::PageTiles;

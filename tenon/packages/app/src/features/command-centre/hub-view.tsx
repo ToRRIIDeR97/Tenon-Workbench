@@ -5,7 +5,7 @@ import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
 import { Presence } from "@tenon/ui/v2/presence"
 import { ViewSwitch } from "@tenon/ui/v2/view-switch"
-import { createEffect, createMemo, createResource, For, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
+import { createEffect, createMemo, For, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { HarnessIcon, harnessLogoView } from "@/components/harness-icon"
 import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
@@ -28,7 +28,6 @@ import {
   sessionHarness,
   sessionOrigin,
   todoStep,
-  type CrewAgent,
   type HubThread,
   type ModelCatalogue,
 } from "@/features/command-centre/hub-model"
@@ -41,7 +40,7 @@ import { rememberedHarnesses } from "@/utils/server"
 import { sessionTitle } from "@/utils/session-title"
 import { getRelativeTime } from "@/utils/time"
 import { useIsland } from "@/utils/island"
-import type { HubActivityRow, HubAgentView, HubNeedView, HubProjectView } from "@tenon/ui-leptos"
+import type { HubActivityRow, HubAgentView, HubCrewView, HubNeedView, HubProjectView } from "@tenon/ui-leptos"
 
 const HARNESS_NAMES: Record<string, string> = {
   [Harness.OpenCodeAcp]: "OpenCode",
@@ -559,88 +558,42 @@ export function CommandHub(props: {
     </Show>
   )
 
-  const AgentStatus = (status: { agent: CrewAgent }) => (
-    <div class="flex min-w-0 items-center gap-2">
-      <Switch>
-        <Match when={status.agent.state === "needs"}>
-          <span class="flex shrink-0 text-v2-state-fg-warning" aria-hidden="true">
-            <Icon name="warning" size="small" />
-          </span>
-          <span class="truncate type-meta text-v2-state-fg-warning">
-            {language.t("secondBrain.commandCentre.hub.state.needs")}
-          </span>
-        </Match>
-        <Match when={status.agent.state === "running"}>
-          <Dot />
-          <span class="truncate type-meta text-v2-text-text-base">
-            {status.agent.step?.text ?? language.t("secondBrain.commandCentre.hub.state.running")}
-            <Show when={status.agent.step}>
-              {(step) => (
-                <span class="tabular-nums text-v2-text-text-muted">
-                  {" · "}
-                  {language.t("secondBrain.commandCentre.hub.step", { n: step().n, of: step().of })}
-                </span>
-              )}
-            </Show>
-          </span>
-        </Match>
-        <Match when={true}>
-          <span class="flex shrink-0 text-v2-icon-icon-muted" aria-hidden="true">
-            <Icon name="check" size="small" />
-          </span>
-          <span class="truncate type-meta text-v2-text-text-muted">
-            {language.t("secondBrain.commandCentre.hub.finished")} · {ago(status.agent.updated)}
-          </span>
-        </Match>
-      </Switch>
-    </div>
-  )
-
-  const AgentCard = (item: { agent: CrewAgent; index: number }) => {
-    const progress = () => {
-      const step = item.agent.step
-      if (!step) return item.agent.state === "done" ? 100 : 0
-      return item.agent.state === "done" ? 100 : Math.round((Math.max(0, step.n - 1) / step.of) * 100)
-    }
-    return (
-      <button
-        type="button"
-        data-hub-agent={item.agent.id}
-        aria-pressed={state.agent === item.agent.id}
-        class="animate-enter flex min-w-0 flex-col gap-2.5 rounded-[16px] px-4 py-3.5 text-left transition-colors duration-short ease-standard hover:bg-v2-background-bg-layer-02 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
-        classList={{
-          "bg-v2-background-bg-layer-02": item.agent.state === "needs",
-          "bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]":
-            item.agent.state !== "needs" && state.agent !== item.agent.id,
-          "bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1.5px_var(--v2-border-border-focus)]":
-            state.agent === item.agent.id,
-        }}
-        style={{ "animation-delay": `${Math.min(item.index, 8) * 40}ms` }}
-        onClick={() => setState("agent", state.agent === item.agent.id ? undefined : item.agent.id)}
-      >
-        <div class="flex w-full min-w-0 items-center gap-2.5">
-          <Who
-            harness={item.agent.harness}
-            name={item.agent.model ?? harnessName(item.agent.harness)}
-            sub={harnessName(item.agent.harness)}
-          />
-          <Show when={item.agent.commandCentre}>
-            <span
-              class="ml-auto flex shrink-0 items-center text-v2-icon-icon-muted"
-              role="img"
-              aria-label={language.t("secondBrain.sidebar.startedByCommandCentre")}
-              title={language.t("secondBrain.sidebar.startedByCommandCentre")}
-            >
-              <Icon name="command-centre" size="small" />
-            </span>
-          </Show>
-        </div>
-        <span class="line-clamp-2 min-h-10 type-body text-v2-text-text-base">{item.agent.title}</span>
-        <AgentStatus agent={item.agent} />
-        <Bar value={progress()} thin />
-      </button>
-    )
-  }
+  const crewView = (ids: ReadonlyArray<string>): HubCrewView => ({
+    cards: ids.flatMap((id, index) => {
+      const agent = agentByID().get(id)
+      if (!agent) return []
+      const step = agent.step
+      const progress =
+        agent.state === "done" ? 100 : step ? Math.round((Math.max(0, step.n - 1) / step.of) * 100) : 0
+      return [
+        {
+          id: agent.id,
+          logo: harnessLogoView({ id: agent.harness, name: harnessName(agent.harness) }),
+          name: agent.model ?? harnessName(agent.harness),
+          sub: harnessName(agent.harness),
+          title: agent.title,
+          state: agent.state,
+          status:
+            agent.state === "needs"
+              ? language.t("secondBrain.commandCentre.hub.state.needs")
+              : agent.state === "running"
+                ? (step?.text ?? language.t("secondBrain.commandCentre.hub.state.running"))
+                : language.t("secondBrain.commandCentre.hub.finished"),
+          step:
+            agent.state === "running" && step
+              ? language.t("secondBrain.commandCentre.hub.step", { n: step.n, of: step.of })
+              : "",
+          ago: agent.state === "done" ? ago(agent.updated) : "",
+          progress: `${Math.max(0, Math.min(100, progress))}%`,
+          delay: `${Math.min(index, 8) * 40}ms`,
+          selected: state.agent === agent.id,
+          started: agent.commandCentre ? language.t("secondBrain.sidebar.startedByCommandCentre") : "",
+        },
+      ]
+    }),
+    running: language.t("secondBrain.sidebar.running"),
+  })
+  const toggleAgent = (id: string) => setState("agent", state.agent === id ? undefined : id)
 
   const Side = () => {
     const today = createMemo(() => {
@@ -789,25 +742,13 @@ export function CommandHub(props: {
                   </p>
                 }
               >
-                <div class="grid grid-cols-1 gap-3 @[640px]:grid-cols-2">
-                  <For each={workingIDs()}>
-                    {(id, index) => (
-                      <Show when={agentByID().get(id)}>{(agent) => <AgentCard agent={agent()} index={index()} />}</Show>
-                    )}
-                  </For>
-                </div>
+                <CrewCards view={crewView(workingIDs())} select={toggleAgent} />
               </Show>
             </section>
             <Show when={finishedIDs().length > 0}>
               <section data-hub-crew="finished" class="flex flex-col gap-2">
                 <Caption label={language.t("secondBrain.commandCentre.hub.finished")} count={finishedIDs().length} />
-                <div class="grid grid-cols-1 gap-3 @[640px]:grid-cols-2">
-                  <For each={finishedIDs()}>
-                    {(id, index) => (
-                      <Show when={agentByID().get(id)}>{(agent) => <AgentCard agent={agent()} index={index()} />}</Show>
-                    )}
-                  </For>
-                </div>
+                <CrewCards view={crewView(finishedIDs())} select={toggleAgent} />
               </section>
             </Show>
           </Show>
@@ -1013,4 +954,14 @@ function ProjectRows(props: { view: HubProjectView; select: (id: string) => void
     (island) => island.update(props.view),
   )
   return <ul ref={list} class="flex flex-col" />
+}
+
+function CrewCards(props: { view: HubCrewView; select: (id: string) => void }) {
+  let grid!: HTMLDivElement
+  useIsland(
+    (bindings) => new bindings.HubCrewCards(grid, props.view, (id) => props.select(id)),
+    () => props.view,
+    (island) => island.update(props.view),
+  )
+  return <div ref={grid} class="grid grid-cols-1 gap-3 @[640px]:grid-cols-2" />
 }

@@ -364,6 +364,19 @@ Two constraints make a mixed app workable:
     were identical; the logo kinds the board fixture lacks are covered by
     markup tests written from `HarnessIcon`. The Command Centre suite passes.
   - The module is 861 KB (256 KB gzipped) with twenty-seven islands.
+- The twenty-eighth island is a Project's crew cards (`HubCrewCards`),
+  mounted once for working agents and once for finished ones. Each card
+  shows the harness logo, title, status (waiting, the current step with its
+  count, or finished with how long ago) and progress; Solid keeps the
+  grouping and the selected agent, and the island calls back to toggle it.
+  - The capture showed a running agent with a three-step plan and two
+    finished agents, selected one in each list and deselected it. DOM, all
+    eight screenshots but the first and the opened panel were identical; the
+    first screenshot differed in three pixels by one colour level at the
+    logo tile's edge while the entry animation finished, and the same list's
+    later screenshots matched. Waiting and Command Centre-started cards are
+    covered by markup tests written from `AgentCard`.
+  - The module is 901 KB (266 KB gzipped) with twenty-eight islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

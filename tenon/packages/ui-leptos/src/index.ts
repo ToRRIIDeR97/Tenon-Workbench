@@ -394,6 +394,31 @@ export type HubProjectView = {
   readonly running: string
 }
 
+export type HubCrewView = {
+  readonly cards: ReadonlyArray<{
+    readonly id: string
+    readonly logo: HarnessLogoView
+    readonly name: string
+    readonly sub: string
+    readonly title: string
+    readonly state: "needs" | "running" | "done"
+    readonly status: string
+    readonly step: string
+    readonly ago: string
+    readonly progress: string
+    readonly delay: string
+    readonly selected: boolean
+    readonly started: string
+  }>
+  readonly running: string
+}
+
+export interface HubCrewCards {
+  update(view: HubCrewView): void
+  unmount(): void
+  free(): void
+}
+
 export interface HubAgentRows {
   update(view: HubAgentView): void
   unmount(): void
@@ -575,6 +600,7 @@ export interface Islands {
   readonly HubActivityRows: new (parent: HTMLElement, rows: ReadonlyArray<HubActivityRow>) => HubActivityRows
   readonly HubAgentRows: new (parent: HTMLElement, view: HubAgentView, open: (id: string) => void) => HubAgentRows
   readonly HubProjectRows: new (parent: HTMLElement, view: HubProjectView, select: (id: string) => void) => HubProjectRows
+  readonly HubCrewCards: new (parent: HTMLElement, view: HubCrewView, select: (id: string) => void) => HubCrewCards
   readonly HubNeedRows: new (
     parent: HTMLElement,
     view: HubNeedView,
