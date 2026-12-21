@@ -42,7 +42,7 @@ Keep this body intact.
     expect(card.info.folder).toBe("projects/project_01ABC")
     expect(card.info.location).toEqual({ workspaceId: "workspace_01ABC", displayPath: "C:/Projects/desktop" })
 
-    const encoded = BrainProject.encode(card.info, card.data, card.body)
+    const encoded = BrainProject.encode(card.info, source)
     expect(encoded).toContain("version: 2")
     expect(encoded).toContain("custom_field: keep-me")
     expect(encoded).not.toContain("workspace_id:")
@@ -50,12 +50,11 @@ Keep this body intact.
   })
 
   test("encode never evaluates a body that opens with a ---js block", () => {
-    const card = BrainProject.decode(
-      "---\nversion: 1\nid: project_01ABC\ntype: project\ntitle: Card\nstatus: active\nupdated: 2026-08-25T00:00:00.000Z\n---\nold",
-      "projects/project_01ABC.md",
-    )
+    const previous =
+      "---\nversion: 1\nid: project_01ABC\ntype: project\ntitle: Card\nstatus: active\nupdated: 2026-08-25T00:00:00.000Z\n---\nold"
+    const card = BrainProject.decode(previous, "projects/project_01ABC.md")
     const body = "---js\nglobalThis.__tenonCardRan = true; ({ title: 'owned' })\n---\nhello"
-    const encoded = BrainProject.encode(card.info, card.data, body)
+    const encoded = BrainProject.encode(card.info, previous, body)
     expect((globalThis as { __tenonCardRan?: boolean }).__tenonCardRan).toBeUndefined()
     expect(encoded.endsWith(`${body}\n`)).toBe(true)
     expect(encoded).not.toContain("title: owned")

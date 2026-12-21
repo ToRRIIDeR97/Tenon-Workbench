@@ -80,12 +80,13 @@ and a coverage index are in [the UML architecture views](uml.md).
   are pages (`engine/src/knowledge/vault_pages.rs`, `vaultPage*`): decode and
   encode, properties, new page paths, history, moves with the link rewrite,
   and the Routines folder listing. `vault.ts` checks page paths, finds or
-  creates the Project folders, logs the warnings the engine returns and
-  sorts the log. Project card
+  creates the Project folders and logs the warnings the engine returns. Project card
   listings are in the engine as well (`engine/src/planner/cards.rs`, the
   `ProjectCards` class): it finds the cards in the three layouts, applies the
   location containment check and the 1 MiB cap, keeps the stat cache and
-  parses the front matter; `brain.ts` decodes and orders them. Single card
+  decodes the cards (`engine/src/planner/card.rs`, which also validates and
+  encodes them); `brain.ts` orders them with the engine's collation keys
+  (`collateKeys`). Single card
   reads, card creates and updates, cover and icon files and the derived
   Project timeline files go through the engine's location file functions
   (`locationFile*`). `FileMutation`, used by agent tools, the file HTTP

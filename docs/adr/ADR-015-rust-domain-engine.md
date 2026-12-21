@@ -398,3 +398,37 @@ writer.
   | 100 history listings | 11–13 ms | 10–12 ms |
   | 50 folder listings, 100 pages | 247–319 ms | 162–176 ms |
   | 10 renames with link rewrites | 599–674 ms | 395–434 ms |
+- The Project card rules are in the engine (`engine/src/planner/card.rs`):
+  decoding a card (version 1 fields, the legacy folder, the outcome taken from
+  the body's first paragraph, image names and frames, dates), validation with
+  the same reasons, and encoding the card over its previous front matter
+  (unknown keys kept, the version 1 keys dropped, integer keys first,
+  `__proto__` left out) with the body appended unparsed. The `ProjectCards`
+  scan returns each card's decoded info, so listing parses nothing in
+  TypeScript. `brain.ts` builds the new info and calls `projectCardEncode`,
+  which validates before the duplicate-name check as before. The list order
+  uses the engine's collation: `collateKeys` returns byte-comparable sort keys
+  for the updated time and the name once per card, in place of
+  `localeCompare`. Calling `BrainProject.decode` directly on a broken or
+  `---js` block now throws `InvalidError("invalid_card")` instead of the YAML
+  or front matter error; every route already reported `invalid_card`. A
+  differential run of 40,000 random cards (version 1 and 2 fields, wrong
+  types, long and empty texts, duplicate tags, bad locations, images and
+  frames, YAML dates, a byte order mark, integer and `__proto__` keys, broken
+  and `---js` blocks) over three paths found no mismatches in 13,967 decodes
+  and 41,901 encodes with mutated infos; 8,000 random creates, updates, gets
+  and listings over 320 seeds of card trees (both layouts, invalid and
+  mismatched cards, non-ASCII names) gave the same results and the same files.
+  Times on 500 cards, both versions in turn (4 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | First listing | 21–43 ms | 23–26 ms |
+  | 50 listings | 284–312 ms | 286–310 ms |
+  | 50 updates | 53–104 ms | 59–82 ms |
+  | 20 creates | 151–221 ms | 157–176 ms |
+  | 100 reads | 45–78 ms | 51–59 ms |
+  | 2,000 decodes and encodes, no I/O | 75–92 ms | 140–156 ms |
+
+  Encoding reads the previous front matter again in the engine, about 25 µs
+  more per card than reusing the parsed data; it doesn't show in updates.

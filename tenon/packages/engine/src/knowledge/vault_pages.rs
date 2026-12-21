@@ -25,11 +25,11 @@ const RESERVED: [&str; 3] = ["id", "title", "updated_at"];
 const BOM: u16 = 0xFEFF;
 const SLASH: u16 = b'/' as u16;
 
-fn units(text: &str) -> Vec<u16> {
+pub(crate) fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-fn text_of(units: &[u16]) -> String {
+pub(crate) fn text_of(units: &[u16]) -> String {
     String::from_utf16_lossy(units)
 }
 
@@ -44,7 +44,7 @@ pub fn fold(value: &str) -> Vec<u16> {
     lowercase(&units(&value.nfc().collect::<String>()))
 }
 
-fn trim(value: &[u16]) -> &[u16] {
+pub(crate) fn trim(value: &[u16]) -> &[u16] {
     let start = value
         .iter()
         .position(|unit| !space(*unit))
@@ -56,7 +56,7 @@ fn trim(value: &[u16]) -> &[u16] {
     &value[start..end.max(start)]
 }
 
-fn code_points(value: &[u16]) -> usize {
+pub(crate) fn code_points(value: &[u16]) -> usize {
     char::decode_utf16(value.iter().copied()).count()
 }
 
@@ -330,7 +330,7 @@ fn reserved(key: &[u16]) -> bool {
     RESERVED.iter().any(|name| units(name) == key)
 }
 
-fn lookup<'a>(entries: &'a [(Vec<u16>, Value)], key: &str) -> Option<&'a Value> {
+pub(crate) fn lookup<'a>(entries: &'a [(Vec<u16>, Value)], key: &str) -> Option<&'a Value> {
     let key = units(key);
     entries
         .iter()
@@ -561,7 +561,7 @@ pub fn page_json(page: &Page) -> Result<String, StoreError> {
     Ok(out)
 }
 
-fn item_of(value: &Value, offset: usize) -> Item {
+pub(crate) fn item_of(value: &Value, offset: usize) -> Item {
     match value {
         Value::Undefined => Item::Undefined,
         Value::Null => Item::Null,
@@ -572,7 +572,7 @@ fn item_of(value: &Value, offset: usize) -> Item {
     }
 }
 
-fn shapes_of(graph: &Graph) -> Vec<Shape> {
+pub(crate) fn shapes_of(graph: &Graph) -> Vec<Shape> {
     graph
         .nodes
         .iter()
@@ -603,7 +603,7 @@ pub enum Source<'a> {
     Empty,
 }
 
-fn array_index(key: &[u16]) -> Option<u32> {
+pub(crate) fn array_index(key: &[u16]) -> Option<u32> {
     if key.is_empty() || key.len() > 10 || (key.len() > 1 && key[0] == b'0' as u16) {
         return None;
     }

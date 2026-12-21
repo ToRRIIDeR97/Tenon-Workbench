@@ -128,6 +128,9 @@ export interface NativeAddon {
   vaultPageHistory?(base: string, relative: string): Promise<Buffer>
   vaultPageVersion?(base: string, relative: string, revision: string): Promise<Buffer>
   vaultFolderPages?(base: string, name: string): Promise<Buffer>
+  projectCardDecode?(source: string, path: string): string
+  projectCardEncode?(info: string, previous: string | undefined, body: string | undefined): string
+  collateKeys?(values: string[]): Buffer[]
   fileMutationCreate?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWrite?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWritePreservingBom?(path: string, text: string): Promise<NativeVaultWritten>
@@ -160,7 +163,7 @@ export interface NativeVaultHit {
 
 export interface NativeProjectCards {
   forget(canonical: string): void
-  scan(): Promise<{ path: string; stamp?: number; data?: string; content?: string; error?: string }[]>
+  scan(): Promise<{ path: string; stamp?: number; info?: string; error?: string }[]>
 }
 
 export interface NativeVaultWritten {
@@ -235,6 +238,9 @@ const engineFunctions = [
   "vaultPageHistory",
   "vaultPageVersion",
   "vaultFolderPages",
+  "projectCardDecode",
+  "projectCardEncode",
+  "collateKeys",
   "fileMutationCreate",
   "fileMutationWrite",
   "fileMutationWritePreservingBom",

@@ -154,7 +154,7 @@ export class ConflictError extends Schema.TaggedError<ConflictError>()("BrainPro
   reason: Schema.String,
 }) {}
 
-type Card = { info: Info; data: Record<string, unknown>; body: string }
+type Card = { info: Info; body: string }
 
 export const list = Effect.fn("BrainProject.list")(function* () {
   return (yield* all()).slice(0, limit)
@@ -179,13 +179,23 @@ const all = Effect.fn("BrainProject.all")(function* () {
     .filter((card) => card !== undefined)
     .sort((left, right) => cardRank(left.path) - cardRank(right.path))
     .forEach((card) => byId.set(card.info.id, card.info))
-  return [...byId.values()].sort(
-    (left, right) =>
+  const projects = [...byId.values()]
+  const missing = projects.filter((info) => !sortKeys.has(info))
+  const keys =
+    missing.length === 0 ? [] : Native.engine().collateKeys(missing.flatMap((info) => [info.updatedAt, info.name]))
+  missing.forEach((info, index) => sortKeys.set(info, { updatedAt: keys[index * 2]!, name: keys[index * 2 + 1]! }))
+  return projects.sort((left, right) => {
+    const leftKeys = sortKeys.get(left)!
+    const rightKeys = sortKeys.get(right)!
+    return (
       statusRank(left.status) - statusRank(right.status) ||
-      right.updatedAt.localeCompare(left.updatedAt) ||
-      left.name.localeCompare(right.name),
-  )
+      Buffer.compare(rightKeys.updatedAt, leftKeys.updatedAt) ||
+      Buffer.compare(leftKeys.name, rightKeys.name)
+    )
+  })
 })
+
+const sortKeys = new WeakMap<Info, { updatedAt: Buffer; name: Buffer }>()
 
 function pathId(path: string) {
   return path.match(/(?:^|\/)(project_[^/]+?)(?:\.md|\/project\.md)$/i)?.[1]
@@ -205,33 +215,27 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
   const folder = input.location ? undefined : yield* newProjectFolder(input.name.trim(), existing)
   const now = new Date().toISOString()
   const id = `project_${ulid()}`
-  const info = yield* Effect.try({
-    try: () =>
-      validate({
-        id,
-        folder: managedFolder(id),
-        name: input.name.trim(),
-        outcome: input.outcome.trim(),
-        templateId: optional(input.templateId),
-        instructions: input.instructions?.trim() ?? "",
-        status: "active",
-        progressPercent: 0,
-        nextMilestone: undefined,
-        blocker: undefined,
-        tags: normalizeTags(input.tags ?? []),
-        location: folder ? { displayPath: folder, path: folder } : normalizeLocation(input.location),
-        createdAt: now,
-        updatedAt: now,
-      }),
-    catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
-  })
+  const info: Info = {
+    id,
+    folder: managedFolder(id),
+    name: input.name.trim(),
+    outcome: input.outcome.trim(),
+    templateId: optional(input.templateId),
+    instructions: input.instructions?.trim() ?? "",
+    status: "active",
+    progressPercent: 0,
+    nextMilestone: undefined,
+    blocker: undefined,
+    tags: normalizeTags(input.tags ?? []),
+    location: folder ? { displayPath: folder, path: folder } : normalizeLocation(input.location),
+    createdAt: now,
+    updatedAt: now,
+  }
+  const source = yield* encodeCard(info, undefined, `# ${info.name}\n\n${info.outcome}\n`)
   if (existing.some((project) => project.name.toLowerCase() === info.name.toLowerCase())) {
     return yield* new ConflictError({ reason: "duplicate_name" })
   }
-  const created = yield* cardFiles.create(
-    managedProjectPath(info.id),
-    encode(info, {}, `# ${info.name}\n\n${info.outcome}\n`),
-  )
+  const created = yield* cardFiles.create(managedProjectPath(info.id), source)
   if (!created.done) return yield* new ConflictError({ reason: "exists" })
   yield* Effect.gen(function* () {
     yield* cardFiles.write(`${info.folder}/notes/.gitkeep`, "")
@@ -264,28 +268,25 @@ export const update = Effect.fn("BrainProject.update")(function* (
   if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== card.info.updatedAt) {
     return yield* new ConflictError({ reason: "stale" })
   }
-  const info = yield* Effect.try({
-    try: () =>
-      validate({
-        ...card.info,
-        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-        ...(input.outcome !== undefined ? { outcome: input.outcome.trim() } : {}),
-        ...(input.templateId !== undefined ? { templateId: optional(input.templateId) } : {}),
-        ...(input.instructions !== undefined ? { instructions: input.instructions.trim() } : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-        ...(input.progressPercent !== undefined ? { progressPercent: input.progressPercent } : {}),
-        ...(input.nextMilestone !== undefined ? { nextMilestone: optional(input.nextMilestone) } : {}),
-        ...(input.blocker !== undefined ? { blocker: optional(input.blocker) } : {}),
-        ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
-        ...(input.location !== undefined ? { location: normalizeLocation(input.location) } : {}),
-        ...(input.cover !== undefined ? { cover: optional(input.cover) } : {}),
-        ...(input.icon !== undefined ? { icon: optional(input.icon) } : {}),
-        ...(input.coverFrame !== undefined ? { coverFrame: input.coverFrame ?? undefined } : {}),
-        ...(input.iconFrame !== undefined ? { iconFrame: input.iconFrame ?? undefined } : {}),
-        updatedAt: new Date().toISOString(),
-      }),
-    catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
-  })
+  const info: Info = {
+    ...card.info,
+    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+    ...(input.outcome !== undefined ? { outcome: input.outcome.trim() } : {}),
+    ...(input.templateId !== undefined ? { templateId: optional(input.templateId) } : {}),
+    ...(input.instructions !== undefined ? { instructions: input.instructions.trim() } : {}),
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    ...(input.progressPercent !== undefined ? { progressPercent: input.progressPercent } : {}),
+    ...(input.nextMilestone !== undefined ? { nextMilestone: optional(input.nextMilestone) } : {}),
+    ...(input.blocker !== undefined ? { blocker: optional(input.blocker) } : {}),
+    ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
+    ...(input.location !== undefined ? { location: normalizeLocation(input.location) } : {}),
+    ...(input.cover !== undefined ? { cover: optional(input.cover) } : {}),
+    ...(input.icon !== undefined ? { icon: optional(input.icon) } : {}),
+    ...(input.coverFrame !== undefined ? { coverFrame: input.coverFrame ?? undefined } : {}),
+    ...(input.iconFrame !== undefined ? { iconFrame: input.iconFrame ?? undefined } : {}),
+    updatedAt: new Date().toISOString(),
+  }
+  const source = yield* encodeCard(info, card.source)
   if (
     input.name !== undefined &&
     (yield* all()).some(
@@ -294,7 +295,7 @@ export const update = Effect.fn("BrainProject.update")(function* (
   ) {
     return yield* new ConflictError({ reason: "duplicate_name" })
   }
-  const written = yield* cardFiles.writeIfUnchanged(card.path, encode(info, card.data, card.body), card.bytes)
+  const written = yield* cardFiles.writeIfUnchanged(card.path, source, card.bytes)
   forgetCard(written.path)
   if (!written.done) return yield* new ConflictError({ reason: "stale" })
   return info
@@ -953,20 +954,10 @@ const scanCards = Effect.fnUntraced(function* (location: string) {
   const infos = new Map<number, Info | string>()
   const cards = found.map((card): { path: string; info?: Info; error?: string } => {
     if (card.stamp === undefined) return { path: card.path, error: card.error }
-    const known = card.data === undefined ? scanner.infos.get(card.stamp) : undefined
     const info =
-      known ??
-      (() => {
-        try {
-          return decodeParsed(
-            { ...(Frontmatter.revive(card.data!) as Record<string, unknown>) },
-            card.content!,
-            card.path,
-          ).info
-        } catch (error) {
-          return error instanceof InvalidError ? error._tag : "BrainProject.InvalidError"
-        }
-      })()
+      card.info !== undefined
+        ? infoOf(card.info)
+        : (card.error ?? scanner.infos.get(card.stamp) ?? "BrainProject.InvalidError")
     infos.set(card.stamp, info)
     return typeof info === "string" ? { path: card.path, error: info } : { path: card.path, info }
   })
@@ -977,113 +968,44 @@ const scanCards = Effect.fnUntraced(function* (location: string) {
 const readCard = Effect.fn("BrainProject.readCard")(function* (path: string) {
   const bytes = yield* cardFiles.read(path, cardLimit)
   if (bytes === undefined) return yield* new NotFoundError({ id: pathId(path) ?? path })
+  const source = utf8.decode(bytes)
   const card = yield* Effect.try({
-    try: () => decode(utf8.decode(bytes), path),
+    try: () => decode(source, path),
     catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
   })
-  return { ...card, bytes }
+  return { ...card, source, bytes }
 })
 
 export function decode(source: string, path?: string): Card {
-  const parsed = Frontmatter.parse(source)
-  return decodeParsed({ ...(parsed.data as Record<string, unknown>) }, parsed.content, path)
-}
-
-function decodeParsed(data: Record<string, unknown>, content: string, path?: string): Card {
-  const parsed = { content }
-  const version = typeof data.version === "number" ? data.version : 1
-  if (version > 2) throw new InvalidError({ reason: "unsupported_version" })
-  const location =
-    version === 1 && typeof data.workspace_id === "string" && typeof data.workspace_path === "string"
-      ? { workspaceId: data.workspace_id, displayPath: data.workspace_path }
-      : data.location
-  const raw = {
-    id: data.id,
-    folder:
-      typeof data.id !== "string"
-        ? ""
-        : path && !path.startsWith(`${directory}/`)
-          ? `${legacyDirectory}/${data.id}`
-          : managedFolder(data.id),
-    name: data.title,
-    outcome: typeof data.outcome === "string" ? data.outcome : firstParagraph(parsed.content),
-    templateId: data.template_id,
-    instructions: typeof data.instructions === "string" ? data.instructions : "",
-    status: data.status,
-    progressPercent: typeof data.progress_percent === "number" ? data.progress_percent : 0,
-    nextMilestone: data.next_milestone,
-    blocker: data.blocker,
-    tags: Array.isArray(data.tags) ? data.tags : [],
-    location,
-    cover: typeof data.cover === "string" && coverName.test(data.cover) ? data.cover : undefined,
-    icon: typeof data.icon === "string" && iconName.test(data.icon) ? data.icon : undefined,
-    coverFrame: validFrame(data.cover_frame) ? pickFrame(data.cover_frame) : undefined,
-    iconFrame: validFrame(data.icon_frame) ? pickFrame(data.icon_frame) : undefined,
-    createdAt: dateString(data.created_at ?? data.updated),
-    updatedAt: dateString(data.updated_at ?? data.updated),
+  const decoded = JSON.parse(Native.engine().projectCardDecode(source, path ?? "")) as {
+    info?: Info
+    body: string
+    reason?: string
   }
-  const decoded = Schema.decodeUnknownOption(Info)(raw)
-  if (Option.isNone(decoded)) throw new InvalidError({ reason: "invalid_card" })
-  const info = validate(decoded.value)
-  return { info, data, body: parsed.content }
+  if (decoded.info === undefined) throw new InvalidError({ reason: decoded.reason ?? "invalid_card" })
+  return { info: { ...infoTemplate, ...decoded.info }, body: decoded.body }
 }
 
-export function encode(info: Info, previous: Record<string, unknown>, body: string) {
-  const data = { ...previous }
-  delete data.workspace_id
-  delete data.workspace_path
-  delete data.updated
-  Object.assign(data, {
-    contract: "project_card",
-    version: 2,
-    id: info.id,
-    type: "project",
-    title: info.name,
-    outcome: info.outcome,
-    instructions: info.instructions,
-    status: info.status,
-    progress_percent: info.progressPercent,
-    tags: [...info.tags],
-    created_at: info.createdAt,
-    updated_at: info.updatedAt,
+const infoTemplate = Object.fromEntries(Object.keys(Info.fields).map((key) => [key, undefined])) as unknown as Info
+
+function infoOf(json: string): Info {
+  return { ...infoTemplate, ...(JSON.parse(json) as Info) }
+}
+
+export function encode(info: Info, previous?: string, body?: string) {
+  const encoded = JSON.parse(Native.engine().projectCardEncode(Frontmatter.encode(info), previous, body)) as {
+    source?: string
+    reason?: string
+  }
+  if (encoded.source === undefined) throw new InvalidError({ reason: encoded.reason ?? "invalid_card" })
+  return encoded.source
+}
+
+const encodeCard = (info: Info, previous?: string, body?: string) =>
+  Effect.try({
+    try: () => encode(info, previous, body),
+    catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
   })
-  setOptional(data, "template_id", info.templateId)
-  setOptional(data, "next_milestone", info.nextMilestone)
-  setOptional(data, "blocker", info.blocker)
-  setOptional(data, "location", info.location)
-  setOptional(data, "cover", info.cover)
-  setOptional(data, "icon", info.icon)
-  setOptional(data, "cover_frame", info.coverFrame && pickFrame(info.coverFrame))
-  setOptional(data, "icon_frame", info.iconFrame && pickFrame(info.iconFrame))
-  return Frontmatter.stringify(body, data)
-}
-
-function validate(info: Info) {
-  if (!idPattern.test(info.id) || ![managedFolder(info.id), `${legacyDirectory}/${info.id}`].includes(info.folder)) {
-    throw new InvalidError({ reason: "invalid_id" })
-  }
-  if (info.name.length === 0 || [...info.name].length > 200) throw new InvalidError({ reason: "invalid_name" })
-  if (info.outcome.length === 0 || [...info.outcome].length > 4_000)
-    throw new InvalidError({ reason: "invalid_outcome" })
-  if ([...info.instructions].length > 16_000) throw new InvalidError({ reason: "invalid_instructions" })
-  if (!Number.isInteger(info.progressPercent) || info.progressPercent < 0 || info.progressPercent > 100)
-    throw new InvalidError({ reason: "invalid_progress" })
-  if ([info.nextMilestone, info.blocker].some((value) => value && [...value].length > 1_000))
-    throw new InvalidError({ reason: "invalid_summary" })
-  const tags = info.tags.map((tag) => tag.toLowerCase())
-  if (info.tags.some((tag) => !tag || [...tag].length > 80) || new Set(tags).size !== tags.length)
-    throw new InvalidError({ reason: "invalid_tags" })
-  if (
-    info.location &&
-    (!info.location.displayPath.trim() || !(info.location.workspaceId?.trim() || info.location.path?.trim()))
-  )
-    throw new InvalidError({ reason: "invalid_location" })
-  if (info.cover && !coverName.test(info.cover)) throw new InvalidError({ reason: "invalid_cover" })
-  if (info.icon && !iconName.test(info.icon)) throw new InvalidError({ reason: "invalid_icon" })
-  if ([info.coverFrame, info.iconFrame].some((frame) => frame && !validFrame(frame)))
-    throw new InvalidError({ reason: "invalid_frame" })
-  return info
-}
 
 function timelineSource(snapshot: PlannerCalendar.Snapshot) {
   return JSON.stringify(snapshot, null, 2) + "\n"
@@ -1110,33 +1032,6 @@ function normalizeLocation(location: ProjectLocation | null | undefined) {
 function optional(value: string | null | undefined) {
   const trimmed = value?.trim()
   return trimmed || undefined
-}
-
-function pickFrame(frame: Frame): Frame {
-  return { x: frame.x, y: frame.y, zoom: frame.zoom }
-}
-
-function setOptional(data: Record<string, unknown>, key: string, value: unknown) {
-  if (value === undefined || value === null) {
-    delete data[key]
-    return
-  }
-  data[key] = value
-}
-
-function firstParagraph(body: string) {
-  const lines = body.split(/\r?\n/).map((line) => line.trim())
-  const start = lines.findIndex((line) => line && !line.startsWith("#"))
-  if (start < 0) return ""
-  const paragraph = lines.slice(start)
-  const end = paragraph.findIndex((line) => !line || line.startsWith("#"))
-  return paragraph.slice(0, end < 0 ? undefined : end).join(" ")
-}
-
-function dateString(value: unknown) {
-  if (typeof value === "string") return value
-  if (value instanceof Date) return value.toISOString()
-  return ""
 }
 
 function statusRank(status: Status) {

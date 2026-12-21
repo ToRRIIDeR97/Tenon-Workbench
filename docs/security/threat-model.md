@@ -109,7 +109,9 @@ and the calendar over 16 MiB are refused after a `stat`, before they are read.
 Project card listings read the cards in the Rust engine
 (`engine/src/planner/cards.rs`): each card path goes through the same
 `realpath` containment as `LocationMutation` and the 1 MiB cap before it is
-read, and only parsed front matter comes back to TypeScript for validation.
+read, and the engine decodes and validates the card
+(`engine/src/planner/card.rs`) before its info comes back to TypeScript; a
+written card is validated and encoded there too.
 Reading and writing a single card, its cover and icon images, the Project
 `notes/.gitkeep` and the derived `timeline/calendar.json` also go through the
 engine (`locationFile*`), with the same `LocationMutation` containment, size

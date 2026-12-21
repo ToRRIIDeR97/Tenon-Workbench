@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::card;
 use super::store::{Location, StoreError};
 use crate::frontmatter;
 
@@ -14,8 +15,7 @@ pub enum Found {
     Cached(u32),
     Fresh {
         stamp: u32,
-        data: String,
-        content: Vec<u16>,
+        info: Result<String, &'static str>,
     },
     Skipped(&'static str),
 }
@@ -200,10 +200,13 @@ impl Cards {
         };
         let units: Vec<u16> = String::from_utf8_lossy(&bytes).encode_utf16().collect();
         let source = units.strip_prefix(&[BOM]).unwrap_or(&units);
-        let parsed = match frontmatter::parse(source) {
-            Ok(parsed) => parsed,
+        let loaded = match frontmatter::load(source) {
+            Ok(loaded) => loaded,
             Err(_) => return Found::Skipped("BrainProject.InvalidError"),
         };
+        let info = card::decode_data(&loaded.data, &loaded.graph, &source[loaded.content..], path)
+            .map(|card| card::info_json(&card))
+            .map_err(|_| "BrainProject.InvalidError");
         let stamp = self.next;
         self.next = self.next.wrapping_add(1);
         if modified > 0 {
@@ -217,11 +220,7 @@ impl Cards {
                 },
             );
         }
-        Found::Fresh {
-            stamp,
-            data: parsed.data,
-            content: source[parsed.content..].to_vec(),
-        }
+        Found::Fresh { stamp, info }
     }
 }
 

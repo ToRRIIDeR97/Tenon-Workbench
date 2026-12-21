@@ -123,6 +123,26 @@ fn push(keys: &mut Key, c: char, original: char) {
     keys.tertiary.push(original as u32);
 }
 
+impl Key {
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.primary.len() * 10 + self.tertiary.len() * 5 + 3);
+        for (class, weight) in &self.primary {
+            out.push(1);
+            out.push(*class);
+            out.extend_from_slice(&weight.to_be_bytes());
+        }
+        out.push(0);
+        for level in [&self.secondary, &self.tertiary] {
+            for weight in level {
+                out.push(1);
+                out.extend_from_slice(&weight.to_be_bytes());
+            }
+            out.push(0);
+        }
+        out
+    }
+}
+
 pub fn key(text: &[u16]) -> Key {
     let decoded: String = char::decode_utf16(text.iter().copied())
         .map(|c| c.unwrap_or('\u{fffd}'))
@@ -223,6 +243,23 @@ pub fn compare_str(left: &str, right: &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_bytes_order_like_keys() {
+        let words = [
+            "", "a", "A", "ab", "aB", "Ab", "é", "e", "f", "æ", "ae", "9", "10", "_x", "-x", "x y",
+            "xy", "ß", "ss", "カ", "か", "Ω", "ω", "a\u{301}", "á", "😀", "ｆ",
+        ];
+        for left in words {
+            for right in words {
+                assert_eq!(
+                    key_str(left).bytes().cmp(&key_str(right).bytes()),
+                    key_str(left).cmp(&key_str(right)),
+                    "{left} {right}"
+                );
+            }
+        }
+    }
 
     fn sorted(items: &[&str]) -> Vec<String> {
         let mut out: Vec<String> = items.iter().map(|item| item.to_string()).collect();

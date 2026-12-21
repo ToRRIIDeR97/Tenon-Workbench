@@ -3,14 +3,17 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use napi::bindgen_prelude::{AsyncTask, Buffer};
 use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
+use tenon_engine::collate;
 use tenon_engine::knowledge::vault_files::{self, Entry, Kind, Scanned};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
 use tenon_engine::knowledge::vault_pages::{
     self, ByFolder, Effects, Move, Projects, Target, Write,
 };
 use tenon_engine::knowledge::vault_project;
+use tenon_engine::planner::card;
 use tenon_engine::planner::cards::{Cards, Found};
 use tenon_engine::planner::store::StoreError;
+use tenon_engine::yaml::value::encode_units;
 
 use crate::wiki::{string, units};
 
@@ -334,14 +337,14 @@ impl Task for CardScan {
                 Found::Cached(stamp) => {
                     item.set_named_property("stamp", env.create_uint32(stamp)?)?;
                 }
-                Found::Fresh {
-                    stamp,
-                    data,
-                    content,
-                } => {
+                Found::Fresh { stamp, info } => {
                     item.set_named_property("stamp", env.create_uint32(stamp)?)?;
-                    item.set_named_property("data", env.create_string(&data)?)?;
-                    item.set_named_property("content", string(&env, &content)?)?;
+                    match info {
+                        Ok(info) => item.set_named_property("info", env.create_string(&info)?)?,
+                        Err(error) => {
+                            item.set_named_property("error", env.create_string(error)?)?
+                        }
+                    }
                 }
                 Found::Skipped(error) => {
                     item.set_named_property("error", env.create_string(error)?)?;
@@ -715,4 +718,42 @@ pub fn vault_folder_pages(base: String, name: String) -> AsyncTask<FileTask> {
         out.push('}');
         Ok(FileOut::Bytes(Some(out.into_bytes())))
     })
+}
+
+#[napi]
+pub fn project_card_decode(source: String, path: String) -> String {
+    match card::decode(&source, &path) {
+        Ok(decoded) => {
+            let mut out = String::from("{\"info\":");
+            out.push_str(&card::info_json(&decoded.card));
+            out.push_str(",\"body\":");
+            encode_units(&mut out, &decoded.body);
+            out.push('}');
+            out
+        }
+        Err(reason) => format!("{{\"reason\":\"{reason}\"}}"),
+    }
+}
+
+#[napi]
+pub fn project_card_encode(info: String, previous: Option<String>, body: Option<String>) -> String {
+    let written = card::card_from_encoded(&info)
+        .and_then(|card| card::encode(&card, previous.as_deref(), body.as_deref()));
+    match written {
+        Ok(source) => {
+            let mut out = String::from("{\"source\":");
+            encode_units(&mut out, &source.encode_utf16().collect::<Vec<u16>>());
+            out.push('}');
+            out
+        }
+        Err(reason) => format!("{{\"reason\":\"{reason}\"}}"),
+    }
+}
+
+#[napi]
+pub fn collate_keys(values: Vec<JsString>) -> napi::Result<Vec<Buffer>> {
+    values
+        .into_iter()
+        .map(|value| Ok(collate::key(&units(value)?).bytes().into()))
+        .collect()
 }
