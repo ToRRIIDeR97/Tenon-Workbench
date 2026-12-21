@@ -16,12 +16,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tenon_engine::planner::{projects, store, timelines};
+use tenon_engine::workspace::{self, Instructions};
 
 const CALENDAR: &str = "/second-brain/calendar";
 const PROJECTS: &str = "/second-brain/projects";
 const PROJECT: &str = "/second-brain/project";
 const PROJECT_COVER: &str = "/second-brain/project/cover";
 const PROJECT_ICON: &str = "/second-brain/project/icon";
+const INSTRUCTIONS: &str = "/second-brain/instructions";
 const PROJECT_LIMIT: usize = 1_000;
 const MAX_BODY: u64 = 32 * 1024 * 1024;
 const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
@@ -91,11 +93,12 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
         return tunnel(request, upstream).await;
     }
     let path = request.uri().path();
-    if [PROJECTS, PROJECT, PROJECT_COVER, PROJECT_ICON].contains(&path) && request.method() == Method::GET {
+    if [PROJECTS, PROJECT, PROJECT_COVER, PROJECT_ICON, INSTRUCTIONS].contains(&path) && request.method() == Method::GET {
         let (parts, body) = request.into_parts();
         let served = match parts.uri.path() {
             PROJECTS => project_list(&parts, upstream).await,
-            PROJECT => project_read(&parts, upstream, |directory, id| projects::read(directory, id)).await,
+            INSTRUCTIONS => instructions(&parts, upstream).await,
+            PROJECT => project_read(&parts, upstream, projects::read).await,
             PROJECT_COVER => project_read(&parts, upstream, |directory, id| projects::image(directory, id, true)).await,
             _ => project_read(&parts, upstream, |directory, id| projects::image(directory, id, false)).await,
         };
@@ -175,6 +178,19 @@ async fn project_read(
     let directory = target.directory.clone();
     let id = target.extra.clone()?;
     let body = tokio::task::spawn_blocking(move || read(&directory, &id)).await.ok()??;
+    Some(snapshot(body, target.origin))
+}
+
+async fn instructions(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+    let target = admit(parts, &upstream.authorization, None)?;
+    let directory = target.directory.clone();
+    let content = match tokio::task::spawn_blocking(move || workspace::read_instructions(&directory)).await.ok()? {
+        Ok(Instructions::Found(text)) => Some(text),
+        Ok(Instructions::Missing) => None,
+        _ => return None,
+    };
+    let file = target.directory.join(workspace::INSTRUCTIONS);
+    let body = json!({ "path": file.to_string_lossy(), "content": content }).to_string();
     Some(snapshot(body, target.origin))
 }
 
@@ -584,6 +600,17 @@ mod tests {
         let missing = project.replace("project_X1", "project_NONE");
         assert_eq!(client.get(&missing).basic_auth("opencode", Some("pw")).send().await.unwrap().text().await.unwrap(), "upstream");
 
+        let instructions = calendar.replacen(CALENDAR, INSTRUCTIONS, 1);
+        let agents = store::resolve_directory(&directory).unwrap().join("AGENTS.md");
+        let absent = client.get(&instructions).basic_auth("opencode", Some("pw")).send().await.unwrap().text().await.unwrap();
+        assert_eq!(absent, json!({ "path": agents.to_string_lossy(), "content": null }).to_string());
+        std::fs::write(dir.path().join("AGENTS.md"), "\u{FEFF}Be kind").unwrap();
+        let found = client.get(&instructions).basic_auth("opencode", Some("pw")).send().await.unwrap().text().await.unwrap();
+        assert_eq!(found, json!({ "path": agents.to_string_lossy(), "content": "Be kind" }).to_string());
+        std::fs::write(dir.path().join("AGENTS.md"), vec![b'a'; 256 * 1024 + 1]).unwrap();
+        let large = client.get(&instructions).basic_auth("opencode", Some("pw")).send().await.unwrap().text().await.unwrap();
+        assert_eq!(large, "upstream");
+
         let mut stream = tokio::net::TcpStream::connect(gateway.trim_start_matches("http://")).await.unwrap();
         stream.write_all(b"GET /pty HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n").await.unwrap();
         let mut head = Vec::new();
@@ -605,6 +632,7 @@ mod tests {
         assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/projects")).count(), 1);
         assert_eq!(seen.iter().filter(|line| line.starts_with("POST /second-brain/projects")).count(), 1);
         assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/project?")).count(), 1);
+        assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/instructions")).count(), 1);
     }
 
     #[test]

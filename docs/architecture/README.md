@@ -107,7 +107,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   is one the server would accept, then rewrites the touched project timelines
   with the engine (`engine/src/planner/timelines.rs`). It also serves
   `GET /second-brain/projects`, `GET /second-brain/project` and the Project
-  cover and icon reads from the engine (`engine/src/planner/projects.rs`). It forwards
+  cover and icon reads from the engine (`engine/src/planner/projects.rs`), and
+  `GET /second-brain/instructions` (`engine/src/workspace.rs`). It forwards
   everything else unchanged, streaming bodies and tunnelling WebSocket
   upgrades.
 - Former Rust policy and release documents are historical requirements, not

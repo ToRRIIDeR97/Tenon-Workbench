@@ -336,7 +336,8 @@ keep their sandbox and CSP either way.
   loopback listener in the host (`127.0.0.1:0`), not to the sidecar. It grants
   nothing the server would refuse: it answers `GET` and `PUT
   /second-brain/calendar`, `GET /second-brain/projects`, `GET
-  /second-brain/project` and its `cover` and `icon` reads itself only when the request carries the exact
+  /second-brain/project` and its `cover` and `icon` reads and `GET
+  /second-brain/instructions` itself only when the request carries the exact
   desktop Basic credential, a `Host` of `127.0.0.1`, `localhost` or `[::1]`
   (numeric port or none), no `Origin` or one on the server's CORS allowlist,
   `directory` as its only query parameter besides a single `id` for the

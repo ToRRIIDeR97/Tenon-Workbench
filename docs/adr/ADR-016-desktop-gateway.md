@@ -102,6 +102,11 @@ would serialize them.
   too (as the server does), and any read error goes to the sidecar. About
   5,800 random reads (each extension, swapped names, wrong signatures,
   missing files, folders and symlinks out of the workspace) matched.
+- `GET /second-brain/instructions` (`workspace::read_instructions`, the
+  function the server already calls through the addon) answers
+  `{"path","content"}` with the resolved directory joined with `AGENTS.md`
+  and `content` null when the file is missing. A file outside the workspace,
+  one over 256 KiB or an I/O error goes to the sidecar.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote
