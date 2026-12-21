@@ -253,6 +253,21 @@ Two constraints make a mixed app workable:
     arriving as an event, two threads finishing, hover, and a reload with
     nothing running. DOM and all four screenshots were identical.
   - The module is 488 KB (158 KB gzipped) with sixteen islands.
+- The seventeenth island is the Usage page's By day chart (`UsageDayBars`,
+  in `pages/usage.tsx`): one column per day or group of days, its two bars,
+  the dimming of the other columns on hover, and the grow-in on entry. The
+  Solid side keeps the hovered day, the tooltip and the date pick, and
+  passes the heights and labels. The island starts with the bars at
+  `scaleY(0)` and the wrapper reveals them two frames after the island
+  mounts, so the grow-in still plays. Style values sit behind memos so an
+  update sets only the properties that changed.
+  - The capture recorded the first styles each bar got (the same
+    `scaleY(0)` and delays), the chart at rest, hovering, the tooltip,
+    focusing a day and picking one. DOM, text and the rest screenshot were
+    identical. Half a second after hovering, one bar differed by one colour
+    level while the browser still held its animation layer; two and a half
+    seconds after, the screenshots were identical too.
+  - The module is 523 KB (167 KB gzipped) with seventeen islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

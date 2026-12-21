@@ -1,6 +1,6 @@
 import { useNavigate } from "@solidjs/router"
 import { Harness } from "@tenon/schema/harness"
-import type { UsageThreadRow } from "@tenon/ui-leptos"
+import type { UsageDays, UsageThreadRow } from "@tenon/ui-leptos"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
 import { SelectV2 } from "@tenon/ui/v2/select-v2"
@@ -414,28 +414,18 @@ export default function UsagePage() {
                         )}
                       </For>
                     </div>
-                    <ol
-                      class="relative flex h-32 items-end gap-1 @min-[1400px]:h-48"
-                      aria-label={language.t("secondBrain.usage.byDay")}
-                    >
-                      <For each={bars()}>
-                        {(bar, index) => (
-                          <DayColumn
-                            bar={bar}
-                            index={index()}
-                            max={maxBar()}
-                            revealed={revealed()}
-                            dimmed={hovered() !== undefined && hovered() !== index()}
-                            label={`${dayLabel(bar.day)}: ${tokens(bar.total)}`}
-                            pick={language.t(
-                              bar.day === bar.last ? "secondBrain.usage.day.pickOne" : "secondBrain.usage.day.pickMany",
-                            )}
-                            onHover={() => setHovered(index())}
-                            onPick={() => pickDays(bar)}
-                          />
-                        )}
-                      </For>
-                    </ol>
+                    <DayBars
+                      bars={bars()}
+                      max={maxBar()}
+                      revealed={revealed()}
+                      hovered={hovered()}
+                      label={(bar) => `${dayLabel(bar.day)}: ${tokens(bar.total)}`}
+                      onHover={setHovered}
+                      onPick={(index) => {
+                        const bar = bars()[index]
+                        if (bar) pickDays(bar)
+                      }}
+                    />
                     <Show when={hovered() !== undefined && bars()[hovered()!]}>
                       {(bar) => (
                         <div
@@ -609,47 +599,56 @@ function TipRow(props: { label: string; value: string }) {
   )
 }
 
-function DayColumn(props: {
-  bar: DayBar
-  index: number
+function DayBars(props: {
+  bars: ReadonlyArray<DayBar>
   max: number
   revealed: boolean
-  dimmed: boolean
-  label: string
-  pick: string
-  onHover: () => void
-  onPick: () => void
+  hovered: number | undefined
+  label: (bar: DayBar) => string
+  onHover: (index: number) => void
+  onPick: (index: number) => void
 }) {
-  const style = (value: number) => ({
-    height: `${(value / props.max) * 100}%`,
-    transform: props.revealed ? "scaleY(1)" : "scaleY(0)",
-    "transition-delay": `${props.index * 14 + 180}ms`,
-  })
+  const language = useLanguage()
+  const [shown, setShown] = createSignal(false)
+  const height = (value: number) => `${(value / props.max) * 100}%`
+  const view = createMemo(
+    (): UsageDays => ({
+      bars: props.bars.map((bar) => ({
+        day: bar.day,
+        label: `${props.label(bar)}. ${language.t(
+          bar.day === bar.last ? "secondBrain.usage.day.pickOne" : "secondBrain.usage.day.pickMany",
+        )}`,
+        fresh: height(bar.fresh),
+        cached: height(bar.cached),
+        empty: bar.cached === 0,
+      })),
+      revealed: props.revealed && shown(),
+      hovered: props.hovered ?? -1,
+      fresh: KIND_FILL.input,
+      cached: KIND_FILL.cacheRead,
+    }),
+  )
+  let list!: HTMLOListElement
+  useIsland(
+    (bindings) => {
+      const island = new bindings.UsageDayBars(
+        list,
+        view(),
+        (index) => props.onHover(index),
+        (index) => props.onPick(index),
+      )
+      requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)))
+      return island
+    },
+    view,
+    (island) => island.update(view()),
+  )
   return (
-    <li
-      class="flex h-full min-w-0 flex-1 transition-opacity duration-short ease-standard motion-reduce:transition-none"
-      classList={{ "opacity-45": props.dimmed }}
-      onMouseEnter={() => props.onHover()}
-    >
-      <button
-        type="button"
-        data-action="usage-day"
-        class="flex h-full w-full min-w-0 cursor-pointer flex-col justify-end rounded-t-[4px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
-        aria-label={`${props.label}. ${props.pick}`}
-        onFocus={() => props.onHover()}
-        onClick={() => props.onPick()}
-      >
-        <span
-          class={`block w-full origin-bottom rounded-t-[4px] ${grow}`}
-          style={{ ...style(props.bar.cached), background: KIND_FILL.cacheRead }}
-        />
-        <span
-          class={`block w-full origin-bottom rounded-b-[2px] ${grow}`}
-          classList={{ "rounded-t-[4px]": props.bar.cached === 0 }}
-          style={{ ...style(props.bar.fresh), background: KIND_FILL.input }}
-        />
-      </button>
-    </li>
+    <ol
+      ref={list}
+      class="relative flex h-32 items-end gap-1 @min-[1400px]:h-48"
+      aria-label={language.t("secondBrain.usage.byDay")}
+    />
   )
 }
 
