@@ -255,3 +255,20 @@ writer.
   | --- | ---: | ---: |
   | First listing | 38–107 ms | 10–17 ms |
   | 10 listings, cached | 188–259 ms | 32–49 ms |
+- Card files have moved to the engine's location file functions
+  (`locationFile*` in `native/src/vault.rs`): single card reads, card creates
+  and compare-and-swap updates, cover and icon files, `notes/.gitkeep` and
+  the derived `timeline/calendar.json`. Paths go through the port of
+  `LocationMutation.resolve`, so the same `PathError` reasons and
+  `PlatformError` reasons come back. `AGENTS.md` and the workspace manifest
+  stay on `FileMutation` because agent tools write them too, and two writers
+  must share one lock. The vault's `project.json` and `workspace.json` scans
+  and the conflict-copy listing are in the engine as well. Differential runs
+  (12,000 card operations over 25 seeds; 30 seeds of the vault store run)
+  found no mismatches. Times for 60 cards, both versions in turn:
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | 60 card creates | 272–328 ms | 177–214 ms |
+  | 60 card updates | 121–140 ms | 70–105 ms |
+  | 60 card reads | 42–51 ms | 29–40 ms |

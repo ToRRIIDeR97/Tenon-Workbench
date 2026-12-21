@@ -110,6 +110,12 @@ Project card listings read the cards in the Rust engine
 (`engine/src/planner/cards.rs`): each card path goes through the same
 `realpath` containment as `LocationMutation` and the 1 MiB cap before it is
 read, and only parsed front matter comes back to TypeScript for validation.
+Reading and writing a single card, its cover and icon images, the Project
+`notes/.gitkeep` and the derived `timeline/calendar.json` also go through the
+engine (`locationFile*`), with the same `LocationMutation` containment, size
+caps and atomic writes as `FileMutation`. The vault's `project.json` and
+`workspace.json` scans and the conflict-copy listing run in the engine too,
+without following symlinked folders.
 The calendar lives at `.tenon/calendar-v1.json` inside the workspace, resolved
 through `LocationMutation` like the other Second Brain files; a file left at the
 old `.second-brain/calendar-v1.json` is moved there on the first read. The

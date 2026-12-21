@@ -79,7 +79,11 @@ and a coverage index are in [the UML architecture views](uml.md).
   listings are in the engine as well (`engine/src/planner/cards.rs`, the
   `ProjectCards` class): it finds the cards in the three layouts, applies the
   location containment check and the 1 MiB cap, keeps the stat cache and
-  parses the front matter; `brain.ts` decodes and orders them.
+  parses the front matter; `brain.ts` decodes and orders them. Single card
+  reads, card creates and updates, cover and icon files and the derived
+  Project timeline files go through the engine's location file functions
+  (`locationFile*`); `AGENTS.md` and the workspace manifest, which agents
+  also write, stay on `FileMutation`.
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
