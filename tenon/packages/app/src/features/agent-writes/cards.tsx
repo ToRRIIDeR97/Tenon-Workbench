@@ -5,6 +5,8 @@ import { Reveal } from "@tenon/ui/v2/reveal"
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { useLanguage } from "@/context/language"
 import { useServer } from "@/context/server"
+import { useIsland } from "@/utils/island"
+import type { AgentWriteRow } from "@tenon/ui-leptos"
 import { AgentWritePreview } from "./preview"
 import {
   type AgentWrite,
@@ -58,34 +60,57 @@ export function AgentWritesDone(props: { writes: ReadonlyArray<AgentWrite>; cent
               count: props.writes.length.toLocaleString(language.intl()),
             })}
           </h3>
-          <ul class="m-0 flex list-none flex-col p-0">
-            <For each={props.writes}>
-              {(write) => {
-                seenWhenSaved(() => write, writes!)
-                const writing = () => write.phase === "started" && !write.failed
-                return (
-                  <li
-                    data-agent-write
-                    data-variant="done"
-                    data-kind={write.kind}
-                    class="flex min-h-10 items-center gap-2 px-3"
-                  >
-                    <StatusDot active={writing()} />
-                    <span class="min-w-0 flex-1 truncate text-[13px] text-v2-text-text-base">
-                      <Headline write={write} />
-                    </span>
-                    <Show when={!writing()}>
-                      <Actions write={write} store={writes!} />
-                    </Show>
-                  </li>
-                )
-              }}
-            </For>
-          </ul>
+          <DoneRows writes={props.writes} store={writes!} />
         </section>
       </div>
     </Show>
   )
+}
+
+function DoneRows(props: { writes: ReadonlyArray<AgentWrite>; store: AgentWrites }) {
+  const language = useLanguage()
+  const navigate = useNavigate()
+  const server = useServer()
+  createEffect(() => {
+    for (const write of props.writes) if (write.phase === "done" && !write.hidden) props.store.hide(write.id)
+  })
+  const rows = (): ReadonlyArray<AgentWriteRow> =>
+    props.writes.map((write) => {
+      const undoable = write.undo && !write.failed
+      return {
+        id: write.id,
+        kind: write.kind,
+        writing: write.phase === "started" && !write.failed,
+        headline: headline(language, write),
+        open: openHref(write, server.key) ? language.t("secondBrain.agentWrites.open") : undefined,
+        status:
+          undoable && write.undoState !== "idle" && write.undoState !== "pending"
+            ? language.t(undoStatus(write.undoState))
+            : undefined,
+        undo:
+          undoable && ["idle", "pending", "failed"].includes(write.undoState)
+            ? language.t("secondBrain.agentWrites.undo")
+            : undefined,
+        pending: write.undoState === "pending",
+      }
+    })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) =>
+      new bindings.AgentWriteRows(
+        list,
+        rows(),
+        (id) => {
+          const write = props.writes.find((item) => item.id === id)
+          const target = write && openHref(write, server.key)
+          if (target) navigate(target)
+        },
+        (id) => void props.store.undo(id),
+      ),
+    rows,
+    (island) => island.update(rows()),
+  )
+  return <ul ref={list} class="m-0 flex list-none flex-col p-0" />
 }
 
 export function AgentWriteCard(props: { write: AgentWrite; store: AgentWrites }) {
@@ -202,27 +227,36 @@ function seenWhenSaved(write: () => AgentWrite, store: AgentWrites) {
   })
 }
 
-function Headline(props: { write: AgentWrite }) {
-  const language = useLanguage()
-  const kind = () => language.t(`secondBrain.agentWrites.kind.${props.write.kind}`)
-  const target = () => props.write.target
-  const action = () =>
-    COMMAND_KINDS.includes(props.write.kind) && !props.write.failed
-      ? language.t(`secondBrain.agentWrites.action.${props.write.kind as "project" | "thread" | "steer" | "stop"}`, {
-          target: target(),
+function headline(language: ReturnType<typeof useLanguage>, write: AgentWrite) {
+  const kind = language.t(`secondBrain.agentWrites.kind.${write.kind}`)
+  const target = write.target
+  const action =
+    COMMAND_KINDS.includes(write.kind) && !write.failed
+      ? language.t(`secondBrain.agentWrites.action.${write.kind as "project" | "thread" | "steer" | "stop"}`, {
+          target,
         })
       : undefined
   return (
-    <>
-      {action() ??
-        (props.write.failed
-          ? language.t("secondBrain.agentWrites.failed", { kind: kind() })
-          : props.write.phase === "started"
-            ? language.t("secondBrain.agentWrites.writing", { kind: kind(), target: target() })
-            : language.t("secondBrain.agentWrites.savedTo", { kind: kind(), target: target() }))}
-    </>
+    action ??
+    (write.failed
+      ? language.t("secondBrain.agentWrites.failed", { kind })
+      : write.phase === "started"
+        ? language.t("secondBrain.agentWrites.writing", { kind, target })
+        : language.t("secondBrain.agentWrites.savedTo", { kind, target }))
   )
 }
+
+function Headline(props: { write: AgentWrite }) {
+  const language = useLanguage()
+  return <>{headline(language, props.write)}</>
+}
+
+const undoStatus = (state: AgentWrite["undoState"]) =>
+  state === "undone"
+    ? "secondBrain.agentWrites.undone"
+    : state === "changed"
+      ? "secondBrain.agentWrites.changed"
+      : "secondBrain.agentWrites.undoFailed"
 
 function Actions(props: { write: AgentWrite; store: AgentWrites; children?: JSX.Element }) {
   const language = useLanguage()
@@ -242,13 +276,7 @@ function Actions(props: { write: AgentWrite; store: AgentWrites; children?: JSX.
       <Show when={props.write.undo && !props.write.failed}>
         <Show when={props.write.undoState !== "idle" && props.write.undoState !== "pending"}>
           <span class="px-1 text-[13px] text-v2-text-text-muted" role="status">
-            {language.t(
-              props.write.undoState === "undone"
-                ? "secondBrain.agentWrites.undone"
-                : props.write.undoState === "changed"
-                  ? "secondBrain.agentWrites.changed"
-                  : "secondBrain.agentWrites.undoFailed",
-            )}
+            {language.t(undoStatus(props.write.undoState))}
           </span>
         </Show>
         <Show when={undoable()}>

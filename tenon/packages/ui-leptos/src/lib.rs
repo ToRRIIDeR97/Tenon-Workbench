@@ -1,6 +1,7 @@
 mod action_rows;
 mod activity_rows;
 mod agenda_rows;
+mod agent_write_rows;
 mod backlink_rows;
 mod github_rows;
 mod grant_rows;
@@ -31,6 +32,7 @@ mod write_preview;
 use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
+pub use agent_write_rows::AgentWriteRows;
 pub use action_rows::CommandActionRows;
 pub use activity_rows::HubActivityRows;
 pub use agenda_rows::CalendarAgenda;

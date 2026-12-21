@@ -402,6 +402,17 @@ Two constraints make a mixed app workable:
     followed a link. DOM, both screenshots, the requests in order and the
     in-place navigation were identical; the Routines suite passes.
   - The module is 958 KB (280 KB gzipped) with thirty islands.
+- The thirty-first island is a Command Centre thread's Done for you list
+  (`AgentWriteRows`, in `agent-writes/cards.tsx`): each write's status dot,
+  headline, Open, the undo outcome and Undo. Solid keeps the store, the
+  headline text, the link target and marking saved writes as seen; the
+  island calls back with the write to open or undo.
+  - The capture showed six writes (note, tasks, a Project, one still
+    writing, a failed one and a timeline), undid three with success, a
+    changed file and a failure, and opened two. DOM, all three screenshots,
+    the undo requests and both URLs were identical; the Command Centre suite
+    passes.
+  - The module is 991 KB (286 KB gzipped) with thirty-one islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

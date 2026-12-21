@@ -147,6 +147,23 @@ export type RunRow = {
   readonly project: string
 }
 
+export type AgentWriteRow = {
+  readonly id: string
+  readonly kind: string
+  readonly writing: boolean
+  readonly headline: string
+  readonly open?: string
+  readonly status?: string
+  readonly undo?: string
+  readonly pending: boolean
+}
+
+export interface AgentWriteRows {
+  update(writes: ReadonlyArray<AgentWriteRow>): void
+  unmount(): void
+  free(): void
+}
+
 export type RoutineRow = {
   readonly id: string
   readonly name: string
@@ -561,6 +578,12 @@ export interface Islands {
     rows: ReadonlyArray<ReviewRow>,
     open: (key: string) => void,
   ) => ReviewRows
+  readonly AgentWriteRows: new (
+    parent: HTMLElement,
+    writes: ReadonlyArray<AgentWriteRow>,
+    open: (id: string) => void,
+    undo: (id: string) => void,
+  ) => AgentWriteRows
   readonly RoutineRows: new (
     parent: HTMLElement,
     routines: ReadonlyArray<RoutineRow>,
