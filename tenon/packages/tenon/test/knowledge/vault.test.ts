@@ -55,17 +55,6 @@ describe("KnowledgeVault", () => {
     expect(KnowledgeVault.conflictOriginal("Plan.sync-conflict-20261102-101010-ABCDEF.md")).toBe("Plan.md")
   })
 
-  test("log lines parse into entries and other lines are ignored", () => {
-    const parsed = KnowledgeVault.parseLog(
-      "- 2026-11-02T10:00:00.000Z · agent · started · phase one\nnot an entry\r\n- 2026-11-02T11:00:00.000Z · you · done\n",
-      "laptop-1a2b3c",
-    )
-    expect(parsed.map((item) => item.entry)).toEqual([
-      { at: "2026-11-02T10:00:00.000Z", author: "agent", text: "started · phase one", machine: "laptop-1a2b3c" },
-      { at: "2026-11-02T11:00:00.000Z", author: "you", text: "done", machine: "laptop-1a2b3c" },
-    ])
-  })
-
   test("names compare across letter case and Unicode forms, and new names are stored in NFC", () => {
     const nfc = "Caf\u00e9"
     const nfd = "Cafe\u0301"

@@ -5,6 +5,7 @@ use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
 use tenon_engine::knowledge::vault_files::{self, Entry, Kind, Scanned};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
+use tenon_engine::knowledge::vault_project;
 use tenon_engine::planner::cards::{Cards, Found};
 use tenon_engine::planner::store::StoreError;
 
@@ -526,5 +527,62 @@ pub fn file_mutation_remove(path: String) -> AsyncTask<FileTask> {
     file_task(move || {
         let existed = vault_files::remove(path.as_ref())?;
         Ok(FileOut::Written(existed, path))
+    })
+}
+
+#[napi]
+pub fn vault_timeline_items(items: String) -> Option<String> {
+    let items = vault_project::clean(vault_project::parse_items(&items)?)?;
+    String::from_utf8(vault_project::items_compact(&items)).ok()
+}
+
+#[napi]
+pub fn vault_timeline_read(base: String, folder: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let read = vault_project::read_timeline(base.as_ref(), &folder)?;
+        Ok(FileOut::Bytes(Some(vault_project::timeline_json(
+            &read.revision,
+            read.damaged,
+            false,
+            Some(&read.items),
+        ))))
+    })
+}
+
+#[napi]
+pub fn vault_timeline_write(
+    base: String,
+    folder: String,
+    items: String,
+    expected: Option<String>,
+) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let items = vault_project::parse_items(&items)
+            .and_then(vault_project::clean)
+            .ok_or(StoreError::Invalid("invalid_timeline"))?;
+        let written =
+            vault_project::write_timeline(base.as_ref(), &folder, &items, expected.as_deref())?;
+        Ok(FileOut::Bytes(Some(vault_project::timeline_json(
+            &written.revision,
+            written.damaged,
+            written.kept_aside,
+            None,
+        ))))
+    })
+}
+
+#[napi]
+pub fn vault_log_read(base: String, folder: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let log = vault_project::read_log(base.as_ref(), &folder)?;
+        Ok(FileOut::Bytes(Some(vault_project::log_json(&log))))
+    })
+}
+
+#[napi]
+pub fn vault_log_remove(base: String, relative: String, line: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let done = vault_project::remove_log_line(base.as_ref(), &relative, &line)?;
+        Ok(FileOut::Written(done, relative))
     })
 }

@@ -29,7 +29,7 @@ fn locks() -> &'static Locks {
     LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn with_lock<T>(target: &Path, work: impl FnOnce() -> T) -> T {
+pub(crate) fn with_lock<T>(target: &Path, work: impl FnOnce() -> T) -> T {
     let slot = {
         let mut table = locks()
             .lock()

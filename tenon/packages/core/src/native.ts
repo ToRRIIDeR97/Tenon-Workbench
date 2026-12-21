@@ -97,6 +97,11 @@ export interface NativeAddon {
     expected: Buffer,
   ): Promise<NativeVaultWritten>
   vaultFileRemove?(base: string, relative: string): Promise<NativeVaultWritten>
+  vaultTimelineItems?(items: string): string | null
+  vaultTimelineRead?(base: string, folder: string): Promise<Buffer>
+  vaultTimelineWrite?(base: string, folder: string, items: string, expected: string | undefined): Promise<Buffer>
+  vaultLogRead?(base: string, folder: string): Promise<Buffer>
+  vaultLogRemove?(base: string, relative: string, line: string): Promise<NativeVaultWritten>
   fileMutationCreate?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWrite?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWritePreservingBom?(path: string, text: string): Promise<NativeVaultWritten>
@@ -193,6 +198,11 @@ const engineFunctions = [
   "vaultFileCreate",
   "vaultFileWriteIfUnchanged",
   "vaultFileRemove",
+  "vaultTimelineItems",
+  "vaultTimelineRead",
+  "vaultTimelineWrite",
+  "vaultLogRead",
+  "vaultLogRemove",
   "fileMutationCreate",
   "fileMutationWrite",
   "fileMutationWritePreservingBom",

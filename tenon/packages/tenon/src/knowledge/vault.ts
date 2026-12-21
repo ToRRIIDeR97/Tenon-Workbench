@@ -591,7 +591,10 @@ export const history = Effect.fn("KnowledgeVault.history")(function* (vault: Vau
 export const readTimeline = Effect.fn("KnowledgeVault.readTimeline")(function* (vault: Vault, projectId: string) {
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return timeline(projectId, "new", [])
-  const file = yield* timelineFile(vault, folder)
+  const file = yield* engineJson<{ revision: string; damaged: boolean; items: TimelineItem[] }>((engine) =>
+    engine.vaultTimelineRead(vault.directory, folder),
+  )
+  if (file.damaged) yield* Effect.logWarning("Unreadable vault timeline", { folder })
   return timeline(projectId, file.revision, file.items)
 })
 
@@ -600,47 +603,34 @@ export const writeTimeline = Effect.fn("KnowledgeVault.writeTimeline")(function*
   projectId: string,
   input: TimelineWriteInput,
 ) {
-  const items = validItems(input.items)
-  if (items === undefined) return yield* new InvalidError({ reason: "invalid_timeline" })
+  const cleaned = Native.engine().vaultTimelineItems(JSON.stringify(input.items))
+  if (cleaned === null) return yield* new InvalidError({ reason: "invalid_timeline" })
   const folder = yield* ensureProjectFolder(vault, projectId)
-  const file = yield* timelineFile(vault, folder)
-  if (input.expectedRevision !== undefined && input.expectedRevision !== file.revision)
-    return yield* new ConflictError({ reason: "stale" })
-  const source = JSON.stringify({ version: 1, items }, null, 2) + "\n"
-  if (file.damaged && file.bytes !== undefined) {
-    yield* createFile(vault, `${folder}/timeline.json.corrupt-${Date.now()}`, file.bytes)
-    yield* Effect.logWarning("Kept a damaged vault timeline aside", { folder })
-  }
-  const written =
-    file.bytes === undefined
-      ? yield* createFile(vault, file.target, source)
-      : yield* writeFileIfUnchanged(vault, file.target, source, file.bytes)
-  if (!written.done) return yield* new ConflictError({ reason: "stale" })
-  return timeline(projectId, hash(source), items)
+  const written = yield* engineJson<{ revision: string; damaged: boolean; keptAside: boolean }>((engine) =>
+    engine.vaultTimelineWrite(vault.directory, folder, cleaned, input.expectedRevision),
+  )
+  if (written.damaged) yield* Effect.logWarning("Unreadable vault timeline", { folder })
+  if (written.keptAside) yield* Effect.logWarning("Kept a damaged vault timeline aside", { folder })
+  return timeline(projectId, written.revision, JSON.parse(cleaned) as TimelineItem[])
 })
 
 export const readLog = Effect.fn("KnowledgeVault.readLog")(function* (vault: Vault, projectId: string) {
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return []
-  const entries = yield* fileEntries(vault, `${folder}/log`)
-  const parsed = yield* Effect.forEach(
-    entries.filter((entry) => entry.type === "file" && entry.name.toLowerCase().endsWith(".md")),
-    (entry) =>
-      Effect.gen(function* () {
-        const bytes = yield* readVaultFile(vault, `${folder}/log/${entry.name}`)
-        return bytes === undefined ? [] : parseLog(utf8.decode(bytes), entry.name.slice(0, -3))
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault log", {
-            file: entry.name,
-            error: error._tag === "KnowledgeVault.InvalidError" ? error.reason : error._tag,
-          }).pipe(Effect.as([])),
-        ),
-      ),
-    { concurrency: 8 },
+  const log = yield* engineJson<{ lines: [string, number, string, string, string][]; skipped: [string, string][] }>(
+    (engine) => engine.vaultLogRead(vault.directory, folder),
   )
-  return parsed
-    .flat()
+  yield* Effect.forEach(
+    log.skipped,
+    ([file, code]) =>
+      Effect.logWarning("Skipping unreadable vault log", {
+        file,
+        error: code.startsWith("invalid:") ? code.slice("invalid:".length) : "PlatformError",
+      }),
+    { discard: true },
+  )
+  return log.lines
+    .map(([machine, line, at, author, text]) => ({ line, entry: { at, author, text, machine } }))
     .sort(
       (left, right) =>
         right.entry.at.localeCompare(left.entry.at) ||
@@ -663,10 +653,8 @@ export const appendLog = Effect.fn("KnowledgeVault.appendLog")(function* (
   const folder = yield* ensureProjectFolder(vault, projectId)
   const target = `${folder}/log/${vault.machine}.md`
   const entry = { at: new Date().toISOString(), author, text, machine: vault.machine }
-  yield* locks.withLock(`log:${vault.directory}/${target}`)(
-    engineFiles((engine) =>
-      engine.vaultFileAppend(vault.directory, target, `- ${entry.at} · ${entry.author} · ${entry.text}\n`),
-    ),
+  yield* engineFiles((engine) =>
+    engine.vaultFileAppend(vault.directory, target, `- ${entry.at} · ${entry.author} · ${entry.text}\n`),
   )
   return entry
 })
@@ -680,21 +668,10 @@ export const removeLogEntry = Effect.fn("KnowledgeVault.removeLogEntry")(functio
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return yield* new ConflictError({ reason: "stale" })
   const target = `${folder}/log/${vault.machine}.md`
-  yield* locks.withLock(`log:${vault.directory}/${target}`)(
-    Effect.gen(function* () {
-      const bytes = yield* readVaultFile(vault, target)
-      const lines = bytes === undefined ? [] : utf8.decode(bytes).split("\n")
-      const index = lines.lastIndexOf(`- ${entry.at} · ${entry.author} · ${entry.text}`)
-      if (bytes === undefined || index < 0) return yield* new ConflictError({ reason: "stale" })
-      const written = yield* writeFileIfUnchanged(
-        vault,
-        target,
-        lines.filter((_, line) => line !== index).join("\n"),
-        bytes,
-      )
-      if (!written.done) return yield* new ConflictError({ reason: "stale" })
-    }),
+  const removed = yield* engineFiles((engine) =>
+    engine.vaultLogRemove(vault.directory, target, `- ${entry.at} · ${entry.author} · ${entry.text}`),
   )
+  if (!removed.done) return yield* new ConflictError({ reason: "stale" })
 })
 
 export const conflicts = Effect.fn("KnowledgeVault.conflicts")(function* (vault: Vault) {
@@ -1276,23 +1253,6 @@ const keepVersion = Effect.fnUntraced(function* (
   )
 })
 
-const TimelineFile = Schema.Struct({ version: Schema.Literal(1), items: Schema.Array(TimelineItem) })
-
-const timelineFile = Effect.fnUntraced(function* (vault: Vault, folder: string) {
-  const target = `${folder}/timeline.json`
-  const bytes = yield* readVaultFile(vault, target)
-  if (bytes === undefined) return { target, bytes, damaged: false, revision: "new", items: [] as TimelineItem[] }
-  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(TimelineFile))(utf8.decode(bytes))
-  if (Option.isNone(decoded)) yield* Effect.logWarning("Unreadable vault timeline", { folder })
-  return {
-    target,
-    bytes,
-    damaged: Option.isNone(decoded),
-    revision: hash(utf8.decode(bytes)),
-    items: Option.match(decoded, { onNone: () => [], onSome: (file) => [...file.items] }),
-  }
-})
-
 function timeline(projectId: string, revision: string, items: ReadonlyArray<TimelineItem>): Timeline {
   const tasks = items.filter((item) => item.kind === "task")
   return {
@@ -1303,38 +1263,8 @@ function timeline(projectId: string, revision: string, items: ReadonlyArray<Time
   }
 }
 
-function validItems(items: ReadonlyArray<TimelineItem>) {
-  const date = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/
-  const cleaned = items.map((item) => ({
-    id: item.id,
-    title: item.title.trim(),
-    kind: item.kind,
-    status: item.status,
-    ...(item.start ? { start: item.start } : {}),
-    ...(item.end ? { end: item.end } : {}),
-  }))
-  const valid =
-    cleaned.length <= 1_000 &&
-    new Set(cleaned.map((item) => item.id)).size === cleaned.length &&
-    cleaned.every(
-      (item) =>
-        /^[\w-]{1,64}$/.test(item.id) &&
-        item.title.length > 0 &&
-        [...item.title].length <= titleLimit &&
-        [item.start, item.end].every((value) => value === undefined || date.test(value)),
-    )
-  return valid ? cleaned : undefined
-}
-
 function oneLine(value: string) {
   return value.replace(/\s*[\r\n]+\s*/g, " ").trim()
-}
-
-export function parseLog(source: string, machine: string) {
-  return source.split(/\r?\n/).flatMap((line, index) => {
-    const match = /^- (\d{4}-\d{2}-\d{2}T\S+) · (.*?) · (.*)$/.exec(line)
-    return match ? [{ line: index, entry: { at: match[1], author: match[2], text: match[3], machine } }] : []
-  })
 }
 
 const migratedProject = Effect.fnUntraced(function* (source: string, bytes: Uint8Array) {
@@ -1381,6 +1311,7 @@ function parents(file: string) {
 function fileError(code: string) {
   const [kind = "", reason = ""] = code.split(":")
   if (kind === "invalid") return new InvalidError({ reason })
+  if (kind === "conflict") return new ConflictError({ reason })
   return Native.engineSystemError(code)
 }
 
@@ -1397,6 +1328,9 @@ function bufferOf(content: string | Uint8Array) {
     ? Buffer.from(content, "utf8")
     : Buffer.from(content.buffer, content.byteOffset, content.byteLength)
 }
+
+const engineJson = <A>(run: (engine: Native.NativeEngine) => Promise<Buffer>) =>
+  engineFiles(run).pipe(Effect.map((bytes) => JSON.parse(utf8.decode(bytes)) as A))
 
 const readVaultFile = (vault: Vault, relative: string, limit = maxBytes) =>
   engineFiles((engine) => engine.vaultFileRead(vault.directory, relative, limit)).pipe(
