@@ -601,6 +601,15 @@ writer.
   result; with lone surrogates the counts match and the preview has U+FFFD in
   their place, as the addon's strings do. 200 KB 0.10 ms (was 0.13), 5 MB
   1.5 ms (was 1.5).
+- The read tool's lines are read in the engine (`engine/src/read.rs`,
+  `readLines` on a worker thread): a UTF-8 BOM is stripped, lines split on
+  `\n`, `\r\n` and a lone `\r` as Effect's `splitLines` does, each line is
+  clipped to 2,000 UTF-16 units, reading stops past 50 KB and lines after the
+  limit are only counted. A trailing incomplete UTF-8 sequence is dropped, as
+  the stream's decoder did. 23,000 random files read in random chunk sizes
+  over 5 seeds gave the same result; lone surrogates become U+FFFD. A
+  400,000-line file 0.3 ms (was 60 ms), a 3,000,000-line 26 MB file 25 ms
+  (was 270). The test that counted streamed bytes became an engine test.
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

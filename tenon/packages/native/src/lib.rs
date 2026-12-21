@@ -208,6 +208,44 @@ pub fn diff_batch(items: Vec<DiffItem>) -> Vec<DiffBatchResult> {
         .collect()
 }
 
+#[napi(object)]
+pub struct ReadLines {
+    pub raw: Vec<String>,
+    pub count: f64,
+    pub cut: bool,
+    pub more: bool,
+}
+
+pub struct ReadLinesTask {
+    path: String,
+    offset: f64,
+    limit: f64,
+}
+
+impl Task for ReadLinesTask {
+    type Output = tenon_engine::read::Lines;
+    type JsValue = ReadLines;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        tenon_engine::read::read_file(&self.path, self.offset as usize, self.limit as usize)
+            .map_err(|error| napi::Error::from_reason(error.to_string()))
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        Ok(ReadLines {
+            raw: output.raw,
+            count: output.count as f64,
+            cut: output.cut,
+            more: output.more,
+        })
+    }
+}
+
+#[napi]
+pub fn read_lines(path: String, offset: f64, limit: f64) -> AsyncTask<ReadLinesTask> {
+    AsyncTask::new(ReadLinesTask { path, offset, limit })
+}
+
 pub struct IndexWorkspaceTask {
     base_path: String,
     limit: Option<u32>,

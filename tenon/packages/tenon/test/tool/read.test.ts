@@ -1,7 +1,7 @@
 import { PermissionV1 } from "@tenon/core/v1/permission"
 import { afterEach, describe, expect } from "bun:test"
 import { LayerNode } from "@tenon/core/effect/layer-node"
-import { Cause, Effect, Exit, Layer, Stream } from "effect"
+import { Cause, Effect, Exit, Layer } from "effect"
 import path from "path"
 import { Agent } from "../../src/agent/agent"
 import { CrossSpawnSpawner } from "@tenon/core/cross-spawn-spawner"
@@ -329,35 +329,18 @@ describe("tool.read truncation", () => {
     }),
   )
 
-  it.instance("stops streaming after the byte cap", () =>
+  it.instance("stops at the byte cap", () =>
     Effect.gen(function* () {
       const test = yield* TestInstance
       const filepath = path.join(test.directory, "huge.txt")
       const content = `${"x".repeat(80)}\n`.repeat(50_000)
       yield* put(filepath, content)
 
-      const fs = yield* FSUtil.Service
-      const counter = { bytes: 0 }
-      const result = yield* run({ filePath: filepath }).pipe(
-        Effect.provideService(
-          FSUtil.Service,
-          FSUtil.Service.of({
-            ...fs,
-            stream: (file, options) =>
-              fs.stream(file, options).pipe(
-                Stream.tap((chunk) =>
-                  Effect.sync(() => {
-                    counter.bytes += chunk.length
-                  }),
-                ),
-              ),
-          }),
-        ),
-      )
+      const result = yield* run({ filePath: filepath })
 
       expect(result.metadata.truncated).toBe(true)
       expect(result.output).toContain("Output capped at")
-      expect(counter.bytes).toBeLessThan(Buffer.byteLength(content, "utf-8") / 2)
+      expect(result.output).toContain("Showing lines 1-632")
     }),
   )
 
