@@ -153,6 +153,28 @@ export interface RunRows {
   free(): void
 }
 
+export type UsageParts = {
+  readonly total: string
+  readonly summary: string
+  readonly cost: string
+  readonly note: string
+  readonly parts: ReadonlyArray<{
+    readonly kind: string
+    readonly label: string
+    readonly value: string
+    readonly width: string
+    readonly fill: string
+    readonly shown: boolean
+  }>
+  readonly revealed: boolean
+}
+
+export interface UsageComposition {
+  update(view: UsageParts): void
+  unmount(): void
+  free(): void
+}
+
 export type UsageDays = {
   readonly bars: ReadonlyArray<{
     readonly day: string
@@ -305,6 +327,7 @@ export interface Islands {
     open: (kind: TodayRow["kind"] | "", id: string) => void,
     toggle: (kind: "task", id: string) => void,
   ) => TodayRows
+  readonly UsageComposition: new (parent: HTMLElement, view: UsageParts) => UsageComposition
   readonly UsageDayBars: new (
     parent: HTMLElement,
     view: UsageDays,

@@ -268,6 +268,17 @@ Two constraints make a mixed app workable:
     level while the browser still held its animation layer; two and a half
     seconds after, the screenshots were identical too.
   - The module is 523 KB (167 KB gzipped) with seventeen islands.
+- The eighteenth island is the Usage page's composition section
+  (`UsageComposition`): the total, the range summary, the reported cost and
+  its note, the token bar and the legend. It grows in the same way as the By
+  day chart (`scaleX(0)` first, revealed two frames after mount).
+  - The capture recorded the first styles of each bar segment, then the
+    section for 30 days and for 7 days with only cache reads. DOM, those
+    styles and both screenshots were identical.
+  - happy-dom drops `max()` widths and `color-mix()` backgrounds, so its
+    golden test leaves those declarations out on both sides; the browser
+    capture checks them.
+  - The module is 554 KB (175 KB gzipped) with eighteen islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

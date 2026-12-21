@@ -1,6 +1,6 @@
 import { useNavigate } from "@solidjs/router"
 import { Harness } from "@tenon/schema/harness"
-import type { UsageDays, UsageThreadRow } from "@tenon/ui-leptos"
+import type { UsageDays, UsageParts, UsageThreadRow } from "@tenon/ui-leptos"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
 import { SelectV2 } from "@tenon/ui/v2/select-v2"
@@ -340,51 +340,15 @@ export default function UsagePage() {
               aria-busy={usage.loading}
             >
               <div class="contents @min-[1400px]:flex @min-[1400px]:min-w-0 @min-[1400px]:flex-col @min-[1400px]:gap-6">
-                <section
-                  class="flex flex-col gap-3 @min-[900px]:col-span-2 @min-[1400px]:col-span-1"
-                  aria-label={language.t("secondBrain.usage.composition")}
-                >
-                  <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
-                    <p class="flex items-baseline gap-2.5">
-                      <span data-slot="usage-total" class="type-display text-v2-text-text-base tabular-nums">
-                        {tokens(total())}
-                      </span>
-                      <span class="type-body text-v2-text-text-muted">{summaryLabel()}</span>
-                    </p>
-                    <div class="text-right type-meta">
-                      <p class="text-v2-text-text-base tabular-nums">
-                        {language.t("secondBrain.usage.cost", { cost: formatCost(value().cost, locale()) })}
-                      </p>
-                      <p class="text-v2-text-text-muted">{language.t("secondBrain.usage.costNote")}</p>
-                    </div>
-                  </div>
-                  <div class="flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
-                    <For each={composition(value().totals).filter((part) => part.share > 0)}>
-                      {(part, index) => (
-                        <span
-                          class={`block h-full shrink-0 origin-left ${grow}`}
-                          style={{
-                            width: `max(3px, calc(${part.share * 100}% - 2px))`,
-                            background: KIND_FILL[part.kind],
-                            transform: revealed() ? "scaleX(1)" : "scaleX(0)",
-                            "transition-delay": `${index() * 70 + 120}ms`,
-                          }}
-                        />
-                      )}
-                    </For>
-                  </div>
-                  <ul class="flex flex-wrap gap-x-5 gap-y-1.5 type-meta">
-                    <For each={composition(value().totals)}>
-                      {(part) => (
-                        <li class="flex items-center gap-1.5">
-                          <span class="size-2.5 shrink-0 rounded-[3px]" style={{ background: KIND_FILL[part.kind] }} />
-                          <span class="text-v2-text-text-muted">{kindLabel(part.kind)}</span>
-                          <span class="text-v2-text-text-base tabular-nums">{tokens(part.value)}</span>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </section>
+                <Composition
+                  total={tokens(total())}
+                  summary={summaryLabel()}
+                  cost={language.t("secondBrain.usage.cost", { cost: formatCost(value().cost, locale()) })}
+                  totals={value().totals}
+                  revealed={revealed()}
+                  tokens={tokens}
+                  kindLabel={kindLabel}
+                />
 
                 <section
                   class="flex flex-col gap-2.5 @min-[900px]:col-span-2 @min-[1400px]:col-span-1"
@@ -596,6 +560,53 @@ function TipRow(props: { label: string; value: string }) {
       <span class="text-v2-text-text-muted">{props.label}</span>
       <span class="text-v2-text-text-base tabular-nums">{props.value}</span>
     </p>
+  )
+}
+
+function Composition(props: {
+  total: string
+  summary: string
+  cost: string
+  totals: UsageSummary["totals"]
+  revealed: boolean
+  tokens: (value: number) => string
+  kindLabel: (kind: TokenKind) => string
+}) {
+  const language = useLanguage()
+  const [shown, setShown] = createSignal(false)
+  const view = createMemo(
+    (): UsageParts => ({
+      total: props.total,
+      summary: props.summary,
+      cost: props.cost,
+      note: language.t("secondBrain.usage.costNote"),
+      parts: composition(props.totals).map((part) => ({
+        kind: part.kind,
+        label: props.kindLabel(part.kind),
+        value: props.tokens(part.value),
+        width: `max(3px, calc(${part.share * 100}% - 2px))`,
+        fill: KIND_FILL[part.kind],
+        shown: part.share > 0,
+      })),
+      revealed: props.revealed && shown(),
+    }),
+  )
+  let section!: HTMLElement
+  useIsland(
+    (bindings) => {
+      const island = new bindings.UsageComposition(section, view())
+      requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)))
+      return island
+    },
+    view,
+    (island) => island.update(view()),
+  )
+  return (
+    <section
+      ref={section}
+      class="flex flex-col gap-3 @min-[900px]:col-span-2 @min-[1400px]:col-span-1"
+      aria-label={language.t("secondBrain.usage.composition")}
+    />
   )
 }
 
