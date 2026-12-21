@@ -558,6 +558,23 @@ writer.
   100,000 rows 136 to 148 ms (was 108 to 120); at that size the JSON
   crossing is most of the time, and moving the SQL read into the engine
   would remove it.
+- Patch parsing and applying are in the engine (`engine/src/patch.rs`,
+  `patchParse`, `patchDerive`) for both `apply_patch` tools. The core tool's
+  strict dialect rejects stray lines and marks `*** End of File`. The
+  server tool's lenient dialect skips stray lines, never marks the end of
+  file and inserts before a trailing empty line; it also returns its line
+  diff. Both share the heredoc unwrap (the same regular expression, written
+  by hand), the four line-matching passes (exact, trailing space, both ends,
+  typographic quotes, dashes, ellipsis and no-break space folded) with
+  JavaScript's whitespace set, and the byte order mark rules. Each dialect
+  keeps its own key names, so callers are unchanged. Patch text with a lone
+  surrogate reaches the engine with U+FFFD in its place. 13,000 random
+  patches over 4 seeds, each parsed in both dialects, and about 14,000
+  applies to random files with typographic characters, trailing space and
+  byte order marks gave the same hunks,
+  results and error messages. A strict patch whose match falls through to the
+  folded pass: 200 lines 0.08 ms (was 0.22), 5,000 lines 1.7 ms (was 5.0),
+  50,000 lines 21 ms (was 41).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

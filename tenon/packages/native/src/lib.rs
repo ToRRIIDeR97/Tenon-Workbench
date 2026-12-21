@@ -35,6 +35,37 @@ pub fn usage_summarize(input: String) -> napi::Result<String> {
     tenon_engine::usage::summarize_json(&input).map_err(napi::Error::from_reason)
 }
 
+#[napi]
+pub fn patch_parse(text: String, strict: bool) -> napi::Result<String> {
+    tenon_engine::patch::parse(&text, strict)
+        .map(|hunks| tenon_engine::patch::hunks_json(&hunks, strict))
+        .map_err(napi::Error::from_reason)
+}
+
+#[napi(object)]
+pub struct PatchUpdate {
+    pub content: String,
+    pub bom: bool,
+    pub unified_diff: String,
+}
+
+#[napi]
+pub fn patch_derive(
+    path: String,
+    chunks: String,
+    original: String,
+    strict: bool,
+) -> napi::Result<PatchUpdate> {
+    let chunks = tenon_engine::patch::chunks(&chunks).map_err(napi::Error::from_reason)?;
+    tenon_engine::patch::derive(&path, &chunks, &original, strict)
+        .map(|update| PatchUpdate {
+            content: update.content,
+            bom: update.bom,
+            unified_diff: update.diff,
+        })
+        .map_err(napi::Error::from_reason)
+}
+
 #[napi(object)]
 pub struct CalendarRead {
     pub snapshot: String,

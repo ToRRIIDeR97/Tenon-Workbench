@@ -53,6 +53,8 @@ export interface NativeAddon {
   runProcess?(command: string, args: string[], options?: NativeProcessOptions): Promise<NativeProcessResult>
   plannerCalendarDecode?(source: string): string
   usageSummarize?(input: string): string
+  patchParse?(text: string, strict: boolean): string
+  patchDerive?(path: string, chunks: string, original: string, strict: boolean): NativePatchUpdate
   plannerCalendarEncode?(events: string, tasks: string, revision: string): string
   plannerCalendarRealDate?(value: string): boolean
   plannerCalendarRead?(directory: string): NativeCalendarRead
@@ -218,6 +220,12 @@ export interface NativeCalendarSearch {
   movedAside?: string | null
 }
 
+export interface NativePatchUpdate {
+  content: string
+  bom: boolean
+  unifiedDiff: string
+}
+
 export interface NativeCalendarSaved extends NativeCalendarRead {
   touched?: string[] | null
 }
@@ -225,6 +233,8 @@ export interface NativeCalendarSaved extends NativeCalendarRead {
 const engineFunctions = [
   "plannerCalendarDecode",
   "usageSummarize",
+  "patchParse",
+  "patchDerive",
   "plannerCalendarEncode",
   "plannerCalendarRealDate",
   "plannerCalendarRead",
