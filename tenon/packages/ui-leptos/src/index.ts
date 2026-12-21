@@ -306,6 +306,23 @@ export interface CalendarAgenda {
   free(): void
 }
 
+export type CalendarTaskRow = {
+  readonly id: string
+  readonly title: string
+  readonly meta: ReadonlyArray<string>
+  readonly overdue: string
+  readonly source: string
+  readonly selected: boolean
+  readonly done: boolean
+  readonly label: string
+}
+
+export interface CalendarTaskRows {
+  update(rows: ReadonlyArray<CalendarTaskRow>): void
+  unmount(): void
+  free(): void
+}
+
 export type CommandActionView = {
   readonly rows: ReadonlyArray<{
     readonly id: string
@@ -466,6 +483,12 @@ export interface Islands {
     open: (key: string) => void,
     toggle: (key: string) => void,
   ) => CalendarAgenda
+  readonly CalendarTaskRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<CalendarTaskRow>,
+    open: (id: string) => void,
+    toggle: (id: string) => void,
+  ) => CalendarTaskRows
   readonly CommandActionRows: new (
     parent: HTMLElement,
     view: CommandActionView,

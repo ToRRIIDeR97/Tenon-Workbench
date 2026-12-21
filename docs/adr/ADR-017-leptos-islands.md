@@ -323,6 +323,17 @@ Two constraints make a mixed app workable:
     identical, apart from an empty `style` attribute that Playwright's
     screenshot leaves on elements the island keeps.
   - The module is 709 KB (220 KB gzipped) with twenty-two islands.
+- The twenty-third island is the Calendar page's task list
+  (`CalendarTaskRows`), keyed by task. Solid keeps the filter, sort, peek and
+  editor and passes each row's translated text in. The date line goes in as
+  its parts, one text node each as Solid rendered them: as a single node the
+  browser kerned "21 11:00" differently, a visible change of a few pixels.
+  - The capture showed seven tasks (overdue, Google pending and synced, timed
+    with an unknown project, unscheduled, completed) on each of the four
+    filters, selected one and completed another. DOM, all six screenshots,
+    the checkbox states and the saved request were identical, apart from the
+    empty `style` attribute Playwright's screenshot leaves on kept elements.
+  - The module is 735 KB (225 KB gzipped) with twenty-three islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
