@@ -37,7 +37,7 @@ impl From<Invalid> for StoreError {
     }
 }
 
-fn io(method: &'static str) -> impl Fn(io::Error) -> StoreError {
+pub(crate) fn io(method: &'static str) -> impl Fn(io::Error) -> StoreError {
     move |error| StoreError::Io(method, format!("{:?}", error.kind()))
 }
 
@@ -119,7 +119,7 @@ pub fn resolve_directory(directory: &str) -> io::Result<PathBuf> {
     }
 }
 
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {
@@ -184,7 +184,7 @@ impl Location {
     }
 }
 
-fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
+pub(crate) fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, StoreError> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -202,7 +202,7 @@ fn text(bytes: &[u8]) -> String {
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-fn temp_path(path: &Path) -> PathBuf {
+pub(crate) fn temp_path(path: &Path) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -227,7 +227,7 @@ fn transient(error: &io::Error) -> bool {
     )
 }
 
-fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub(crate) fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut delay = Duration::from_millis(25);
     for _ in 0..4 {
         match operation() {
@@ -241,29 +241,30 @@ fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     operation()
 }
 
-fn write_temp(temp: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn write_temp(temp: &Path, content: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(temp)?;
     file.write_all(content)?;
     file.sync_all()
 }
 
-fn ensure_dir(path: &Path) -> Result<(), StoreError> {
+pub(crate) fn ensure_dir(path: &Path) -> Result<(), StoreError> {
     match path.parent() {
         Some(parent) => fs::create_dir_all(parent).map_err(io("ensureDir")),
         None => Ok(()),
     }
 }
 
-fn replace(path: &Path, content: &[u8]) -> Result<(), StoreError> {
+pub(crate) fn replace(path: &Path, content: &[u8]) -> Result<(), StoreError> {
     let existing = match fs::metadata(path) {
         Ok(metadata) => Some(metadata),
         Err(error) if error.kind() == ErrorKind::NotFound => None,
         Err(error) => return Err(io("stat")(error)),
     };
-    if let Some(metadata) = &existing {
-        if metadata.permissions().readonly() {
-            return Err(StoreError::Io("access", "PermissionDenied".into()));
-        }
+    if existing.is_some() {
+        OpenOptions::new()
+            .write(true)
+            .open(path)
+            .map_err(io("access"))?;
     } else {
         ensure_dir(path)?;
     }
@@ -289,12 +290,12 @@ fn replace(path: &Path, content: &[u8]) -> Result<(), StoreError> {
     })
 }
 
-enum Created {
+pub(crate) enum Created {
     Done,
     Exists,
 }
 
-fn publish_new(path: &Path, content: &[u8]) -> Result<Created, StoreError> {
+pub(crate) fn publish_new(path: &Path, content: &[u8]) -> Result<Created, StoreError> {
     ensure_dir(path)?;
     let temp = temp_path(path);
     let result = (|| {

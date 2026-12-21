@@ -1,9 +1,11 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use napi::bindgen_prelude::AsyncTask;
-use napi::{Env, JsObject, JsString, Task};
+use napi::bindgen_prelude::{AsyncTask, Buffer};
+use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
+use tenon_engine::knowledge::vault_files::{self, Entry, Kind};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
+use tenon_engine::planner::store::StoreError;
 
 use crate::wiki::{string, units};
 
@@ -157,4 +159,134 @@ impl Task for RefreshTask {
         result.set_named_property("skipped", skipped)?;
         Ok(result)
     }
+}
+
+pub enum FileOut {
+    Bytes(Option<Vec<u8>>),
+    Written(bool, String),
+    Path(String),
+    Entries(Option<Vec<Entry>>),
+}
+
+type FileWork = Box<dyn FnOnce() -> Result<FileOut, StoreError> + Send>;
+
+pub struct FileTask(Option<FileWork>);
+
+impl Task for FileTask {
+    type Output = FileOut;
+    type JsValue = JsUnknown;
+
+    fn compute(&mut self) -> napi::Result<FileOut> {
+        let work = self
+            .0
+            .take()
+            .ok_or_else(|| napi::Error::from_reason("io:task:Unknown"))?;
+        work().map_err(|error| napi::Error::from_reason(error.code()))
+    }
+
+    fn resolve(&mut self, env: Env, output: FileOut) -> napi::Result<JsUnknown> {
+        Ok(match output {
+            FileOut::Bytes(None) | FileOut::Entries(None) => env.get_null()?.into_unknown(),
+            FileOut::Bytes(Some(bytes)) => env
+                .create_buffer_with_data(bytes)?
+                .into_raw()
+                .into_unknown(),
+            FileOut::Path(path) => env.create_string(&path)?.into_unknown(),
+            FileOut::Written(done, path) => {
+                let mut item = env.create_object()?;
+                item.set_named_property("done", env.get_boolean(done)?)?;
+                item.set_named_property("path", env.create_string(&path)?)?;
+                item.into_unknown()
+            }
+            FileOut::Entries(Some(found)) => {
+                let mut array = env.create_array_with_length(found.len())?;
+                for (at, entry) in found.into_iter().enumerate() {
+                    let mut item = env.create_object()?;
+                    item.set_named_property("name", env.create_string(&entry.name)?)?;
+                    let kind = match entry.kind {
+                        Kind::File => "file",
+                        Kind::Directory => "directory",
+                        Kind::Symlink => "symlink",
+                        Kind::Missing | Kind::Other => "other",
+                    };
+                    item.set_named_property("type", env.create_string(kind)?)?;
+                    array.set_element(at as u32, item)?;
+                }
+                array.into_unknown()
+            }
+        })
+    }
+}
+
+fn file_task(
+    work: impl FnOnce() -> Result<FileOut, StoreError> + Send + 'static,
+) -> AsyncTask<FileTask> {
+    AsyncTask::new(FileTask(Some(Box::new(work))))
+}
+
+fn shown(path: &std::path::Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+#[napi]
+pub fn vault_file_read(base: String, relative: String, limit: f64) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let target = vault_files::resolve(base.as_ref(), &relative)?;
+        Ok(FileOut::Bytes(vault_files::read_small(
+            &target,
+            limit as u64,
+        )?))
+    })
+}
+
+#[napi]
+pub fn vault_file_create(base: String, relative: String, content: Buffer) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    file_task(move || {
+        let target = vault_files::resolve(base.as_ref(), &relative)?;
+        let done = vault_files::create(&target, &content)?;
+        Ok(FileOut::Written(done, shown(&target)))
+    })
+}
+
+#[napi]
+pub fn vault_file_write_if_unchanged(
+    base: String,
+    relative: String,
+    content: Buffer,
+    expected: Buffer,
+) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    let expected = expected.to_vec();
+    file_task(move || {
+        let target = vault_files::resolve(base.as_ref(), &relative)?;
+        let done = vault_files::write_if_unchanged(&target, &content, &expected)?;
+        Ok(FileOut::Written(done, shown(&target)))
+    })
+}
+
+#[napi]
+pub fn vault_file_remove(base: String, relative: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let target = vault_files::resolve(base.as_ref(), &relative)?;
+        let done = vault_files::remove(&target)?;
+        Ok(FileOut::Written(done, shown(&target)))
+    })
+}
+
+#[napi]
+pub fn vault_file_append(base: String, relative: String, content: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let target = vault_files::resolve(base.as_ref(), &relative)?;
+        vault_files::append(&target, content.as_bytes())?;
+        Ok(FileOut::Path(shown(&target)))
+    })
+}
+
+#[napi]
+pub fn vault_file_entries(base: String, relative: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let target = vault_files::resolve(base.as_ref(), &relative)?;
+        Ok(FileOut::Entries(vault_files::entries(&target)))
+    })
 }

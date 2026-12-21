@@ -366,7 +366,7 @@ fn io_skip(error: std::io::Error) -> Skip {
     }
 }
 
-fn inside(base: &Path, child: &Path) -> bool {
+pub(crate) fn inside(base: &Path, child: &Path) -> bool {
     let mut child = child.components();
     base.components().all(|part| {
         child

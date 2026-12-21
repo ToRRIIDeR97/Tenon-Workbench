@@ -10,6 +10,7 @@ import { Native } from "@tenon/core/native"
 import { LocationMutation } from "@tenon/core/location-mutation"
 import { ProjectV2 } from "@tenon/core/project"
 import { Effect, Option, Schema } from "effect"
+import { systemError, type SystemErrorTag } from "effect/PlatformError"
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync, watch, type FSWatcher } from "node:fs"
 import { lstat, readdir, readFile, rmdir } from "node:fs/promises"
@@ -340,7 +341,6 @@ export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
   input: string,
   write: PageWriteInput,
 ) {
-  const files = yield* FileMutation.Service
   const relative = yield* pagePath(input)
   const project = write.projectId === undefined ? undefined : yield* ensureProjectFolder(vault, write.projectId)
   const inside = project === undefined ? relative : yield* pagePath(insideFolder(relative, project))
@@ -354,7 +354,6 @@ export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
   if (properties === null) return yield* new InvalidError({ reason: "invalid_properties" })
   const title = write.title?.trim()
   if (title !== undefined && [...title].length > titleLimit) return yield* new InvalidError({ reason: "invalid_title" })
-  const target = yield* resolveInside(vault, full)
   const now = new Date().toISOString()
 
   if (write.create) {
@@ -369,12 +368,9 @@ export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
       false,
     )
     if (Buffer.byteLength(source, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-    yield* files
-      .create({ target, content: source })
-      .pipe(
-        Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "exists" }))),
-      )
-    forgetPage(target.canonical)
+    const created = yield* createFile(vault, full, source)
+    if (!created.done) return yield* new ConflictError({ reason: "exists" })
+    forgetPage(created.path)
     return decode(full, source, byFolder)
   }
 
@@ -392,10 +388,9 @@ export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
   )
   if (Buffer.byteLength(source, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
   yield* keepVersion(vault, full, current)
-  yield* files
-    .writeIfUnchanged({ target, content: source, expected: current.bytes })
-    .pipe(Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))))
-  forgetPage(target.canonical)
+  const written = yield* writeFileIfUnchanged(vault, full, source, current.bytes)
+  if (!written.done) return yield* new ConflictError({ reason: "stale" })
+  forgetPage(written.path)
   return decode(full, source, byFolder)
 })
 
@@ -415,16 +410,13 @@ export const removePage = Effect.fn("KnowledgeVault.removePage")(function* (
   input: string,
   expectedRevision: string,
 ) {
-  const files = yield* FileMutation.Service
   const relative = yield* pagePath(input)
   const projects = yield* projectFolders(vault)
   if (!isWritablePage(relative, projects)) return yield* new InvalidError({ reason: "reserved_path" })
   const current = yield* readPageFile(vault, relative, projects)
   if (current.revision !== expectedRevision) return yield* new ConflictError({ reason: "stale" })
   yield* keepVersion(vault, relative, current)
-  const target = yield* resolveInside(vault, relative)
-  yield* files.remove({ target })
-  forgetPage(target.canonical)
+  forgetPage((yield* removeFile(vault, relative)).path)
 })
 
 const everyPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyMap<string, string>) {
@@ -486,22 +478,16 @@ const fileNameFor = (title: string) => {
 }
 
 const moveHistory = Effect.fnUntraced(function* (vault: Vault, from: string, to: string) {
-  const files = yield* FileMutation.Service
-  const fs = yield* FSUtil.Service
   for (const version of yield* versions(vault, from)) {
-    const source = yield* resolveInside(vault, `${historyFolder(from)}/${version}.md`)
-    const bytes = yield* fs.readFile(source.canonical).pipe(Effect.option)
-    if (Option.isNone(bytes)) continue
-    const target = yield* resolveInside(vault, `${historyFolder(to)}/${version}.md`)
-    yield* files
-      .create({ target, content: bytes.value })
-      .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.void))
-    yield* files.remove({ target: source })
+    const source = `${historyFolder(from)}/${version}.md`
+    const bytes = yield* readVaultFile(vault, source, Number.MAX_SAFE_INTEGER).pipe(Effect.option)
+    if (Option.isNone(bytes) || bytes.value === undefined) continue
+    yield* createFile(vault, `${historyFolder(to)}/${version}.md`, bytes.value)
+    yield* removeFile(vault, source)
   }
 })
 
 export const movePage = Effect.fn("KnowledgeVault.movePage")(function* (vault: Vault, input: PageMoveInput) {
-  const files = yield* FileMutation.Service
   const relative = yield* pagePath(input.path)
   const projects = yield* projectFolders(vault)
   if (!isWritablePage(relative, projects)) return yield* new InvalidError({ reason: "reserved_path" })
@@ -533,24 +519,15 @@ export const movePage = Effect.fn("KnowledgeVault.movePage")(function* (vault: V
     current.body,
     current.bom,
   )
-  const from = yield* resolveInside(vault, relative)
   if (samePlace) {
-    yield* files
-      .writeIfUnchanged({ target: from, content: source, expected: current.bytes })
-      .pipe(
-        Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-      )
-    forgetPage(from.canonical)
+    const written = yield* writeFileIfUnchanged(vault, relative, source, current.bytes)
+    if (!written.done) return yield* new ConflictError({ reason: "stale" })
+    forgetPage(written.path)
   } else {
-    const target = yield* resolveInside(vault, next)
-    yield* files
-      .create({ target, content: source })
-      .pipe(
-        Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "exists" }))),
-      )
-    yield* files.remove({ target: from })
-    forgetPage(from.canonical)
-    forgetPage(target.canonical)
+    const created = yield* createFile(vault, next, source)
+    if (!created.done) return yield* new ConflictError({ reason: "exists" })
+    forgetPage((yield* removeFile(vault, relative)).path)
+    forgetPage(created.path)
     yield* moveHistory(vault, relative, next).pipe(
       Effect.catch((error) => Effect.logWarning("Could not move page history", { path: relative, error: error._tag })),
     )
@@ -565,7 +542,6 @@ export const movePage = Effect.fn("KnowledgeVault.movePage")(function* (vault: V
   for (const other of others) {
     const rewritten = WikiLinks.rewriteLinks(other.body, stale, title)
     if (rewritten.count === 0) continue
-    const target = yield* resolveInside(vault, other.info.path)
     const content = encode(
       { id: other.info.id, title: other.info.title, updatedAt: new Date().toISOString() },
       other.data,
@@ -573,15 +549,17 @@ export const movePage = Effect.fn("KnowledgeVault.movePage")(function* (vault: V
       other.bom,
     )
     const saved = yield* keepVersion(vault, other.info.path, other).pipe(
-      Effect.andThen(files.writeIfUnchanged({ target, content, expected: other.bytes })),
-      Effect.as(true),
+      Effect.andThen(writeFileIfUnchanged(vault, other.info.path, content, other.bytes)),
+      Effect.tap((written) => Effect.sync(() => forgetPage(written.path))),
+      Effect.flatMap((written) =>
+        written.done ? Effect.succeed(true) : Effect.fail(new FileMutation.StaleContentError({ path: written.path })),
+      ),
       Effect.catch((error) =>
         Effect.logWarning("Could not update a link to a moved page", { path: other.info.path, error: error._tag }).pipe(
           Effect.as(false),
         ),
       ),
     )
-    forgetPage(target.canonical)
     if (saved) updatedLinks += rewritten.count
   }
   return { page: { info: page.info, body: page.body, revision: page.revision }, updatedLinks }
@@ -601,8 +579,7 @@ export const pageVersion = Effect.fn("KnowledgeVault.pageVersion")(function* (
 ) {
   const relative = yield* pagePath(input)
   if (!revisionPattern.test(revision)) return yield* new InvalidError({ reason: "invalid_revision" })
-  const target = yield* resolveInside(vault, `${historyFolder(relative)}/${revision}.md`)
-  const bytes = yield* readSmall(target.canonical, maxBytes)
+  const bytes = yield* readVaultFile(vault, `${historyFolder(relative)}/${revision}.md`)
   if (bytes === undefined) return yield* new NotFoundError({ path: relative })
   return { revision, body: decode(relative, utf8.decode(bytes), new Map()).body }
 })
@@ -624,7 +601,6 @@ export const writeTimeline = Effect.fn("KnowledgeVault.writeTimeline")(function*
   projectId: string,
   input: TimelineWriteInput,
 ) {
-  const files = yield* FileMutation.Service
   const items = validItems(input.items)
   if (items === undefined) return yield* new InvalidError({ reason: "invalid_timeline" })
   const folder = yield* ensureProjectFolder(vault, projectId)
@@ -633,38 +609,26 @@ export const writeTimeline = Effect.fn("KnowledgeVault.writeTimeline")(function*
     return yield* new ConflictError({ reason: "stale" })
   const source = JSON.stringify({ version: 1, items }, null, 2) + "\n"
   if (file.damaged && file.bytes !== undefined) {
-    const copy = yield* resolveInside(vault, `${folder}/timeline.json.corrupt-${Date.now()}`)
-    yield* files
-      .create({ target: copy, content: file.bytes })
-      .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.void))
+    yield* createFile(vault, `${folder}/timeline.json.corrupt-${Date.now()}`, file.bytes)
     yield* Effect.logWarning("Kept a damaged vault timeline aside", { folder })
   }
-  yield* file.bytes === undefined
-    ? files
-        .create({ target: file.target, content: source })
-        .pipe(
-          Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
-    : files
-        .writeIfUnchanged({ target: file.target, content: source, expected: file.bytes })
-        .pipe(
-          Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
+  const written =
+    file.bytes === undefined
+      ? yield* createFile(vault, file.target, source)
+      : yield* writeFileIfUnchanged(vault, file.target, source, file.bytes)
+  if (!written.done) return yield* new ConflictError({ reason: "stale" })
   return timeline(projectId, hash(source), items)
 })
 
 export const readLog = Effect.fn("KnowledgeVault.readLog")(function* (vault: Vault, projectId: string) {
-  const fs = yield* FSUtil.Service
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return []
-  const logs = yield* resolveInside(vault, `${folder}/log`)
-  const entries = yield* fs.readDirectoryEntries(logs.canonical).pipe(Effect.orElseSucceed(() => []))
+  const entries = yield* fileEntries(vault, `${folder}/log`)
   const parsed = yield* Effect.forEach(
     entries.filter((entry) => entry.type === "file" && entry.name.toLowerCase().endsWith(".md")),
     (entry) =>
       Effect.gen(function* () {
-        const target = yield* resolveInside(vault, `${folder}/log/${entry.name}`)
-        const bytes = yield* readSmall(target.canonical, maxBytes)
+        const bytes = yield* readVaultFile(vault, `${folder}/log/${entry.name}`)
         return bytes === undefined ? [] : parseLog(utf8.decode(bytes), entry.name.slice(0, -3))
       }).pipe(
         Effect.catch((error) =>
@@ -693,23 +657,17 @@ export const appendLog = Effect.fn("KnowledgeVault.appendLog")(function* (
   projectId: string,
   input: LogInput,
 ) {
-  const fs = yield* FSUtil.Service
   const author = oneLine(input.author).replaceAll("·", "-")
   const text = oneLine(input.text)
   if (!author || [...author].length > 80) return yield* new InvalidError({ reason: "invalid_author" })
   if (!text || [...text].length > 4_000) return yield* new InvalidError({ reason: "invalid_text" })
   const folder = yield* ensureProjectFolder(vault, projectId)
-  const target = yield* resolveInside(vault, `${folder}/log/${vault.machine}.md`)
+  const target = `${folder}/log/${vault.machine}.md`
   const entry = { at: new Date().toISOString(), author, text, machine: vault.machine }
-  yield* fs.ensureDir(path.dirname(target.canonical))
-  yield* locks.withLock(`file:${target.canonical}`)(
-    Effect.gen(function* () {
-      const kind = yield* entryKind(target.canonical)
-      if (kind !== "missing" && kind !== "file") return yield* new InvalidError({ reason: "not_a_file" })
-      yield* fs.writeFileString(target.canonical, `- ${entry.at} · ${entry.author} · ${entry.text}\n`, {
-        flag: "a",
-      })
-    }),
+  yield* locks.withLock(`log:${vault.directory}/${target}`)(
+    engineFiles((engine) =>
+      engine.vaultFileAppend(vault.directory, target, `- ${entry.at} · ${entry.author} · ${entry.text}\n`),
+    ),
   )
   return entry
 })
@@ -719,22 +677,23 @@ export const removeLogEntry = Effect.fn("KnowledgeVault.removeLogEntry")(functio
   projectId: string,
   entry: LogEntry,
 ) {
-  const files = yield* FileMutation.Service
   if (entry.machine !== vault.machine) return yield* new ConflictError({ reason: "stale" })
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return yield* new ConflictError({ reason: "stale" })
-  const target = yield* resolveInside(vault, `${folder}/log/${vault.machine}.md`)
-  yield* locks.withLock(`file:${target.canonical}`)(
+  const target = `${folder}/log/${vault.machine}.md`
+  yield* locks.withLock(`log:${vault.directory}/${target}`)(
     Effect.gen(function* () {
-      const bytes = yield* readSmall(target.canonical, maxBytes)
+      const bytes = yield* readVaultFile(vault, target)
       const lines = bytes === undefined ? [] : utf8.decode(bytes).split("\n")
       const index = lines.lastIndexOf(`- ${entry.at} · ${entry.author} · ${entry.text}`)
       if (bytes === undefined || index < 0) return yield* new ConflictError({ reason: "stale" })
-      yield* files
-        .writeIfUnchanged({ target, content: lines.filter((_, line) => line !== index).join("\n"), expected: bytes })
-        .pipe(
-          Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
+      const written = yield* writeFileIfUnchanged(
+        vault,
+        target,
+        lines.filter((_, line) => line !== index).join("\n"),
+        bytes,
+      )
+      if (!written.done) return yield* new ConflictError({ reason: "stale" })
     }),
   )
 })
@@ -1064,8 +1023,7 @@ const readPageFile = Effect.fnUntraced(function* (
   projects: ReadonlyMap<string, string>,
   byFolder: ReadonlyMap<string, string> = projectFolderIndex(projects),
 ) {
-  const target = yield* resolveInside(vault, relative)
-  const bytes = yield* readSmall(target.canonical, maxBytes)
+  const bytes = yield* readVaultFile(vault, relative)
   if (bytes === undefined) return yield* new NotFoundError({ path: relative })
   const page = yield* Effect.try({
     try: () => decode(relative, utf8.decode(bytes), byFolder),
@@ -1299,9 +1257,7 @@ function historyFolder(relative: string) {
 }
 
 const versions = Effect.fnUntraced(function* (vault: Vault, relative: string) {
-  const fs = yield* FSUtil.Service
-  const folder = yield* resolveInside(vault, historyFolder(relative))
-  const entries = yield* fs.readDirectoryEntries(folder.canonical).pipe(Effect.orElseSucceed(() => []))
+  const entries = yield* fileEntries(vault, historyFolder(relative))
   return entries
     .filter(
       (entry) => entry.type === "file" && entry.name.endsWith(".md") && revisionPattern.test(entry.name.slice(0, -3)),
@@ -1316,21 +1272,14 @@ const keepVersion = Effect.fnUntraced(function* (
   relative: string,
   current: PageFile & { bytes: Uint8Array },
 ) {
-  const files = yield* FileMutation.Service
   const time = Date.parse(current.info.updatedAt)
   const name = `${String(Number.isFinite(time) ? time : Date.now()).padStart(13, "0")}-${current.revision.slice(0, 16)}`
-  const target = yield* resolveInside(vault, `${historyFolder(relative)}/${name}.md`)
-  yield* files
-    .create({ target, content: current.bytes })
-    .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.void))
+  yield* createFile(vault, `${historyFolder(relative)}/${name}.md`, current.bytes)
   yield* versions(vault, relative).pipe(
     Effect.flatMap((all) =>
       Effect.forEach(
         all.slice(historyLimit),
-        (version) =>
-          resolveInside(vault, `${historyFolder(relative)}/${version}.md`).pipe(
-            Effect.flatMap((stale) => files.remove({ target: stale })),
-          ),
+        (version) => removeFile(vault, `${historyFolder(relative)}/${version}.md`),
         { discard: true },
       ),
     ),
@@ -1341,8 +1290,8 @@ const keepVersion = Effect.fnUntraced(function* (
 const TimelineFile = Schema.Struct({ version: Schema.Literal(1), items: Schema.Array(TimelineItem) })
 
 const timelineFile = Effect.fnUntraced(function* (vault: Vault, folder: string) {
-  const target = yield* resolveInside(vault, `${folder}/timeline.json`)
-  const bytes = yield* readSmall(target.canonical, maxBytes)
+  const target = `${folder}/timeline.json`
+  const bytes = yield* readVaultFile(vault, target)
   if (bytes === undefined) return { target, bytes, damaged: false, revision: "new", items: [] as TimelineItem[] }
   const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(TimelineFile))(utf8.decode(bytes))
   if (Option.isNone(decoded)) yield* Effect.logWarning("Unreadable vault timeline", { folder })
@@ -1424,19 +1373,13 @@ const migratedProject = Effect.fnUntraced(function* (source: string, bytes: Uint
 })
 
 const copyInto = Effect.fnUntraced(function* (vault: Vault, destination: string, bytes: Uint8Array) {
-  const files = yield* FileMutation.Service
   for (let index = 1; ; index++) {
     const stem = destination.slice(0, -3)
     const candidate = index === 1 ? destination : `${stem} (migrated${index === 2 ? "" : ` ${index - 1}`}).md`
-    const target = yield* resolveInside(vault, candidate)
-    const existing = yield* readSmall(target.canonical, maxBytes)
+    const existing = yield* readVaultFile(vault, candidate)
     if (existing !== undefined && Buffer.from(existing).equals(Buffer.from(bytes))) return candidate
     if (existing !== undefined) continue
-    const created = yield* files.create({ target, content: bytes }).pipe(
-      Effect.as(true),
-      Effect.catchTag("FileMutation.TargetExistsError", () => Effect.succeed(false)),
-    )
-    if (created) return candidate
+    if ((yield* createFile(vault, candidate, bytes)).done) return candidate
   }
 })
 
@@ -1446,7 +1389,60 @@ function parents(file: string) {
   return segments.flatMap((_, index) => (index >= stop ? [segments.slice(0, index + 1).join("/")] : []))
 }
 
-const resolveInside = (vault: Vault, relative: string) => resolveUnder(vault.directory, relative)
+const systemTags: Record<string, SystemErrorTag> = {
+  NotFound: "NotFound",
+  PermissionDenied: "PermissionDenied",
+  AlreadyExists: "AlreadyExists",
+  ResourceBusy: "Busy",
+  TimedOut: "TimedOut",
+  UnexpectedEof: "UnexpectedEof",
+  WouldBlock: "WouldBlock",
+  WriteZero: "WriteZero",
+  InvalidData: "InvalidData",
+  NotADirectory: "BadResource",
+  IsADirectory: "BadResource",
+  DirectoryNotEmpty: "BadResource",
+  FilesystemLoop: "BadResource",
+}
+
+function fileError(code: string) {
+  const [kind = "", reason = "", detail = ""] = code.split(":")
+  if (kind === "invalid") return new InvalidError({ reason })
+  return systemError({ _tag: systemTags[detail] ?? "Unknown", module: "FileSystem", method: reason })
+}
+
+const engineFiles = <A>(run: (engine: Native.NativeEngine) => Promise<A>) =>
+  Effect.tryPromise({ try: () => run(Native.engine()), catch: (error) => error }).pipe(
+    Effect.catch((error) => {
+      const code = Native.engineReason(error)
+      return code === undefined ? Effect.die(error) : Effect.fail(fileError(code))
+    }),
+  )
+
+function bufferOf(content: string | Uint8Array) {
+  return typeof content === "string"
+    ? Buffer.from(content, "utf8")
+    : Buffer.from(content.buffer, content.byteOffset, content.byteLength)
+}
+
+const readVaultFile = (vault: Vault, relative: string, limit = maxBytes) =>
+  engineFiles((engine) => engine.vaultFileRead(vault.directory, relative, limit)).pipe(
+    Effect.map((bytes): Uint8Array | undefined => bytes ?? undefined),
+  )
+
+const createFile = (vault: Vault, relative: string, content: string | Uint8Array) =>
+  engineFiles((engine) => engine.vaultFileCreate(vault.directory, relative, bufferOf(content)))
+
+const writeFileIfUnchanged = (vault: Vault, relative: string, content: string, expected: Uint8Array) =>
+  engineFiles((engine) =>
+    engine.vaultFileWriteIfUnchanged(vault.directory, relative, bufferOf(content), bufferOf(expected)),
+  )
+
+const removeFile = (vault: Vault, relative: string) =>
+  engineFiles((engine) => engine.vaultFileRemove(vault.directory, relative))
+
+const fileEntries = (vault: Vault, relative: string) =>
+  engineFiles((engine) => engine.vaultFileEntries(vault.directory, relative)).pipe(Effect.map((found) => found ?? []))
 
 const resolveUnder = Effect.fnUntraced(function* (base: string, relative: string) {
   const fs = yield* FSUtil.Service

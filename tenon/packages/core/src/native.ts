@@ -70,6 +70,20 @@ export interface NativeAddon {
   wikiTargetKey?(reference: string): string
   wikiNormalize?(value: string): string
   VaultIndex?: new (directory: string) => NativeVaultIndex
+  vaultFileRead?(base: string, relative: string, limit: number): Promise<Buffer | null>
+  vaultFileCreate?(base: string, relative: string, content: Buffer): Promise<NativeVaultWritten>
+  vaultFileWriteIfUnchanged?(
+    base: string,
+    relative: string,
+    content: Buffer,
+    expected: Buffer,
+  ): Promise<NativeVaultWritten>
+  vaultFileRemove?(base: string, relative: string): Promise<NativeVaultWritten>
+  vaultFileAppend?(base: string, relative: string, content: string): Promise<string>
+  vaultFileEntries?(
+    base: string,
+    relative: string,
+  ): Promise<{ name: string; type: "file" | "directory" | "symlink" | "other" }[] | null>
   frontmatterStringify?(data: string): string | { failure: "kind" | "date" | "range" | "input"; message: string }
   frontmatterParse?(
     source: string,
@@ -88,6 +102,11 @@ export interface NativeVaultRefresh {
 export interface NativeVaultHit {
   stamp: number
   snippet: string
+}
+
+export interface NativeVaultWritten {
+  done: boolean
+  path: string
 }
 
 export interface NativeVaultIndex {
@@ -134,6 +153,12 @@ const engineFunctions = [
   "frontmatterParse",
   "frontmatterStringify",
   "VaultIndex",
+  "vaultFileRead",
+  "vaultFileCreate",
+  "vaultFileWriteIfUnchanged",
+  "vaultFileRemove",
+  "vaultFileAppend",
+  "vaultFileEntries",
 ] as const
 
 export type NativeEngine = Required<Pick<NativeAddon, (typeof engineFunctions)[number]>>
