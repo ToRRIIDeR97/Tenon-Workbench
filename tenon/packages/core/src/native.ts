@@ -56,6 +56,7 @@ export interface NativeAddon {
   plannerCalendarEncode?(events: string, tasks: string, revision: string): string
   plannerCalendarRealDate?(value: string): boolean
   plannerCalendarRead?(directory: string): NativeCalendarRead
+  plannerCalendarSearch?(directory: string, needle: string, limit: number): NativeCalendarSearch
   plannerCalendarSave?(
     directory: string,
     events: string,
@@ -211,6 +212,12 @@ export interface NativeCalendarRead {
   movedAside?: string | null
 }
 
+export interface NativeCalendarSearch {
+  result: string
+  migrated: boolean
+  movedAside?: string | null
+}
+
 export interface NativeCalendarSaved extends NativeCalendarRead {
   touched?: string[] | null
 }
@@ -221,6 +228,7 @@ const engineFunctions = [
   "plannerCalendarEncode",
   "plannerCalendarRealDate",
   "plannerCalendarRead",
+  "plannerCalendarSearch",
   "plannerCalendarSave",
   "wikiLinks",
   "wikiBacklinks",

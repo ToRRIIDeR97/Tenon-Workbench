@@ -781,7 +781,7 @@ fn contains(haystack: &[u16], needle: &[u16]) -> bool {
     find(haystack, needle).is_some()
 }
 
-fn find(haystack: &[u16], needle: &[u16]) -> Option<usize> {
+pub(crate) fn find(haystack: &[u16], needle: &[u16]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
     }

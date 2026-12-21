@@ -46,7 +46,7 @@ const engineCall = <A>(call: (engine: Native.NativeEngine) => A) =>
     }
   })
 
-const report = Effect.fnUntraced(function* (result: Native.NativeCalendarRead) {
+const report = Effect.fnUntraced(function* (result: { migrated: boolean; movedAside?: string | null }) {
   if (result.migrated) yield* Effect.logInfo("Moved the Second Brain calendar into .tenon")
   if (result.movedAside)
     yield* Effect.logWarning("Moved an undecodable Second Brain calendar aside", {
@@ -60,6 +60,18 @@ export const read = Effect.fn("PlannerCalendarStore.read")(function* () {
   const result = yield* engineCall((engine) => engine.plannerCalendarRead(location.directory))
   yield* report(result)
   return JSON.parse(result.snapshot) as PlannerCalendar.Snapshot
+})
+
+export const search = Effect.fn("PlannerCalendarStore.search")(function* (query: string, limit: number) {
+  const location = yield* Location.Service
+  const result = yield* engineCall((engine) =>
+    engine.plannerCalendarSearch(location.directory, query.trim().toLowerCase(), limit),
+  )
+  yield* report(result)
+  return JSON.parse(result.result) as {
+    events: { id: string; title: string; date: string; snippet: string }[]
+    tasks: { id: string; title: string; snippet: string }[]
+  }
 })
 
 export const save = Effect.fn("PlannerCalendarStore.save")(function* (input: PlannerCalendar.WriteInput) {
@@ -100,7 +112,7 @@ export const syncTimelines = Effect.fn("PlannerCalendarStore.syncTimelines")(fun
           skipped: { path: string; error: string | null }[]
           failure: string | null
         }
-        yield* report({ snapshot: "", migrated: synced.migrated, movedAside: synced.movedAside ?? undefined })
+        yield* report({ migrated: synced.migrated, movedAside: synced.movedAside ?? undefined })
         for (const card of synced.skipped) {
           if (card.error === null)
             yield* Effect.logWarning("Skipping Project card whose id does not match its path", { path: card.path })

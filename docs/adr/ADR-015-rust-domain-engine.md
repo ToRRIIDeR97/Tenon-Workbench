@@ -530,6 +530,18 @@ writer.
   workspaces (missing, plain, empty, byte-order-marked, invalid UTF-8,
   oversized, symlinked inside, outside and dangling, a folder and a link loop
   named `AGENTS.md`, a missing workspace) gave the same results and errors.
+- The calendar half of search everywhere is in the engine
+  (`Parsed::search` in `engine/src/planner/calendar.rs`,
+  `plannerCalendarSearch`): it reads the calendar as the store does (with the
+  legacy and damaged-file moves), skips items waiting to be deleted, matches
+  the lowercased query in the title, then the details or notes, as
+  JavaScript's `toLowerCase` and `indexOf` do, and cuts the same snippet. The
+  route no longer parses the whole calendar into JavaScript to search it.
+  6,000 random calendars over 4 seeds (Turkish, German, Greek, titlecase and
+  ligature letters, emoji, long text, items waiting to be created, updated
+  or deleted) gave the same results. Median times for a search, calendar read
+  included: 200 events and tasks 0.27 to 0.33 ms (was 0.60 to 0.91), 2,000
+  2.7 to 3.6 ms (was 5.6 to 8.3), 5,000 6.9 to 8.9 ms (was 14 to 22).
 - Summing the token usage is in the engine (`engine/src/usage.rs`,
   `usageSummarize`): totals, cost, the days in the given time zone offset
   (with JavaScript's `Date` range and its `Invalid time value` error), the

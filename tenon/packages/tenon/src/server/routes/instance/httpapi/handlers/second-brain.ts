@@ -418,20 +418,16 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
         return Effect.all(
           [
             vault("searchEverywhere", (opened) => KnowledgeVault.searchPages(opened, query, limit)),
-            filesystem(PlannerCalendarStore.read()).pipe(Effect.orElseSucceed(() => ({ events: [], tasks: [] }))),
+            filesystem(PlannerCalendarStore.search(query, limit)).pipe(
+              Effect.orElseSucceed(() => ({ events: [], tasks: [] })),
+            ),
             ThreadSearch.search(query, limit).pipe(
               Effect.provideService(Database.Service, database),
               Effect.catch(() => Effect.succeed([] as ThreadSearch.Hit[])),
             ),
           ],
           { concurrency: "unbounded" },
-        ).pipe(
-          Effect.map(([pages, snapshot, threads]) => ({
-            pages,
-            ...KnowledgeSearch.calendar(snapshot, query, limit),
-            threads,
-          })),
-        )
+        ).pipe(Effect.map(([pages, calendar, threads]) => ({ pages, ...calendar, threads })))
       })
       .handle("readVaultPage", (ctx) =>
         vault("readVaultPage", (opened) => KnowledgeVault.readPage(opened, ctx.query.path), ctx.query.path),

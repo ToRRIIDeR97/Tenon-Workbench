@@ -65,6 +65,32 @@ pub fn planner_calendar_read(directory: String) -> napi::Result<CalendarRead> {
     })
 }
 
+#[napi(object)]
+pub struct CalendarSearch {
+    pub result: String,
+    pub migrated: bool,
+    pub moved_aside: Option<String>,
+}
+
+#[napi]
+pub fn planner_calendar_search(
+    directory: String,
+    needle: String,
+    limit: u32,
+) -> napi::Result<CalendarSearch> {
+    let (result, notes) = tenon_engine::planner::store::search(
+        std::path::Path::new(&directory),
+        &needle,
+        limit as usize,
+    )
+    .map_err(store_error)?;
+    Ok(CalendarSearch {
+        result,
+        migrated: notes.migrated,
+        moved_aside: notes.moved_aside.map(str::to_owned),
+    })
+}
+
 #[napi]
 pub fn planner_calendar_save(
     directory: String,

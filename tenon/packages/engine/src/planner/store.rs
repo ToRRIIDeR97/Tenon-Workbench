@@ -389,6 +389,14 @@ pub fn read(directory: &Path) -> Result<Read, StoreError> {
     })
 }
 
+pub fn search(directory: &Path, needle: &str, limit: usize) -> Result<(String, Notes), StoreError> {
+    let file = calendar_file(directory)?;
+    let bytes = read_optional(&file.target.canonical)?;
+    let source = bytes.as_deref().map(text).unwrap_or_default();
+    let parsed = calendar::decode_records(&source)?;
+    Ok((parsed.search(needle, limit), file.notes))
+}
+
 pub fn save_payload(
     directory: &Path,
     payload: &str,

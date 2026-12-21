@@ -6,8 +6,10 @@ use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::json::{
     code_points, opt, parse_list, req, utf16_len, write_record_compact, write_record_pretty,
-    write_string, Field, Kind, List, ListShape, Record, Shape, Slot,
+    write_slot, write_string, Field, Kind, List, ListShape, Record, Shape, Slot,
 };
+use crate::knowledge::vault_index::find;
+use crate::knowledge::wiki_links::{lowercase, snippet};
 use crate::time::{is_clock, is_date_shape, is_real_date, parses_as_date};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,6 +278,65 @@ impl Parsed<'_> {
             .filter(|record| record.get(task::PROJECT).text() == Some(id))
             .collect();
         snapshot(revision, &events, &tasks, true)
+    }
+
+    pub fn search(&self, needle: &str, limit: usize) -> String {
+        let needle: Vec<u16> = needle.encode_utf16().collect();
+        let deleted = |record: &&Record, at: usize| record.get(at).text() == Some("delete");
+        let hit = |record: &Record, fields: [usize; 2]| {
+            fields.iter().find_map(|at| {
+                let text: Vec<u16> = record.get(*at).text()?.encode_utf16().collect();
+                let index = find(&lowercase(&text), &needle)?;
+                Some(String::from_utf16_lossy(&snippet(
+                    &text,
+                    index as i64,
+                    needle.len() as i64,
+                    60,
+                )))
+            })
+        };
+        let mut out = b"{\"events\":[".to_vec();
+        let events = self
+            .events
+            .iter()
+            .filter(|record| !deleted(record, event::OUTBOX_KIND))
+            .filter_map(|record| Some((record, hit(record, [TITLE, event::DETAILS])?)))
+            .take(limit);
+        for (index, (record, found)) in events.enumerate() {
+            if index > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"id\":");
+            write_slot(&mut out, record.get(ID));
+            out.extend_from_slice(b",\"title\":");
+            write_slot(&mut out, record.get(TITLE));
+            out.extend_from_slice(b",\"date\":");
+            write_slot(&mut out, record.get(event::DATE));
+            out.extend_from_slice(b",\"snippet\":");
+            write_string(&mut out, &found);
+            out.push(b'}');
+        }
+        out.extend_from_slice(b"],\"tasks\":[");
+        let tasks = self
+            .tasks
+            .iter()
+            .filter(|record| !deleted(record, task::OUTBOX_KIND))
+            .filter_map(|record| Some((record, hit(record, [TITLE, task::NOTES])?)))
+            .take(limit);
+        for (index, (record, found)) in tasks.enumerate() {
+            if index > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"id\":");
+            write_slot(&mut out, record.get(ID));
+            out.extend_from_slice(b",\"title\":");
+            write_slot(&mut out, record.get(TITLE));
+            out.extend_from_slice(b",\"snippet\":");
+            write_string(&mut out, &found);
+            out.push(b'}');
+        }
+        out.extend_from_slice(b"]}");
+        String::from_utf8(out).unwrap_or_default()
     }
 
     pub fn project_ids(&self) -> impl Iterator<Item = &str> {
@@ -774,5 +835,16 @@ mod tests {
             encode("[]", &format!("[{task}]"), "R"),
             Err(Invalid("invalid_task_time"))
         );
+    }
+
+    #[test]
+    fn searches_titles_details_and_notes() {
+        let source = r#"{"version":2,"events":[{"id":"e1","title":"Lunch","date":"2026-11-30","details":"talk about the Deploy","source":"local","syncState":"local"}],"tasks":[{"id":"t1","title":"Deploy notes","createdAt":"2026-11-01T00:00:00.000Z","updatedAt":"2026-11-01T00:00:00.000Z","source":"local","syncState":"local"}]}"#;
+        let parsed = decode_records(source).unwrap();
+        assert_eq!(
+            parsed.search("deploy", 8),
+            r#"{"events":[{"id":"e1","title":"Lunch","date":"2026-11-30","snippet":"talk about the Deploy"}],"tasks":[{"id":"t1","title":"Deploy notes","snippet":"Deploy notes"}]}"#
+        );
+        assert_eq!(parsed.search("gym", 8), r#"{"events":[],"tasks":[]}"#);
     }
 }
