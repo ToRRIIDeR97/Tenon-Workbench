@@ -336,6 +336,26 @@ export interface HubActivityRows {
   free(): void
 }
 
+export type HubNeedView = {
+  readonly rows: ReadonlyArray<{
+    readonly id: string
+    readonly session: string
+    readonly project: string
+    readonly title: string
+    readonly asks: string
+    readonly permission: boolean
+    readonly busy: boolean
+    readonly failed: boolean
+  }>
+  readonly labels: { readonly allow: string; readonly deny: string; readonly open: string; readonly failed: string }
+}
+
+export interface HubNeedRows {
+  update(view: HubNeedView): void
+  unmount(): void
+  free(): void
+}
+
 export type CommandActionView = {
   readonly rows: ReadonlyArray<{
     readonly id: string
@@ -503,6 +523,12 @@ export interface Islands {
     toggle: (id: string) => void,
   ) => CalendarTaskRows
   readonly HubActivityRows: new (parent: HTMLElement, rows: ReadonlyArray<HubActivityRow>) => HubActivityRows
+  readonly HubNeedRows: new (
+    parent: HTMLElement,
+    view: HubNeedView,
+    answer: (id: string, reply: "once" | "reject") => void,
+    open: (session: string) => void,
+  ) => HubNeedRows
   readonly CommandActionRows: new (
     parent: HTMLElement,
     view: CommandActionView,

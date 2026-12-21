@@ -342,6 +342,15 @@ Two constraints make a mixed app workable:
     outside the Project and one with text. DOM, text and the screenshot were
     identical; the Command Centre suite passes unchanged.
   - The module is 753 KB (229 KB gzipped) with twenty-four islands.
+- The twenty-fifth island is the hub's Needs you list (`HubNeedRows`): the
+  first three waiting requests with Allow, Deny and Open. Solid keeps the
+  queue, the permission summary and the reply; the island calls back with the
+  request ID and reply, or the thread to open.
+  - The capture showed three permissions, allowed one whose reply was held
+    and then failed, and denied another so the question moved up. DOM, all
+    four screenshots, the replies and the opened thread were identical; the
+    Command Centre suite passes unchanged.
+  - The module is 782 KB (236 KB gzipped) with twenty-five islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

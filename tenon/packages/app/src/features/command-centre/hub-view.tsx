@@ -43,7 +43,7 @@ import { rememberedHarnesses } from "@/utils/server"
 import { sessionTitle } from "@/utils/session-title"
 import { getRelativeTime } from "@/utils/time"
 import { useIsland } from "@/utils/island"
-import type { HubActivityRow } from "@tenon/ui-leptos"
+import type { HubActivityRow, HubNeedView } from "@tenon/ui-leptos"
 
 const HARNESS_NAMES: Record<string, string> = {
   [Harness.OpenCodeAcp]: "OpenCode",
@@ -371,70 +371,50 @@ export function CommandHub(props: {
     )
   }
 
+  const needView = createMemo(
+    (): HubNeedView => ({
+      rows: waiting()
+        .slice(0, NEEDS_SHOWN)
+        .map((entry) => {
+          const detail =
+            entry.permission?.patterns.join(" · ") ||
+            entry.question?.questions[0]?.question ||
+            language.t("secondBrain.sidebar.needsYou")
+          const summary = entry.permission ? permissionSummary(entry.permission) : undefined
+          return {
+            id: entry.item.requestID,
+            session: entry.item.sessionID,
+            project: entry.root.project,
+            title: entry.root.title,
+            asks: summary
+              ? `${language.plural(summary.key, summary.count, { count: summary.count, tool: summary.tool })}: ${detail}`
+              : detail,
+            permission: !!entry.permission,
+            busy: state.busy === entry.item.requestID,
+            failed: state.failed === entry.item.requestID,
+          }
+        }),
+      labels: {
+        allow: language.t("secondBrain.commandCentre.hub.allow"),
+        deny: language.t("secondBrain.commandCentre.hub.deny"),
+        open: language.t("common.open"),
+        failed: language.t("common.requestFailed"),
+      },
+    }),
+  )
+
   const Needs = () => (
     <Show when={waiting().length > 0}>
       <section data-component="hub-needs" class="flex flex-col gap-2">
         <Caption label={language.t("secondBrain.commandCentre.hub.needsYou")} count={waiting().length} />
-        <ul class="flex flex-col gap-1.5">
-          <For each={waiting().slice(0, NEEDS_SHOWN)}>
-            {(entry) => {
-              const asks = () => {
-                const detail =
-                  entry.permission?.patterns.join(" · ") ||
-                  entry.question?.questions[0]?.question ||
-                  language.t("secondBrain.sidebar.needsYou")
-                if (!entry.permission) return detail
-                const summary = permissionSummary(entry.permission)
-                return `${language.plural(summary.key, summary.count, { count: summary.count, tool: summary.tool })}: ${detail}`
-              }
-              return (
-                <li
-                  data-need={entry.item.requestID}
-                  class="animate-enter flex min-w-0 flex-wrap items-center gap-3 rounded-[16px] bg-v2-background-bg-layer-02 px-3.5 py-2.5"
-                >
-                  <span class="flex shrink-0 text-v2-state-fg-warning" aria-hidden="true">
-                    <Icon name="warning" size="small" />
-                  </span>
-                  <div class="flex min-w-0 flex-[1_1_240px] flex-col">
-                    <span class="truncate type-row-title [font-weight:600] text-v2-text-text-base">
-                      {entry.root.project} › {entry.root.title}
-                    </span>
-                    <span class="truncate type-meta text-v2-text-text-muted">{asks()}</span>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1.5">
-                    <Show when={entry.permission}>
-                      <ButtonV2
-                        size="small"
-                        variant="contrast"
-                        data-action="hub-allow"
-                        disabled={state.busy === entry.item.requestID}
-                        onClick={() => answer(entry, "once")}
-                      >
-                        {language.t("secondBrain.commandCentre.hub.allow")}
-                      </ButtonV2>
-                      <ButtonV2
-                        size="small"
-                        variant="outline"
-                        disabled={state.busy === entry.item.requestID}
-                        onClick={() => answer(entry, "reject")}
-                      >
-                        {language.t("secondBrain.commandCentre.hub.deny")}
-                      </ButtonV2>
-                    </Show>
-                    <ButtonV2 size="small" variant="ghost" onClick={() => props.open(entry.item.sessionID)}>
-                      {language.t("common.open")}
-                    </ButtonV2>
-                  </div>
-                  <Show when={state.failed === entry.item.requestID}>
-                    <p role="alert" class="w-full type-meta text-v2-text-text-critical">
-                      {language.t("common.requestFailed")}
-                    </p>
-                  </Show>
-                </li>
-              )
-            }}
-          </For>
-        </ul>
+        <NeedRows
+          view={needView()}
+          answer={(id, reply) => {
+            const entry = waiting().find((item) => item.item.requestID === id)
+            if (entry) answer(entry, reply)
+          }}
+          open={(session) => props.open(session)}
+        />
       </section>
     </Show>
   )
@@ -1060,4 +1040,24 @@ function ActivityRows(props: { rows: ReadonlyArray<HubActivityRow> }) {
     (island) => island.update(props.rows),
   )
   return <ul ref={list} class="flex flex-col" />
+}
+
+function NeedRows(props: {
+  view: HubNeedView
+  answer: (id: string, reply: "once" | "reject") => void
+  open: (session: string) => void
+}) {
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) =>
+      new bindings.HubNeedRows(
+        list,
+        props.view,
+        (id, reply) => props.answer(id, reply),
+        (session) => props.open(session),
+      ),
+    () => props.view,
+    (island) => island.update(props.view),
+  )
+  return <ul ref={list} class="flex flex-col gap-1.5" />
 }
