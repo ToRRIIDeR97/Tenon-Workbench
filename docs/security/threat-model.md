@@ -335,7 +335,7 @@ keep their sandbox and CSP either way.
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The renderer talks to a second
   loopback listener in the host (`127.0.0.1:0`), not to the sidecar. It grants
   nothing the server would refuse: it answers `GET` and `PUT
-  /second-brain/calendar` itself only when the request carries the exact
+  /second-brain/calendar` and `GET /second-brain/projects` itself only when the request carries the exact
   desktop Basic credential, a `Host` of `127.0.0.1`, `localhost` or `[::1]`
   (numeric port or none), no `Origin` or one on the server's CORS allowlist,
   `directory` as its only query parameter (or a directory header), an absolute
@@ -349,7 +349,8 @@ keep their sandbox and CSP either way.
   byte. The gateway logs moves of the calendar file, never its content. After a
   save it rewrites the derived Project timeline files itself with the engine,
   through the same location containment as every card file, and logs skipped
-  cards by path only. The internal `POST /second-brain/calendar/timelines`
+  cards by path only. The Project list it serves is read through the same
+  location containment and returns only what the server's route returns. The internal `POST /second-brain/calendar/timelines`
   route stays on the server as an ordinary authenticated route: it takes only
   project IDs and rewrites the derived timeline files from the stored
   calendar. Companion devices are denied it. The embedded browser blocks the

@@ -45,7 +45,7 @@ pub fn path_id(path: &str) -> Option<&str> {
     (named && segment_id(&last[..cut])).then(|| &last[..cut])
 }
 
-fn rank(path: &str) -> u8 {
+pub(crate) fn rank(path: &str) -> u8 {
     if path.starts_with(MANAGED) {
         2
     } else if path.ends_with("/project.md") {

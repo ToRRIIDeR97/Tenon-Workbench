@@ -90,8 +90,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   `ProjectCards` class): it finds the cards in the three layouts, applies the
   location containment check and the 1 MiB cap, keeps the stat cache and
   decodes the cards (`engine/src/planner/card.rs`, which also validates and
-  encodes them); `brain.ts` orders them with the engine's collation keys
-  (`collateKeys`). Cover and icon data URLs are checked and built there too
+  encodes them); the engine also drops duplicates and orders them with its
+  collation keys (`ProjectCards.list`, `engine/src/planner/projects.rs`). Cover and icon data URLs are checked and built there too
   (`engine/src/planner/image.rs`). Single card
   reads, card creates and updates, cover and icon files and the derived
   Project timeline files go through the engine's location file functions
@@ -105,7 +105,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
   `GET`/`PUT /second-brain/calendar` itself with `tenon-engine` when the request
   is one the server would accept, then rewrites the touched project timelines
-  with the engine (`engine/src/planner/timelines.rs`). It forwards
+  with the engine (`engine/src/planner/timelines.rs`). It also serves
+  `GET /second-brain/projects` from the engine's Project listing
+  (`engine/src/planner/projects.rs`). It forwards
   everything else unchanged, streaming bodies and tunnelling WebSocket
   upgrades.
 - Former Rust policy and release documents are historical requirements, not

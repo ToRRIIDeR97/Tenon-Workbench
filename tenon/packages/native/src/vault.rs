@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use napi::bindgen_prelude::{AsyncTask, Buffer};
 use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
-use tenon_engine::collate;
 use tenon_engine::json;
 use tenon_engine::knowledge::vault_files::{self, Entry, Kind, Scanned};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
@@ -12,7 +11,7 @@ use tenon_engine::knowledge::vault_pages::{
 };
 use tenon_engine::knowledge::vault_project;
 use tenon_engine::planner::card;
-use tenon_engine::planner::cards::{Cards, Found};
+use tenon_engine::planner::projects::Listing;
 use tenon_engine::planner::store::StoreError;
 use tenon_engine::yaml::value::encode_units;
 
@@ -309,51 +308,46 @@ pub fn vault_file_entries(base: String, relative: String) -> AsyncTask<FileTask>
 #[napi]
 pub struct ProjectCards {
     directory: String,
-    inner: Arc<Mutex<Cards>>,
+    inner: Arc<Mutex<Listing>>,
 }
 
-pub struct CardScan {
+pub struct CardList {
     directory: String,
-    inner: Arc<Mutex<Cards>>,
+    inner: Arc<Mutex<Listing>>,
 }
 
-impl Task for CardScan {
-    type Output = Vec<(String, Found)>;
-    type JsValue = JsObject;
+impl Task for CardList {
+    type Output = String;
+    type JsValue = String;
 
-    fn compute(&mut self) -> napi::Result<Self::Output> {
-        self.inner
+    fn compute(&mut self) -> napi::Result<String> {
+        let listed = self
+            .inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .scan(self.directory.as_ref())
-            .map_err(|error| napi::Error::from_reason(error.code()))
+            .list(self.directory.as_ref(), None);
+        let mut out = b"{\"projects\":".to_vec();
+        out.extend_from_slice(listed.json.as_bytes());
+        out.extend_from_slice(b",\"skipped\":[");
+        for (at, item) in listed.skipped.iter().enumerate() {
+            if at > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"path\":");
+            json::write_string(&mut out, &item.path);
+            out.extend_from_slice(b",\"error\":");
+            match item.error {
+                Some(error) => json::write_string(&mut out, error),
+                None => out.extend_from_slice(b"null"),
+            }
+            out.push(b'}');
+        }
+        out.extend_from_slice(b"]}");
+        Ok(String::from_utf8(out).unwrap_or_default())
     }
 
-    fn resolve(&mut self, env: Env, found: Self::Output) -> napi::Result<JsObject> {
-        let mut array = env.create_array_with_length(found.len())?;
-        for (at, (path, card)) in found.into_iter().enumerate() {
-            let mut item = env.create_object()?;
-            item.set_named_property("path", env.create_string(&path)?)?;
-            match card {
-                Found::Cached(stamp) => {
-                    item.set_named_property("stamp", env.create_uint32(stamp)?)?;
-                }
-                Found::Fresh { stamp, info } => {
-                    item.set_named_property("stamp", env.create_uint32(stamp)?)?;
-                    match info {
-                        Ok(info) => item.set_named_property("info", env.create_string(&info)?)?,
-                        Err(error) => {
-                            item.set_named_property("error", env.create_string(error)?)?
-                        }
-                    }
-                }
-                Found::Skipped(error) => {
-                    item.set_named_property("error", env.create_string(error)?)?;
-                }
-            }
-            array.set_element(at as u32, item)?;
-        }
-        Ok(array)
+    fn resolve(&mut self, _env: Env, output: String) -> napi::Result<String> {
+        Ok(output)
     }
 }
 
@@ -363,7 +357,7 @@ impl ProjectCards {
     pub fn new(directory: String) -> Self {
         ProjectCards {
             directory,
-            inner: Arc::new(Mutex::new(Cards::default())),
+            inner: Arc::new(Mutex::new(Listing::default())),
         }
     }
 
@@ -375,9 +369,9 @@ impl ProjectCards {
             .forget(canonical.as_ref());
     }
 
-    #[napi(ts_return_type = "Promise<unknown>")]
-    pub fn scan(&self) -> AsyncTask<CardScan> {
-        AsyncTask::new(CardScan {
+    #[napi(ts_return_type = "Promise<string>")]
+    pub fn list(&self) -> AsyncTask<CardList> {
+        AsyncTask::new(CardList {
             directory: self.directory.clone(),
             inner: self.inner.clone(),
         })
@@ -953,14 +947,6 @@ pub fn project_card_encode(info: String, previous: Option<String>, body: Option<
         }
         Err(reason) => format!("{{\"reason\":\"{reason}\"}}"),
     }
-}
-
-#[napi]
-pub fn collate_keys(values: Vec<JsString>) -> napi::Result<Vec<Buffer>> {
-    values
-        .into_iter()
-        .map(|value| Ok(collate::key(&units(value)?).bytes().into()))
-        .collect()
 }
 
 #[napi(object)]

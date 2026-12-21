@@ -130,7 +130,6 @@ export interface NativeAddon {
   vaultFolderPages?(base: string, name: string): Promise<Buffer>
   projectCardDecode?(source: string, path: string): string
   projectCardEncode?(info: string, previous: string | undefined, body: string | undefined): string
-  collateKeys?(values: string[]): Buffer[]
   projectImageDecode?(dataUrl: string): { extension?: string; bytes?: Buffer; reason?: string }
   projectImageDataUrl?(name: string, bytes: Uint8Array): string | null
   workspaceProjectFolders?(root: string): Promise<string[]>
@@ -181,7 +180,7 @@ export interface NativeVaultHit {
 
 export interface NativeProjectCards {
   forget(canonical: string): void
-  scan(): Promise<{ path: string; stamp?: number; info?: string; error?: string }[]>
+  list(): Promise<string>
 }
 
 export interface NativeVaultWritten {
@@ -258,7 +257,6 @@ const engineFunctions = [
   "vaultFolderPages",
   "projectCardDecode",
   "projectCardEncode",
-  "collateKeys",
   "projectImageDecode",
   "projectImageDataUrl",
   "workspaceProjectFolders",

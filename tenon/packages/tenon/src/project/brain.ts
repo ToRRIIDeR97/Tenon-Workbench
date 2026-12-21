@@ -150,48 +150,17 @@ export const list = Effect.fn("BrainProject.list")(function* () {
 
 const all = Effect.fn("BrainProject.all")(function* () {
   const location = yield* Location.Service
-  const scanned = yield* scanCards(location.directory)
-  const cards = yield* Effect.forEach(scanned, (card) =>
-    card.info === undefined
-      ? Effect.logWarning("Skipping unreadable Project card", { path: card.path, error: card.error }).pipe(
-          Effect.as(undefined),
-        )
-      : card.info.id === pathId(card.path)
-        ? Effect.succeed({ path: card.path, info: card.info })
-        : Effect.logWarning("Skipping Project card whose id does not match its path", { path: card.path }).pipe(
-            Effect.as(undefined),
-          ),
+  const listed = yield* listCards(location.directory)
+  yield* Effect.forEach(listed.skipped, (card) =>
+    card.error === null
+      ? Effect.logWarning("Skipping Project card whose id does not match its path", { path: card.path })
+      : Effect.logWarning("Skipping unreadable Project card", { path: card.path, error: card.error }),
   )
-  const byId = new Map<string, Info>()
-  cards
-    .filter((card) => card !== undefined)
-    .sort((left, right) => cardRank(left.path) - cardRank(right.path))
-    .forEach((card) => byId.set(card.info.id, card.info))
-  const projects = [...byId.values()]
-  const missing = projects.filter((info) => !sortKeys.has(info))
-  const keys =
-    missing.length === 0 ? [] : Native.engine().collateKeys(missing.flatMap((info) => [info.updatedAt, info.name]))
-  missing.forEach((info, index) => sortKeys.set(info, { updatedAt: keys[index * 2]!, name: keys[index * 2 + 1]! }))
-  return projects.sort((left, right) => {
-    const leftKeys = sortKeys.get(left)!
-    const rightKeys = sortKeys.get(right)!
-    return (
-      statusRank(left.status) - statusRank(right.status) ||
-      Buffer.compare(rightKeys.updatedAt, leftKeys.updatedAt) ||
-      Buffer.compare(leftKeys.name, rightKeys.name)
-    )
-  })
+  return listed.projects.map((info) => ({ ...infoTemplate, ...info }))
 })
-
-const sortKeys = new WeakMap<Info, { updatedAt: Buffer; name: Buffer }>()
 
 function pathId(path: string) {
   return path.match(/(?:^|\/)(project_[^/]+?)(?:\.md|\/project\.md)$/i)?.[1]
-}
-
-function cardRank(path: string) {
-  if (path.startsWith(`${directory}/`)) return 2
-  return path.endsWith("/project.md") ? 1 : 0
 }
 
 export const get = Effect.fn("BrainProject.get")(function* (id: string) {
@@ -827,37 +796,25 @@ const cardFiles = {
   remove: (path: string) => locationCall(path, (engine, directory) => engine.locationFileRemove(directory, path)),
 }
 
-type CardScanner = { native: Native.NativeProjectCards; infos: Map<number, Info | string> }
-
-const cardScanners = new Map<string, CardScanner>()
+const cardScanners = new Map<string, Native.NativeProjectCards>()
 const cardScannerLimit = 16
 
 function forgetCard(canonical: string) {
-  for (const scanner of cardScanners.values()) scanner.native.forget(canonical)
+  for (const scanner of cardScanners.values()) scanner.forget(canonical)
 }
 
-const scanCards = Effect.fnUntraced(function* (location: string) {
-  const known = cardScanners.get(location)
+const emptyListing = '{"projects":[],"skipped":[]}'
+
+const listCards = Effect.fnUntraced(function* (location: string) {
+  const scanner = cardScanners.get(location) ?? new (Native.engine().ProjectCards)(location)
   cardScanners.delete(location)
-  const scanner = known ?? { native: new (Native.engine().ProjectCards)(location), infos: new Map() }
   cardScanners.set(location, scanner)
   for (const key of cardScanners.keys()) {
     if (cardScanners.size <= cardScannerLimit) break
     cardScanners.delete(key)
   }
-  const found = yield* Effect.promise(() => scanner.native.scan().catch(() => []))
-  const infos = new Map<number, Info | string>()
-  const cards = found.map((card): { path: string; info?: Info; error?: string } => {
-    if (card.stamp === undefined) return { path: card.path, error: card.error }
-    const info =
-      card.info !== undefined
-        ? infoOf(card.info)
-        : (card.error ?? scanner.infos.get(card.stamp) ?? "BrainProject.InvalidError")
-    infos.set(card.stamp, info)
-    return typeof info === "string" ? { path: card.path, error: info } : { path: card.path, info }
-  })
-  scanner.infos = infos
-  return cards
+  const listed = yield* Effect.promise(() => scanner.list().catch(() => emptyListing))
+  return JSON.parse(listed) as { projects: Info[]; skipped: { path: string; error: string | null }[] }
 })
 
 const readCard = Effect.fn("BrainProject.readCard")(function* (path: string) {
@@ -882,10 +839,6 @@ export function decode(source: string, path?: string): Card {
 }
 
 const infoTemplate = Object.fromEntries(Object.keys(Info.fields).map((key) => [key, undefined])) as unknown as Info
-
-function infoOf(json: string): Info {
-  return { ...infoTemplate, ...(JSON.parse(json) as Info) }
-}
 
 export function encode(info: Info, previous?: string, body?: string) {
   const encoded = JSON.parse(Native.engine().projectCardEncode(Frontmatter.encode(info), previous, body)) as {
@@ -922,10 +875,4 @@ function normalizeLocation(location: ProjectLocation | null | undefined) {
 function optional(value: string | null | undefined) {
   const trimmed = value?.trim()
   return trimmed || undefined
-}
-
-function statusRank(status: Status) {
-  if (status === "active") return 0
-  if (status === "paused") return 1
-  return 2
 }

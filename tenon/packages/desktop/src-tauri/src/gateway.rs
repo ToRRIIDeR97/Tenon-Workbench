@@ -15,9 +15,11 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tenon_engine::planner::{store, timelines};
+use tenon_engine::planner::{projects, store, timelines};
 
 const CALENDAR: &str = "/second-brain/calendar";
+const PROJECTS: &str = "/second-brain/projects";
+const PROJECT_LIMIT: usize = 1_000;
 const MAX_BODY: u64 = 32 * 1024 * 1024;
 const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
 const LOOPBACK_ORIGINS: [&str; 2] = ["http://localhost:", "http://127.0.0.1:"];
@@ -84,7 +86,15 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
     if request.headers().contains_key(UPGRADE) {
         return tunnel(request, upstream).await;
     }
-    if request.uri().path() != CALENDAR {
+    let path = request.uri().path();
+    if path == PROJECTS && request.method() == Method::GET {
+        let (parts, body) = request.into_parts();
+        return match project_list(&parts, upstream).await {
+            Some(response) => Ok(response),
+            None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
+        };
+    }
+    if path != CALENDAR {
         return forward(request.map(BodyExt::boxed), upstream).await;
     }
     let (parts, body) = request.into_parts();
@@ -144,6 +154,18 @@ async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served 
         sync_report(synced.ok());
     }
     Served::Done(snapshot(saved.snapshot, target.origin))
+}
+
+async fn project_list(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+    let target = admit(parts, &upstream.authorization)?;
+    let directory = target.directory.clone();
+    let listed = tokio::task::spawn_blocking(move || {
+        projects::Listing::default().list(&directory, Some(PROJECT_LIMIT))
+    })
+    .await
+    .ok()?;
+    skipped_report(&listed.skipped);
+    Some(snapshot(listed.json, target.origin))
 }
 
 fn admit(parts: &Parts, authorization: &HeaderValue) -> Option<Target> {
@@ -262,22 +284,7 @@ fn sync_report(synced: Option<Result<timelines::Synced, store::StoreError>>) {
     let failed = match synced {
         Some(Ok(synced)) => {
             report(&synced.notes);
-            for card in &synced.skipped {
-                match card.error {
-                    Some(error) => logging::write(
-                        "gateway",
-                        "Skipping unreadable Project card",
-                        json!({ "path": card.path, "error": error }),
-                        Level::Warn,
-                    ),
-                    None => logging::write(
-                        "gateway",
-                        "Skipping Project card whose id does not match its path",
-                        json!({ "path": card.path }),
-                        Level::Warn,
-                    ),
-                }
-            }
+            skipped_report(&synced.skipped);
             synced.failure.is_some()
         }
         _ => true,
@@ -289,6 +296,25 @@ fn sync_report(synced: Option<Result<timelines::Synced, store::StoreError>>) {
             serde_json::Value::Null,
             Level::Warn,
         );
+    }
+}
+
+fn skipped_report(skipped: &[timelines::Skipped]) {
+    for card in skipped {
+        match card.error {
+            Some(error) => logging::write(
+                "gateway",
+                "Skipping unreadable Project card",
+                json!({ "path": card.path, "error": error }),
+                Level::Warn,
+            ),
+            None => logging::write(
+                "gateway",
+                "Skipping Project card whose id does not match its path",
+                json!({ "path": card.path }),
+                Level::Warn,
+            ),
+        }
     }
 }
 
@@ -500,6 +526,17 @@ mod tests {
         assert!(timeline.contains(r#""id": "e1""#));
         assert!(dir.path().join(".tenon/calendar-v1.json").exists());
 
+        let projects = calendar.replacen(CALENDAR, PROJECTS, 1);
+        let listed = client.get(&projects).basic_auth("opencode", Some("pw")).send().await.unwrap();
+        assert_eq!(listed.headers()["content-type"], "application/json");
+        let listed: serde_json::Value = serde_json::from_str(&listed.text().await.unwrap()).unwrap();
+        assert_eq!(listed[0]["id"], "project_X1");
+        assert_eq!(listed[0]["name"], "X");
+        assert_eq!(listed.as_array().map(Vec::len), Some(1));
+        let created = client.post(&projects).basic_auth("opencode", Some("pw")).body("{}").send().await.unwrap();
+        assert_eq!(created.text().await.unwrap(), "upstream");
+        assert_eq!(client.get(&projects).send().await.unwrap().text().await.unwrap(), "upstream");
+
         let mut stream = tokio::net::TcpStream::connect(gateway.trim_start_matches("http://")).await.unwrap();
         stream.write_all(b"GET /pty HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n").await.unwrap();
         let mut head = Vec::new();
@@ -518,6 +555,8 @@ mod tests {
         assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/calendar")).count(), 1);
         assert!(!seen.iter().any(|line| line.starts_with("POST /second-brain/calendar/timelines")));
         assert!(seen.iter().any(|line| line == "GET /pty"));
+        assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/projects")).count(), 1);
+        assert_eq!(seen.iter().filter(|line| line.starts_with("POST /second-brain/projects")).count(), 1);
     }
 
     #[test]

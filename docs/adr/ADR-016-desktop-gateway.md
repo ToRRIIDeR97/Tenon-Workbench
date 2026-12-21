@@ -75,6 +75,15 @@ would serialize them.
     sync are logged with the server's messages.
   - The internal `POST /second-brain/calendar/timelines {projectIds?}` route
     stays on the sidecar for older hosts, and now calls the engine too.
+- The gateway also serves `GET /second-brain/projects` on the same fast path
+  (credential, host, origin and directory checks, no body). It lists the
+  Projects with the engine (`engine/src/planner/projects.rs`), cut to the
+  server's 1,000, and logs skipped cards with the server's messages. It
+  builds a fresh listing for each request instead of keeping a card cache:
+  the server forgets a card when it rewrites it, and the gateway can't see
+  those writes, so a cache could return a stale card after a same-size
+  rewrite in the same millisecond. `POST` (create) and every other Project
+  route still go to the sidecar.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote

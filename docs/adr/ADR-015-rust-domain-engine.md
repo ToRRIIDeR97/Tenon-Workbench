@@ -509,6 +509,18 @@ writer.
   now runs the sync in-process after a save instead of calling the server.
   About 2,400 random syncs over 6 seeds gave the same files as the TypeScript
   code apart from that failure case; times are even.
+- Listing the Projects is in the engine (`engine/src/planner/projects.rs`,
+  `ProjectCards.list`). It scans the cards with the same per-file cache as
+  before, keeps each card's parsed fields by cache stamp, drops unreadable
+  and mismatched cards (reported in scan order), lets the managed card win
+  over a legacy one, and sorts by status, newest `updatedAt` and name with
+  the engine's collation keys. It returns the cards' Info JSON as one array,
+  so `brain.ts` parses one string instead of sorting in TypeScript, and the
+  `collateKeys` binding is gone. 600 comparisons over 200 random workspaces
+  (every layout, duplicate and mismatched ids, broken cards, equal names and
+  dates in different case and accents, unknown statuses, cache reuse after
+  edits) gave the same list as the TypeScript code. With 300 Projects a warm
+  list takes 5.8 ms against 5.5 ms, and a cold one 11.6 ms against 17.3 ms.
 - Reading the workspace's `AGENTS.md` is in the engine
   (`engine/src/workspace.rs`, `workspaceInstructionsRead`): the real path
   must stay in the workspace's real path, files over 256 KiB are refused, a
