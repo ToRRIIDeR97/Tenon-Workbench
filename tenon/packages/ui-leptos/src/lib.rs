@@ -1,4 +1,5 @@
 mod backlink_rows;
+mod overview_rows;
 mod project_card;
 mod project_rows;
 mod session_rows;
@@ -10,6 +11,7 @@ use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
 pub use backlink_rows::BacklinkRows;
+pub use overview_rows::OverviewRows;
 pub use project_card::ProjectCardDetails;
 pub use project_rows::ProjectRows;
 pub use session_rows::SessionRows;

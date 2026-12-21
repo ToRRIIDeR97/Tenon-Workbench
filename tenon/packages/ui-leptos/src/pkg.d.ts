@@ -1,6 +1,7 @@
 import type { Islands } from "./index"
 
 export declare const BacklinkRows: Islands["BacklinkRows"]
+export declare const OverviewRows: Islands["OverviewRows"]
 export declare const ProjectCardDetails: Islands["ProjectCardDetails"]
 export declare const ProjectRows: Islands["ProjectRows"]
 export declare const SessionRows: Islands["SessionRows"]

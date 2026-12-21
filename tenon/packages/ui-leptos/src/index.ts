@@ -84,12 +84,26 @@ export interface TodayRows {
   free(): void
 }
 
+export type OverviewRow = { readonly id: string; readonly title: string; readonly date?: string }
+
+export interface OverviewRows {
+  update(rows: ReadonlyArray<OverviewRow>): void
+  unmount(): void
+  free(): void
+}
+
 export interface Islands {
   readonly BacklinkRows: new (
     parent: HTMLElement,
     rows: ReadonlyArray<Backlink>,
     open: (path: string) => void,
   ) => BacklinkRows
+  readonly OverviewRows: new (
+    parent: HTMLElement,
+    notes: boolean,
+    rows: ReadonlyArray<OverviewRow>,
+    open: (id: string) => void,
+  ) => OverviewRows
   readonly ProjectCardDetails: new (parent: HTMLElement, card: ProjectCard, translate: Translate) => ProjectCardDetails
   readonly ProjectRows: new (
     parent: HTMLElement,

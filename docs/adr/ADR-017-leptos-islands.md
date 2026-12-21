@@ -158,6 +158,15 @@ Two constraints make a mixed app workable:
   - The golden markup in `ui-leptos/test/today-rows.golden.json` is the Solid
     capture itself.
   - The module is 255 KB (94 KB gzipped) with seven islands.
+- The eighth island is the Project overview's two lists per Project
+  (`OverviewRows`, in `project-overview.tsx`): the upcoming items (date and
+  title) and the notes (a row button that opens the page). The dates are
+  formatted on the Solid side with the app's locale.
+  - The capture covered six groups with dated, undated and badly dated
+    items, unknown Projects, more than five notes and items, long and
+    non-ASCII titles, a filter, and opening a note. DOM, text, the opened URL
+    and all 33 screenshots were identical.
+  - The module is 265 KB (97 KB gzipped) with eight islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
