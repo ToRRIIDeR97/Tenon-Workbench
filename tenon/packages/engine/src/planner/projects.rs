@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::card;
 use super::cards::{Cards, Found};
+use super::image;
 use super::store;
 use super::timelines::{path_id, rank, Skipped};
 use crate::collate;
@@ -30,7 +31,7 @@ fn card_path(directory: &Path, id: &str) -> String {
     .unwrap_or_else(|| format!("projects/{id}.md"))
 }
 
-pub fn read(directory: &Path, id: &str) -> Option<String> {
+fn load(directory: &Path, id: &str) -> Option<card::Card> {
     if !valid_id(id) {
         return None;
     }
@@ -47,7 +48,39 @@ pub fn read(directory: &Path, id: &str) -> Option<String> {
         .iter()
         .copied()
         .eq(expected.encode_utf16())
-        .then(|| card::info_json(&decoded.card))
+        .then_some(decoded.card)
+}
+
+pub fn read(directory: &Path, id: &str) -> Option<String> {
+    load(directory, id).map(|card| card::info_json(&card))
+}
+
+fn image_name(name: &str, kind: &str) -> bool {
+    name.strip_prefix(kind)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|extension| ["png", "jpg", "gif", "webp"].contains(&extension))
+}
+
+pub fn image(directory: &Path, id: &str, cover: bool) -> Option<String> {
+    let card = load(directory, id)?;
+    let kind = if cover { "cover" } else { "icon" };
+    let name = if cover { &card.cover } else { &card.icon };
+    let name = name.as_ref().and_then(|name| String::from_utf16(name).ok());
+    let Some(name) = name.filter(|name| image_name(name, kind)) else {
+        return Some("{\"dataUrl\":null}".to_string());
+    };
+    let folder = String::from_utf16(&card.folder).ok()?;
+    let target = store::resolve_in_location(directory, &format!("{folder}/{name}")).ok()?;
+    let mut out = b"{\"dataUrl\":".to_vec();
+    let url = vault_files::read_capped(&target, u64::MAX)
+        .ok()?
+        .and_then(|bytes| image::data_url(&name, &bytes));
+    match url {
+        Some(url) => crate::json::write_string(&mut out, &url),
+        None => out.extend_from_slice(b"null"),
+    }
+    out.push(b'}');
+    String::from_utf8(out).ok()
 }
 
 struct Entry {
@@ -302,6 +335,38 @@ mod tests {
         assert_eq!(read(&root, "project_D"), None);
         assert_eq!(read(&root, "project_../x"), None);
         assert_eq!(read(&root, "project_"), None);
+        assert_eq!(
+            image(&root, "project_A", true).as_deref(),
+            Some("{\"dataUrl\":null}")
+        );
+        fs::write(
+            root.join("projects/project_G.md"),
+            "---\nid: project_G\ntitle: G\noutcome: O\nstatus: active\ncover: cover.png\nicon: cover.png\n---\n",
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("projects/project_G")).unwrap();
+        assert_eq!(
+            image(&root, "project_G", true).as_deref(),
+            Some("{\"dataUrl\":null}")
+        );
+        fs::write(root.join("projects/project_G/cover.png"), [1, 2, 3]).unwrap();
+        assert_eq!(
+            image(&root, "project_G", true).as_deref(),
+            Some("{\"dataUrl\":null}")
+        );
+        fs::write(
+            root.join("projects/project_G/cover.png"),
+            [0x89, b'P', b'N', b'G', 13, 10, 26, 10],
+        )
+        .unwrap();
+        assert_eq!(
+            image(&root, "project_G", true).as_deref(),
+            Some("{\"dataUrl\":\"data:image/png;base64,iVBORw0KGgo=\"}")
+        );
+        assert_eq!(
+            image(&root, "project_G", false).as_deref(),
+            Some("{\"dataUrl\":null}")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -95,6 +95,13 @@ would serialize them.
   reads (every layout, a byte order mark, broken YAML, invalid UTF-8, wrong
   ids, symlinks out of the workspace, oversized cards, folders in place of
   cards, odd ids) matched the TypeScript route's result.
+- `GET /second-brain/project/cover?id=` and `/icon?id=` follow the same
+  rule (`projects::image`): after the card read above, a name that is not
+  `cover.` or `icon.` with a known extension answers `{"dataUrl":null}`, a
+  missing file or one whose bytes don't match the extension answers `null`
+  too (as the server does), and any read error goes to the sidecar. About
+  5,800 random reads (each extension, swapped names, wrong signatures,
+  missing files, folders and symlinks out of the workspace) matched.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote

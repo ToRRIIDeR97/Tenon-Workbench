@@ -20,6 +20,8 @@ use tenon_engine::planner::{projects, store, timelines};
 const CALENDAR: &str = "/second-brain/calendar";
 const PROJECTS: &str = "/second-brain/projects";
 const PROJECT: &str = "/second-brain/project";
+const PROJECT_COVER: &str = "/second-brain/project/cover";
+const PROJECT_ICON: &str = "/second-brain/project/icon";
 const PROJECT_LIMIT: usize = 1_000;
 const MAX_BODY: u64 = 32 * 1024 * 1024;
 const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
@@ -89,12 +91,13 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
         return tunnel(request, upstream).await;
     }
     let path = request.uri().path();
-    if (path == PROJECTS || path == PROJECT) && request.method() == Method::GET {
+    if [PROJECTS, PROJECT, PROJECT_COVER, PROJECT_ICON].contains(&path) && request.method() == Method::GET {
         let (parts, body) = request.into_parts();
-        let served = if parts.uri.path() == PROJECTS {
-            project_list(&parts, upstream).await
-        } else {
-            project_read(&parts, upstream).await
+        let served = match parts.uri.path() {
+            PROJECTS => project_list(&parts, upstream).await,
+            PROJECT => project_read(&parts, upstream, |directory, id| projects::read(directory, id)).await,
+            PROJECT_COVER => project_read(&parts, upstream, |directory, id| projects::image(directory, id, true)).await,
+            _ => project_read(&parts, upstream, |directory, id| projects::image(directory, id, false)).await,
         };
         return match served {
             Some(response) => Ok(response),
@@ -163,12 +166,16 @@ async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served 
     Served::Done(snapshot(saved.snapshot, target.origin))
 }
 
-async fn project_read(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+async fn project_read(
+    parts: &Parts,
+    upstream: &Upstream,
+    read: fn(&Path, &str) -> Option<String>,
+) -> Option<Response<Body>> {
     let target = admit(parts, &upstream.authorization, Some("id"))?;
     let directory = target.directory.clone();
     let id = target.extra.clone()?;
-    let info = tokio::task::spawn_blocking(move || projects::read(&directory, &id)).await.ok()??;
-    Some(snapshot(info, target.origin))
+    let body = tokio::task::spawn_blocking(move || read(&directory, &id)).await.ok()??;
+    Some(snapshot(body, target.origin))
 }
 
 async fn project_list(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
@@ -571,6 +578,9 @@ mod tests {
         let read = client.get(&project).basic_auth("opencode", Some("pw")).send().await.unwrap();
         let read: serde_json::Value = serde_json::from_str(&read.text().await.unwrap()).unwrap();
         assert_eq!(read["id"], "project_X1");
+        let cover = project.replacen(PROJECT, PROJECT_COVER, 1);
+        let cover = client.get(&cover).basic_auth("opencode", Some("pw")).send().await.unwrap();
+        assert_eq!(cover.text().await.unwrap(), r#"{"dataUrl":null}"#);
         let missing = project.replace("project_X1", "project_NONE");
         assert_eq!(client.get(&missing).basic_auth("opencode", Some("pw")).send().await.unwrap().text().await.unwrap(), "upstream");
 
