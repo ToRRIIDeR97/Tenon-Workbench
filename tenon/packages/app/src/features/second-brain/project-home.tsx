@@ -3,6 +3,7 @@ import { Icon } from "@tenon/ui/v2/icon"
 import { motionDuration, prefersReducedMotion } from "@tenon/ui/v2/motion"
 import {
   createEffect,
+  createMemo,
   createSignal,
   createUniqueId,
   For,
@@ -15,6 +16,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { useLanguage } from "@/context/language"
+import { sameFields, useIsland } from "@/utils/island"
 import { getRelativeTime } from "@/utils/time"
 import type { ImageFrame } from "./client"
 import { frameStyle } from "./image-frame"
@@ -616,34 +618,29 @@ export function SectionIndex(props: {
       cancelAnimationFrame(frame)
     })
   })
+  const select = (id: string) => {
+    setActive(id)
+    const hold = prefersReducedMotion() ? 50 : motionDuration("long") * 3
+    held = performance.now() + hold
+    clearTimeout(release)
+    release = setTimeout(() => repick(), hold + 50)
+    scrollToSection(id)
+  }
+  const sections = createMemo(() => props.sections.map((section) => ({ id: section.id, label: section.label })), [], {
+    equals: (a, b) => a.length === b.length && a.every((section, index) => sameFields(section, b[index]!)),
+  })
+  useIsland(
+    (bindings) => new bindings.SectionLinks(nav!, sections(), active(), select),
+    () => [sections(), active()],
+    (island) => island.update(sections(), active()),
+  )
   return (
     <nav
       ref={(element) => (nav = element)}
       data-project-index={props.projectId}
       aria-label={language.t("secondBrain.project.sections")}
       class={`flex-col gap-0.5 ${props.class ?? ""}`}
-    >
-      <For each={props.sections}>
-        {(section) => (
-          <a
-            href={`#project-${section.id}`}
-            aria-current={active() === section.id ? "location" : undefined}
-            class="flex h-7 items-center rounded-full px-3 type-control text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base aria-[current]:bg-v2-overlay-simple-overlay-pressed aria-[current]:text-v2-text-text-base focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
-            onClick={(event) => {
-              event.preventDefault()
-              setActive(section.id)
-              const hold = prefersReducedMotion() ? 50 : motionDuration("long") * 3
-              held = performance.now() + hold
-              clearTimeout(release)
-              release = setTimeout(() => repick(), hold + 50)
-              scrollToSection(section.id)
-            }}
-          >
-            {section.label}
-          </a>
-        )}
-      </For>
-    </nav>
+    ></nav>
   )
 }
 

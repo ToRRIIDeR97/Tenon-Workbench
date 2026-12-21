@@ -92,6 +92,14 @@ export interface OverviewRows {
   free(): void
 }
 
+export type Section = { readonly id: string; readonly label: string }
+
+export interface SectionLinks {
+  update(sections: ReadonlyArray<Section>, active: string): void
+  unmount(): void
+  free(): void
+}
+
 export interface Islands {
   readonly BacklinkRows: new (
     parent: HTMLElement,
@@ -110,6 +118,12 @@ export interface Islands {
     rows: ReadonlyArray<ProjectRow>,
     open: (id: string) => void,
   ) => ProjectRows
+  readonly SectionLinks: new (
+    parent: HTMLElement,
+    sections: ReadonlyArray<Section>,
+    active: string,
+    select: (id: string) => void,
+  ) => SectionLinks
   readonly SessionRows: new (
     parent: HTMLElement,
     resume: boolean,

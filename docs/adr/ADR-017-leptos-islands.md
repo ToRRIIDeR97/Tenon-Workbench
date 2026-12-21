@@ -167,6 +167,16 @@ Two constraints make a mixed app workable:
     non-ASCII titles, a filter, and opening a note. DOM, text, the opened URL
     and all 33 screenshots were identical.
   - The module is 265 KB (97 KB gzipped) with eight islands.
+- The ninth island is the Project page's section index links
+  (`SectionLinks`, in `project-home.tsx`). It mounts inside the Solid
+  `<nav>`, which keeps its scroll tracking; the island renders the links,
+  moves `aria-current`, and on a click (or Enter) cancels the jump and calls
+  back with the section ID so the Solid side scrolls and holds the choice.
+  - The capture recorded the links, the `aria-current` states and the URL
+    after clicking a link, scrolling to the end and pressing Enter on the
+    first link. All five elements matched byte for byte, and the screenshots
+    were identical.
+  - The module is 280 KB (101 KB gzipped) with nine islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
