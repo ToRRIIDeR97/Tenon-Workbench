@@ -6,7 +6,6 @@ import { LocationMutation } from "@tenon/core/location-mutation"
 import { Native } from "@tenon/core/native"
 import { Effect, Schema } from "effect"
 import { ulid } from "ulid"
-import { BrainProject } from "../project/brain"
 import { PlannerCalendar } from "./calendar"
 
 export const CALENDAR_PATH = ".tenon/calendar-v1.json"
@@ -27,6 +26,13 @@ function storeError(code: string): StoreError {
       reason: reason as LocationMutation.PathError["reason"],
     })
   return new FSUtil.FileSystemError({ method: reason || "unknown", cause: detail })
+}
+
+function timelineError(code: string) {
+  const [kind = ""] = code.split(":")
+  if (kind === "invalid") return { _tag: "BrainProject.InvalidError" }
+  if (kind === "path") return { _tag: "LocationMutation.PathError" }
+  return { _tag: "PlatformError" }
 }
 
 const engineCall = <A>(call: (engine: Native.NativeEngine) => A) =>
@@ -69,15 +75,40 @@ export const save = Effect.fn("PlannerCalendarStore.save")(function* (input: Pla
   )
   yield* report(result)
   const snapshot = JSON.parse(result.snapshot) as PlannerCalendar.Snapshot
-  yield* syncTimelines(snapshot, result.touched ?? undefined)
+  yield* syncTimelines(result.touched ?? undefined)
   return snapshot
 })
 
 export const syncTimelines = Effect.fn("PlannerCalendarStore.syncTimelines")(function* (
-  snapshot: PlannerCalendar.Snapshot,
   touched: ReadonlyArray<string> | undefined,
 ) {
-  yield* BrainProject.syncTouched(snapshot, touched && new Set(touched)).pipe(
+  if (touched !== undefined && touched.length === 0) return
+  const location = yield* Location.Service
+  yield* Effect.tryPromise({
+    try: () => Native.engine().plannerTimelinesSync(location.directory, touched && [...touched]),
+    catch: (error) => error,
+  }).pipe(
+    Effect.catch((error) => {
+      const code = Native.engineReason(error)
+      return code === undefined ? Effect.die(error) : Effect.fail(storeError(code))
+    }),
+    Effect.flatMap((json) =>
+      Effect.gen(function* () {
+        const synced = JSON.parse(json) as {
+          migrated: boolean
+          movedAside: string | null
+          skipped: { path: string; error: string | null }[]
+          failure: string | null
+        }
+        yield* report({ snapshot: "", migrated: synced.migrated, movedAside: synced.movedAside ?? undefined })
+        for (const card of synced.skipped) {
+          if (card.error === null)
+            yield* Effect.logWarning("Skipping Project card whose id does not match its path", { path: card.path })
+          else yield* Effect.logWarning("Skipping unreadable Project card", { path: card.path, error: card.error })
+        }
+        if (synced.failure !== null) yield* Effect.fail(timelineError(synced.failure))
+      }),
+    ),
     Effect.catch((error) =>
       Effect.logWarning("Second Brain project timeline sync failed; project timelines may be stale", {
         error: error._tag,

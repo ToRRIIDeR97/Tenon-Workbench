@@ -783,50 +783,6 @@ export function managedProjectPath(id: string) {
   return `${managedFolder(id)}/project.md`
 }
 
-export function projectTimeline(snapshot: PlannerCalendar.Snapshot, id: string): PlannerCalendar.Snapshot {
-  return {
-    ...snapshot,
-    events: snapshot.events.filter((event) => event.projectId === id),
-    tasks: snapshot.tasks.filter((task) => task.projectId === id),
-  }
-}
-
-export const syncTimelines = Effect.fn("BrainProject.syncTimelines")(function* (
-  snapshot: PlannerCalendar.Snapshot,
-  previous?: PlannerCalendar.Snapshot,
-) {
-  const touched =
-    previous === undefined
-      ? undefined
-      : new Set(
-          [...previous.events, ...previous.tasks, ...snapshot.events, ...snapshot.tasks].flatMap((item) =>
-            item.projectId ? [item.projectId] : [],
-          ),
-        )
-  return yield* syncTouched(snapshot, touched)
-})
-
-export const syncTouched = Effect.fn("BrainProject.syncTouched")(function* (
-  snapshot: PlannerCalendar.Snapshot,
-  touched: ReadonlySet<string> | undefined,
-) {
-  if (touched !== undefined && touched.size === 0) return
-  const projects = (yield* all()).filter((project) => touched === undefined || touched.has(project.id))
-  yield* Effect.forEach(
-    projects,
-    (project) =>
-      Effect.gen(function* () {
-        const file = `${project.folder}/timeline/calendar.json`
-        const next = projectTimeline(snapshot, project.id)
-        const current = yield* cardFiles.read(file, Number.MAX_SAFE_INTEGER).pipe(Effect.option)
-        if (Option.isSome(current) && current.value !== undefined && sameTimeline(utf8.decode(current.value), next))
-          return
-        yield* cardFiles.write(file, timelineSource(next))
-      }),
-    { concurrency: 8, discard: true },
-  )
-})
-
 function fileError(path: string, code: string) {
   const [kind = "", reason = ""] = code.split(":")
   if (kind === "invalid") return new InvalidError({ reason })
@@ -948,11 +904,6 @@ const encodeCard = (info: Info, previous?: string, body?: string) =>
 
 function timelineSource(snapshot: PlannerCalendar.Snapshot) {
   return JSON.stringify(snapshot, null, 2) + "\n"
-}
-
-function sameTimeline(source: string, next: PlannerCalendar.Snapshot) {
-  const current = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ revision: Schema.String })))(source)
-  return Option.isSome(current) && source === timelineSource({ ...next, revision: current.value.revision })
 }
 
 function normalizeTags(tags: ReadonlyArray<string>) {

@@ -1010,3 +1010,44 @@ pub fn workspace_instructions_read(root: String) -> AsyncTask<FileTask> {
         Ok(FileOut::Path(String::from_utf8(out).unwrap_or_default()))
     })
 }
+
+#[napi]
+pub fn planner_timelines_sync(
+    directory: String,
+    touched: Option<Vec<String>>,
+) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let synced =
+            tenon_engine::planner::timelines::sync(directory.as_ref(), touched.as_deref())?;
+        let mut out = format!(
+            "{{\"migrated\":{},\"movedAside\":{},\"skipped\":[",
+            synced.notes.migrated,
+            synced
+                .notes
+                .moved_aside
+                .map(|reason| format!("\"{reason}\""))
+                .unwrap_or_else(|| "null".into())
+        )
+        .into_bytes();
+        for (index, skipped) in synced.skipped.iter().enumerate() {
+            if index > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"path\":");
+            json::write_string(&mut out, &skipped.path);
+            out.extend_from_slice(b",\"error\":");
+            match skipped.error {
+                Some(error) => json::write_string(&mut out, error),
+                None => out.extend_from_slice(b"null"),
+            }
+            out.push(b'}');
+        }
+        out.extend_from_slice(b"],\"failure\":");
+        match &synced.failure {
+            Some(failure) => json::write_string(&mut out, &failure.code()),
+            None => out.extend_from_slice(b"null"),
+        }
+        out.push(b'}');
+        Ok(FileOut::Path(String::from_utf8(out).unwrap_or_default()))
+    })
+}

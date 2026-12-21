@@ -498,6 +498,17 @@ writer.
   existing vault pages and Project folders, damaged `project.json`) gave the
   same results, warnings and files in every run except 5, all of them that
   naming order.
+- The Project timeline sync is in the engine
+  (`engine/src/planner/timelines.rs`, `plannerTimelinesSync`). It takes the
+  calendar's cross-process lock, reads the calendar (with the legacy move),
+  lists the Project cards as `brain.ts` does (unreadable and mismatched cards
+  skipped and reported, the managed card winning over a legacy one) and
+  rewrites each touched Project's `timeline/calendar.json` unless only the
+  revision differs. A failed write no longer stops the other Projects: the
+  rest are written and the first failure is reported. The desktop gateway
+  now runs the sync in-process after a save instead of calling the server.
+  About 2,400 random syncs over 6 seeds gave the same files as the TypeScript
+  code apart from that failure case; times are even.
 - Reading the workspace's `AGENTS.md` is in the engine
   (`engine/src/workspace.rs`, `workspaceInstructionsRead`): the real path
   must stay in the workspace's real path, files over 256 KiB are refused, a

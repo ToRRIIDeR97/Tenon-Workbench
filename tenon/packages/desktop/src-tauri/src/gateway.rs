@@ -15,10 +15,9 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tenon_engine::planner::store;
+use tenon_engine::planner::{store, timelines};
 
 const CALENDAR: &str = "/second-brain/calendar";
-const TIMELINES: &str = "/second-brain/calendar/timelines";
 const MAX_BODY: u64 = 32 * 1024 * 1024;
 const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
 const LOOPBACK_ORIGINS: [&str; 2] = ["http://localhost:", "http://127.0.0.1:"];
@@ -36,7 +35,6 @@ struct Upstream {
 }
 
 struct Target {
-    raw: String,
     directory: PathBuf,
     origin: Option<HeaderValue>,
 }
@@ -141,7 +139,9 @@ async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served 
     };
     report(&saved.notes);
     if saved.touched.as_ref().is_none_or(|touched| !touched.is_empty()) {
-        timelines(upstream, &target.raw, saved.touched).await;
+        let directory = target.directory.clone();
+        let synced = tokio::task::spawn_blocking(move || timelines::sync(&directory, saved.touched.as_deref())).await;
+        sync_report(synced.ok());
     }
     Served::Done(snapshot(saved.snapshot, target.origin))
 }
@@ -182,7 +182,6 @@ fn admit(parts: &Parts, authorization: &HeaderValue) -> Option<Target> {
     }
     Some(Target {
         directory: store::resolve_directory(&decoded).ok()?,
-        raw,
         origin: origin.and_then(|origin| HeaderValue::from_str(origin).ok()),
     })
 }
@@ -259,26 +258,31 @@ fn report(notes: &store::Notes) {
     }
 }
 
-async fn timelines(upstream: &Upstream, raw: &str, touched: Option<Vec<String>>) {
-    let query: String = url::form_urlencoded::Serializer::new(String::new()).append_pair("directory", raw).finish();
-    let payload = match touched {
-        Some(ids) => json!({ "projectIds": ids }),
-        None => json!({}),
-    };
-    let request = Request::post(format!("http://{}{TIMELINES}?{query}", upstream.authority))
-        .header(AUTHORIZATION, upstream.authorization.clone())
-        .header(CONTENT_TYPE, "application/json")
-        .body(Full::new(Bytes::from(payload.to_string())).map_err(|never| match never {}).boxed());
-    let Ok(request) = request else { return };
-    let status = match upstream.client.request(request).await {
-        Ok(response) => {
-            let status = response.status();
-            let _ = response.into_body().collect().await;
-            status.is_success()
+fn sync_report(synced: Option<Result<timelines::Synced, store::StoreError>>) {
+    let failed = match synced {
+        Some(Ok(synced)) => {
+            report(&synced.notes);
+            for card in &synced.skipped {
+                match card.error {
+                    Some(error) => logging::write(
+                        "gateway",
+                        "Skipping unreadable Project card",
+                        json!({ "path": card.path, "error": error }),
+                        Level::Warn,
+                    ),
+                    None => logging::write(
+                        "gateway",
+                        "Skipping Project card whose id does not match its path",
+                        json!({ "path": card.path }),
+                        Level::Warn,
+                    ),
+                }
+            }
+            synced.failure.is_some()
         }
-        Err(_) => false,
+        _ => true,
     };
-    if !status {
+    if failed {
         logging::write(
             "gateway",
             "Second Brain project timeline sync failed; project timelines may be stale",
@@ -403,7 +407,7 @@ mod tests {
         let uri = format!("http://127.0.0.1:1{CALENDAR}?{query}");
         let base = [("authorization", "Basic b3BlbmNvZGU6cw=="), ("host", "127.0.0.1:1")];
         let admitted = admit(&parts(&uri, &base), &auth).expect("admitted");
-        assert_eq!(admitted.raw, shown);
+        assert_eq!(admitted.directory, store::resolve_directory(&shown).unwrap());
         assert!(admitted.origin.is_none());
         let with_origin = [base[0], base[1], ("origin", "oc://renderer")];
         assert!(admit(&parts(&uri, &with_origin), &auth).expect("origin").origin.is_some());
@@ -478,7 +482,10 @@ mod tests {
         let anonymous = client.get(&calendar).send().await.unwrap();
         assert_eq!(anonymous.text().await.unwrap(), "upstream");
 
-        let event = r#"{"events":[{"id":"e1","title":"T","date":"2026-03-04","projectId":"project_x","source":"local","syncState":"local"}],"tasks":[]}"#;
+        let card = dir.path().join(".tenon/projects/project_X1/project.md");
+        std::fs::create_dir_all(card.parent().unwrap()).unwrap();
+        std::fs::write(&card, "---\nid: project_X1\ntitle: X\noutcome: Y\nstatus: active\n---\n").unwrap();
+        let event = r#"{"events":[{"id":"e1","title":"T","date":"2026-03-04","projectId":"project_X1","source":"local","syncState":"local"}],"tasks":[]}"#;
         let saved = client
             .put(&calendar)
             .basic_auth("opencode", Some("pw"))
@@ -488,7 +495,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(saved.status(), 200);
-        assert!(saved.text().await.unwrap().contains(r#""projectId":"project_x""#));
+        assert!(saved.text().await.unwrap().contains(r#""projectId":"project_X1""#));
+        let timeline = std::fs::read_to_string(dir.path().join(".tenon/projects/project_X1/timeline/calendar.json")).unwrap();
+        assert!(timeline.contains(r#""id": "e1""#));
         assert!(dir.path().join(".tenon/calendar-v1.json").exists());
 
         let mut stream = tokio::net::TcpStream::connect(gateway.trim_start_matches("http://")).await.unwrap();
@@ -507,7 +516,7 @@ mod tests {
 
         let seen = seen.lock().unwrap().clone();
         assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/calendar")).count(), 1);
-        assert!(seen.iter().any(|line| line.starts_with("POST /second-brain/calendar/timelines?directory=")));
+        assert!(!seen.iter().any(|line| line.starts_with("POST /second-brain/calendar/timelines")));
         assert!(seen.iter().any(|line| line == "GET /pty"));
     }
 

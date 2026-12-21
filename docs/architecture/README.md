@@ -58,8 +58,10 @@ and a coverage index are in [the UML architecture views](uml.md).
   `realDate` in `tenon/src/planner/calendar.ts` call it with JSON text. The
   calendar store is in the engine too (`engine/src/planner/store.rs`: file I/O,
   an OS file lock in `<temp>/tenon-locks/`, compare-and-swap writes, the legacy
-  move and the corrupt-file move); `calendar-store.ts` wraps it and still runs
-  the project timeline sync. Wiki links are in the engine too
+  move and the corrupt-file move); `calendar-store.ts` wraps it. The project
+  timeline sync is in the engine as well (`engine/src/planner/timelines.rs`):
+  under the calendar lock it reads the calendar, lists the Project cards and
+  rewrites each touched Project's timeline whose items changed. Wiki links are in the engine too
   (`engine/src/knowledge/wiki_links.rs`); `tenon/src/knowledge/wiki-links.ts`
   passes page text to it as strings and the vault index build calls it once
   per page. Front matter is in the engine (`engine/src/frontmatter.rs`,
@@ -99,8 +101,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
   `GET`/`PUT /second-brain/calendar` itself with `tenon-engine` when the request
-  is one the server would accept, then asks the server to rewrite the touched
-  project timelines (`POST /second-brain/calendar/timelines`). It forwards
+  is one the server would accept, then rewrites the touched project timelines
+  with the engine (`engine/src/planner/timelines.rs`). It forwards
   everything else unchanged, streaming bodies and tunnelling WebSocket
   upgrades.
 - Former Rust policy and release documents are historical requirements, not

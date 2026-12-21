@@ -87,8 +87,8 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       return yield* serialized(
         filesystem(
           Effect.gen(function* () {
-            const snapshot = yield* PlannerCalendarStore.read()
-            yield* PlannerCalendarStore.syncTimelines(snapshot, ctx.payload.projectIds)
+            yield* PlannerCalendarStore.read()
+            yield* PlannerCalendarStore.syncTimelines(ctx.payload.projectIds)
             return {}
           }),
         ),

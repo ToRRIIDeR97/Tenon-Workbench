@@ -135,6 +135,7 @@ export interface NativeAddon {
   projectImageDataUrl?(name: string, bytes: Uint8Array): string | null
   workspaceProjectFolders?(root: string): Promise<string[]>
   workspaceInstructionsRead?(root: string): Promise<string>
+  plannerTimelinesSync?(directory: string, touched: string[] | undefined): Promise<string>
   workspaceManifestRead?(root: string): Promise<string>
   vaultProjectFolders?(directory: string): Promise<string>
   vaultWorkspaceFolders?(root: string): Promise<string>
@@ -262,6 +263,7 @@ const engineFunctions = [
   "projectImageDataUrl",
   "workspaceProjectFolders",
   "workspaceInstructionsRead",
+  "plannerTimelinesSync",
   "workspaceManifestRead",
   "vaultProjectFolders",
   "vaultWorkspaceFolders",

@@ -346,10 +346,13 @@ keep their sandbox and CSP either way.
   engine rejects, goes to the sidecar with its `Host`, `Origin`, credentials and
   body unchanged, so the host guard, origin check, authorization and error
   responses above still decide it. WebSocket upgrades are tunnelled byte for
-  byte. The gateway logs moves of the calendar file, never its content. The
-  internal `POST /second-brain/calendar/timelines` route it calls is an ordinary
-  authenticated route: it takes only project IDs and rewrites the derived
-  timeline files from the stored calendar. Companion devices are denied it. The embedded browser blocks the
+  byte. The gateway logs moves of the calendar file, never its content. After a
+  save it rewrites the derived Project timeline files itself with the engine,
+  through the same location containment as every card file, and logs skipped
+  cards by path only. The internal `POST /second-brain/calendar/timelines`
+  route stays on the server as an ordinary authenticated route: it takes only
+  project IDs and rewrites the derived timeline files from the stored
+  calendar. Companion devices are denied it. The embedded browser blocks the
   gateway's port as it does the server's.
 - **Provider keys file.** `auth.json` is written to a sibling temp file
   created with mode `0600` and renamed over the old one (Windows ignores the

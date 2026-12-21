@@ -12,6 +12,7 @@ import { ProjectV2 } from "@tenon/core/project"
 import { AbsolutePath } from "@tenon/core/schema"
 import { canSymlink, tmpdir } from "../fixture/fixture"
 import { PlannerCalendar } from "../../src/planner/calendar"
+import { PlannerCalendarStore } from "../../src/planner/calendar-store"
 import { BrainProject } from "../../src/project/brain"
 
 describe("BrainProject cards", () => {
@@ -58,34 +59,6 @@ Keep this body intact.
     expect((globalThis as { __tenonCardRan?: boolean }).__tenonCardRan).toBeUndefined()
     expect(encoded.endsWith(`${body}\n`)).toBe(true)
     expect(encoded).not.toContain("title: owned")
-  })
-
-  test("projects the global calendar into one managed timeline", () => {
-    const snapshot = {
-      version: 2 as const,
-      revision: "revision_1",
-      events: [
-        {
-          id: "event_a",
-          title: "A",
-          date: "2026-08-30",
-          projectId: "project_01ABC",
-          source: "local" as const,
-          syncState: "local" as const,
-        },
-        {
-          id: "event_b",
-          title: "B",
-          date: "2026-08-30",
-          projectId: "project_OTHER",
-          source: "local" as const,
-          syncState: "local" as const,
-        },
-      ],
-      tasks: [],
-    }
-
-    expect(BrainProject.projectTimeline(snapshot, "project_01ABC").events.map((event) => event.id)).toEqual(["event_a"])
   })
 
   test("create rejects invalid names with a typed failure instead of a defect", async () => {
@@ -287,6 +260,22 @@ describe("BrainProject workspace threads", () => {
     expect(listed.map((project) => project.name)).not.toContain("Card 0")
   })
 
+  const syncCalendar = (directory: string, snapshot: PlannerCalendar.Snapshot, previous?: PlannerCalendar.Snapshot) => {
+    mkdirSync(path.join(directory, ".tenon"), { recursive: true })
+    writeFileSync(path.join(directory, PlannerCalendarStore.CALENDAR_PATH), JSON.stringify(snapshot))
+    const touched =
+      previous === undefined
+        ? undefined
+        : [
+            ...new Set(
+              [...previous.events, ...previous.tasks, ...snapshot.events, ...snapshot.tasks].flatMap((item) =>
+                item.projectId ? [item.projectId] : [],
+              ),
+            ),
+          ]
+    return run(directory, PlannerCalendarStore.syncTimelines(touched))
+  }
+
   test("syncTimelines rewrites only timelines whose items changed", async () => {
     await using tmp = await tmpdir()
     const alpha = await run(tmp.path, BrainProject.create({ name: "Alpha", outcome: "A" }))
@@ -304,7 +293,7 @@ describe("BrainProject workspace threads", () => {
       syncState: "local" as const,
     })
     const sync = (revision: string, title: string) =>
-      run(tmp.path, BrainProject.syncTimelines({ version: 2, revision, events: [event(title)], tasks: [] }))
+      syncCalendar(tmp.path, { version: 2, revision, events: [event(title)], tasks: [] })
 
     await sync("rev_1", "Kickoff")
     expect(timeline(alpha.id)).toMatchObject({ revision: "rev_1", events: [{ id: "event_a" }] })
@@ -334,12 +323,12 @@ describe("BrainProject workspace threads", () => {
     }
     const previous = { version: 2 as const, revision: "rev_1", events: [], tasks: [] }
     const next = { version: 2 as const, revision: "rev_2", events: [event], tasks: [] }
-    await run(tmp.path, BrainProject.syncTimelines(next, previous))
+    await syncCalendar(tmp.path, next, previous)
     expect(PlannerCalendar.decode(readFileSync(file(alpha.id), "utf8")).events).toHaveLength(1)
     expect(readFileSync(file(beta.id), "utf8")).toBe("damaged")
-    await run(tmp.path, BrainProject.syncTimelines({ ...previous, revision: "rev_3" }, next))
+    await syncCalendar(tmp.path, { ...previous, revision: "rev_3" }, next)
     expect(PlannerCalendar.decode(readFileSync(file(alpha.id), "utf8")).events).toHaveLength(0)
-    await run(tmp.path, BrainProject.syncTimelines({ ...previous, revision: "rev_4" }))
+    await syncCalendar(tmp.path, { ...previous, revision: "rev_4" })
     expect(readFileSync(file(beta.id), "utf8")).not.toBe("damaged")
   })
 
@@ -386,7 +375,7 @@ describe("BrainProject workspace threads", () => {
 
     const before = cardReads
     const empty = { version: 2 as const, revision: "rev_1", events: [], tasks: [] }
-    await counted(BrainProject.syncTimelines({ ...empty, revision: "rev_2" }, empty))
+    await syncCalendar(tmp.path, { ...empty, revision: "rev_2" }, empty)
     expect(cardReads).toBe(before)
   })
 

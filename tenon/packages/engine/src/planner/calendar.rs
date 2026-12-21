@@ -209,7 +209,7 @@ fn parse_document(source: &str) -> Result<Option<Document<'_>>, serde_json::Erro
     Ok(document)
 }
 
-fn snapshot(revision: &str, events: &[Record], tasks: &[Record], pretty: bool) -> String {
+fn snapshot(revision: &str, events: &[&Record], tasks: &[&Record], pretty: bool) -> String {
     let mut out = Vec::with_capacity(256 + (events.len() + tasks.len()) * 320);
     if pretty {
         out.extend_from_slice(b"{\n  \"version\": 2,\n  \"revision\": ");
@@ -259,7 +259,23 @@ pub struct Parsed<'a> {
 
 impl Parsed<'_> {
     pub fn render(&self, pretty: bool) -> String {
-        snapshot(&self.revision, &self.events, &self.tasks, pretty)
+        let events: Vec<&Record> = self.events.iter().collect();
+        let tasks: Vec<&Record> = self.tasks.iter().collect();
+        snapshot(&self.revision, &events, &tasks, pretty)
+    }
+
+    pub fn project_timeline(&self, id: &str, revision: &str) -> String {
+        let events: Vec<&Record> = self
+            .events
+            .iter()
+            .filter(|record| record.get(event::PROJECT).text() == Some(id))
+            .collect();
+        let tasks: Vec<&Record> = self
+            .tasks
+            .iter()
+            .filter(|record| record.get(task::PROJECT).text() == Some(id))
+            .collect();
+        snapshot(revision, &events, &tasks, true)
     }
 
     pub fn project_ids(&self) -> impl Iterator<Item = &str> {

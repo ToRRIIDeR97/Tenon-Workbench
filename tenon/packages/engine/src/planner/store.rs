@@ -200,7 +200,7 @@ pub(crate) fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, StoreError> 
     }
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(crate) fn text(bytes: &[u8]) -> String {
     let decoded = String::from_utf8_lossy(bytes);
     decoded
         .strip_prefix('\u{FEFF}')
@@ -332,7 +332,7 @@ fn fingerprint(path: &Path) -> u64 {
         })
 }
 
-fn lock(target: &Path) -> Result<File, StoreError> {
+pub(crate) fn lock(target: &Path) -> Result<File, StoreError> {
     let folder = std::env::temp_dir().join("tenon-locks");
     fs::create_dir_all(&folder).map_err(io("ensureDir"))?;
     let file = OpenOptions::new()
@@ -346,12 +346,12 @@ fn lock(target: &Path) -> Result<File, StoreError> {
     Ok(file)
 }
 
-struct CalendarFile {
-    target: Target,
-    notes: Notes,
+pub(crate) struct CalendarFile {
+    pub(crate) target: Target,
+    pub(crate) notes: Notes,
 }
 
-fn calendar_file(directory: &Path) -> Result<CalendarFile, StoreError> {
+pub(crate) fn calendar_file(directory: &Path) -> Result<CalendarFile, StoreError> {
     let location = Location::open(directory)?;
     let target = location.resolve(CALENDAR_PATH, directory)?;
     let mut notes = Notes::default();

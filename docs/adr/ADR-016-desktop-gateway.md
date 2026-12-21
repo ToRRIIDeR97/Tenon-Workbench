@@ -62,13 +62,19 @@ would serialize them.
   for byte. If the sidecar cannot be reached, the gateway drops the connection
   without a response, so the renderer sees the same network failure as
   before.
-- A save still rewrites the Brain project timelines before it answers:
-  - The project cards are YAML and are not ported yet.
-  - The gateway calls a new internal route,
-    `POST /second-brain/calendar/timelines {projectIds?}`, on the sidecar.
-  - That route reads the saved calendar and runs the same `syncTouched` as a
-    TypeScript save.
-  - The call is skipped when no project was touched.
+- A save still rewrites the Brain project timelines before it answers. Since
+  the card scan and the timeline sync moved into the engine
+  (`engine/src/planner/timelines.rs`), the gateway runs the sync itself and no
+  longer calls the sidecar:
+  - The sync takes the calendar's cross-process lock, reads the saved
+    calendar and rewrites each touched Project's
+    `timeline/calendar.json` whose items changed. The TypeScript save runs
+    the same function, so the two processes can't write an older timeline
+    over a newer one.
+  - It is skipped when no project was touched. Skipped cards and a failed
+    sync are logged with the server's messages.
+  - The internal `POST /second-brain/calendar/timelines {projectIds?}` route
+    stays on the sidecar for older hosts, and now calls the engine too.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote
