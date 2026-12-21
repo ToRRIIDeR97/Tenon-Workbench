@@ -455,3 +455,13 @@ writer.
   | --- | ---: | ---: |
   | First scan, adopting 160 folders | 319–401 ms | 268–297 ms |
   | 50 scans | 1,237–1,456 ms | 214–252 ms |
+- The vault's `workspace.json` and `project.json` folder scans decode their
+  files in the engine (`vaultWorkspaceFolders` and `vaultProjectFolders`,
+  `engine/src/knowledge/vault_pages.rs`) with the schema's rules (version 1,
+  string fields, an optional string `repository`, `project_*` ids, unknown
+  keys dropped, the last folder winning for a repeated Project id), and report
+  the same unreadable files. `vault.ts` opens the vault and creates the
+  folders as before. A differential run of 3,000 vault opens and Project
+  folder lookups over 500 seeds (valid, damaged, oversized, folder and
+  byte-order-marked files, mapped, unmapped and repository workspaces, damaged
+  machine maps) found no mismatches in results or in the files written.

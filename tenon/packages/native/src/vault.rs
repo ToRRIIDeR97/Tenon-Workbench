@@ -4,6 +4,7 @@ use napi::bindgen_prelude::{AsyncTask, Buffer};
 use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
 use tenon_engine::collate;
+use tenon_engine::json;
 use tenon_engine::knowledge::vault_files::{self, Entry, Kind, Scanned};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
 use tenon_engine::knowledge::vault_pages::{
@@ -391,6 +392,65 @@ pub fn vault_scan_folders(directory: String, name: String, limit: f64) -> AsyncT
             &name,
             limit as u64,
         )))
+    })
+}
+
+fn folder_scan_json<T>(
+    scan: vault_pages::FolderScan<T>,
+    write: impl Fn(&mut Vec<u8>, &T),
+) -> String {
+    let mut out = b"{\"found\":[".to_vec();
+    for (at, item) in scan.found.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        write(&mut out, item);
+    }
+    out.extend_from_slice(b"],\"unreadable\":[");
+    for (at, file) in scan.unreadable.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        json::write_string(&mut out, file);
+    }
+    out.extend_from_slice(b"]}");
+    String::from_utf8(out).unwrap_or_default()
+}
+
+#[napi]
+pub fn vault_project_folders(directory: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let scan = vault_pages::project_folders(directory.as_ref());
+        Ok(FileOut::Path(folder_scan_json(
+            scan,
+            |out, (id, folder)| {
+                out.push(b'[');
+                json::write_string(out, id);
+                out.push(b',');
+                json::write_string(out, folder);
+                out.push(b']');
+            },
+        )))
+    })
+}
+
+#[napi]
+pub fn vault_workspace_folders(root: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let scan = vault_pages::workspace_folders(root.as_ref());
+        Ok(FileOut::Path(folder_scan_json(scan, |out, item| {
+            out.extend_from_slice(b"{\"folder\":");
+            json::write_string(out, &item.folder);
+            out.extend_from_slice(b",\"version\":1,\"id\":");
+            json::write_string(out, &item.id);
+            out.extend_from_slice(b",\"name\":");
+            json::write_string(out, &item.name);
+            if let Some(repository) = &item.repository {
+                out.extend_from_slice(b",\"repository\":");
+                json::write_string(out, repository);
+            }
+            out.push(b'}');
+        })))
     })
 }
 

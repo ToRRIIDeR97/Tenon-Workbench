@@ -1210,7 +1210,8 @@ or workspace (`{ error: "inside_workspace" }`).
   `workspace.json` `repository` (the git root commit, the Tenon project id) or
   a new folder is created. Two checkouts of one repository share a vault
   folder. Project folders are found by `project.json` id, so renaming a folder
-  by hand keeps it; renaming a Project does not rename its folder.
+  by hand keeps it; renaming a Project does not rename its folder. The engine reads
+  and decodes these files (`vaultWorkspaceFolders`, `vaultProjectFolders`).
 - A missing `workspace.json` or `project.json` means "no folder here". Any other
   failure (a sync lock, an offline placeholder, a body that doesn't decode, a
   listing that fails) means "unknown": `open` and `ensureProjectFolder` refuse to

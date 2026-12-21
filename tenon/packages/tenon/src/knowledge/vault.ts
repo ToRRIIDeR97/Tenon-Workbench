@@ -20,7 +20,6 @@ import { BrainProject } from "../project/brain"
 import { WikiLinks } from "./wiki-links"
 
 const maxBytes = 5 * 1024 * 1024
-const smallFileLimit = 64 * 1024
 const titleLimit = 200
 const segmentLimit = 120
 const pathLimit = 400
@@ -581,8 +580,6 @@ const WorkspaceFile = Schema.Struct({
   repository: Schema.optional(Schema.String),
 })
 
-const ProjectFile = Schema.Struct({ version: Schema.Literal(1), id: Schema.String, name: Schema.String })
-
 const loadMachine = Effect.fnUntraced(function* () {
   const fs = yield* FSUtil.Service
   const global = yield* Global.Service
@@ -629,37 +626,13 @@ export function machineName(host: string) {
   return `${base}-${randomBytes(3).toString("hex")}`
 }
 
-const scanFolders = Effect.fnUntraced(function* <A>(
-  directory: string,
-  name: string,
-  decode: (source: string, folder: string) => A | undefined,
-) {
-  const entries = yield* Effect.promise(() =>
-    Native.engine()
-      .vaultScanFolders(directory, name, smallFileLimit)
-      .catch(() => null),
-  )
-  if (entries === null) return { found: [] as A[], unreadable: [path.basename(directory)] }
-  const results = entries.map((entry): { value?: A; unreadable?: string } => {
-    const unreadable = `${entry.folder}/${name}`
-    if (entry.unreadable) return { unreadable }
-    if (entry.text === undefined) return {}
-    const value = decode(entry.text, entry.folder)
-    return value === undefined ? { unreadable } : { value }
-  })
-  return {
-    found: results.flatMap((result) => (result.value === undefined ? [] : [result.value])),
-    unreadable: results.flatMap((result) => (result.unreadable === undefined ? [] : [result.unreadable])),
-  }
-})
+const scanFolders = <A>(scan: () => Promise<string>) =>
+  Effect.promise(scan).pipe(Effect.map((json) => JSON.parse(json) as { found: A[]; unreadable: string[] }))
 
 const unavailable = (file: string) => new InvalidError({ reason: `vault_unavailable: ${file}` })
 
 const workspaceFolders = (root: string) =>
-  scanFolders(root, "workspace.json", (source, folder) => {
-    const file = Schema.decodeUnknownOption(Schema.fromJsonString(WorkspaceFile))(source)
-    return Option.isSome(file) ? { folder, ...file.value } : undefined
-  })
+  scanFolders<typeof WorkspaceFile.Type & { folder: string }>(() => Native.engine().vaultWorkspaceFolders(root))
 
 const createWorkspaceFolder = Effect.fnUntraced(function* (
   root: string,
@@ -697,10 +670,7 @@ export function uniqueFolder(base: string, taken: ReadonlyArray<string>) {
 }
 
 const scanProjects = (vault: Vault) =>
-  scanFolders(vault.directory, "project.json", (source, folder) => {
-    const file = Schema.decodeUnknownOption(Schema.fromJsonString(ProjectFile))(source)
-    return Option.isSome(file) && projectPattern.test(file.value.id) ? ([file.value.id, folder] as const) : undefined
-  })
+  scanFolders<readonly [string, string]>(() => Native.engine().vaultProjectFolders(vault.directory))
 
 const projectFolders = (vault: Vault) => scanProjects(vault).pipe(Effect.map((scan) => new Map(scan.found)))
 

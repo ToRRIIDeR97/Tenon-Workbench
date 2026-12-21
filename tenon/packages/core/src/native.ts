@@ -133,6 +133,8 @@ export interface NativeAddon {
   collateKeys?(values: string[]): Buffer[]
   workspaceProjectFolders?(root: string): Promise<string[]>
   workspaceManifestRead?(root: string): Promise<string>
+  vaultProjectFolders?(directory: string): Promise<string>
+  vaultWorkspaceFolders?(root: string): Promise<string>
   fileMutationCreate?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWrite?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWritePreservingBom?(path: string, text: string): Promise<NativeVaultWritten>
@@ -245,6 +247,8 @@ const engineFunctions = [
   "collateKeys",
   "workspaceProjectFolders",
   "workspaceManifestRead",
+  "vaultProjectFolders",
+  "vaultWorkspaceFolders",
   "fileMutationCreate",
   "fileMutationWrite",
   "fileMutationWritePreservingBom",

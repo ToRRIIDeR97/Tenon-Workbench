@@ -173,6 +173,88 @@ fn project_id(text: &str) -> Option<String> {
     is_project_id(id).then(|| id.to_string())
 }
 
+pub struct FolderScan<T> {
+    pub found: Vec<T>,
+    pub unreadable: Vec<String>,
+}
+
+fn scan_decoded<T>(
+    directory: &Path,
+    name: &str,
+    decode: impl Fn(&str, &str) -> Option<T>,
+) -> FolderScan<T> {
+    let Some(entries) = vault_files::scan_folders(directory, name, SMALL_FILE) else {
+        return FolderScan {
+            found: Vec::new(),
+            unreadable: vec![directory
+                .file_name()
+                .map(|base| base.to_string_lossy().into_owned())
+                .unwrap_or_default()],
+        };
+    };
+    let mut scan = FolderScan {
+        found: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    for (folder, scanned) in entries {
+        match scanned {
+            vault_files::Scanned::Missing => {}
+            vault_files::Scanned::Unreadable => scan.unreadable.push(format!("{folder}/{name}")),
+            vault_files::Scanned::Text(text) => match decode(&text, &folder) {
+                Some(value) => scan.found.push(value),
+                None => scan.unreadable.push(format!("{folder}/{name}")),
+            },
+        }
+    }
+    scan
+}
+
+pub fn project_folders(directory: &Path) -> FolderScan<(String, String)> {
+    let scan = scan_decoded(directory, "project.json", |text, folder| {
+        project_id(text).map(|id| (id, folder.to_string()))
+    });
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    for (id, folder) in scan.found {
+        match pairs.iter_mut().find(|(known, _)| *known == id) {
+            Some(pair) => pair.1 = folder,
+            None => pairs.push((id, folder)),
+        }
+    }
+    FolderScan {
+        found: pairs,
+        unreadable: scan.unreadable,
+    }
+}
+
+pub struct WorkspaceFolder {
+    pub folder: String,
+    pub id: String,
+    pub name: String,
+    pub repository: Option<String>,
+}
+
+fn workspace_file(text: &str, folder: &str) -> Option<WorkspaceFolder> {
+    let value: Json = serde_json::from_str(text).ok()?;
+    let record = value.as_object()?;
+    if record.get("version")?.as_f64() != Some(1.0) {
+        return None;
+    }
+    let repository = match record.get("repository") {
+        None => None,
+        Some(value) => Some(value.as_str()?.to_string()),
+    };
+    Some(WorkspaceFolder {
+        folder: folder.to_string(),
+        id: record.get("id")?.as_str()?.to_string(),
+        name: record.get("name")?.as_str()?.to_string(),
+        repository,
+    })
+}
+
+pub fn workspace_folders(root: &Path) -> FolderScan<WorkspaceFolder> {
+    scan_decoded(root, "workspace.json", workspace_file)
+}
+
 pub fn is_path(value: &str) -> bool {
     is_page_path(&units(value))
 }
