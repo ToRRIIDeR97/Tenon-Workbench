@@ -69,6 +69,21 @@ export interface ProjectRows {
   free(): void
 }
 
+export type TodayRow = {
+  readonly kind: "event" | "task"
+  readonly id: string
+  readonly title: string
+  readonly start?: string
+  readonly overdue?: boolean
+  readonly project?: string
+}
+
+export interface TodayRows {
+  update(rows: ReadonlyArray<TodayRow>, more: number, translate: Translate): void
+  unmount(): void
+  free(): void
+}
+
 export interface Islands {
   readonly BacklinkRows: new (
     parent: HTMLElement,
@@ -88,6 +103,14 @@ export interface Islands {
     translate: Translate,
     open: (id: string) => void,
   ) => SessionRows
+  readonly TodayRows: new (
+    parent: HTMLElement,
+    rows: ReadonlyArray<TodayRow>,
+    more: number,
+    translate: Translate,
+    open: (kind: TodayRow["kind"] | "", id: string) => void,
+    toggle: (kind: "task", id: string) => void,
+  ) => TodayRows
   readonly VaultRows: new (
     parent: HTMLElement,
     rows: ReadonlyArray<VaultRow>,

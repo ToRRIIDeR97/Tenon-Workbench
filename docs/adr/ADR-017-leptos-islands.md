@@ -140,6 +140,24 @@ Two constraints make a mixed app workable:
     oldest drops off), then opened one. DOM, text, the opened URL and all 6
     screenshots were identical.
   - The module is 225 KB (85 KB gzipped) with six islands.
+- The seventh island is the Brain home's Today list (`TodayRows`), with the
+  task check (`TaskCheck`) inside it: events show their start time or "All
+  day", tasks show the round check, an overdue label, and the Project name.
+  The "Nothing scheduled today" and "N more" rows are part of the island.
+  The Solid side still sorts and cuts the items, and a check calls back with
+  the task ID so the Solid task actions do the toggle. Rows are keyed by kind
+  and ID, so the island resets each check's `checked` property on every
+  update; the Solid `<For>` re-created rows and got the same effect.
+  - The capture covered the empty day, then five events and six tasks (an
+    empty start, all-day, overdue, a completed task, one for tomorrow, an
+    unknown Project), clicked a check and a row. DOM, text, the `PUT` body
+    the check sends, the opened URLs and the screenshots matched, apart from
+    two edge pixels of a check's circle one colour level apart in some runs.
+    That flicker appears in both builds: Solid's own markup pasted into the
+    island build shows it too, and one island run matched exactly.
+  - The golden markup in `ui-leptos/test/today-rows.golden.json` is the Solid
+    capture itself.
+  - The module is 255 KB (94 KB gzipped) with seven islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

@@ -2,6 +2,7 @@ mod backlink_rows;
 mod project_card;
 mod project_rows;
 mod session_rows;
+mod today_rows;
 mod vault_rows;
 mod version_rows;
 
@@ -12,6 +13,7 @@ pub use backlink_rows::BacklinkRows;
 pub use project_card::ProjectCardDetails;
 pub use project_rows::ProjectRows;
 pub use session_rows::SessionRows;
+pub use today_rows::TodayRows;
 pub use vault_rows::VaultRows;
 pub use version_rows::VersionRows;
 

@@ -1,5 +1,5 @@
 import { useNavigate } from "@solidjs/router"
-import type { ProjectRow, SessionRow } from "@tenon/ui-leptos"
+import type { ProjectRow, SessionRow, TodayRow } from "@tenon/ui-leptos"
 import { Meter } from "@/components/meter"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
@@ -20,7 +20,6 @@ import { useDialog } from "@tenon/ui/context/dialog"
 import { PageEmpty, PageFrame, PageSection, pageRowClass } from "@/components/page"
 import { eventCoversDay, localDateKey } from "@/features/second-brain/calendar-domain"
 import { createCalendarResource } from "@/features/second-brain/calendar-cache"
-import { TaskCheck } from "@/features/second-brain/calendar-peek"
 import { createTaskActions } from "@/features/second-brain/task-actions"
 import { type CalendarEvent, type PlannerTask } from "@/features/second-brain/client"
 import { useBrainProjects } from "@/components/sidebar/sidebar-controller"
@@ -252,82 +251,28 @@ export default function BrainHomePage() {
                 title={language.t("secondBrain.home.today")}
                 onTitle={() => navigate("/calendar")}
               >
-                <ul class="flex flex-col">
-                  <For
-                    each={todayItems()}
-                    fallback={
-                      <li>
-                        <button
-                          type="button"
-                          class={`${pageRowClass} type-control text-v2-text-text-muted`}
-                          onClick={() => navigate("/calendar")}
-                        >
-                          {language.t("secondBrain.home.nothingToday")}
-                        </button>
-                      </li>
-                    }
-                  >
-                    {(item) => {
-                      const value = item.value
-                      const overdue = item.kind === "task" && item.overdue
-                      const project = () => (value.projectId ? projectNames().get(value.projectId) : undefined)
-                      return (
-                        <li class="relative">
-                          <button
-                            type="button"
-                            class={pageRowClass}
-                            onClick={() =>
-                              navigate(
-                                `/calendar?${item.kind === "task" ? "view=tasks&task" : "event"}=${encodeURIComponent(item.value.id)}`,
-                              )
-                            }
-                          >
-                            <span class="flex w-12 shrink-0">
-                              <Show when={item.kind === "event"}>
-                                <span class="type-meta tabular-nums text-v2-text-text-muted">
-                                  {value.start || language.t("secondBrain.home.allDay")}
-                                </span>
-                              </Show>
-                            </span>
-                            <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                              {value.title}
-                            </span>
-                            <Show when={overdue}>
-                              <span class="shrink-0 type-meta text-v2-state-fg-danger">
-                                {language.t("secondBrain.tasks.overdue")}
-                              </span>
-                            </Show>
-                            <Show when={project()}>
-                              {(name) => (
-                                <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
-                                  {name()}
-                                </span>
-                              )}
-                            </Show>
-                          </button>
-                          <Show when={item.kind === "task" && item.value}>
-                            {(task) => (
-                              <span class="absolute inset-y-0 left-3 flex w-12 items-center">
-                                <TaskCheck small task={task()} onToggle={tasks.toggle} />
-                              </span>
-                            )}
-                          </Show>
-                        </li>
-                      )
-                    }}
-                  </For>
-                  <Show when={allToday().length > TODAY_LIMIT}>
-                    <li>
-                      <button
-                        type="button"
-                        class={`${pageRowClass} type-control text-v2-text-text-muted`}
-                        onClick={() => navigate("/calendar")}
-                      >
-                        {language.t("secondBrain.home.more", { count: allToday().length - TODAY_LIMIT })}
-                      </button>
-                    </li>
-                  </Show>
-                </ul>
+                <TodayList
+                  rows={todayItems().map((item) => ({
+                    kind: item.kind,
+                    id: item.value.id,
+                    title: item.value.title,
+                    start: item.kind === "event" ? item.value.start : undefined,
+                    overdue: item.kind === "task" && item.overdue,
+                    project: item.value.projectId ? projectNames().get(item.value.projectId) : undefined,
+                  }))}
+                  more={Math.max(0, allToday().length - TODAY_LIMIT)}
+                  onOpen={(kind, id) =>
+                    navigate(
+                      kind === ""
+                        ? "/calendar"
+                        : `/calendar?${kind === "task" ? "view=tasks&task" : "event"}=${encodeURIComponent(id)}`,
+                    )
+                  }
+                  onToggle={(id) => {
+                    const task = calendar.snapshot()?.tasks.find((item) => item.id === id)
+                    if (task) void tasks.toggle(task)
+                  }}
+                />
               </PageSection>
             </Show>
 
@@ -433,6 +378,33 @@ function ProjectList(props: { rows: ReadonlyArray<ProjectRow>; onOpen: (id: stri
     (bindings) => new bindings.ProjectRows(list, rows(), (id) => props.onOpen(id)),
     rows,
     (island) => island.update(rows()),
+  )
+  return <ul ref={list} class="flex flex-col" />
+}
+
+const sameToday = (a: ReadonlyArray<TodayRow>, b: ReadonlyArray<TodayRow>) =>
+  a.length === b.length && a.every((row, index) => sameFields(row, b[index]!))
+
+function TodayList(props: {
+  rows: ReadonlyArray<TodayRow>
+  more: number
+  onOpen: (kind: TodayRow["kind"] | "", id: string) => void
+  onToggle: (id: string) => void
+}) {
+  const rows = createMemo(() => props.rows, [], { equals: sameToday })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings, translate) =>
+      new bindings.TodayRows(
+        list,
+        rows(),
+        props.more,
+        translate,
+        (kind, id) => props.onOpen(kind, id),
+        (_, id) => props.onToggle(id),
+      ),
+    () => [rows(), props.more],
+    (island, translate) => island.update(rows(), props.more, translate),
   )
   return <ul ref={list} class="flex flex-col" />
 }
