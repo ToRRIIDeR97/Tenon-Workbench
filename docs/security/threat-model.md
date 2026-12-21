@@ -391,6 +391,10 @@ on its own. Removed in the T3 parity Phase 1 cleanup:
 - the `HTTP-Referer: https://opencode.ai/` header sent to providers,
 - Help menu, sidebar, and error-page links to docs, Discord, and feedback.
 
+File and text search no longer downloads or runs an `rg` binary: glob, find
+and grep run in the native addon with ripgrep's crates, so search adds no
+outbound request and no child process.
+
 On Windows, downloaded LSP server archives are unpacked by PowerShell's
 `Expand-Archive -LiteralPath`, with both paths passed in environment variables
 (`tenon/src/util/archive.ts`), so a quote, bracket or `$` in a path can't end
@@ -398,8 +402,6 @@ the command or act as a wildcard.
 
 Still outbound: the configured LLM providers (including the `opencode` Zen
 provider when the user selects it), the `models.dev` catalog, Google APIs,
-`github.com` for the pinned, SHA-256-checked ripgrep release when neither `PATH`
-nor the app bundle has one (`core/src/ripgrep/release.ts`),
 `huggingface.co` for dictation models the user downloads (see
 [Local dictation](#local-dictation)), the Gmail API, Microsoft identity and
 Graph, and the IMAP servers of connected mail accounts (see

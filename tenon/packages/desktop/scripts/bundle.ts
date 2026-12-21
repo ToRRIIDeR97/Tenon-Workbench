@@ -47,7 +47,6 @@ const config = tauriConfig(
   {
     dictation: existsSync(dictationEngine) ? dictationEngine : undefined,
     nativeAddon: resource("../native/tenon_native.node", "tenon_native.node"),
-    ripgrep: resource("resources/ripgrep", "ripgrep"),
     cuaDriver: resource("resources/cua-driver/.version", "Cua Driver"),
     codetonomy: resource(
       `resources/codetonomy/${process.platform === "win32" ? "Codetonomy.exe" : "Codetonomy"}`,

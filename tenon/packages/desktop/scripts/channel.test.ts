@@ -41,7 +41,7 @@ describe("AC-17 package steps", () => {
     const config = tauriConfig(
       "beta",
       "1.2.3",
-      { ripgrep: true, dictation: "/t/release/tenon-dictation" },
+      { dictation: "/t/release/tenon-dictation" },
       { macIdentity: false },
     )
     expect(config).toMatchObject({
@@ -56,7 +56,7 @@ describe("AC-17 package steps", () => {
       macOS: Record<string, unknown>
       windows: Record<string, unknown>
     }
-    expect(bundle.resources["../resources/ripgrep/"]).toBe("ripgrep/")
+    expect(bundle.resources["../resources/ripgrep/"]).toBeUndefined()
     expect(bundle.resources["/t/release/tenon-dictation"]).toBe("dictation/tenon-dictation")
     expect(bundle.resources["../resources/cua-driver/"]).toBeUndefined()
     expect(bundle.macOS).toMatchObject({ signingIdentity: "-", entitlements: "../resources/entitlements.adhoc.plist" })

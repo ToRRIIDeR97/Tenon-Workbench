@@ -679,6 +679,11 @@ writer.
   NUL file matched a single-threaded rg. On `tenon/packages`: `Effect`,
   first 100, 2.9 ms (was 8.0); every `Effect` 53 ms (was 182); a miss 25 ms
   (was 32).
+- With glob, find and grep in the addon, the bundled `rg` binary is gone: no
+  prebuild download, no `ripgrep/` resource, no `TENON_RIPGREP_PATH`, no
+  runtime download, and `core/src/ripgrep/binary.ts` and `release.ts` are
+  removed. The addon grew from 3.80 MB to 4.84 MB in place of the 5.2 MiB
+  binary.
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

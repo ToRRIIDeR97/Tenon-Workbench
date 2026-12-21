@@ -306,8 +306,6 @@ async fn load_shell_env() {
         if std::env::var_os("TENON_NATIVE_ADDON").is_none() {
             set_env("TENON_NATIVE_ADDON", &resources.join("native").join("tenon_native.node").to_string_lossy());
         }
-        let rg = resources.join("ripgrep").join(if cfg!(windows) { "rg.exe" } else { "rg" });
-        set_env("TENON_RIPGREP_PATH", &rg.to_string_lossy());
     } else if std::env::var_os("TENON_NATIVE_ADDON").is_none() {
         let addon = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/tenon_native.node");
         set_env("TENON_NATIVE_ADDON", &addon.to_string_lossy());

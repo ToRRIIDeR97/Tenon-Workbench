@@ -49,7 +49,6 @@ export function packageSteps(channel: Channel, _platform: NodeJS.Platform) {
 
 export type BundleResources = {
   dictation?: string
-  ripgrep?: boolean
   cuaDriver?: boolean
   codetonomy?: boolean
   nativeAddon?: boolean
@@ -74,7 +73,6 @@ export function tauriConfig(
   }
   if (resources.dictation) files[resources.dictation] = `dictation/${resources.dictation.split(/[\\/]/).pop()}`
   if (resources.nativeAddon) files["../../native/tenon_native.node"] = "native/tenon_native.node"
-  if (resources.ripgrep) files["../resources/ripgrep/"] = "ripgrep/"
   if (resources.cuaDriver) files["../resources/cua-driver/"] = "cua-driver/"
   if (resources.codetonomy) files["../resources/codetonomy/"] = "codetonomy/"
   return {
