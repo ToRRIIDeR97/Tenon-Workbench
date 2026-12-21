@@ -200,6 +200,13 @@ Two constraints make a mixed app workable:
     review, a merged and a closed row, and a row with a thread, then opened
     that thread. DOM, the URL and all three screenshots were identical.
   - The module is 334 KB (117 KB gzipped) with eleven islands.
+- The twelfth island is the macOS permission rows of the Project computer
+  use card (`GrantRows`, in `project-computer-use.tsx`): each row's label
+  and either "Granted" or the button that opens that privacy pane. The
+  labels come from the Solid side; the rest of the card stays in Solid.
+  - The capture covered a granted and a missing permission and hover. DOM
+    and both screenshots were identical.
+  - The module is 361 KB (125 KB gzipped) with twelve islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

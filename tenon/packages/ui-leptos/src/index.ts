@@ -113,6 +113,18 @@ export interface GithubTaskRows {
   free(): void
 }
 
+export type Grants = {
+  readonly rows: ReadonlyArray<{ readonly label: string; readonly granted: boolean; readonly settings: string }>
+  readonly granted: string
+  readonly open: string
+}
+
+export interface GrantRows {
+  update(view: Grants): void
+  unmount(): void
+  free(): void
+}
+
 export type PageTile = {
   readonly path: string
   readonly title: string
@@ -144,6 +156,7 @@ export interface Islands {
     open: (url: string) => void,
     thread: (id: string) => void,
   ) => GithubTaskRows
+  readonly GrantRows: new (parent: HTMLElement, view: Grants, open: (settings: string) => void) => GrantRows
   readonly OverviewRows: new (
     parent: HTMLElement,
     notes: boolean,

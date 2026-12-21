@@ -1,10 +1,16 @@
-import { For, Show, createMemo, createResource } from "solid-js"
-import { ButtonV2 } from "@tenon/ui/v2/button-v2"
+import { Show, createMemo, createResource } from "solid-js"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { getComputerUse, listHarnessSettings } from "@/utils/server"
-import { computerUseByHarness, computerUseNotice, grantRows, installCommand } from "./project-computer-use-model"
+import { sameFields, useIsland } from "@/utils/island"
+import {
+  computerUseByHarness,
+  computerUseNotice,
+  grantRows,
+  installCommand,
+  type ComputerUseState,
+} from "./project-computer-use-model"
 
 export function ProjectComputerUse(props: { folder: string | undefined }) {
   const language = useLanguage()
@@ -51,27 +57,7 @@ export function ProjectComputerUse(props: { folder: string | undefined }) {
             </code>
           </Show>
           <Show when={current().platform === "darwin" && current().installed}>
-            <div class="flex flex-col divide-y divide-v2-border-border-muted">
-              <For each={grantRows(current())}>
-                {(row) => (
-                  <div class="flex min-h-10 items-center gap-2 py-1.5">
-                    <span class="min-w-0 flex-1 type-body-compact text-v2-text-text-base">{language.t(row.label)}</span>
-                    <Show
-                      when={!row.granted}
-                      fallback={
-                        <span class="type-meta text-v2-text-text-muted">
-                          {language.t("secondBrain.computerUse.granted")}
-                        </span>
-                      }
-                    >
-                      <ButtonV2 size="small" variant="tonal" onClick={() => platform.openExternal(row.settings)}>
-                        {language.t("secondBrain.computerUse.openPrivacy")}
-                      </ButtonV2>
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </div>
+            <GrantList state={current()} open={(settings) => platform.openExternal(settings)} />
           </Show>
           <Show when={current().installed && current().platform === "win32"}>
             <p class="type-meta text-v2-text-text-muted">{language.t("secondBrain.computerUse.windows")}</p>
@@ -104,4 +90,34 @@ export function ProjectComputerUse(props: { folder: string | undefined }) {
       )}
     </Show>
   )
+}
+
+function GrantList(props: { state: ComputerUseState; open: (settings: string) => void }) {
+  const language = useLanguage()
+  const view = createMemo(
+    () => ({
+      rows: grantRows(props.state).map((row) => ({
+        label: language.t(row.label),
+        granted: row.granted,
+        settings: row.settings,
+      })),
+      granted: language.t("secondBrain.computerUse.granted"),
+      open: language.t("secondBrain.computerUse.openPrivacy"),
+    }),
+    undefined,
+    {
+      equals: (a, b) =>
+        !!a &&
+        sameFields({ ...a, rows: undefined }, { ...b, rows: undefined }) &&
+        a.rows.length === b.rows.length &&
+        a.rows.every((row, index) => sameFields(row, b.rows[index]!)),
+    },
+  )
+  let list!: HTMLDivElement
+  useIsland(
+    (bindings) => new bindings.GrantRows(list, view(), (settings) => props.open(settings)),
+    view,
+    (island) => island.update(view()),
+  )
+  return <div ref={list} class="flex flex-col divide-y divide-v2-border-border-muted" />
 }
