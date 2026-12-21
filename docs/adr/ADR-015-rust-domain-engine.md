@@ -592,6 +592,15 @@ writer.
   200 lines 0.17 ms (was 0.45), 2,000 lines 0.31 ms (was 0.48), 20,000
   lines 2.5 ms (was 3.0); a miss that runs every pass, 20,000 lines 37 ms
   (was 57).
+- Tool output truncation is cut in the engine (`engine/src/truncate.rs`,
+  `truncateCut`): split on line feeds, keep lines from the head or the tail
+  until the line or UTF-8 byte limit, and report what was removed in lines or
+  bytes. Limits stay numbers, so fractional and negative config values
+  compare as before. Writing the full output and the hint stay in
+  `Truncate`. 100,000 random texts and limits over 4 seeds gave the same
+  result; with lone surrogates the counts match and the preview has U+FFFD in
+  their place, as the addon's strings do. 200 KB 0.10 ms (was 0.13), 5 MB
+  1.5 ms (was 1.5).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

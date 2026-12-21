@@ -45,6 +45,22 @@ pub fn edit_replace(
     tenon_engine::edit::replace(&content, &old, &new, all).map_err(napi::Error::from_reason)
 }
 
+#[napi(object)]
+pub struct TruncateCut {
+    pub preview: String,
+    pub removed: f64,
+    pub bytes: bool,
+}
+
+#[napi]
+pub fn truncate_cut(text: String, max_lines: f64, max_bytes: f64, tail: bool) -> Option<TruncateCut> {
+    tenon_engine::truncate::cut(&text, max_lines, max_bytes, tail).map(|cut| TruncateCut {
+        preview: cut.preview,
+        removed: cut.removed as f64,
+        bytes: cut.bytes,
+    })
+}
+
 #[napi]
 pub fn patch_parse(text: String, strict: bool) -> napi::Result<String> {
     tenon_engine::patch::parse(&text, strict)

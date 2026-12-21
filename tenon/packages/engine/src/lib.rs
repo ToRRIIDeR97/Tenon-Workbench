@@ -6,6 +6,7 @@ pub mod knowledge;
 pub mod patch;
 pub mod planner;
 pub mod time;
+pub mod truncate;
 pub mod usage;
 pub mod workspace;
 pub mod yaml;

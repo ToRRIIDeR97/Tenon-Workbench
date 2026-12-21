@@ -55,6 +55,7 @@ export interface NativeAddon {
   usageSummarize?(input: string): string
   patchParse?(text: string, strict: boolean): string
   editReplace?(content: string, oldString: string, newString: string, replaceAll: boolean): string
+  truncateCut?(text: string, maxLines: number, maxBytes: number, tail: boolean): NativeTruncateCut | null
   patchDerive?(path: string, chunks: string, original: string, strict: boolean): NativePatchUpdate
   plannerCalendarEncode?(events: string, tasks: string, revision: string): string
   plannerCalendarRealDate?(value: string): boolean
@@ -221,6 +222,12 @@ export interface NativeCalendarSearch {
   movedAside?: string | null
 }
 
+export interface NativeTruncateCut {
+  preview: string
+  removed: number
+  bytes: boolean
+}
+
 export interface NativePatchUpdate {
   content: string
   bom: boolean
@@ -236,6 +243,7 @@ const engineFunctions = [
   "usageSummarize",
   "patchParse",
   "editReplace",
+  "truncateCut",
   "patchDerive",
   "plannerCalendarEncode",
   "plannerCalendarRealDate",
