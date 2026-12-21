@@ -1211,7 +1211,9 @@ or workspace (`{ error: "inside_workspace" }`).
   a new folder is created. Two checkouts of one repository share a vault
   folder. Project folders are found by `project.json` id, so renaming a folder
   by hand keeps it; renaming a Project does not rename its folder. The engine reads
-  and decodes these files (`vaultWorkspaceFolders`, `vaultProjectFolders`).
+  and decodes these files (`vaultWorkspaceFolders`, `vaultProjectFolders`),
+  and opens the vault with the machine map (`vaultOpen`,
+  `engine/src/knowledge/vault_open.rs`).
 - A missing `workspace.json` or `project.json` means "no folder here". Any other
   failure (a sync lock, an offline placeholder, a body that doesn't decode, a
   listing that fails) means "unknown": `open` and `ensureProjectFolder` refuse to

@@ -417,6 +417,69 @@ fn folder_scan_json<T>(
     String::from_utf8(out).unwrap_or_default()
 }
 
+#[napi(object)]
+pub struct VaultOpen {
+    pub root: String,
+    pub data: String,
+    pub directory: String,
+    pub name: String,
+    pub repository: Option<String>,
+    pub machine: String,
+    pub id: String,
+}
+
+#[napi]
+pub fn vault_open(input: VaultOpen) -> AsyncTask<FileTask> {
+    file_task(move || {
+        use tenon_engine::knowledge::vault_open::{self, Candidates, OpenError, Workspace};
+        let opened = vault_open::open(
+            input.root.as_ref(),
+            input.data.as_ref(),
+            &Workspace {
+                directory: &input.directory,
+                name: &input.name,
+                repository: input.repository.as_deref(),
+            },
+            &Candidates {
+                machine: &input.machine,
+                id: &input.id,
+            },
+        );
+        let mut out = Vec::new();
+        match opened {
+            Ok(opened) => {
+                out.extend_from_slice(b"{\"folder\":");
+                json::write_string(&mut out, &opened.folder);
+                out.extend_from_slice(b",\"directory\":");
+                json::write_string(&mut out, &opened.directory);
+                out.extend_from_slice(b",\"id\":");
+                json::write_string(&mut out, &opened.id);
+                out.extend_from_slice(b",\"name\":");
+                json::write_string(&mut out, &opened.name);
+                out.extend_from_slice(b",\"machine\":");
+                json::write_string(&mut out, &opened.machine);
+                out.extend_from_slice(if opened.damaged {
+                    b",\"damaged\":true}"
+                } else {
+                    b",\"damaged\":false}"
+                });
+            }
+            Err(OpenError::Store(error)) => return Err(error),
+            Err(OpenError::Unavailable(file)) => {
+                out.extend_from_slice(b"{\"unavailable\":");
+                json::write_string(&mut out, &file);
+                out.push(b'}');
+            }
+            Err(OpenError::Exists(file)) => {
+                out.extend_from_slice(b"{\"exists\":");
+                json::write_string(&mut out, &file);
+                out.push(b'}');
+            }
+        }
+        Ok(FileOut::Path(String::from_utf8(out).unwrap_or_default()))
+    })
+}
+
 #[napi]
 pub fn vault_project_folders(directory: String) -> AsyncTask<FileTask> {
     file_task(move || {

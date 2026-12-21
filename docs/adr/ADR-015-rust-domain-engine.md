@@ -465,3 +465,19 @@ writer.
   folder lookups over 500 seeds (valid, damaged, oversized, folder and
   byte-order-marked files, mapped, unmapped and repository workspaces, damaged
   machine maps) found no mismatches in results or in the files written.
+- Opening the vault is in the engine (`engine/src/knowledge/vault_open.rs`,
+  `vaultOpen`): reading and checking `vault-machine.json` (a damaged map is
+  moved aside as before), choosing the workspace folder by the machine map,
+  an id mapped on another root or the repository, refusing with
+  `vault_unavailable` when a folder that should exist can't be read,
+  creating the folder (`folderName` and the folded `uniqueFolder` ported) and
+  recording the mapping. `vault.ts` still resolves the root, refuses a vault
+  inside a workspace or linked folder, holds the per-root lock and supplies
+  the machine name and a new workspace id. A machine map whose keys look like
+  array indexes keeps the file's key order where JavaScript put those keys
+  first; Tenon only writes absolute paths there. A differential run of 3,000
+  opens and Project folder lookups over 500 seeds (damaged, byte-order-marked
+  and invalid machine maps, ids mapped on other roots, repository matches,
+  reserved, hidden, blank and 250-character workspace names) found no
+  mismatches in results or files. 200 opens against 100 workspace folders
+  took 210–348 ms before and 158–188 ms after (3 rounds).

@@ -135,6 +135,15 @@ export interface NativeAddon {
   workspaceManifestRead?(root: string): Promise<string>
   vaultProjectFolders?(directory: string): Promise<string>
   vaultWorkspaceFolders?(root: string): Promise<string>
+  vaultOpen?(input: {
+    root: string
+    data: string
+    directory: string
+    name: string
+    repository?: string
+    machine: string
+    id: string
+  }): Promise<string>
   fileMutationCreate?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWrite?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWritePreservingBom?(path: string, text: string): Promise<NativeVaultWritten>
@@ -249,6 +258,7 @@ const engineFunctions = [
   "workspaceManifestRead",
   "vaultProjectFolders",
   "vaultWorkspaceFolders",
+  "vaultOpen",
   "fileMutationCreate",
   "fileMutationWrite",
   "fileMutationWritePreservingBom",

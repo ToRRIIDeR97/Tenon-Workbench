@@ -20,7 +20,6 @@ import { BrainProject } from "../project/brain"
 import { WikiLinks } from "./wiki-links"
 
 const maxBytes = 5 * 1024 * 1024
-const titleLimit = 200
 const segmentLimit = 120
 const pathLimit = 400
 const projectPattern = /^project_[0-9A-Z]+$/i
@@ -184,31 +183,39 @@ export const open = Effect.fn("KnowledgeVault.open")(function* (workspace: Works
     return yield* new InvalidError({ reason: "vault_inside_workspace" })
   return yield* locks.withLock(`root:${root}`)(
     Effect.gen(function* () {
-      yield* fs.ensureDir(root)
-      const machine = yield* readMachine()
-      const mapped = machine.roots[root]?.[workspace.directory]
-      const scan = yield* workspaceFolders(root)
-      const folders = scan.found
-      const known =
-        mapped ??
-        Object.values(machine.roots)
-          .map((directories) => directories[workspace.directory])
-          .find((id) => id !== undefined && folders.some((item) => item.id === id))
-      const found =
-        folders.find((item) => known !== undefined && item.id === known) ??
-        (workspace.repository ? folders.find((item) => item.repository === workspace.repository) : undefined)
-      const expected =
-        workspace.repository !== undefined ||
-        Object.values(machine.roots).some((directories) => directories[workspace.directory] !== undefined)
-      if (found === undefined && expected && scan.unreadable.length > 0) return yield* unavailable(scan.unreadable[0])
-      const entry = found ?? (yield* createWorkspaceFolder(root, workspace, known, folders))
-      if (mapped !== entry.id)
-        yield* writeMachine({
-          ...machine,
-          roots: { ...machine.roots, [root]: { ...machine.roots[root], [workspace.directory]: entry.id } },
-        })
-      const directory = yield* fs.realPath(path.join(root, entry.folder))
-      return { root, folder: entry.folder, directory, id: entry.id, name: entry.name, machine: machine.machine }
+      const opened = yield* Effect.tryPromise({
+        try: () =>
+          Native.engine().vaultOpen({
+            root,
+            data: global.data,
+            directory: workspace.directory,
+            name: workspace.name,
+            repository: workspace.repository,
+            machine: machineName(os.hostname()),
+            id: `workspace_${ulid()}`,
+          }),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catch((error) => {
+          const code = Native.engineReason(error)
+          return code === undefined ? Effect.die(error) : Effect.fail(Native.engineSystemError(code))
+        }),
+      )
+      const result = JSON.parse(opened) as
+        | { folder: string; directory: string; id: string; name: string; machine: string; damaged: boolean }
+        | { unavailable: string }
+        | { exists: string }
+      if ("unavailable" in result) return yield* unavailable(result.unavailable)
+      if ("exists" in result) return yield* new FileMutation.TargetExistsError({ path: result.exists })
+      if (result.damaged) yield* Effect.logWarning("Keeping a damaged vault machine map aside")
+      return {
+        root,
+        folder: result.folder,
+        directory: result.directory,
+        id: result.id,
+        name: result.name,
+        machine: result.machine,
+      }
     }),
   )
 })
@@ -593,28 +600,6 @@ const loadMachine = Effect.fnUntraced(function* () {
   return { file, damaged: source !== undefined && machine === undefined, machine }
 })
 
-const readMachine = Effect.fnUntraced(function* () {
-  const fs = yield* FSUtil.Service
-  const stored = yield* loadMachine()
-  if (stored.machine !== undefined) return stored.machine
-  if (stored.damaged) {
-    yield* Effect.logWarning("Keeping a damaged vault machine map aside")
-    yield* fs
-      .rename(stored.file, `${stored.file}.corrupt-${Date.now()}`)
-      .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
-  }
-  const machine: Machine = { version: 1, machine: machineName(os.hostname()), roots: {} }
-  yield* writeMachine(machine)
-  return machine
-})
-
-const writeMachine = Effect.fnUntraced(function* (machine: Machine) {
-  const files = yield* FileMutation.Service
-  const global = yield* Global.Service
-  const canonical = path.join(global.data, "vault-machine.json")
-  yield* files.write({ target: { canonical, resource: canonical }, content: JSON.stringify(machine, null, 2) + "\n" })
-})
-
 const machinePattern = /^[A-Za-z0-9-]{1,60}$/
 
 export function machineName(host: string) {
@@ -630,35 +615,6 @@ const scanFolders = <A>(scan: () => Promise<string>) =>
   Effect.promise(scan).pipe(Effect.map((json) => JSON.parse(json) as { found: A[]; unreadable: string[] }))
 
 const unavailable = (file: string) => new InvalidError({ reason: `vault_unavailable: ${file}` })
-
-const workspaceFolders = (root: string) =>
-  scanFolders<typeof WorkspaceFile.Type & { folder: string }>(() => Native.engine().vaultWorkspaceFolders(root))
-
-const createWorkspaceFolder = Effect.fnUntraced(function* (
-  root: string,
-  workspace: Workspace,
-  known: string | undefined,
-  existing: ReadonlyArray<{ folder: string }>,
-) {
-  const fs = yield* FSUtil.Service
-  const files = yield* FileMutation.Service
-  const entries = yield* fs.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []))
-  const name = [...(workspace.name.trim() || "Workspace")].slice(0, titleLimit).join("")
-  const folder = uniqueFolder(BrainProject.folderName(name), [
-    ...entries.map((entry) => entry.name),
-    ...existing.map((item) => item.folder),
-  ])
-  const id = known ?? `workspace_${ulid()}`
-  const content = {
-    version: 1 as const,
-    id,
-    name,
-    ...(workspace.repository ? { repository: workspace.repository } : {}),
-  }
-  const canonical = path.join(root, folder, "workspace.json")
-  yield* files.create({ target: { canonical, resource: canonical }, content: JSON.stringify(content, null, 2) + "\n" })
-  return { folder, ...content }
-})
 
 export function uniqueFolder(base: string, taken: ReadonlyArray<string>) {
   const folded = new Set(taken.map(foldName))
