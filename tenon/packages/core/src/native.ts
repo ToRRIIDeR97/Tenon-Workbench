@@ -149,7 +149,7 @@ export interface NativeAddon {
 export interface NativeVaultRefresh {
   changed: boolean
   live: number[]
-  fresh: { stamp: number; path: string; data: string; bodyTitle: string }[]
+  fresh: { stamp: number; info: string }[]
   skipped: { path: string; error: string }[]
 }
 
@@ -171,7 +171,6 @@ export interface NativeVaultWritten {
 export interface NativeVaultIndex {
   folders(): string[]
   refresh(owners: string[]): Promise<NativeVaultRefresh>
-  commit(stamps: number[], titles: string[], order: number[]): void
   list(project: string | undefined, query: string): number[]
   search(needle: string, limit: number): NativeVaultHit[]
   backlinks(keys: string[], exclude: string): NativeVaultHit[]

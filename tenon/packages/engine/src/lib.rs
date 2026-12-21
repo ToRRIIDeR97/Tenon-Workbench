@@ -1,3 +1,4 @@
+pub mod collate;
 pub mod frontmatter;
 pub mod json;
 pub mod knowledge;

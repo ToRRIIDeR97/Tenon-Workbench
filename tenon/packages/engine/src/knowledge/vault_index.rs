@@ -4,7 +4,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::vault_pages;
 use super::wiki_links::{backlinks, lowercase, snippet, space};
+use crate::collate::{key, Key};
 use crate::frontmatter;
 use crate::planner::store::canonical;
 
@@ -42,9 +44,7 @@ impl Skip {
 
 pub struct Fresh {
     pub stamp: u32,
-    pub path: Vec<u16>,
-    pub data: String,
-    pub body_title: Vec<u16>,
+    pub info: String,
 }
 
 pub struct Refresh {
@@ -53,8 +53,6 @@ pub struct Refresh {
     pub fresh: Vec<Fresh>,
     pub skipped: Vec<(Vec<u16>, Skip)>,
 }
-
-type Decoded = (String, Vec<u16>);
 
 pub struct Hit {
     pub stamp: u32,
@@ -73,6 +71,9 @@ struct Page {
     links: Vec<(Vec<u16>, Vec<u16>)>,
     owner: Option<Vec<u16>>,
     title_lower: Vec<u16>,
+    title_key: Key,
+    path_key: Key,
+    updated_key: Key,
 }
 
 pub struct Index {
@@ -134,14 +135,12 @@ impl Index {
             }
             let cached = previous.remove(&path);
             match self.load(path.clone(), cached) {
-                Ok((mut page, data)) => {
+                Ok((mut page, info)) => {
                     page.owner = owner.map(<[u16]>::to_vec);
-                    if let Some((data, body_title)) = data {
+                    if let Some(info) = info {
                         fresh.push(Fresh {
                             stamp: page.stamp,
-                            path: page.path.clone(),
-                            data,
-                            body_title,
+                            info,
                         });
                     }
                     self.pages.push(page);
@@ -156,6 +155,9 @@ impl Index {
             .enumerate()
             .map(|(at, page)| (page.stamp, at))
             .collect();
+        if changed {
+            self.sort();
+        }
         self.resolve_order();
         Refresh {
             changed,
@@ -169,7 +171,7 @@ impl Index {
         &mut self,
         path: Vec<u16>,
         cached: Option<Page>,
-    ) -> Result<(Page, Option<Decoded>), Skip> {
+    ) -> Result<(Page, Option<String>), Skip> {
         let absolute = self.absolute(&path);
         fs::symlink_metadata(&absolute).map_err(io_skip)?;
         let real = canonical(&absolute).map_err(|_| Skip::Invalid)?;
@@ -198,11 +200,18 @@ impl Index {
         let bytes = fs::read(&real).map_err(io_skip)?;
         let units: Vec<u16> = String::from_utf8_lossy(&bytes).encode_utf16().collect();
         let source = units.strip_prefix(&[BOM]).unwrap_or(&units);
-        let parsed = frontmatter::parse(source).map_err(|_| Skip::Invalid)?;
-        let body = source[parsed.content..].to_vec();
+        let loaded = frontmatter::load(source).map_err(|_| Skip::Invalid)?;
+        let body = source[loaded.content..].to_vec();
+        let relative = String::from_utf16_lossy(&path);
+        let entries = vault_pages::entries_of(&loaded.data, &loaded.graph);
+        let info = vault_pages::describe(&relative, &entries, &loaded.graph, &body, None)
+            .map_err(|_| Skip::Invalid)?;
+        let mut json = String::new();
+        vault_pages::write_info(&mut json, &info, &loaded.graph, false)
+            .map_err(|_| Skip::Invalid)?;
         let stamp = self.next;
         self.next = self.next.wrapping_add(1);
-        let body_title = title_from_body(&body);
+        let path_key = key(&path);
         let page = Page {
             stamp,
             canonical: real,
@@ -214,9 +223,12 @@ impl Index {
             body,
             path,
             owner: None,
-            title_lower: Vec::new(),
+            title_lower: lowercase(&info.title),
+            title_key: key(&info.title),
+            path_key,
+            updated_key: key(&info.updated_at.encode_utf16().collect::<Vec<u16>>()),
         };
-        Ok((page, Some((parsed.data, body_title))))
+        Ok((page, Some(json)))
     }
 
     fn absolute(&self, path: &[u16]) -> PathBuf {
@@ -226,13 +238,16 @@ impl Index {
             })
     }
 
-    pub fn commit(&mut self, titles: Vec<(u32, Vec<u16>)>, order: Vec<u32>) {
-        for (stamp, title) in titles {
-            if let Some(at) = self.stamps.get(&stamp) {
-                self.pages[*at].title_lower = lowercase(&title);
-            }
-        }
-        self.order = order;
+    fn sort(&mut self) {
+        let mut order: Vec<&Page> = self.pages.iter().collect();
+        order.sort_by(|left, right| {
+            right
+                .updated_key
+                .cmp(&left.updated_key)
+                .then_with(|| left.path_key.cmp(&right.path_key))
+                .then_with(|| left.path.cmp(&right.path))
+        });
+        self.order = order.into_iter().map(|page| page.stamp).collect();
         self.resolve_order();
         let mut backlinks: HashMap<Vec<u16>, Vec<(u32, usize)>> = HashMap::new();
         for page in self.ordered() {
@@ -344,13 +359,24 @@ impl Index {
                     continue;
                 }
                 seen.insert(&page.path);
-                hits.push(Hit {
-                    stamp: *stamp,
-                    snippet: page.links[*at].1.clone(),
-                });
+                hits.push((
+                    page,
+                    Hit {
+                        stamp: *stamp,
+                        snippet: page.links[*at].1.clone(),
+                    },
+                ));
             }
         }
-        hits
+        hits.sort_by(|(left, _), (right, _)| {
+            left.title_key
+                .cmp(&right.title_key)
+                .then_with(|| left.path_key.cmp(&right.path_key))
+        });
+        hits.into_iter()
+            .take(PAGE_LIMIT)
+            .map(|(_, hit)| hit)
+            .collect()
     }
 }
 

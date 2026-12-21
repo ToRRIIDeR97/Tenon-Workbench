@@ -349,32 +349,26 @@ fn is_id(id: &[u16]) -> bool {
         })
 }
 
-pub fn decode(
+pub fn describe(
     relative: &str,
-    raw: &str,
-    by_folder: &ByFolder,
-    bytes: Vec<u8>,
-) -> Result<Page, StoreError> {
+    entries: &[(Vec<u16>, Value)],
+    graph: &Graph,
+    body: &[u16],
+    project_id: Option<String>,
+) -> Result<Info, StoreError> {
     let invalid = || StoreError::Invalid("invalid_page");
-    let all = units(raw);
-    let bom = all.first() == Some(&BOM);
-    let source = if bom { &all[1..] } else { &all[..] };
-    let loaded = frontmatter::load(source).map_err(|_| invalid())?;
-    let body = source[loaded.content..].to_vec();
-    let entries = data_entries(&loaded.data, &loaded.graph);
-    let graph = loaded.graph;
-    let title = match lookup(&entries, "title") {
+    let title = match lookup(entries, "title") {
         Some(Value::String(text)) => trim(&text_units(text)).to_vec(),
         _ => Vec::new(),
     };
-    let id = match lookup(&entries, "id") {
+    let id = match lookup(entries, "id") {
         Some(Value::String(text)) if is_id(&text_units(text)) => text_of(&text_units(text)),
         _ => format!("page_{}", &hash(relative)[..26]),
     };
     let title = if !title.is_empty() {
         title
     } else {
-        let from_body = title_from_body(&body);
+        let from_body = title_from_body(body);
         if !from_body.is_empty() {
             from_body
         } else {
@@ -382,7 +376,7 @@ pub fn decode(
         }
     };
     let mut properties = Vec::new();
-    for (key, value) in &entries {
+    for (key, value) in entries {
         if reserved(key) {
             continue;
         }
@@ -392,7 +386,7 @@ pub fn decode(
         };
         properties.push((key.clone(), prop));
     }
-    let updated_at = match lookup(&entries, "updated_at") {
+    let updated_at = match lookup(entries, "updated_at") {
         Some(Value::String(text)) => {
             let text = text_of(&text_units(text));
             if parses_as_date(&text) {
@@ -407,15 +401,42 @@ pub fn decode(
         },
         None => String::new(),
     };
+    Ok(Info {
+        id,
+        path: relative.to_string(),
+        title: first_code_points(&title, TITLE_LIMIT),
+        project_id,
+        properties,
+        updated_at,
+    })
+}
+
+pub fn entries_of(data: &Value, graph: &Graph) -> Vec<(Vec<u16>, Value)> {
+    data_entries(data, graph)
+}
+
+pub fn decode(
+    relative: &str,
+    raw: &str,
+    by_folder: &ByFolder,
+    bytes: Vec<u8>,
+) -> Result<Page, StoreError> {
+    let all = units(raw);
+    let bom = all.first() == Some(&BOM);
+    let source = if bom { &all[1..] } else { &all[..] };
+    let loaded = frontmatter::load(source).map_err(|_| StoreError::Invalid("invalid_page"))?;
+    let body = source[loaded.content..].to_vec();
+    let entries = data_entries(&loaded.data, &loaded.graph);
+    let graph = loaded.graph;
+    let info = describe(
+        relative,
+        &entries,
+        &graph,
+        &body,
+        project_of(relative, by_folder),
+    )?;
     Ok(Page {
-        info: Info {
-            id,
-            path: relative.to_string(),
-            title: first_code_points(&title, TITLE_LIMIT),
-            project_id: project_of(relative, by_folder),
-            properties,
-            updated_at,
-        },
+        info,
         body,
         revision: hash(raw),
         graph,
@@ -486,22 +507,28 @@ fn write_json_value(
     Ok(())
 }
 
-pub fn page_json(page: &Page) -> Result<String, StoreError> {
-    let mut out = String::with_capacity(page.body.len() + 256);
-    out.push_str("{\"info\":{\"id\":");
-    encode_units(&mut out, &units(&page.info.id));
+pub fn write_info(
+    out: &mut String,
+    info: &Info,
+    graph: &Graph,
+    project: bool,
+) -> Result<(), StoreError> {
+    out.push_str("{\"id\":");
+    encode_units(out, &units(&info.id));
     out.push_str(",\"path\":");
-    encode_units(&mut out, &units(&page.info.path));
+    encode_units(out, &units(&info.path));
     out.push_str(",\"title\":");
-    encode_units(&mut out, &page.info.title);
-    out.push_str(",\"projectId\":");
-    match &page.info.project_id {
-        Some(id) => encode_units(&mut out, &units(id)),
-        None => out.push_str("null"),
+    encode_units(out, &info.title);
+    if project {
+        out.push_str(",\"projectId\":");
+        match &info.project_id {
+            Some(id) => encode_units(out, &units(id)),
+            None => out.push_str("null"),
+        }
     }
     out.push_str(",\"properties\":{");
     let mut first = true;
-    for (key, prop) in &page.info.properties {
+    for (key, prop) in &info.properties {
         if matches!(prop, Prop::Value(Value::Undefined)) {
             continue;
         }
@@ -509,16 +536,24 @@ pub fn page_json(page: &Page) -> Result<String, StoreError> {
             out.push(',');
         }
         first = false;
-        encode_units(&mut out, key);
+        encode_units(out, key);
         out.push(':');
         match prop {
-            Prop::Iso(iso) => encode_units(&mut out, &units(iso)),
-            Prop::Value(value) => write_json_value(&mut out, &page.graph, value, &mut Vec::new())?,
+            Prop::Iso(iso) => encode_units(out, &units(iso)),
+            Prop::Value(value) => write_json_value(out, graph, value, &mut Vec::new())?,
         }
     }
     out.push_str("},\"updatedAt\":");
-    encode_units(&mut out, &units(&page.info.updated_at));
-    out.push_str("},\"body\":");
+    encode_units(out, &units(&info.updated_at));
+    out.push('}');
+    Ok(())
+}
+
+pub fn page_json(page: &Page) -> Result<String, StoreError> {
+    let mut out = String::with_capacity(page.body.len() + 256);
+    out.push_str("{\"info\":");
+    write_info(&mut out, &page.info, &page.graph, true)?;
+    out.push_str(",\"body\":");
     encode_units(&mut out, &page.body);
     out.push_str(",\"revision\":");
     encode_units(&mut out, &units(&page.revision));

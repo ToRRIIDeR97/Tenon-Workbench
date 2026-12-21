@@ -5,9 +5,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::vault_files::{self, Kind};
+use crate::collate::compare_str;
 use crate::json::{code_points, js_trim, write_string};
 use crate::planner::store::{replace, StoreError};
 
+const LOG_LIMIT: usize = 1_000;
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
 const TITLE_LIMIT: usize = 200;
 const ITEM_LIMIT: usize = 1_000;
@@ -441,6 +443,12 @@ pub fn read_log(base: &Path, folder: &str) -> Result<Log, StoreError> {
             Err(error) => skipped.push((entry.name.clone(), error.code())),
         }
     }
+    lines.sort_by(|left, right| {
+        compare_str(&right.at, &left.at)
+            .then_with(|| compare_str(&right.machine, &left.machine))
+            .then(right.line.cmp(&left.line))
+    });
+    lines.truncate(LOG_LIMIT);
     Ok(Log { lines, skipped })
 }
 

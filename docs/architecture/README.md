@@ -69,8 +69,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   (`engine/src/knowledge/vault_index.rs`, the `VaultIndex` class in
   `native/src/vault.rs`): it walks the vault, keeps the stat cache, reads and
   parses changed pages on a worker thread, and answers listing, search and
-  backlinks. `tenon/src/knowledge/vault.ts` keeps the Project mapping, date
-  parsing and the `localeCompare` order and hands the order back. Page,
+  backlinks. It also describes each page and keeps the listing order with the
+  engine's collation (`engine/src/collate.rs`); `tenon/src/knowledge/vault.ts`
+  only maps folders to Project ids. Page,
   history, timeline and log files are read and written by the engine too
   (`engine/src/knowledge/vault_files.rs`, the `vaultFile*` functions):
   containment, size caps, create without replace, compare-and-swap writes and

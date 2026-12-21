@@ -183,9 +183,11 @@ writer.
   size), reads changed pages (lossy UTF-8, 5 MiB cap), parses their front
   matter, finds their wiki links and answers listing, search and backlinks.
   A refresh runs on a libuv worker thread and returns only the pages that
-  changed. `tenon/src/knowledge/vault.ts` keeps what depends on JavaScript
+  changed. `tenon/src/knowledge/vault.ts` kept what depended on JavaScript
   semantics: `Date.parse`, the NFC Project folder mapping and the
-  `localeCompare` order, which it hands back to the index after each change.
+  `localeCompare` order, which it handed back to the index after each change.
+  The page description and the order have since moved too (see the vault
+  pages and collation entries below).
   Unreadable pages are skipped and logged with the same error tags.
   Search lower-cases as JavaScript does and scans UTF-8 bodies with a
   word-at-a-time search. A differential run over 40 seeds of random vaults,
@@ -351,6 +353,36 @@ writer.
     it used to crash the request.
   - Moving a page to a Project creates the Project folder before the page's
     revision and title are checked.
+- The vault index describes pages and keeps its own order, and the log and
+  backlinks are sorted in the engine, so `localeCompare` is gone from the
+  vault (`engine/src/collate.rs`). The engine's collation follows the root
+  collation that `localeCompare` uses: control and format characters are
+  ignored; whitespace, punctuation and symbols in ICU's order, currency,
+  digits and letters come in that order; letters compare by base letter
+  first (with the compatibility decomposition, and æ, œ, ß, ø, đ, ł, ħ and ŧ
+  expanded as ICU does, katakana with hiragana), then accents in ICU's order,
+  then lower case before upper case. On 199,300 random pairs of titles and
+  paths (ASCII, Latin accents, Greek, Cyrillic, CJK, kana, Hangul, emoji and
+  symbols) it agreed with `localeCompare` every time; on all 27,075 pairs of
+  single characters from that set plus suffixes it disagreed twice, on the
+  tie between a superscript and a circled digit. ASCII text is compared
+  without allocating. The index computes each page's keys once when the page
+  is read. A page whose properties hold an invalid date or an alias cycle is
+  now skipped with a warning, where it used to break the whole index build or
+  the listing response. A differential run of 24,000 random operations over
+  800 seeds, now including 2,600 listings (with Project and search filters),
+  1,500 searches, 1,400 log reads with clashing times and machine names that
+  differ only in case, and backlinks, found no mismatches against the
+  TypeScript index, counting pages written in the same millisecond as
+  unordered. Times on a 2,000-page vault, both versions in turn (3 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | First listing | 95–107 ms | 85–110 ms |
+  | 50 listings (Project or search filter) | 8–29 ms | 11–19 ms |
+  | 20 edits, each followed by a listing | 456–513 ms | 414–516 ms |
+  | 50 backlink queries | 11–40 ms | 11–22 ms |
+  | 100 log reads, 900 lines | 143–162 ms | 141–179 ms |
 
   A differential run of 24,000 random reads, writes, creates, removals,
   moves, history and version reads, backlinks and folder listings over 800

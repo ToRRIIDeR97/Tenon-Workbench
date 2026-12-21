@@ -10,7 +10,7 @@ import { Native } from "@tenon/core/native"
 import { LocationMutation } from "@tenon/core/location-mutation"
 import { ProjectV2 } from "@tenon/core/project"
 import { Effect, Option, Schema } from "effect"
-import { createHash, randomBytes } from "node:crypto"
+import { randomBytes } from "node:crypto"
 import { readFileSync, watch, type FSWatcher } from "node:fs"
 import { lstat, readdir, readFile, rmdir } from "node:fs/promises"
 import os from "node:os"
@@ -21,13 +21,10 @@ import { WikiLinks } from "./wiki-links"
 
 const maxBytes = 5 * 1024 * 1024
 const smallFileLimit = 64 * 1024
-const pageLimit = 1_000
-const logLimit = 1_000
 const titleLimit = 200
 const segmentLimit = 120
 const pathLimit = 400
 const projectPattern = /^project_[0-9A-Z]+$/i
-const reservedKeys = new Set(["id", "title", "updated_at"])
 const oneDriveConflict = /-(?:DESKTOP|LAPTOP)-[A-Z0-9]{4,}(?:-\d+)?(?=\.[^.]+$|$)/
 const sameName = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true })
@@ -359,14 +356,10 @@ export const backlinks = Effect.fn("KnowledgeVault.backlinks")(function* (vault:
   const target = (yield* enginePage(relative, (engine) => engine.vaultPageRead(vault.directory, relative, false))).page
   const keys = [...WikiLinks.pageKeys(target.info)]
   const index = yield* getVaultIndex(vault)
-  return index.native
-    .backlinks(keys, relative)
-    .map((hit): Backlink => {
-      const info = index.pages.get(hit.stamp)!
-      return { path: info.path, title: info.title, projectId: info.projectId, snippet: hit.snippet }
-    })
-    .sort((left, right) => left.title.localeCompare(right.title) || left.path.localeCompare(right.path))
-    .slice(0, pageLimit)
+  return index.native.backlinks(keys, relative).map((hit): Backlink => {
+    const info = index.pages.get(hit.stamp)!
+    return { path: info.path, title: info.title, projectId: info.projectId, snippet: hit.snippet }
+  })
 })
 
 export const searchPages = Effect.fn("KnowledgeVault.searchPages")(function* (
@@ -464,16 +457,7 @@ export const readLog = Effect.fn("KnowledgeVault.readLog")(function* (vault: Vau
       }),
     { discard: true },
   )
-  return log.lines
-    .map(([machine, line, at, author, text]) => ({ line, entry: { at, author, text, machine } }))
-    .sort(
-      (left, right) =>
-        right.entry.at.localeCompare(left.entry.at) ||
-        right.entry.machine.localeCompare(left.entry.machine) ||
-        right.line - left.line,
-    )
-    .slice(0, logLimit)
-    .map((item) => item.entry)
+  return log.lines.map(([machine, , at, author, text]) => ({ at, author, text, machine }))
 })
 
 export const appendLog = Effect.fn("KnowledgeVault.appendLog")(function* (
@@ -906,28 +890,10 @@ const buildVaultIndex = Effect.fnUntraced(function* (vault: Vault, entry: VaultI
     (page) => Effect.logWarning("Skipping unreadable vault page", { path: page.path, error: page.error }),
     { discard: true },
   )
-  for (const page of scan.fresh)
-    entry.bases.set(
-      page.stamp,
-      describe(page.path, { ...(Frontmatter.revive(page.data) as Record<string, unknown>) }, () => page.bodyTitle),
-    )
+  for (const page of scan.fresh) entry.bases.set(page.stamp, JSON.parse(page.info) as PageBase)
   if (scan.changed) {
     const live = new Set(scan.live)
     for (const stamp of entry.bases.keys()) if (!live.has(stamp)) entry.bases.delete(stamp)
-    const order = scan.live
-      .map((stamp) => [stamp, entry.bases.get(stamp)!] as const)
-      .sort(
-        ([, left], [, right]) =>
-          right.updatedAt.localeCompare(left.updatedAt) ||
-          left.path.localeCompare(right.path) ||
-          (left.path < right.path ? -1 : left.path > right.path ? 1 : 0),
-      )
-      .map(([stamp]) => stamp)
-    native.commit(
-      scan.fresh.map((page) => page.stamp),
-      scan.fresh.map((page) => entry.bases.get(page.stamp)!.title),
-      order,
-    )
   }
   const pages = new Map<number, PageInfo>()
   for (const [stamp, base] of entry.bases)
@@ -944,26 +910,6 @@ const buildVaultIndex = Effect.fnUntraced(function* (vault: Vault, entry: VaultI
   else entry.dirty = true
   return built
 })
-
-function describe(relative: string, data: Record<string, unknown>, bodyTitle: () => string): PageBase {
-  const title = typeof data.title === "string" ? data.title.trim() : ""
-  return {
-    id: typeof data.id === "string" && /^[\w-]{1,64}$/.test(data.id) ? data.id : `page_${hash(relative).slice(0, 26)}`,
-    path: relative,
-    title: [...(title || bodyTitle() || path.posix.basename(relative, ".md"))].slice(0, titleLimit).join(""),
-    properties: Object.fromEntries(
-      Object.entries(data)
-        .filter(([key]) => !reservedKeys.has(key))
-        .map(([key, value]) => [key, value instanceof Date ? value.toISOString() : value]),
-    ),
-    updatedAt:
-      typeof data.updated_at === "string" && Number.isFinite(Date.parse(data.updated_at))
-        ? data.updated_at
-        : data.updated_at instanceof Date && Number.isFinite(data.updated_at.getTime())
-          ? data.updated_at.toISOString()
-          : "",
-  }
-}
 
 function timeline(projectId: string, revision: string, items: ReadonlyArray<TimelineItem>): Timeline {
   const tasks = items.filter((item) => item.kind === "task")
@@ -1104,7 +1050,3 @@ const readSmall = Effect.fnUntraced(function* (file: string, limit: number) {
   if (Number(stat.size) > limit) return yield* new InvalidError({ reason: "too_large" })
   return yield* fs.readFile(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
 })
-
-function hash(source: string) {
-  return createHash("sha256").update(source).digest("hex")
-}

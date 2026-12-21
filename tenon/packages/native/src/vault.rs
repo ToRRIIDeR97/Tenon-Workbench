@@ -75,21 +75,6 @@ impl VaultIndex {
     }
 
     #[napi]
-    pub fn commit(
-        &self,
-        stamps: Vec<u32>,
-        titles: Vec<JsString>,
-        order: Vec<u32>,
-    ) -> napi::Result<()> {
-        let titles = titles
-            .into_iter()
-            .map(units)
-            .collect::<napi::Result<Vec<_>>>()?;
-        locked(&self.inner).commit(stamps.into_iter().zip(titles).collect(), order);
-        Ok(())
-    }
-
-    #[napi]
     pub fn list(&self, project: Option<JsString>, query: JsString) -> napi::Result<Vec<u32>> {
         let project = project.map(units).transpose()?;
         Ok(locked(&self.inner).list(project.as_deref(), &units(query)?))
@@ -148,9 +133,7 @@ impl Task for RefreshTask {
         for (at, page) in output.fresh.iter().enumerate() {
             let mut item = env.create_object()?;
             item.set_named_property("stamp", env.create_uint32(page.stamp)?)?;
-            item.set_named_property("path", string(&env, &page.path)?)?;
-            item.set_named_property("data", env.create_string(&page.data)?)?;
-            item.set_named_property("bodyTitle", string(&env, &page.body_title)?)?;
+            item.set_named_property("info", env.create_string(&page.info)?)?;
             fresh.set_element(at as u32, item)?;
         }
         result.set_named_property("fresh", fresh)?;
