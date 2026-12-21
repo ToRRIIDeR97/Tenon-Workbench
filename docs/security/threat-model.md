@@ -1095,9 +1095,15 @@ location, so it has its own containment instead of `LocationMutation`:
   hand) cannot lead a read or write outside it; a dangling link is refused. The
   log append, which follows links, also refuses anything but a regular file at
   `log/<machine>.md`. Migration backups are resolved the same way under the
-  real vault root, so a linked `.backups` cannot carry them elsewhere. Writes go through `FileMutation` (staged temp file, create without
-  replace, compare-and-swap on the bytes read); pages over 5 MiB and id files
-  over 64 KiB are refused before reading. Front matter goes through
+  real vault root, so a linked `.backups` cannot carry them elsewhere. Page,
+  history, timeline and log reads and writes run in the Rust engine
+  (`engine/src/knowledge/vault_files.rs`), which applies the same `lstat` and
+  `realpath` containment to each relative path; the TypeScript side passes
+  only the vault directory and a relative path. Writes are a staged temp file,
+  create without replace, or compare-and-swap on the bytes read, serialised
+  per file; the other vault files (`project.json`, migration backups) still go
+  through `FileMutation`. Pages over 5 MiB and id files over 64 KiB are
+  refused before reading. Front matter goes through
   `Frontmatter.parse`.
 - The vault index (listing, search, backlinks) reads pages in the Rust engine
   (`engine/src/knowledge/vault_index.rs`) on the addon's worker threads. It

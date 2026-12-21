@@ -209,3 +209,32 @@ writer.
   dominates the warm requests in both versions. The query itself is faster in
   the engine: one search over 2,000 pages takes 0.66–0.74 ms against
   0.79–0.92 ms in TypeScript; a cold refresh takes 83–93 ms of engine time.
+- The vault's page, history, timeline and log files are read and written in
+  the engine (`engine/src/knowledge/vault_files.rs`, the `vaultFile*`
+  functions in `native/src/vault.rs`). Each call takes the vault directory
+  and a relative path and applies the old containment rule: the nearest
+  existing entry (found with `lstat`, so a dangling link counts) must resolve
+  with `realpath` inside the vault. Reads keep the `stat`, file-type and
+  5 MiB checks. Writes reuse the calendar store's primitives (staged temp
+  file with `fsync`, hard-link create without replace, rename with retries,
+  mode kept) and are serialised per file inside the engine, which replaces
+  `FileMutation`'s per-file lock for these files. `vault.ts` keeps the rules
+  and passes bytes: page paths and properties, front matter, revisions,
+  timeline validation and log parsing. The calls run on libuv worker threads;
+  I/O errors come back as the same `PlatformError` reasons. The writability
+  check before a replace now opens the file for writing instead of reading its
+  mode bits, as `fs.access` did, so a read-only file is writable for a
+  privileged user here too; the calendar store shares the change. A
+  differential run of 54,000 random operations over 60 seeds compared every
+  result and the whole vault tree after each one against the TypeScript store
+  and found no mismatches. Times on a 500-page vault, both versions in turn in
+  one process (3 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | 200 page creates | 252–480 ms | 154–203 ms |
+  | 200 page updates, each keeping a history version | 557–754 ms | 249–299 ms |
+  | 200 page reads | 140–148 ms | 101–122 ms |
+  | 100 timeline writes | 153–192 ms | 83–108 ms |
+  | 200 log appends | 138–155 ms | 88–109 ms |
+  | Move a page linked from 500 pages | 616–718 ms | 234–266 ms |

@@ -198,7 +198,11 @@ planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
 matter parsing and writing (`frontmatterParse`, `frontmatterStringify`),
 which work on strings only and touch no files, and the `VaultIndex` class,
 which reads vault pages itself (walk, `stat`, `realpath` containment, 5 MiB
-cap) on the libuv worker threads and answers listing, search and backlinks.
+cap) on the libuv worker threads and answers listing, search and backlinks,
+and the vault file functions (`vaultFileRead`, `vaultFileCreate`,
+`vaultFileWriteIfUnchanged`, `vaultFileRemove`, `vaultFileAppend`,
+`vaultFileEntries`), which read and write page, history, timeline and log
+files on the same threads.
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to

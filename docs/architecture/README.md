@@ -70,7 +70,12 @@ and a coverage index are in [the UML architecture views](uml.md).
   `native/src/vault.rs`): it walks the vault, keeps the stat cache, reads and
   parses changed pages on a worker thread, and answers listing, search and
   backlinks. `tenon/src/knowledge/vault.ts` keeps the Project mapping, date
-  parsing and the `localeCompare` order and hands the order back.
+  parsing and the `localeCompare` order and hands the order back. Page,
+  history, timeline and log files are read and written by the engine too
+  (`engine/src/knowledge/vault_files.rs`, the `vaultFile*` functions):
+  containment, size caps, create without replace, compare-and-swap writes and
+  log appends. `vault.ts` keeps the rules (paths, properties, front matter,
+  revisions in the response, timeline validation, log parsing).
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves
