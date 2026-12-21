@@ -699,13 +699,8 @@ export const removeLogEntry = Effect.fn("KnowledgeVault.removeLogEntry")(functio
 })
 
 export const conflicts = Effect.fn("KnowledgeVault.conflicts")(function* (vault: Vault) {
-  const fs = yield* FSUtil.Service
-  const files = yield* fs.glob("**/*", { cwd: vault.directory, absolute: false, include: "file", dot: false })
-  return files
-    .map((file) => file.replaceAll("\\", "/"))
-    .filter((file) => isConflictCopy(path.posix.basename(file)))
-    .sort()
-    .map((file) => ({ path: file, original: conflictOriginal(file) }))
+  const files = yield* Effect.promise(() => Native.engine().vaultConflicts(vault.directory))
+  return files.map((file) => ({ path: file, original: conflictOriginal(file) }))
 })
 
 export function conflictOriginal(file: string) {
@@ -844,24 +839,19 @@ const scanFolders = Effect.fnUntraced(function* <A>(
   name: string,
   decode: (source: string, folder: string) => A | undefined,
 ) {
-  const fs = yield* FSUtil.Service
-  const entries = yield* fs.readDirectoryEntries(directory).pipe(Effect.orElseSucceed(() => undefined))
-  if (entries === undefined) return { found: [] as A[], unreadable: [path.basename(directory)] }
-  const results = yield* Effect.forEach(
-    entries.filter((entry) => entry.type === "directory" && !entry.name.startsWith(".")),
-    (entry) => {
-      const unreadable = `${entry.name}/${name}`
-      return readIdFile(path.join(directory, entry.name, name)).pipe(
-        Effect.map((source): { value?: A; unreadable?: string } => {
-          if (source === undefined) return {}
-          const value = decode(source, entry.name)
-          return value === undefined ? { unreadable } : { value }
-        }),
-        Effect.orElseSucceed((): { value?: A; unreadable?: string } => ({ unreadable })),
-      )
-    },
-    { concurrency: 8 },
+  const entries = yield* Effect.promise(() =>
+    Native.engine()
+      .vaultScanFolders(directory, name, smallFileLimit)
+      .catch(() => null),
   )
+  if (entries === null) return { found: [] as A[], unreadable: [path.basename(directory)] }
+  const results = entries.map((entry): { value?: A; unreadable?: string } => {
+    const unreadable = `${entry.folder}/${name}`
+    if (entry.unreadable) return { unreadable }
+    if (entry.text === undefined) return {}
+    const value = decode(entry.text, entry.folder)
+    return value === undefined ? { unreadable } : { value }
+  })
   return {
     found: results.flatMap((result) => (result.value === undefined ? [] : [result.value])),
     unreadable: results.flatMap((result) => (result.unreadable === undefined ? [] : [result.unreadable])),
@@ -1476,9 +1466,6 @@ const readSmall = Effect.fnUntraced(function* (file: string, limit: number) {
   if (Number(stat.size) > limit) return yield* new InvalidError({ reason: "too_large" })
   return yield* fs.readFile(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
 })
-
-const readIdFile = (file: string) =>
-  readSmall(file, smallFileLimit).pipe(Effect.map((bytes) => (bytes === undefined ? undefined : utf8.decode(bytes))))
 
 function hash(source: string) {
   return createHash("sha256").update(source).digest("hex")

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use napi::bindgen_prelude::{AsyncTask, Buffer};
 use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
-use tenon_engine::knowledge::vault_files::{self, Entry, Kind};
+use tenon_engine::knowledge::vault_files::{self, Entry, Kind, Scanned};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
 use tenon_engine::planner::cards::{Cards, Found};
 use tenon_engine::planner::store::StoreError;
@@ -167,6 +167,8 @@ pub enum FileOut {
     Written(bool, String),
     Path(String),
     Entries(Option<Vec<Entry>>),
+    Scan(Option<Vec<(String, Scanned)>>),
+    Units(Vec<Vec<u16>>),
 }
 
 type FileWork = Box<dyn FnOnce() -> Result<FileOut, StoreError> + Send>;
@@ -187,7 +189,28 @@ impl Task for FileTask {
 
     fn resolve(&mut self, env: Env, output: FileOut) -> napi::Result<JsUnknown> {
         Ok(match output {
-            FileOut::Bytes(None) | FileOut::Entries(None) => env.get_null()?.into_unknown(),
+            FileOut::Bytes(None) | FileOut::Entries(None) | FileOut::Scan(None) => {
+                env.get_null()?.into_unknown()
+            }
+            FileOut::Units(found) => strings(&env, &found)?.into_unknown(),
+            FileOut::Scan(Some(found)) => {
+                let mut array = env.create_array_with_length(found.len())?;
+                for (at, (folder, scanned)) in found.into_iter().enumerate() {
+                    let mut item = env.create_object()?;
+                    item.set_named_property("folder", env.create_string(&folder)?)?;
+                    match scanned {
+                        Scanned::Missing => {}
+                        Scanned::Text(text) => {
+                            item.set_named_property("text", env.create_string(&text)?)?;
+                        }
+                        Scanned::Unreadable => {
+                            item.set_named_property("unreadable", env.get_boolean(true)?)?;
+                        }
+                    }
+                    array.set_element(at as u32, item)?;
+                }
+                array.into_unknown()
+            }
             FileOut::Bytes(Some(bytes)) => env
                 .create_buffer_with_data(bytes)?
                 .into_raw()
@@ -368,4 +391,24 @@ impl ProjectCards {
             inner: self.inner.clone(),
         })
     }
+}
+
+#[napi]
+pub fn vault_scan_folders(directory: String, name: String, limit: f64) -> AsyncTask<FileTask> {
+    file_task(move || {
+        Ok(FileOut::Scan(vault_files::scan_folders(
+            directory.as_ref(),
+            &name,
+            limit as u64,
+        )))
+    })
+}
+
+#[napi]
+pub fn vault_conflicts(directory: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        Ok(FileOut::Units(
+            tenon_engine::knowledge::vault_index::conflict_copies(directory.as_ref()),
+        ))
+    })
 }

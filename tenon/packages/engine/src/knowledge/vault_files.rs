@@ -171,6 +171,31 @@ pub fn append(path: &Path, content: &[u8]) -> Result<(), StoreError> {
     })
 }
 
+pub enum Scanned {
+    Missing,
+    Text(String),
+    Unreadable,
+}
+
+pub fn scan_folders(directory: &Path, name: &str, limit: u64) -> Option<Vec<(String, Scanned)>> {
+    let found = entries(directory)?;
+    Some(
+        found
+            .into_iter()
+            .filter(|entry| matches!(entry.kind, Kind::Directory) && !entry.name.starts_with('.'))
+            .map(|entry| {
+                let file = directory.join(&entry.name).join(name);
+                let scanned = match read_small(&file, limit) {
+                    Ok(None) => Scanned::Missing,
+                    Ok(Some(bytes)) => Scanned::Text(String::from_utf8_lossy(&bytes).into_owned()),
+                    Err(_) => Scanned::Unreadable,
+                };
+                (entry.name, scanned)
+            })
+            .collect(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

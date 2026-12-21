@@ -117,7 +117,10 @@ impl Index {
             .map(|(folder, id)| (folder.as_slice(), id.as_slice()))
             .collect();
         let mut found = Vec::new();
-        walk(&self.directory, &mut Vec::new(), &mut found);
+        let nocase = cfg!(any(windows, target_os = "macos"));
+        walk(&self.directory, &mut Vec::new(), &mut found, &|name| {
+            markdown_name(name, nocase)
+        });
         let mut previous: HashMap<Vec<u16>, Page> = std::mem::take(&mut self.pages)
             .into_iter()
             .map(|page| (page.path.clone(), page))
@@ -405,11 +408,15 @@ fn os_name(units: &[u16]) -> std::ffi::OsString {
     String::from_utf16_lossy(units).into()
 }
 
-fn walk(directory: &Path, prefix: &mut Vec<u16>, out: &mut Vec<Vec<u16>>) {
+fn walk(
+    directory: &Path,
+    prefix: &mut Vec<u16>,
+    out: &mut Vec<Vec<u16>>,
+    wanted: &dyn Fn(&[u16]) -> bool,
+) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
-    let nocase = cfg!(any(windows, target_os = "macos"));
     for entry in entries.flatten() {
         let raw = entry.file_name();
         let name = name_units(&raw);
@@ -427,9 +434,9 @@ fn walk(directory: &Path, prefix: &mut Vec<u16>, out: &mut Vec<Vec<u16>>) {
         if kind.is_dir() {
             if os_name(&name) == raw {
                 prefix.push(SLASH);
-                walk(&entry.path(), prefix, out);
+                walk(&entry.path(), prefix, out, wanted);
             }
-        } else if markdown_name(&name, nocase) {
+        } else if wanted(&name) {
             out.push(prefix.clone());
         }
         prefix.truncate(start);
@@ -525,6 +532,13 @@ fn reserved_device(segment: &[u16]) -> bool {
     let head = |word: &[u8]| segment.len() >= 3 && ascii_equal(&segment[..3], word);
     ((head(b"con") || head(b"prn") || head(b"aux") || head(b"nul")) && stem(3))
         || ((head(b"com") || head(b"lpt")) && digit(3) && stem(4))
+}
+
+pub fn conflict_copies(directory: &Path) -> Vec<Vec<u16>> {
+    let mut found = Vec::new();
+    walk(directory, &mut Vec::new(), &mut found, &is_conflict_copy);
+    found.sort();
+    found
 }
 
 pub fn is_conflict_copy(name: &[u16]) -> bool {
