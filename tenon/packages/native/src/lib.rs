@@ -286,6 +286,59 @@ pub fn read_lines(path: String, offset: f64, limit: f64) -> AsyncTask<ReadLinesT
     AsyncTask::new(ReadLinesTask { path, offset, limit })
 }
 
+#[napi(object)]
+pub struct ReadPage {
+    pub content: String,
+    pub lines: f64,
+    pub next: Option<f64>,
+    pub failure: Option<String>,
+}
+
+pub struct ReadPageTask {
+    path: String,
+    first: f64,
+    offset: f64,
+    limit: f64,
+}
+
+impl Task for ReadPageTask {
+    type Output = Result<tenon_engine::read_page::Page, tenon_engine::read_page::Stop>;
+    type JsValue = ReadPage;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        tenon_engine::read_page::read_file(&self.path, self.first as usize, self.offset as usize, self.limit as usize)
+            .map_err(|error| napi::Error::from_reason(error.to_string()))
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        Ok(match output {
+            Ok(page) => ReadPage {
+                content: page.content,
+                lines: page.lines as f64,
+                next: page.next.map(|next| next as f64),
+                failure: None,
+            },
+            Err(stop) => ReadPage {
+                content: String::new(),
+                lines: 0.0,
+                next: None,
+                failure: Some(
+                    match stop {
+                        tenon_engine::read_page::Stop::Binary => "binary",
+                        tenon_engine::read_page::Stop::Malformed => "malformed",
+                    }
+                    .to_string(),
+                ),
+            },
+        })
+    }
+}
+
+#[napi]
+pub fn read_page(path: String, first: f64, offset: f64, limit: f64) -> AsyncTask<ReadPageTask> {
+    AsyncTask::new(ReadPageTask { path, first, offset, limit })
+}
+
 pub struct IndexWorkspaceTask {
     base_path: String,
     limit: Option<u32>,

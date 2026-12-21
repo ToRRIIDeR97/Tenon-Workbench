@@ -55,6 +55,12 @@ export interface NativeAddon {
   usageSummarize?(input: string): string
   patchParse?(text: string, strict: boolean): string
   editReplace?(content: string, oldString: string, newString: string, replaceAll: boolean): string
+  readPage?(
+    path: string,
+    first: number,
+    offset: number,
+    limit: number,
+  ): Promise<{ content: string; lines: number; next?: number | null; failure?: "binary" | "malformed" | null }>
   readLines?(path: string, offset: number, limit: number): Promise<NativeReadLines>
   truncateCut?(text: string, maxLines: number, maxBytes: number, tail: boolean): NativeTruncateCut | null
   shellTail?(text: string, maxLines: number, maxBytes: number): string | null
@@ -261,6 +267,7 @@ const engineFunctions = [
   "wildcardMatch",
   "permissionLastRule",
   "readLines",
+  "readPage",
   "patchDerive",
   "plannerCalendarEncode",
   "plannerCalendarRealDate",

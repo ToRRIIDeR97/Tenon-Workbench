@@ -634,6 +634,19 @@ writer.
   400,000 random patches over 4 seeds gave the same chunks and names.
   0.1 MB 0.02 ms (was 0.04), 0.7 MB 0.18 ms (was 0.32), 7.4 MB 1.5 to 1.8 ms
   (was 2.5 to 2.8).
+- The core read tool's paged text read is done in the engine
+  (`engine/src/read_page.rs`, `readPage` on a worker thread). It reads in the
+  same chunk sizes and checks each line segment for binary bytes. UTF-8 is
+  decoded strictly, with a leading BOM dropped. Lines split on `\n` with a
+  trailing `\r` removed, a line over 2,000 UTF-16 units is cut with its
+  suffix, and the read stops at the line limit or 50 KB and reports the next
+  line. The binary and malformed-UTF-8 stops come back as failures that
+  `ReadToolFileSystem` turns into its tagged errors. Media, PDFs, whole small
+  files and directory listings stay in TypeScript. 12,000 random files over
+  4 seeds (binary bytes, broken and cut UTF-8, long lines, BOMs, CRLF and
+  offsets past the end) gave the same page or error; lone surrogates become
+  U+FFFD. On a 9.6 MB file, including the engine's file read: from line 1
+  0.9 ms (was 2.9 without reading), from line 150,000 51 ms (was 149).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the
