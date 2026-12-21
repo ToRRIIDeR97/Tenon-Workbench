@@ -118,6 +118,19 @@ Two constraints make a mixed app workable:
     of class tokens differs after a selection change: Solid toggles tokens
     in place, the island writes the whole attribute.
   - The module grew from 145 KB to 184 KB (72 KB gzipped) with these two.
+- The fifth island is the Brain home's session lists (`SessionRows`, in
+  `brain-home.tsx`): one class with a `resume` flag renders either the
+  Running work rows (pulse dot, title, approvals badge, project) or the
+  Resume rows (title, project, relative time). The approvals count and the
+  relative time are computed on the Solid side; the badge text comes from
+  the `secondBrain.activity.approvals` key through the shared translate
+  function. Rows are keyed by session ID, and the `animate-enter` class is
+  read once when a row first appears, as `<For>` did.
+  - The capture mocked two busy sessions (one with two approvals waiting, one
+    with a long non-ASCII title) and three idle ones (one untitled, so its ID
+    shows), then opened a Resume row. DOM (attributes and class tokens as
+    sets), text, the opened URL and all 7 screenshots were identical.
+  - The module is 211 KB (81 KB gzipped) with five islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

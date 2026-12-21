@@ -1,5 +1,6 @@
 mod backlink_rows;
 mod project_card;
+mod session_rows;
 mod vault_rows;
 mod version_rows;
 
@@ -8,6 +9,7 @@ use wasm_bindgen::prelude::*;
 
 pub use backlink_rows::BacklinkRows;
 pub use project_card::ProjectCardDetails;
+pub use session_rows::SessionRows;
 pub use vault_rows::VaultRows;
 pub use version_rows::VersionRows;
 

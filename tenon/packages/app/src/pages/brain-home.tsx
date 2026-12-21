@@ -1,4 +1,5 @@
 import { useNavigate } from "@solidjs/router"
+import type { SessionRow } from "@tenon/ui-leptos"
 import { Meter } from "@/components/meter"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
@@ -8,6 +9,7 @@ import { makeEventListener } from "@solid-primitives/event-listener"
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { useLanguage } from "@/context/language"
 import { createFreshItems } from "@/utils/fresh-items"
+import { sameFields, useIsland } from "@/utils/island"
 import { createCachedResource } from "@/utils/page-cache"
 import { createVisibleInterval } from "@/utils/visible-interval"
 import { useLayout } from "@/context/layout"
@@ -227,37 +229,20 @@ export default function BrainHomePage() {
                 title={language.t("secondBrain.home.running")}
                 onTitle={() => navigate("/command")}
               >
-                <ul class="flex flex-col">
-                  <For each={runningSessions()}>
-                    {(record) => {
-                      const approvals = () =>
-                        tenonHome.server.focusedSync().session.data.permission[record.session.id]?.length ?? 0
-                      const enter = freshRun(record.session.id)
-                      return (
-                        <li class={enter ? "animate-enter" : undefined}>
-                          <button
-                            type="button"
-                            class={pageRowClass}
-                            onClick={() => tenonSessions.session.open(record.session)}
-                          >
-                            <span class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
-                            <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                              {sessionTitle(record.session.title) || record.session.id}
-                            </span>
-                            <Show when={approvals() > 0}>
-                              <span class="shrink-0 rounded-full bg-v2-state-bg-warning px-2 py-0.5 type-caption text-v2-state-fg-warning">
-                                {language.t("secondBrain.activity.approvals", { count: approvals() })}
-                              </span>
-                            </Show>
-                            <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
-                              {record.projectName}
-                            </span>
-                          </button>
-                        </li>
-                      )
-                    }}
-                  </For>
-                </ul>
+                <SessionList
+                  resume={false}
+                  rows={runningSessions().map((record) => ({
+                    id: record.session.id,
+                    title: sessionTitle(record.session.title) || record.session.id,
+                    project: record.projectName,
+                    approvals: tenonHome.server.focusedSync().session.data.permission[record.session.id]?.length ?? 0,
+                    enter: freshRun(record.session.id),
+                  }))}
+                  onOpen={(id) => {
+                    const record = runningSessions().find((item) => item.session.id === id)
+                    if (record) tenonSessions.session.open(record.session)
+                  }}
+                />
               </PageSection>
             </Reveal>
 
@@ -385,29 +370,19 @@ export default function BrainHomePage() {
 
             <Show when={resumeSessions().length > 0}>
               <PageSection id="brain-home-resume" title={language.t("secondBrain.home.resume")}>
-                <ul class="flex flex-col">
-                  <For each={resumeSessions()}>
-                    {(record) => (
-                      <li>
-                        <button
-                          type="button"
-                          class={pageRowClass}
-                          onClick={() => tenonSessions.session.open(record.session)}
-                        >
-                          <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                            {sessionTitle(record.session.title) || record.session.id}
-                          </span>
-                          <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
-                            {record.projectName}
-                          </span>
-                          <span class="shrink-0 type-meta text-v2-text-text-muted">
-                            {getRelativeTime(new Date(record.session.time.updated).toISOString(), language.t)}
-                          </span>
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
+                <SessionList
+                  resume
+                  rows={resumeSessions().map((record) => ({
+                    id: record.session.id,
+                    title: sessionTitle(record.session.title) || record.session.id,
+                    project: record.projectName,
+                    when: getRelativeTime(new Date(record.session.time.updated).toISOString(), language.t),
+                  }))}
+                  onOpen={(id) => {
+                    const record = resumeSessions().find((item) => item.session.id === id)
+                    if (record) tenonSessions.session.open(record.session)
+                  }}
+                />
               </PageSection>
             </Show>
 
@@ -445,4 +420,18 @@ export default function BrainHomePage() {
       </Show>
     </PageFrame>
   )
+}
+
+const sameSessions = (a: ReadonlyArray<SessionRow>, b: ReadonlyArray<SessionRow>) =>
+  a.length === b.length && a.every((row, index) => sameFields(row, b[index]!))
+
+function SessionList(props: { resume: boolean; rows: ReadonlyArray<SessionRow>; onOpen: (id: string) => void }) {
+  const rows = createMemo(() => props.rows, [], { equals: sameSessions })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings, translate) => new bindings.SessionRows(list, props.resume, rows(), translate, (id) => props.onOpen(id)),
+    rows,
+    (island, translate) => island.update(rows(), translate),
+  )
+  return <ul ref={list} class="flex flex-col" />
 }

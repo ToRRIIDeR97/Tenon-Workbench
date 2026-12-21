@@ -46,6 +46,21 @@ export interface VersionRows {
   free(): void
 }
 
+export type SessionRow = {
+  readonly id: string
+  readonly title: string
+  readonly project: string
+  readonly approvals?: number
+  readonly enter?: boolean
+  readonly when?: string
+}
+
+export interface SessionRows {
+  update(rows: ReadonlyArray<SessionRow>, translate: Translate): void
+  unmount(): void
+  free(): void
+}
+
 export interface Islands {
   readonly BacklinkRows: new (
     parent: HTMLElement,
@@ -53,6 +68,13 @@ export interface Islands {
     open: (path: string) => void,
   ) => BacklinkRows
   readonly ProjectCardDetails: new (parent: HTMLElement, card: ProjectCard, translate: Translate) => ProjectCardDetails
+  readonly SessionRows: new (
+    parent: HTMLElement,
+    resume: boolean,
+    rows: ReadonlyArray<SessionRow>,
+    translate: Translate,
+    open: (id: string) => void,
+  ) => SessionRows
   readonly VaultRows: new (
     parent: HTMLElement,
     rows: ReadonlyArray<VaultRow>,
