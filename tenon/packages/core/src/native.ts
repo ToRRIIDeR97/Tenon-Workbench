@@ -131,6 +131,8 @@ export interface NativeAddon {
   projectCardDecode?(source: string, path: string): string
   projectCardEncode?(info: string, previous: string | undefined, body: string | undefined): string
   collateKeys?(values: string[]): Buffer[]
+  projectImageDecode?(dataUrl: string): { extension?: string; bytes?: Buffer; reason?: string }
+  projectImageDataUrl?(name: string, bytes: Uint8Array): string | null
   workspaceProjectFolders?(root: string): Promise<string[]>
   workspaceManifestRead?(root: string): Promise<string>
   vaultProjectFolders?(directory: string): Promise<string>
@@ -255,6 +257,8 @@ const engineFunctions = [
   "projectCardDecode",
   "projectCardEncode",
   "collateKeys",
+  "projectImageDecode",
+  "projectImageDataUrl",
   "workspaceProjectFolders",
   "workspaceManifestRead",
   "vaultProjectFolders",

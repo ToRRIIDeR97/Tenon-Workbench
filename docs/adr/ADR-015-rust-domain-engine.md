@@ -498,3 +498,12 @@ writer.
   existing vault pages and Project folders, damaged `project.json`) gave the
   same results, warnings and files in every run except 5, all of them that
   naming order.
+- Project cover and icon images are checked in the engine
+  (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
+  the data URL's format and base64 (decoded as Bun does, stopping at the
+  first `=`), the 6 MiB limit and each format's signature, and the data URL
+  built for a stored image. 20,000 random data URLs and stored files gave the
+  same results as the TypeScript code. Crossing the addon costs a string copy:
+  a 300 KB image takes 0.13 to 0.26 ms to encode (was 0.13 to 0.17) and
+  0.56 ms to decode (was 0.11); a 5 MB image 6 to 9 ms and 10 ms (was 3.5 and
+  2 ms).

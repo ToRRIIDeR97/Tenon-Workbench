@@ -86,7 +86,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   location containment check and the 1 MiB cap, keeps the stat cache and
   decodes the cards (`engine/src/planner/card.rs`, which also validates and
   encodes them); `brain.ts` orders them with the engine's collation keys
-  (`collateKeys`). Single card
+  (`collateKeys`). Cover and icon data URLs are checked and built there too
+  (`engine/src/planner/image.rs`). Single card
   reads, card creates and updates, cover and icon files and the derived
   Project timeline files go through the engine's location file functions
   (`locationFile*`). `FileMutation`, used by agent tools, the file HTTP

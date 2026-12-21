@@ -962,3 +962,31 @@ pub fn collate_keys(values: Vec<JsString>) -> napi::Result<Vec<Buffer>> {
         .map(|value| Ok(collate::key(&units(value)?).bytes().into()))
         .collect()
 }
+
+#[napi(object)]
+pub struct ProjectImage {
+    pub extension: Option<String>,
+    pub bytes: Option<Buffer>,
+    pub reason: Option<String>,
+}
+
+#[napi]
+pub fn project_image_decode(data_url: String) -> ProjectImage {
+    match tenon_engine::planner::image::decode(&data_url) {
+        Ok(image) => ProjectImage {
+            extension: Some(image.extension.into()),
+            bytes: Some(image.bytes.into()),
+            reason: None,
+        },
+        Err(reason) => ProjectImage {
+            extension: None,
+            bytes: None,
+            reason: Some(reason.into()),
+        },
+    }
+}
+
+#[napi]
+pub fn project_image_data_url(name: String, bytes: Buffer) -> Option<String> {
+    tenon_engine::planner::image::data_url(&name, &bytes)
+}

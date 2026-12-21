@@ -63,18 +63,6 @@ export type CoverInput = typeof CoverInput.Type
 export const Cover = Schema.Struct({ dataUrl: Schema.NullOr(Schema.String) })
 export type Cover = typeof Cover.Type
 
-const coverLimit = 6 * 1024 * 1024
-const coverTypes = {
-  png: { mime: "image/png", magic: (bytes: Uint8Array) => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47]) },
-  jpg: { mime: "image/jpeg", magic: (bytes: Uint8Array) => startsWith(bytes, [0xff, 0xd8, 0xff]) },
-  gif: { mime: "image/gif", magic: (bytes: Uint8Array) => startsWith(bytes, [0x47, 0x49, 0x46, 0x38]) },
-  webp: {
-    mime: "image/webp",
-    magic: (bytes: Uint8Array) =>
-      startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes.subarray(8), [0x57, 0x45, 0x42, 0x50]),
-  },
-} as const
-type CoverExtension = keyof typeof coverTypes
 const coverName = /^cover\.(png|jpg|gif|webp)$/
 const iconName = /^icon\.(png|jpg|gif|webp)$/
 type ImageKind = "cover" | "icon"
@@ -306,9 +294,10 @@ const readImage = Effect.fnUntraced(function* (id: string, kind: ImageKind) {
   const name = info[kind]
   if (!name || !imageNames[kind].test(name)) return { dataUrl: null } satisfies Cover
   const bytes = yield* cardFiles.read(`${info.folder}/${name}`, Number.MAX_SAFE_INTEGER)
-  const type = coverTypes[name.slice(name.indexOf(".") + 1) as CoverExtension]
-  if (!bytes || bytes.length > coverLimit || !type?.magic(bytes)) return { dataUrl: null } satisfies Cover
-  return { dataUrl: `data:${type.mime};base64,${Buffer.from(bytes).toString("base64")}` } satisfies Cover
+  if (!bytes) return { dataUrl: null } satisfies Cover
+  return {
+    dataUrl: Native.engine().projectImageDataUrl(name, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)),
+  } satisfies Cover
 })
 
 const writeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind, input: CoverInput) {
@@ -350,19 +339,10 @@ const removeImageFile = Effect.fnUntraced(function* (folder: string, name: strin
 })
 
 export function parseCover(dataUrl: string) {
-  const match = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
-  if (!match) throw new InvalidError({ reason: "invalid_cover" })
-  const extension: CoverExtension = match[1] === "jpeg" ? "jpg" : (match[1] as CoverExtension)
-  const encoded = match[2]!
-  if (encoded.length > Math.ceil((coverLimit * 4) / 3) + 4) throw new InvalidError({ reason: "cover_too_large" })
-  const bytes = new Uint8Array(Buffer.from(encoded, "base64"))
-  if (bytes.length === 0 || bytes.length > coverLimit) throw new InvalidError({ reason: "cover_too_large" })
-  if (!coverTypes[extension].magic(bytes)) throw new InvalidError({ reason: "invalid_cover" })
-  return { extension, bytes }
-}
-
-function startsWith(bytes: Uint8Array, prefix: ReadonlyArray<number>) {
-  return prefix.every((value, index) => bytes[index] === value)
+  const image = Native.engine().projectImageDecode(dataUrl)
+  if (image.reason !== undefined || image.extension === undefined || image.bytes === undefined)
+    throw new InvalidError({ reason: image.reason ?? "invalid_cover" })
+  return { extension: image.extension, bytes: new Uint8Array(image.bytes) }
 }
 
 export const ensureForWorkspace = Effect.fn("BrainProject.ensureForWorkspace")(function* (

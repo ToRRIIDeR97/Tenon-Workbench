@@ -89,7 +89,9 @@ server picks the file name (`cover.<ext>` in the Project's managed folder);
 the renderer never names a path, and a hand-edited card whose `cover` names
 anything else is ignored. The Project picture (`/second-brain/project/icon`,
 `icon.<ext>`) follows the same rules. Image frames are three numbers checked by
-schema (x and y in 0–100, zoom 1–4); an invalid frame is rejected.
+schema (x and y in 0–100, zoom 1–4); an invalid frame is rejected. The engine
+checks the data URL and the signature (`engine/src/planner/image.rs`), both on
+upload and before a stored image is sent back.
 
 Markdown front matter in notes, Project cards, skills and agent configs is
 parsed through `Frontmatter.parse` (`tenon/packages/core/src/frontmatter.ts`),
