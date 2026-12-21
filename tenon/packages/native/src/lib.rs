@@ -2,6 +2,7 @@ mod diff;
 mod frontmatter;
 mod process;
 mod search;
+mod vault;
 mod wiki;
 
 use std::collections::HashMap;

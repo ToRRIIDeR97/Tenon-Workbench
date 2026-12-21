@@ -29,7 +29,7 @@ enum Found {
     Link(Link),
 }
 
-fn space(unit: u16) -> bool {
+pub(crate) fn space(unit: u16) -> bool {
     if unit < 0x80 {
         return matches!(unit, 0x09..=0x0D | 0x20);
     }
@@ -164,7 +164,7 @@ fn collapse(value: &[u16], with: u16) -> Vec<u16> {
     out
 }
 
-fn lowercase(value: &[u16]) -> Vec<u16> {
+pub(crate) fn lowercase(value: &[u16]) -> Vec<u16> {
     if value.iter().all(|unit| *unit < 0x80) {
         return value
             .iter()

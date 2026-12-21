@@ -38,7 +38,7 @@ function failure(source: string, kind: string, message: string) {
 
 type Encoded = string | number | boolean | null | Encoded[]
 
-function revive(text: string): unknown {
+export function revive(text: string): unknown {
   const graph = JSON.parse(text) as Encoded[]
   const nodes = graph.slice(1) as Encoded[][]
   const made = nodes.map((node): unknown => {

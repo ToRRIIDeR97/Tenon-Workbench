@@ -6,6 +6,7 @@ import { FSUtil } from "@tenon/core/fs-util"
 import { Frontmatter } from "@tenon/core/frontmatter"
 import { Global } from "@tenon/core/global"
 import { Location } from "@tenon/core/location"
+import { Native } from "@tenon/core/native"
 import { LocationMutation } from "@tenon/core/location-mutation"
 import { ProjectV2 } from "@tenon/core/project"
 import { Effect, Option, Schema } from "effect"
@@ -277,17 +278,9 @@ export const listPages = Effect.fn("KnowledgeVault.listPages")(function* (
   vault: Vault,
   filter: { project?: string; search?: string } = {},
 ) {
-  const index = yield* getVaultIndex(vault)
   const query = filter.search?.trim().toLowerCase() ?? ""
-  const result: PageInfo[] = []
-  for (const page of index.pages) {
-    if (filter.project !== undefined && page.info.projectId !== filter.project) continue
-    if (query && !page.titleLower.includes(query) && !page.pathLower.includes(query) && !page.lower.includes(query))
-      continue
-    result.push(page.info)
-    if (result.length >= pageLimit) break
-  }
-  return result
+  const index = yield* getVaultIndex(vault)
+  return index.native.list(filter.project, query).map((stamp) => index.pages.get(stamp)!)
 })
 
 export const folderPages = Effect.fn("KnowledgeVault.folderPages")(function* (vault: Vault, name: string) {
@@ -453,43 +446,17 @@ const everyPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyM
   return pages.filter((page) => page !== undefined)
 })
 
-const everyCachedPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyMap<string, string>) {
-  const fs = yield* FSUtil.Service
-  const byFolder = projectFolderIndex(projects)
-  const files = yield* fs.glob("**/*.md", { cwd: vault.directory, absolute: false, include: "file", dot: false })
-  const pages = yield* Effect.forEach(
-    files.map((file) => file.replaceAll("\\", "/")).filter((file) => isListedPage(file, byFolder)),
-    (file) =>
-      listedPage(vault, file, byFolder, true).pipe(
-        Effect.map((page) => ({ info: page.info, body: page.body ?? "", lower: page.lower ?? "" })),
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
-            Effect.as(undefined),
-          ),
-        ),
-      ),
-    { concurrency: 8 },
-  )
-  return pages.filter((page) => page !== undefined)
-})
-
 export const backlinks = Effect.fn("KnowledgeVault.backlinks")(function* (vault: Vault, input: string) {
   const relative = yield* pagePath(input)
+  const target = yield* readPageFile(vault, relative, new Map())
+  const keys = [...WikiLinks.pageKeys(target.info)]
   const index = yield* getVaultIndex(vault)
-  const target = yield* readPageFile(vault, relative, index.projects, index.byFolder)
-  const keys = WikiLinks.pageKeys(target.info)
-  const seen = new Set<string>()
-  const hits: Backlink[] = []
-  for (const key of keys) {
-    const list = index.backlinks.get(key)
-    if (!list) continue
-    for (const item of list) {
-      if (item.path === relative || seen.has(item.path)) continue
-      seen.add(item.path)
-      hits.push(item)
-    }
-  }
-  return hits
+  return index.native
+    .backlinks(keys, relative)
+    .map((hit): Backlink => {
+      const info = index.pages.get(hit.stamp)!
+      return { path: info.path, title: info.title, projectId: info.projectId, snippet: hit.snippet }
+    })
     .sort((left, right) => left.title.localeCompare(right.title) || left.path.localeCompare(right.path))
     .slice(0, pageLimit)
 })
@@ -502,27 +469,10 @@ export const searchPages = Effect.fn("KnowledgeVault.searchPages")(function* (
   const needle = query.trim().toLowerCase()
   if (!needle) return [] as PageSearchHit[]
   const index = yield* getVaultIndex(vault)
-  const titleHits: PageSearchHit[] = []
-  const bodyHits: PageSearchHit[] = []
-  for (const page of index.pages) {
-    const inTitle = page.titleLower.indexOf(needle)
-    const inBody = page.lower.indexOf(needle)
-    if (inTitle < 0 && inBody < 0) continue
-    const hit: PageSearchHit = {
-      path: page.info.path,
-      title: page.info.title,
-      projectId: page.info.projectId,
-      snippet:
-        inBody < 0 ? WikiLinks.snippet(page.body, 0, 0, 80) : WikiLinks.snippet(page.body, inBody, needle.length),
-    }
-    if (inTitle >= 0) {
-      titleHits.push(hit)
-      if (titleHits.length >= limit) break
-    } else if (bodyHits.length < limit) {
-      bodyHits.push(hit)
-    }
-  }
-  return [...titleHits, ...bodyHits].slice(0, limit)
+  return index.native.search(needle, limit).map((hit): PageSearchHit => {
+    const info = index.pages.get(hit.stamp)!
+    return { path: info.path, title: info.title, projectId: info.projectId, snippet: hit.snippet }
+  })
 })
 
 const fileNameFor = (title: string) => {
@@ -1124,39 +1074,28 @@ const readPageFile = Effect.fnUntraced(function* (
   return { ...page, bytes }
 })
 
-const pageCache = new Map<
-  string,
-  { relative: string; mtime: number; size: number; info: PageInfo; body?: string; lower?: string }
->()
-const pageCacheLimit = 5_000
-const pageTextLimit = 32 * 1024 * 1024
-let pageTextSize = 0
-
 function forgetPage(canonical: string) {
-  pageTextSize -= cachedTextSize(pageCache.get(canonical))
-  pageCache.delete(canonical)
   for (const [directory, entry] of vaultIndexes) {
-    if (canonical === directory || canonical.startsWith(directory + path.sep)) entry.dirty = true
+    if (canonical !== directory && !canonical.startsWith(directory + path.sep)) continue
+    entry.dirty = true
+    entry.forgotten.add(path.relative(directory, canonical).split(path.sep).join("/"))
   }
 }
 
-type IndexedPage = {
-  info: PageInfo
-  titleLower: string
-  pathLower: string
-  body: string
-  lower: string
-}
+type PageBase = Omit<PageInfo, "projectId">
 
 type VaultIndex = {
   projects: ReadonlyMap<string, string>
   byFolder: ReadonlyMap<string, string>
-  pages: IndexedPage[]
-  backlinks: Map<string, Backlink[]>
+  native: Native.NativeVaultIndex
+  pages: ReadonlyMap<number, PageInfo>
 }
 
 type VaultIndexEntry = {
   dirty: boolean
+  forgotten: Set<string>
+  bases: Map<number, PageBase>
+  native?: Native.NativeVaultIndex
   index?: VaultIndex
   watcher?: FSWatcher
   idleTimer?: ReturnType<typeof setTimeout>
@@ -1212,152 +1151,118 @@ function attachVaultWatcher(directory: string, entry: VaultIndexEntry) {
 }
 
 const getVaultIndex = Effect.fnUntraced(function* (vault: Vault) {
-  let entry = vaultIndexes.get(vault.directory)
-  if (entry) {
-    vaultIndexes.delete(vault.directory)
-    vaultIndexes.set(vault.directory, entry)
-    if (!entry.dirty && entry.index && entry.watcher) {
-      touchVaultWatcher(entry)
-      return entry.index
-    }
-  } else {
-    entry = { dirty: true }
-    vaultIndexes.set(vault.directory, entry)
-    while (vaultIndexes.size > vaultIndexLimit) {
-      const oldestKey = vaultIndexes.keys().next().value!
-      const oldest = vaultIndexes.get(oldestKey)
-      if (oldest) closeVaultWatcher(oldest)
-      vaultIndexes.delete(oldestKey)
-    }
+  const existing = vaultIndexes.get(vault.directory)
+  const entry: VaultIndexEntry = existing ?? { dirty: true, forgotten: new Set(), bases: new Map() }
+  vaultIndexes.delete(vault.directory)
+  vaultIndexes.set(vault.directory, entry)
+  while (vaultIndexes.size > vaultIndexLimit) {
+    const oldestKey = vaultIndexes.keys().next().value!
+    const oldest = vaultIndexes.get(oldestKey)
+    if (oldest) closeVaultWatcher(oldest)
+    vaultIndexes.delete(oldestKey)
   }
-  const watching = attachVaultWatcher(vault.directory, entry)
-  const projects = yield* projectFolders(vault)
-  const byFolder = projectFolderIndex(projects)
-  const raw = yield* everyCachedPage(vault, projects)
-  const pages: IndexedPage[] = raw
-    .map((page) => ({
-      info: page.info,
-      titleLower: page.info.title.toLowerCase(),
-      pathLower: page.info.path.toLowerCase(),
-      body: page.body,
-      lower: page.lower,
-    }))
-    .sort(
-      (left, right) =>
-        right.info.updatedAt.localeCompare(left.info.updatedAt) || left.info.path.localeCompare(right.info.path),
-    )
-  const backlinkMap = new Map<string, Backlink[]>()
-  for (const page of pages) {
-    for (const link of WikiLinks.backlinks(page.body)) {
-      const bucket = backlinkMap.get(link.key) ?? []
-      bucket.push({
-        path: page.info.path,
-        title: page.info.title,
-        projectId: page.info.projectId,
-        snippet: link.snippet,
-      })
-      backlinkMap.set(link.key, bucket)
-    }
-  }
-  const built: VaultIndex = { projects, byFolder, pages, backlinks: backlinkMap }
-  if (watching) {
-    entry.index = built
-    entry.dirty = false
-  }
-  return built
+  return yield* locks.withLock(`index:${vault.directory}`)(buildVaultIndex(vault, entry))
 })
 
-function cachedTextSize(entry: { body?: string; lower?: string } | undefined) {
-  return (entry?.body?.length ?? 0) + (entry?.lower?.length ?? 0)
-}
-
-const listedPage = Effect.fnUntraced(function* (
-  vault: Vault,
-  relative: string,
-  byFolder: ReadonlyMap<string, string>,
-  withBody: boolean,
-) {
-  const fs = yield* FSUtil.Service
-  const target = yield* resolveInside(vault, relative)
-  const stat = yield* fs
-    .stat(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  const mtime = stat === undefined ? 0 : Option.match(stat.mtime, { onNone: () => 0, onSome: (date) => date.getTime() })
-  const size = Number(stat?.size ?? 0)
-  const cached = pageCache.get(target.canonical)
-  const entry =
-    cached &&
-    stat?.type === "File" &&
-    mtime > 0 &&
-    cached.relative === relative &&
-    cached.mtime === mtime &&
-    cached.size === size &&
-    (!withBody || cached.body !== undefined)
-      ? cached
-      : yield* Effect.gen(function* () {
-          if (stat === undefined) return yield* new NotFoundError({ path: relative })
-          if (stat.type !== "File") return yield* new InvalidError({ reason: "not_a_file" })
-          if (size > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-          const bytes = yield* fs
-            .readFile(target.canonical)
-            .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-          if (bytes === undefined) return yield* new NotFoundError({ path: relative })
-          const page = yield* Effect.try({
-            try: () => decode(relative, utf8.decode(bytes), byFolder),
-            catch: () => new InvalidError({ reason: "invalid_page" }),
-          })
-          return {
-            relative,
-            mtime,
-            size,
-            info: page.info,
-            ...(withBody ? { body: page.body, lower: page.body.toLowerCase() } : {}),
-          }
-        })
-  forgetPage(target.canonical)
-  pageCache.set(target.canonical, entry)
-  pageTextSize += cachedTextSize(entry)
-  for (const key of pageCache.keys()) {
-    if (key === target.canonical || (pageCache.size <= pageCacheLimit && pageTextSize <= pageTextLimit)) break
-    forgetPage(key)
+const buildVaultIndex = Effect.fnUntraced(function* (vault: Vault, entry: VaultIndexEntry) {
+  if (!entry.dirty && entry.index && entry.watcher) {
+    touchVaultWatcher(entry)
+    return entry.index
   }
-  return {
-    info: { ...entry.info, projectId: projectOfFolder(relative, byFolder) },
-    body: entry.body,
-    lower: entry.lower,
+  const watching = attachVaultWatcher(vault.directory, entry)
+  entry.dirty = false
+  const projects = yield* projectFolders(vault)
+  const byFolder = projectFolderIndex(projects)
+  const native = (entry.native ??= new (Native.engine().VaultIndex)(vault.directory))
+  for (const relative of entry.forgotten) native.forget(relative)
+  entry.forgotten.clear()
+  const owners = native.folders().flatMap((name) => {
+    const id = byFolder.get(foldName(name))
+    return id === undefined ? [] : [name, id]
+  })
+  const scan = yield* Effect.promise(() => native.refresh(owners))
+  yield* Effect.forEach(
+    scan.skipped,
+    (page) => Effect.logWarning("Skipping unreadable vault page", { path: page.path, error: page.error }),
+    { discard: true },
+  )
+  for (const page of scan.fresh)
+    entry.bases.set(
+      page.stamp,
+      describe(page.path, { ...(Frontmatter.revive(page.data) as Record<string, unknown>) }, () => page.bodyTitle),
+    )
+  if (scan.changed) {
+    const live = new Set(scan.live)
+    for (const stamp of entry.bases.keys()) if (!live.has(stamp)) entry.bases.delete(stamp)
+    const order = scan.live
+      .map((stamp) => [stamp, entry.bases.get(stamp)!] as const)
+      .sort(
+        ([, left], [, right]) =>
+          right.updatedAt.localeCompare(left.updatedAt) ||
+          left.path.localeCompare(right.path) ||
+          (left.path < right.path ? -1 : left.path > right.path ? 1 : 0),
+      )
+      .map(([stamp]) => stamp)
+    native.commit(
+      scan.fresh.map((page) => page.stamp),
+      scan.fresh.map((page) => entry.bases.get(page.stamp)!.title),
+      order,
+    )
   }
+  const pages = new Map<number, PageInfo>()
+  for (const [stamp, base] of entry.bases)
+    pages.set(stamp, {
+      id: base.id,
+      path: base.path,
+      title: base.title,
+      projectId: projectOfFolder(base.path, byFolder),
+      properties: base.properties,
+      updatedAt: base.updatedAt,
+    })
+  const built: VaultIndex = { projects, byFolder, native, pages }
+  if (watching) entry.index = built
+  else entry.dirty = true
+  return built
 })
 
 function decode(relative: string, raw: string, byFolder: ReadonlyMap<string, string>): PageFile {
   const bom = raw.startsWith("﻿")
   const parsed = Frontmatter.parse(bom ? raw.slice(1) : raw)
   const data = { ...(parsed.data as Record<string, unknown>) }
-  const title = typeof data.title === "string" ? data.title.trim() : ""
+  const base = describe(relative, data, () => titleFromBody(parsed.content))
   return {
     info: {
-      id:
-        typeof data.id === "string" && /^[\w-]{1,64}$/.test(data.id) ? data.id : `page_${hash(relative).slice(0, 26)}`,
-      path: relative,
-      title: [...(title || titleFromBody(parsed.content) || path.posix.basename(relative, ".md"))]
-        .slice(0, titleLimit)
-        .join(""),
+      id: base.id,
+      path: base.path,
+      title: base.title,
       projectId: projectOfFolder(relative, byFolder),
-      properties: Object.fromEntries(
-        Object.entries(data)
-          .filter(([key]) => !reservedKeys.has(key))
-          .map(([key, value]) => [key, value instanceof Date ? value.toISOString() : value]),
-      ),
-      updatedAt:
-        typeof data.updated_at === "string" && Number.isFinite(Date.parse(data.updated_at))
-          ? data.updated_at
-          : data.updated_at instanceof Date && Number.isFinite(data.updated_at.getTime())
-            ? data.updated_at.toISOString()
-            : "",
+      properties: base.properties,
+      updatedAt: base.updatedAt,
     },
     body: parsed.content,
     revision: hash(raw),
     data,
     bom,
+  }
+}
+
+function describe(relative: string, data: Record<string, unknown>, bodyTitle: () => string): PageBase {
+  const title = typeof data.title === "string" ? data.title.trim() : ""
+  return {
+    id: typeof data.id === "string" && /^[\w-]{1,64}$/.test(data.id) ? data.id : `page_${hash(relative).slice(0, 26)}`,
+    path: relative,
+    title: [...(title || bodyTitle() || path.posix.basename(relative, ".md"))].slice(0, titleLimit).join(""),
+    properties: Object.fromEntries(
+      Object.entries(data)
+        .filter(([key]) => !reservedKeys.has(key))
+        .map(([key, value]) => [key, value instanceof Date ? value.toISOString() : value]),
+    ),
+    updatedAt:
+      typeof data.updated_at === "string" && Number.isFinite(Date.parse(data.updated_at))
+        ? data.updated_at
+        : data.updated_at instanceof Date && Number.isFinite(data.updated_at.getTime())
+          ? data.updated_at.toISOString()
+          : "",
   }
 }
 

@@ -70,7 +70,7 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
     }
 }
 
-fn canonical(path: &Path) -> io::Result<PathBuf> {
+pub(crate) fn canonical(path: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(path).map(strip_verbatim)
 }
 

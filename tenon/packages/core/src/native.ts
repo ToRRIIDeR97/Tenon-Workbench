@@ -69,12 +69,35 @@ export interface NativeAddon {
   wikiPageKeys?(path: string, title: string): string[]
   wikiTargetKey?(reference: string): string
   wikiNormalize?(value: string): string
+  VaultIndex?: new (directory: string) => NativeVaultIndex
   frontmatterStringify?(data: string): string | { failure: "kind" | "date" | "range" | "input"; message: string }
   frontmatterParse?(
     source: string,
   ):
     | { data: string; content: number }
     | { failure: "rejected" | "yaml" | "engine" | "shape" | "json" | "range"; message: string }
+}
+
+export interface NativeVaultRefresh {
+  changed: boolean
+  live: number[]
+  fresh: { stamp: number; path: string; data: string; bodyTitle: string }[]
+  skipped: { path: string; error: string }[]
+}
+
+export interface NativeVaultHit {
+  stamp: number
+  snippet: string
+}
+
+export interface NativeVaultIndex {
+  folders(): string[]
+  refresh(owners: string[]): Promise<NativeVaultRefresh>
+  commit(stamps: number[], titles: string[], order: number[]): void
+  list(project: string | undefined, query: string): number[]
+  search(needle: string, limit: number): NativeVaultHit[]
+  backlinks(keys: string[], exclude: string): NativeVaultHit[]
+  forget(path: string): void
 }
 
 export interface NativeWikiLink {
@@ -110,6 +133,7 @@ const engineFunctions = [
   "wikiNormalize",
   "frontmatterParse",
   "frontmatterStringify",
+  "VaultIndex",
 ] as const
 
 export type NativeEngine = Required<Pick<NativeAddon, (typeof engineFunctions)[number]>>
