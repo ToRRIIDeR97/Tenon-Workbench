@@ -26,6 +26,7 @@ export declare const HubNeedRows: Islands["HubNeedRows"]
 export declare const HubAgentRows: Islands["HubAgentRows"]
 export declare const HubProjectRows: Islands["HubProjectRows"]
 export declare const HubCrewCards: Islands["HubCrewCards"]
+export declare const PlanRows: Islands["PlanRows"]
 export declare const CommandActionRows: Islands["CommandActionRows"]
 export declare const WidgetStatusRows: Islands["WidgetStatusRows"]
 export default function init(input?: { module_or_path: BufferSource | URL | string }): Promise<unknown>

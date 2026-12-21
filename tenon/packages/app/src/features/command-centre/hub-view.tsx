@@ -2,10 +2,9 @@ import { Harness } from "@tenon/schema/harness"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
-import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
 import { Presence } from "@tenon/ui/v2/presence"
 import { ViewSwitch } from "@tenon/ui/v2/view-switch"
-import { createEffect, createMemo, For, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
+import { createEffect, createMemo, on, onCleanup, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { HarnessIcon, harnessLogoView } from "@/components/harness-icon"
 import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
@@ -488,21 +487,6 @@ export function CommandHub(props: {
     </div>
   )
 
-  const PlanRow = (row: { text: string; status: string }) => (
-    <li class="flex min-h-7 items-center gap-2.5">
-      <StepMark status={row.status} />
-      <span
-        class="type-body"
-        classList={{
-          "text-v2-text-text-muted": row.status === "completed",
-          "text-v2-text-text-base": row.status !== "completed",
-          "[font-weight:500]": row.status === "in_progress",
-        }}
-      >
-        {row.text}
-      </span>
-    </li>
-  )
 
   const Lead = () => (
     <Show
@@ -548,9 +532,7 @@ export function CommandHub(props: {
               </Show>
             </div>
             <Show when={todos().length > 0}>
-              <ul class="flex flex-col pl-[38px]">
-                <For each={todos()}>{(todo) => <PlanRow text={todo.content} status={todo.status} />}</For>
-              </ul>
+              <Plan class="flex flex-col pl-[38px]" rows={todos()} />
             </Show>
           </section>
         )
@@ -692,9 +674,7 @@ export function CommandHub(props: {
                       <span class="pb-1 type-caption text-v2-text-text-muted">
                         {language.t("secondBrain.commandCentre.hub.plan")}
                       </span>
-                      <ul class="flex flex-col">
-                        <For each={todos()}>{(todo) => <PlanRow text={todo.content} status={todo.status} />}</For>
-                      </ul>
+                      <Plan class="flex flex-col" rows={todos()} />
                     </div>
                   </Show>
                   <Show when={reply()}>
@@ -869,42 +849,6 @@ export function CommandHub(props: {
   )
 }
 
-function StepMark(props: { status: string }) {
-  return (
-    <Switch
-      fallback={
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0">
-          <circle
-            cx="8"
-            cy="8"
-            r="6"
-            fill="none"
-            stroke="var(--v2-icon-icon-muted)"
-            stroke-width="1.4"
-            stroke-dasharray="2.4 2.2"
-          />
-        </svg>
-      }
-    >
-      <Match when={props.status === "completed"}>
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0">
-          <circle cx="8" cy="8" r="7" fill="var(--v2-background-bg-accent-container)" />
-          <path
-            d="M5 8.2l2 2 4-4.4"
-            fill="none"
-            stroke="var(--v2-text-text-on-accent-container)"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </Match>
-      <Match when={props.status === "in_progress"}>
-        <LoaderV2 class="text-v2-icon-icon-accent" />
-      </Match>
-    </Switch>
-  )
-}
 
 function ActivityRows(props: { rows: ReadonlyArray<HubActivityRow> }) {
   let list!: HTMLUListElement
@@ -964,4 +908,15 @@ function CrewCards(props: { view: HubCrewView; select: (id: string) => void }) {
     (island) => island.update(props.view),
   )
   return <div ref={grid} class="grid grid-cols-1 gap-3 @[640px]:grid-cols-2" />
+}
+
+function Plan(props: { class: string; rows: ReadonlyArray<{ content: string; status: string }> }) {
+  let list!: HTMLUListElement
+  const rows = () => props.rows.map((todo) => ({ text: todo.content, status: todo.status }))
+  useIsland(
+    (bindings) => new bindings.PlanRows(list, rows()),
+    rows,
+    (island) => island.update(rows()),
+  )
+  return <ul ref={list} class={props.class} />
 }

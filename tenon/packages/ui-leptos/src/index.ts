@@ -419,6 +419,14 @@ export interface HubCrewCards {
   free(): void
 }
 
+export type PlanRow = { readonly text: string; readonly status: string }
+
+export interface PlanRows {
+  update(rows: ReadonlyArray<PlanRow>): void
+  unmount(): void
+  free(): void
+}
+
 export interface HubAgentRows {
   update(view: HubAgentView): void
   unmount(): void
@@ -600,6 +608,7 @@ export interface Islands {
   readonly HubActivityRows: new (parent: HTMLElement, rows: ReadonlyArray<HubActivityRow>) => HubActivityRows
   readonly HubAgentRows: new (parent: HTMLElement, view: HubAgentView, open: (id: string) => void) => HubAgentRows
   readonly HubProjectRows: new (parent: HTMLElement, view: HubProjectView, select: (id: string) => void) => HubProjectRows
+  readonly PlanRows: new (parent: HTMLElement, rows: ReadonlyArray<PlanRow>) => PlanRows
   readonly HubCrewCards: new (parent: HTMLElement, view: HubCrewView, select: (id: string) => void) => HubCrewCards
   readonly HubNeedRows: new (
     parent: HTMLElement,

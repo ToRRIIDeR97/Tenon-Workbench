@@ -377,6 +377,15 @@ Two constraints make a mixed app workable:
     later screenshots matched. Waiting and Command Centre-started cards are
     covered by markup tests written from `AgentCard`.
   - The module is 901 KB (266 KB gzipped) with twenty-eight islands.
+- The twenty-ninth island is an agent's plan (`PlanRows`), in the lead card
+  and the agent panel: a done tick, the `LoaderV2` spinner for the current
+  step, or a dashed circle, then the step. Rows are keyed by position, as
+  Solid's list of plain todos was.
+  - The capture opened a running agent with a four-step plan (done, current,
+    pending with a long text, cancelled). DOM, text and the screenshot were
+    identical; the Command Centre suite, whose crew test checks the spinner's
+    animation, passes.
+  - The module is 919 KB (270 KB gzipped) with twenty-nine islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
