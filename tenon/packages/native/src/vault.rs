@@ -417,6 +417,64 @@ fn folder_scan_json<T>(
     String::from_utf8(out).unwrap_or_default()
 }
 
+#[napi]
+pub fn vault_migrate(
+    location: String,
+    root: String,
+    folder: String,
+    directory: String,
+    stamp: String,
+) -> AsyncTask<FileTask> {
+    file_task(move || {
+        use tenon_engine::knowledge::vault_migrate::{self, MigrateError, Vault};
+        let migrated = vault_migrate::migrate(
+            location.as_ref(),
+            &Vault {
+                root: root.as_ref(),
+                folder: &folder,
+                directory: directory.as_ref(),
+            },
+            &stamp,
+        );
+        let mut out = Vec::new();
+        match migrated {
+            Ok(migrated) => {
+                out.extend_from_slice(
+                    format!("{{\"moved\":{},\"backup\":", migrated.moved).as_bytes(),
+                );
+                match &migrated.backup {
+                    Some(backup) => json::write_string(&mut out, backup),
+                    None => out.extend_from_slice(b"null"),
+                }
+                out.extend_from_slice(b",\"warnings\":[");
+                for (at, (path, tag)) in migrated.warnings.iter().enumerate() {
+                    if at > 0 {
+                        out.push(b',');
+                    }
+                    out.push(b'[');
+                    json::write_string(&mut out, path);
+                    out.push(b',');
+                    json::write_string(&mut out, tag);
+                    out.push(b']');
+                }
+                out.extend_from_slice(if migrated.created_project {
+                    b"],\"createdProject\":true}"
+                } else {
+                    b"],\"createdProject\":false}"
+                });
+            }
+            Err(MigrateError::Store(error)) => return Err(error),
+            Err(MigrateError::Exists(file)) => {
+                out.extend_from_slice(b"{\"exists\":");
+                json::write_string(&mut out, &file);
+                out.push(b'}');
+            }
+            Err(MigrateError::Outside) => out.extend_from_slice(b"{\"outside\":true}"),
+        }
+        Ok(FileOut::Path(String::from_utf8(out).unwrap_or_default()))
+    })
+}
+
 #[napi(object)]
 pub struct VaultOpen {
     pub root: String,

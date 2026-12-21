@@ -7,19 +7,17 @@ import { Frontmatter } from "@tenon/core/frontmatter"
 import { Global } from "@tenon/core/global"
 import { Location } from "@tenon/core/location"
 import { Native } from "@tenon/core/native"
-import { LocationMutation } from "@tenon/core/location-mutation"
 import { ProjectV2 } from "@tenon/core/project"
 import { Effect, Option, Schema } from "effect"
 import { randomBytes } from "node:crypto"
 import { readFileSync, watch, type FSWatcher } from "node:fs"
-import { lstat, readdir, readFile, rmdir } from "node:fs/promises"
+import { readdir, readFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { ulid } from "ulid"
 import { BrainProject } from "../project/brain"
 import { WikiLinks } from "./wiki-links"
 
-const maxBytes = 5 * 1024 * 1024
 const segmentLimit = 120
 const pathLimit = 400
 const projectPattern = /^project_[0-9A-Z]+$/i
@@ -520,57 +518,26 @@ export const migrate = Effect.fn("KnowledgeVault.migrate")(function* (vault: Vau
 })
 
 const migrateNotes = Effect.fnUntraced(function* (vault: Vault) {
-  const fs = yield* FSUtil.Service
-  const files = yield* FileMutation.Service
   const location = yield* Location.Service
-  const mutation = yield* LocationMutation.Service
-  const sources = (yield* fs.glob(
-    "{notes/**/*.md,.tenon/projects/project_*/notes/**/*.md,projects/project_*/notes/**/*.md}",
-    { cwd: location.directory, absolute: false, include: "file", dot: false },
-  )).map((file) => file.replaceAll("\\", "/"))
-  const read = yield* Effect.forEach(sources, (source) =>
-    Effect.gen(function* () {
-      const target = yield* mutation.resolve({ path: source, kind: "file" })
-      const bytes = yield* readSmall(target.canonical, maxBytes)
-      if (bytes === undefined) return undefined
-      const projectId = yield* migratedProject(source, bytes)
-      const project = projectId === undefined ? undefined : yield* ensureProjectFolder(vault, projectId)
-      const relative = source.startsWith("notes/") ? source.slice("notes/".length) : source.split("/notes/")[1]
-      const destination = yield* pagePath(project ? `${project}/${relative}` : relative)
-      return { source, target, bytes, destination }
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Leaving a note that cannot be moved into the vault", {
-          path: source,
-          error: error._tag,
-        }).pipe(Effect.as(undefined)),
-      ),
-    ),
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-")
+  const migrated = yield* engineFiles((engine) =>
+    engine.vaultMigrate(location.directory, vault.root, vault.folder, vault.directory, stamp),
   )
-  const notes = read.filter((note) => note !== undefined)
-  if (notes.length === 0) return { moved: 0, backup: null as string | null }
-
-  yield* Effect.forEach(notes, (note) => copyInto(vault, note.destination, note.bytes), { discard: true })
-  const backup = `.backups/${new Date().toISOString().replace(/[:.]/g, "-")}`
-  const root = yield* fs.realPath(vault.root)
+  const result = JSON.parse(migrated) as
+    | { moved: number; backup: string | null; warnings: [string, string][]; createdProject: boolean }
+    | { exists: string }
+    | { outside: true }
+  if ("exists" in result) return yield* new FileMutation.TargetExistsError({ path: result.exists })
+  if ("outside" in result) return yield* new InvalidError({ reason: "outside_vault" })
   yield* Effect.forEach(
-    notes,
-    (note) =>
-      resolveUnder(root, `${backup}/${vault.folder}/${note.source}`).pipe(
-        Effect.flatMap((target) => files.create({ target, content: note.bytes })),
-      ),
+    result.warnings,
+    ([path, error]) => Effect.logWarning("Leaving a note that cannot be moved into the vault", { path, error }),
     { discard: true },
   )
-  yield* Effect.forEach(notes, (note) => files.remove({ target: note.target }), { discard: true })
-  const folders = [...new Set(notes.flatMap((note) => parents(note.source)))].sort((a, b) => b.length - a.length)
-  yield* Effect.forEach(
-    folders,
-    (folder) => Effect.tryPromise(() => rmdir(path.join(location.directory, ...folder.split("/")))).pipe(Effect.ignore),
-    { discard: true },
-  )
-  yield* Effect.logInfo("Moved notes into the Tenon vault", { count: notes.length })
-  invalidateVaultIndex(vault.directory)
-  return { moved: notes.length, backup }
+  if (result.createdProject || result.moved > 0) invalidateVaultIndex(vault.directory)
+  if (result.moved === 0) return { moved: 0, backup: null as string | null }
+  yield* Effect.logInfo("Moved notes into the Tenon vault", { count: result.moved })
+  return { moved: result.moved, backup: result.backup }
 })
 
 const Machine = Schema.Struct({
@@ -851,47 +818,6 @@ function oneLine(value: string) {
   return value.replace(/\s*[\r\n]+\s*/g, " ").trim()
 }
 
-const migratedProject = Effect.fnUntraced(function* (source: string, bytes: Uint8Array) {
-  const card = /^(?:\.tenon\/)?projects\/(project_[0-9A-Z]+)\/notes\//i.exec(source)?.[1]
-  if (card) return card
-  const ids = yield* Effect.try({
-    try: () => {
-      const data = Frontmatter.parse(utf8.decode(bytes)).data as Record<string, unknown>
-      return Array.isArray(data.project_ids)
-        ? data.project_ids.filter((id): id is string => typeof id === "string" && projectPattern.test(id))
-        : []
-    },
-    catch: () => new InvalidError({ reason: "invalid_page" }),
-  }).pipe(Effect.orElseSucceed((): string[] => []))
-  for (const id of ids) {
-    if (
-      yield* BrainProject.get(id).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      )
-    )
-      return id
-  }
-  return undefined
-})
-
-const copyInto = Effect.fnUntraced(function* (vault: Vault, destination: string, bytes: Uint8Array) {
-  for (let index = 1; ; index++) {
-    const stem = destination.slice(0, -3)
-    const candidate = index === 1 ? destination : `${stem} (migrated${index === 2 ? "" : ` ${index - 1}`}).md`
-    const existing = yield* readVaultFile(vault, candidate)
-    if (existing !== undefined && Buffer.from(existing).equals(Buffer.from(bytes))) return candidate
-    if (existing !== undefined) continue
-    if ((yield* createFile(vault, candidate, bytes)).done) return candidate
-  }
-})
-
-function parents(file: string) {
-  const segments = file.split("/").slice(0, -1)
-  const stop = segments.indexOf("notes")
-  return segments.flatMap((_, index) => (index >= stop ? [segments.slice(0, index + 1).join("/")] : []))
-}
-
 function fileError(code: string, relative = "") {
   const [kind = "", reason = ""] = code.split(":")
   if (kind === "invalid") return new InvalidError({ reason })
@@ -907,12 +833,6 @@ const engineFiles = <A>(run: (engine: Native.NativeEngine) => Promise<A>, relati
       return code === undefined ? Effect.die(error) : Effect.fail(fileError(code, relative))
     }),
   )
-
-function bufferOf(content: string | Uint8Array) {
-  return typeof content === "string"
-    ? Buffer.from(content, "utf8")
-    : Buffer.from(content.buffer, content.byteOffset, content.byteLength)
-}
 
 const engineJson = <A>(run: (engine: Native.NativeEngine) => Promise<Buffer>, relative = "") =>
   engineFiles(run, relative).pipe(Effect.map((bytes) => JSON.parse(utf8.decode(bytes)) as A))
@@ -935,44 +855,3 @@ const enginePages = <A extends object>(relative: string, run: (engine: Native.Na
 
 const enginePage = (relative: string, run: (engine: Native.NativeEngine) => Promise<Buffer>) =>
   enginePages<{ page: Page }>(relative, run)
-
-const readVaultFile = (vault: Vault, relative: string, limit = maxBytes) =>
-  engineFiles((engine) => engine.vaultFileRead(vault.directory, relative, limit)).pipe(
-    Effect.map((bytes): Uint8Array | undefined => bytes ?? undefined),
-  )
-
-const createFile = (vault: Vault, relative: string, content: string | Uint8Array) =>
-  engineFiles((engine) => engine.vaultFileCreate(vault.directory, relative, bufferOf(content)))
-
-const resolveUnder = Effect.fnUntraced(function* (base: string, relative: string) {
-  const fs = yield* FSUtil.Service
-  const absolute = path.join(base, ...relative.split("/"))
-  let anchor = absolute
-  while (anchor !== base && (yield* entryKind(anchor)) === "missing") {
-    const parent = path.dirname(anchor)
-    if (parent === anchor) break
-    anchor = parent
-  }
-  const real = yield* fs.realPath(anchor).pipe(Effect.mapError(() => new InvalidError({ reason: "outside_vault" })))
-  if (!FSUtil.contains(base, real)) return yield* new InvalidError({ reason: "outside_vault" })
-  return { canonical: path.join(real, path.relative(anchor, absolute)), resource: relative }
-})
-
-const entryKind = (file: string) =>
-  Effect.tryPromise(() => lstat(file)).pipe(
-    Effect.map((stat) =>
-      stat.isSymbolicLink() ? "symlink" : stat.isFile() ? "file" : stat.isDirectory() ? "directory" : "other",
-    ),
-    Effect.orElseSucceed(() => "missing" as const),
-  )
-
-const readSmall = Effect.fnUntraced(function* (file: string, limit: number) {
-  const fs = yield* FSUtil.Service
-  const stat = yield* fs
-    .stat(file)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  if (stat === undefined) return undefined
-  if (stat.type !== "File") return yield* new InvalidError({ reason: "not_a_file" })
-  if (Number(stat.size) > limit) return yield* new InvalidError({ reason: "too_large" })
-  return yield* fs.readFile(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-})

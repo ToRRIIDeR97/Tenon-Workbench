@@ -1213,7 +1213,8 @@ or workspace (`{ error: "inside_workspace" }`).
   by hand keeps it; renaming a Project does not rename its folder. The engine reads
   and decodes these files (`vaultWorkspaceFolders`, `vaultProjectFolders`),
   and opens the vault with the machine map (`vaultOpen`,
-  `engine/src/knowledge/vault_open.rs`).
+  `engine/src/knowledge/vault_open.rs`) and moves workspace notes into it
+  (`vaultMigrate`, `engine/src/knowledge/vault_migrate.rs`).
 - A missing `workspace.json` or `project.json` means "no folder here". Any other
   failure (a sync lock, an offline placeholder, a body that doesn't decode, a
   listing that fails) means "unknown": `open` and `ensureProjectFolder` refuse to

@@ -481,3 +481,20 @@ writer.
   reserved, hidden, blank and 250-character workspace names) found no
   mismatches in results or files. 200 opens against 100 workspace folders
   took 210–348 ms before and 158–188 ms after (3 rounds).
+- Moving workspace notes into the vault is in the engine
+  (`engine/src/knowledge/vault_migrate.rs`, `vaultMigrate`): finding notes in
+  `notes`, `.tenon/projects/project_*/notes` and `projects/project_*/notes`
+  (the glob's rules: hidden names skipped, case per platform), the location
+  containment and 5 MiB cap, the Project taken from the path or from
+  `project_ids` with a readable card, creating the Project folder, copying
+  with `(migrated)` names, the timestamped backup, removing the originals
+  and their empty folders. Warnings come back with the same error tags for
+  `vault.ts` to log. Notes are now processed in sorted order; the old glob
+  returned them in walk order, so when two notes (or two Projects) want the
+  same name, which one keeps the plain name can differ. A differential run
+  of 400 random workspaces (cards in both layouts, wrong ids, front matter
+  ids, broken YAML, a byte order mark, oversized notes, folders named
+  `.md`, symlinks out of the location, reserved and trailing-dot names,
+  existing vault pages and Project folders, damaged `project.json`) gave the
+  same results, warnings and files in every run except 5, all of them that
+  naming order.

@@ -135,6 +135,7 @@ export interface NativeAddon {
   workspaceManifestRead?(root: string): Promise<string>
   vaultProjectFolders?(directory: string): Promise<string>
   vaultWorkspaceFolders?(root: string): Promise<string>
+  vaultMigrate?(location: string, root: string, folder: string, directory: string, stamp: string): Promise<string>
   vaultOpen?(input: {
     root: string
     data: string
@@ -259,6 +260,7 @@ const engineFunctions = [
   "vaultProjectFolders",
   "vaultWorkspaceFolders",
   "vaultOpen",
+  "vaultMigrate",
   "fileMutationCreate",
   "fileMutationWrite",
   "fileMutationWritePreservingBom",
