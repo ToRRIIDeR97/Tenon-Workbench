@@ -53,14 +53,16 @@ test("AC-7.1 the rail's fourth destination is Command Centre and /activity redir
   const ids = await sidebar(page)
     .locator("nav [data-sidebar-item]")
     .evaluateAll((items) => items.map((item) => item.getAttribute("data-sidebar-item")))
-  expect(ids).toEqual(["overview", "projects", "calendar", "command", "usage", "settings"])
+  expect(ids).toEqual(["overview", "projects", "calendar", "command", "review", "usage", "settings"])
   await sidebar(page).locator('[data-sidebar-item="command"]').click()
   await expect(page).toHaveURL(/\/command$/)
   await page.goto("/activity")
   await expect(page).toHaveURL(/\/command$/)
 })
 
-test("AC-7.2 the Command Centre opens only its own threads, and they stay out of the sidebar", async ({ page }) => {
+test("AC-7.2 the Command Centre opens only its own threads, and the sidebar keeps them in the Command Centre group", async ({
+  page,
+}) => {
   await start(page, [], {
     sessions: [commandThread, { ...projectThread, time: { created: 1762000400000, updated: 1762000500000 } }],
   })
@@ -68,7 +70,10 @@ test("AC-7.2 the Command Centre opens only its own threads, and they stay out of
   await openLeadThread(page)
   await expect(page).toHaveURL(threadURL)
   await page.goto("/")
-  await expect(sidebar(page).getByText("Plan the billing webhook work")).toHaveCount(0)
+  await expect(sidebar(page).getByText("Plan the billing webhook work")).toHaveCount(1)
+  await expect(
+    sidebar(page).getByRole("group", { name: "Command Centre" }).getByText("Plan the billing webhook work"),
+  ).toHaveCount(1)
 })
 
 const threadURL = new RegExp(`/session/${commandThread.id}$`)
@@ -655,7 +660,9 @@ test("AC-3.3 the Workflows view lists Build and review with a numbered card for 
     )
   }
   await unfold("director")
-  await expect(roleCard(page, "director")).toContainText("Starts and steers the other roles, and never edits files.")
+  await expect(roleCard(page, "director")).toContainText(
+    "Starts and steers the other roles, and may edit files itself when that is quicker.",
+  )
   await unfold("implementor")
   await expect(roleCard(page, "implementor")).toContainText("Edits files and runs commands inside the Project.")
   await expect(roleCard(page, "director").locator('[data-action="workflow-role-toggle"]')).toHaveAttribute(
