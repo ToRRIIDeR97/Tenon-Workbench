@@ -16,6 +16,7 @@ import type { MissionThread } from "@/features/command-centre/mission-board-view
 import { rootThread } from "@/features/command-centre/thread-owner"
 import { listCommandActions, type CommandAction } from "@/features/second-brain/client"
 import { permissionSummary } from "@/pages/session/composer/permission-summary"
+import { useIsland } from "@/utils/island"
 import { getRelativeTime } from "@/utils/time"
 
 export type WaitingRequest = {
@@ -322,35 +323,36 @@ export function AgentHands(props: { ctrl: SidebarController; queue: WaitingReque
             </Show>
           }
         >
-          <ul class="flex flex-col">
-            <For each={done.latest?.items ?? []}>
-              {(action) => (
-                <li data-action-entry={action.id} class="flex min-w-0 items-start gap-3 rounded-[8px] px-3 py-2">
-                  <span class="w-16 shrink-0 pt-px type-meta tabular-nums text-v2-text-text-muted">
-                    {time().format(new Date(action.at))}
-                  </span>
-                  <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <p class="min-w-0 truncate type-row-title text-v2-text-text-base">
-                      <span class="[font-weight:600]">{verb(action)}</span> {action.title}
-                    </p>
-                    <Show when={action.text}>
-                      <p class="line-clamp-2 whitespace-pre-wrap type-meta text-v2-text-text-muted">{action.text}</p>
-                    </Show>
-                  </div>
-                  <ButtonV2
-                    size="small"
-                    variant="ghost"
-                    data-action="command-action-open"
-                    onClick={() => props.open(action.sessionID)}
-                  >
-                    {language.t("common.open")}
-                  </ButtonV2>
-                </li>
-              )}
-            </For>
-          </ul>
+          <ActionRows actions={done.latest?.items ?? []} time={time()} verb={verb} open={props.open} />
         </Show>
       </section>
     </div>
   )
+}
+
+function ActionRows(props: {
+  actions: ReadonlyArray<CommandAction>
+  time: Intl.DateTimeFormat
+  verb: (action: CommandAction) => string
+  open: (sessionID: string) => void
+}) {
+  const language = useLanguage()
+  const view = createMemo(() => ({
+    rows: props.actions.map((action) => ({
+      id: action.id,
+      time: props.time.format(new Date(action.at)),
+      verb: props.verb(action),
+      title: action.title,
+      text: action.text ?? "",
+      session: action.sessionID,
+    })),
+    open: language.t("common.open"),
+  }))
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.CommandActionRows(list, view(), (session) => props.open(session)),
+    view,
+    (island) => island.update(view()),
+  )
+  return <ul ref={list} class="flex flex-col" />
 }

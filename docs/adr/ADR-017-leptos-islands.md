@@ -279,6 +279,15 @@ Two constraints make a mixed app workable:
     golden test leaves those declarations out on both sides; the browser
     capture checks them.
   - The module is 554 KB (175 KB gzipped) with eighteen islands.
+- The nineteenth island is the Command Centre's "Done for you" action log
+  (`CommandActionRows`): each row's time, verb, thread title, the steer text
+  clamped to two lines, and Open. Solid still owns the `<ul>`, the heading,
+  the error and the empty state; it formats the time with the locale's
+  short time style and passes the words in.
+  - The capture fixed the clock, then recorded three actions (one with a
+    two-line steer text, one with a title that truncates), hovering Open and
+    clicking it. DOM, both screenshots and the thread URL were identical.
+  - The module is 564 KB (179 KB gzipped) with nineteen islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

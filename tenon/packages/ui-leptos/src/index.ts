@@ -224,6 +224,24 @@ export interface UsageThreadRows {
   free(): void
 }
 
+export type CommandActionView = {
+  readonly rows: ReadonlyArray<{
+    readonly id: string
+    readonly time: string
+    readonly verb: string
+    readonly title: string
+    readonly text: string
+    readonly session: string
+  }>
+  readonly open: string
+}
+
+export interface CommandActionRows {
+  update(view: CommandActionView): void
+  unmount(): void
+  free(): void
+}
+
 export type WidgetStatus = {
   readonly runs: ReadonlyArray<{
     readonly id: string
@@ -352,6 +370,11 @@ export interface Islands {
     selected: string,
     select: (revision: string) => void,
   ) => VersionRows
+  readonly CommandActionRows: new (
+    parent: HTMLElement,
+    view: CommandActionView,
+    open: (session: string) => void,
+  ) => CommandActionRows
   readonly WidgetStatusRows: new (parent: HTMLElement, view: WidgetStatus, open: (id: string) => void) => WidgetStatusRows
 }
 

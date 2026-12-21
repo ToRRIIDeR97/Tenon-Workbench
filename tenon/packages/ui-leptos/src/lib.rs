@@ -1,3 +1,4 @@
+mod action_rows;
 mod backlink_rows;
 mod github_rows;
 mod grant_rows;
@@ -20,6 +21,7 @@ mod widget_rows;
 use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
 
+pub use action_rows::CommandActionRows;
 pub use backlink_rows::BacklinkRows;
 pub use github_rows::GithubTaskRows;
 pub use grant_rows::GrantRows;
