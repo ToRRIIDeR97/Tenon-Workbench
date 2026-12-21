@@ -196,7 +196,9 @@ planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
 (`wikiLinks`, `wikiBacklinks`, `wikiLinksTo`, `wikiRewriteLinks`,
 `wikiSnippet`, `wikiPageKeys`, `wikiTargetKey`, `wikiNormalize`) and front
 matter parsing and writing (`frontmatterParse`, `frontmatterStringify`),
-which work on strings only and touch no files.
+which work on strings only and touch no files, and the `VaultIndex` class,
+which reads vault pages itself (walk, `stat`, `realpath` containment, 5 MiB
+cap) on the libuv worker threads and answers listing, search and backlinks.
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to

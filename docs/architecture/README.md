@@ -65,7 +65,12 @@ and a coverage index are in [the UML architecture views](uml.md).
   per page. Front matter is in the engine (`engine/src/frontmatter.rs`,
   `engine/src/yaml/`): `Frontmatter.parse` rebuilds the engine's JSON graph,
   and `Frontmatter.stringify` sends its data as one and appends the body to
-  the `---` block the engine returns.
+  the `---` block the engine returns. The vault index is in the engine
+  (`engine/src/knowledge/vault_index.rs`, the `VaultIndex` class in
+  `native/src/vault.rs`): it walks the vault, keeps the stat cache, reads and
+  parses changed pages on a worker thread, and answers listing, search and
+  backlinks. `tenon/src/knowledge/vault.ts` keeps the Project mapping, date
+  parsing and the `localeCompare` order and hands the order back.
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves

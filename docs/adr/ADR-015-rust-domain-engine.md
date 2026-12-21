@@ -110,7 +110,7 @@ writer.
   The engine alone builds the index in about 126 ms; the rest is copying each
   page body in and creating the result strings. A snippet call costs about
   0.5 µs of boundary overhead, so it passes only the snippet window. Those
-  costs go away when the vault index itself moves to Rust.
+  costs went away when the vault index moved to Rust (below).
 - Front matter has moved (`engine/src/frontmatter.rs` and
   `engine/src/yaml/`): the gray-matter 4.0.3 parse and stringify paths, a hand
   port of the js-yaml 3.15.2 `safeLoad` loader and `safeDump` dumper with
@@ -174,3 +174,38 @@ writer.
   | Parse 2,000 Project cards (40 links) | 176–190 ms | 130–148 ms |
   | Stringify 20,000 vault pages (7 fields, 1 KB body) | 236–285 ms | 200–222 ms |
   | Stringify 20,000 Project cards (6 fields, checklist) | 170–236 ms | 168–200 ms |
+- The vault index has moved (`engine/src/knowledge/vault_index.rs`, exposed
+  as the `VaultIndex` class in `native/src/vault.rs`). The engine walks the
+  vault the way the old `**/*.md` glob did (no dot folders, no symlink or
+  junction traversal, case-insensitive on macOS and Windows), applies the page
+  path, log folder and conflict-copy filters, checks each page's `realpath`
+  stays inside the vault, keeps the stat cache (JavaScript milliseconds and
+  size), reads changed pages (lossy UTF-8, 5 MiB cap), parses their front
+  matter, finds their wiki links and answers listing, search and backlinks.
+  A refresh runs on a libuv worker thread and returns only the pages that
+  changed. `tenon/src/knowledge/vault.ts` keeps what depends on JavaScript
+  semantics: `Date.parse`, the NFC Project folder mapping and the
+  `localeCompare` order, which it hands back to the index after each change.
+  Unreadable pages are skipped and logged with the same error tags.
+  Search lower-cases as JavaScript does and scans UTF-8 bodies with a
+  word-at-a-time search. A differential run over 40 seeds of random vaults,
+  with edits between rounds, compared every listing, search and backlink
+  answer and found no mismatches. One known difference remains. Two paths
+  that `localeCompare` treats as equal, such as an NFC and an NFD spelling of
+  the same name, used to come out in the order the glob read the folder; they
+  now come out in code-unit order, so the order is stable. Times on a
+  2,000-page vault through the HTTP API, both versions in turn in one session:
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | First listing (cold index) | 263–311 ms | 137–189 ms |
+  | Listing after one page changed | 125–162 ms | 33–57 ms |
+  | Listing, warm | 6–25 ms | 7–16 ms |
+  | 40 searches | 78–166 ms | 85–182 ms |
+  | 20 backlink lookups | 36–77 ms | 50–90 ms |
+
+  Every request still checks the vault for changes (a walk and a `stat` per
+  page, about 12 ms of the engine's time on 2,000 pages), and that check
+  dominates the warm requests in both versions. The query itself is faster in
+  the engine: one search over 2,000 pages takes 0.66–0.74 ms against
+  0.79–0.92 ms in TypeScript; a cold refresh takes 83–93 ms of engine time.

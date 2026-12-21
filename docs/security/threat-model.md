@@ -1099,6 +1099,15 @@ location, so it has its own containment instead of `LocationMutation`:
   replace, compare-and-swap on the bytes read); pages over 5 MiB and id files
   over 64 KiB are refused before reading. Front matter goes through
   `Frontmatter.parse`.
+- The vault index (listing, search, backlinks) reads pages in the Rust engine
+  (`engine/src/knowledge/vault_index.rs`) on the addon's worker threads. It
+  walks the vault folder without following symlinks or junctions, skips dot
+  folders, logs, conflict copies and paths a page can't have, resolves each
+  page with `realpath` and drops any that land outside the vault folder, and
+  refuses pages over 5 MiB after a `stat`. A page it can't read is skipped
+  and logged with its relative path and error kind only, never its content.
+  The TypeScript side passes only the vault directory and Project folder
+  names; queries return relative paths, titles and snippets.
 - The vault never stores an absolute machine path. The workspace directory to
   vault folder map and the machine id are kept in `vault-machine.json` in the
   server data folder, written atomically. A file that can't be decoded is kept
