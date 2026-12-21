@@ -212,7 +212,9 @@ and Project timeline files, the vault scans (`vaultScanFolders`,
 `fileMutationWriteIfUnchanged`, `fileMutationRemove`) behind `FileMutation`,
 which agent tools and the file HTTP handler use, and the Project timeline and
 log functions (`vaultTimelineItems`, `vaultTimelineRead`, `vaultTimelineWrite`,
-`vaultLogRead`, `vaultLogRemove`).
+`vaultLogRead`, `vaultLogRemove`), and the page functions (`vaultPageRead`,
+`vaultPageWrite`, `vaultPageRemove`, `vaultPageMove`, `vaultPageHistory`,
+`vaultPageVersion`, `vaultFolderPages`).
 
 `bun run build:native` (from the repository root) runs `cargo build --release`
 for the host (or `$CARGO_TARGET_DIR`) and copies the library to

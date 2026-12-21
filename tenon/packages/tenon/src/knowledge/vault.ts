@@ -22,17 +22,13 @@ import { WikiLinks } from "./wiki-links"
 const maxBytes = 5 * 1024 * 1024
 const smallFileLimit = 64 * 1024
 const pageLimit = 1_000
-const historyLimit = 20
 const logLimit = 1_000
 const titleLimit = 200
 const segmentLimit = 120
 const pathLimit = 400
 const projectPattern = /^project_[0-9A-Z]+$/i
-const revisionPattern = /^\d{13}-[0-9a-f]{16}$/
 const reservedKeys = new Set(["id", "title", "updated_at"])
-const conflictPattern = /conflicted copy|\(conflict|\.sync-conflict-/i
 const oneDriveConflict = /-(?:DESKTOP|LAPTOP)-[A-Z0-9]{4,}(?:-\d+)?(?=\.[^.]+$|$)/
-const isConflictCopy = (name: string) => conflictPattern.test(name) || oneDriveConflict.test(name)
 const sameName = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true })
 const locks = KeyedMutex.makeUnsafe<string>()
@@ -284,31 +280,10 @@ export const listPages = Effect.fn("KnowledgeVault.listPages")(function* (
 })
 
 export const folderPages = Effect.fn("KnowledgeVault.folderPages")(function* (vault: Vault, name: string) {
-  const fs = yield* FSUtil.Service
-  const entries = yield* fs.readDirectoryEntries(vault.directory).pipe(Effect.orElseSucceed(() => []))
-  const folders = entries.filter((entry) => entry.type === "directory" && sameName(entry.name, name))
-  if (folders.length === 0) return [] as Page[]
-  const projects = yield* projectFolders(vault)
-  const byFolder = projectFolderIndex(projects)
-  const files = yield* Effect.forEach(folders, (folder) =>
-    fs
-      .glob("**/*.md", { cwd: path.join(vault.directory, folder.name), absolute: false, include: "file", dot: false })
-      .pipe(Effect.map((found) => found.map((file) => `${folder.name}/${file.replaceAll("\\", "/")}`))),
+  const result = yield* enginePages<{ pages: Page[] } & PageEffects>("", (engine) =>
+    engine.vaultFolderPages(vault.directory, name),
   )
-  const pages = yield* Effect.forEach(
-    files.flat().filter((file) => isListedPage(file, byFolder)),
-    (file) =>
-      readPageFile(vault, file, projects, byFolder).pipe(
-        Effect.map((page): Page => ({ info: page.info, body: page.body, revision: page.revision })),
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
-            Effect.as(undefined),
-          ),
-        ),
-      ),
-    { concurrency: 8 },
-  )
-  return pages.filter((page): page is Page => page !== undefined)
+  return result.pages
 })
 
 export async function workspacesWithFolder(root: string, name: string) {
@@ -331,8 +306,8 @@ export async function workspacesWithFolder(root: string, name: string) {
 }
 
 export const readPage = Effect.fn("KnowledgeVault.readPage")(function* (vault: Vault, input: string) {
-  const page = yield* readPageFile(vault, yield* pagePath(input), yield* projectFolders(vault))
-  return { info: page.info, body: page.body, revision: page.revision }
+  const relative = yield* pagePath(input)
+  return (yield* enginePage(relative, (engine) => engine.vaultPageRead(vault.directory, relative, true))).page
 })
 
 export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
@@ -342,55 +317,19 @@ export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
 ) {
   const relative = yield* pagePath(input)
   const project = write.projectId === undefined ? undefined : yield* ensureProjectFolder(vault, write.projectId)
-  const inside = project === undefined ? relative : yield* pagePath(insideFolder(relative, project))
-  const projects = yield* projectFolders(vault)
-  const byFolder = projectFolderIndex(projects)
-  const full = write.create ? newPagePath(inside, projects) : inside
-  if (full === undefined) return yield* new InvalidError({ reason: "invalid_path" })
-  if (!isWritablePageFolder(full, byFolder)) return yield* new InvalidError({ reason: "reserved_path" })
-  if (Buffer.byteLength(write.body, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-  const properties = write.properties === undefined ? undefined : validProperties(write.properties)
-  if (properties === null) return yield* new InvalidError({ reason: "invalid_properties" })
-  const title = write.title?.trim()
-  if (title !== undefined && [...title].length > titleLimit) return yield* new InvalidError({ reason: "invalid_title" })
-  const now = new Date().toISOString()
-
-  if (write.create) {
-    const source = encode(
-      {
-        id: `page_${ulid()}`,
-        title: title || titleFromBody(write.body) || path.posix.basename(full, ".md"),
-        updatedAt: now,
-      },
-      properties ?? {},
-      write.body,
-      false,
-    )
-    if (Buffer.byteLength(source, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-    const created = yield* createFile(vault, full, source)
-    if (!created.done) return yield* new ConflictError({ reason: "exists" })
-    forgetPage(created.path)
-    return decode(full, source, byFolder)
-  }
-
-  const current = yield* readPageFile(vault, full, projects, byFolder)
-  if (write.expectedRevision !== undefined && write.expectedRevision !== current.revision)
-    return yield* new ConflictError({ reason: "stale" })
-  const previous = Date.parse(current.info.updatedAt)
-  const updatedAt =
-    Number.isFinite(previous) && previous >= Date.parse(now) ? new Date(previous + 1).toISOString() : now
-  const source = encode(
-    { id: current.info.id, title: title || current.info.title, updatedAt },
-    properties ?? current.data,
-    write.body,
-    current.bom,
+  const full = project === undefined ? relative : insideFolder(relative, project)
+  const result = yield* enginePage(full, (engine) =>
+    engine.vaultPageWrite(vault.directory, relative, {
+      body: write.body,
+      title: write.title,
+      properties: write.properties === undefined ? undefined : Frontmatter.encode(write.properties),
+      expected: write.expectedRevision,
+      create: write.create === true,
+      folder: project,
+      id: write.create ? ulid() : "",
+    }),
   )
-  if (Buffer.byteLength(source, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-  yield* keepVersion(vault, full, current)
-  const written = yield* writeFileIfUnchanged(vault, full, source, current.bytes)
-  if (!written.done) return yield* new ConflictError({ reason: "stale" })
-  forgetPage(written.path)
-  return decode(full, source, byFolder)
+  return result.page
 })
 
 export const projectPagePath = Effect.fn("KnowledgeVault.projectPagePath")(function* (
@@ -410,36 +349,14 @@ export const removePage = Effect.fn("KnowledgeVault.removePage")(function* (
   expectedRevision: string,
 ) {
   const relative = yield* pagePath(input)
-  const projects = yield* projectFolders(vault)
-  if (!isWritablePage(relative, projects)) return yield* new InvalidError({ reason: "reserved_path" })
-  const current = yield* readPageFile(vault, relative, projects)
-  if (current.revision !== expectedRevision) return yield* new ConflictError({ reason: "stale" })
-  yield* keepVersion(vault, relative, current)
-  forgetPage((yield* removeFile(vault, relative)).path)
-})
-
-const everyPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyMap<string, string>) {
-  const fs = yield* FSUtil.Service
-  const byFolder = projectFolderIndex(projects)
-  const files = yield* fs.glob("**/*.md", { cwd: vault.directory, absolute: false, include: "file", dot: false })
-  const pages = yield* Effect.forEach(
-    files.map((file) => file.replaceAll("\\", "/")).filter((file) => isListedPage(file, byFolder)),
-    (file) =>
-      readPageFile(vault, file, projects, byFolder).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
-            Effect.as(undefined),
-          ),
-        ),
-      ),
-    { concurrency: 8 },
+  yield* enginePages<PageEffects>(relative, (engine) =>
+    engine.vaultPageRemove(vault.directory, relative, expectedRevision),
   )
-  return pages.filter((page) => page !== undefined)
 })
 
 export const backlinks = Effect.fn("KnowledgeVault.backlinks")(function* (vault: Vault, input: string) {
   const relative = yield* pagePath(input)
-  const target = yield* readPageFile(vault, relative, new Map())
+  const target = (yield* enginePage(relative, (engine) => engine.vaultPageRead(vault.directory, relative, false))).page
   const keys = [...WikiLinks.pageKeys(target.info)]
   const index = yield* getVaultIndex(vault)
   return index.native
@@ -466,109 +383,28 @@ export const searchPages = Effect.fn("KnowledgeVault.searchPages")(function* (
   })
 })
 
-const fileNameFor = (title: string) => {
-  const name = title
-    .normalize("NFC")
-    .replace(/[\\/:*?"<>|#^[\]]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[. ]+$/, "")
-  return name ? `${[...name].slice(0, segmentLimit - 3).join("")}.md` : undefined
-}
-
-const moveHistory = Effect.fnUntraced(function* (vault: Vault, from: string, to: string) {
-  for (const version of yield* versions(vault, from)) {
-    const source = `${historyFolder(from)}/${version}.md`
-    const bytes = yield* readVaultFile(vault, source, Number.MAX_SAFE_INTEGER).pipe(Effect.option)
-    if (Option.isNone(bytes) || bytes.value === undefined) continue
-    yield* createFile(vault, `${historyFolder(to)}/${version}.md`, bytes.value)
-    yield* removeFile(vault, source)
-  }
-})
-
 export const movePage = Effect.fn("KnowledgeVault.movePage")(function* (vault: Vault, input: PageMoveInput) {
   const relative = yield* pagePath(input.path)
-  const projects = yield* projectFolders(vault)
-  if (!isWritablePage(relative, projects)) return yield* new InvalidError({ reason: "reserved_path" })
-  const current = yield* readPageFile(vault, relative, projects)
-  if (current.revision !== input.expectedRevision) return yield* new ConflictError({ reason: "stale" })
-  const title = input.title === undefined ? current.info.title : input.title.trim()
-  if (!title || [...title].length > titleLimit) return yield* new InvalidError({ reason: "invalid_title" })
-  const name = input.title === undefined ? path.posix.basename(relative) : fileNameFor(title)
-  if (name === undefined) return yield* new InvalidError({ reason: "invalid_title" })
-  const here = path.posix.dirname(relative)
   const folder =
-    input.projectId === undefined
-      ? here === "."
-        ? ""
-        : here
-      : input.projectId === null
-        ? ""
-        : yield* ensureProjectFolder(vault, input.projectId)
-  const next = folder ? `${folder}/${name}` : name
-  const after = yield* projectFolders(vault)
-  const byFolder = projectFolderIndex(after)
-  if (!isPagePath(next) || !isWritablePageFolder(next, byFolder))
-    return yield* new InvalidError({ reason: "invalid_path" })
-  const samePlace = foldName(next) === foldName(relative)
-  if (samePlace && title === current.info.title) return yield* new InvalidError({ reason: "unchanged" })
-  const source = encode(
-    { id: current.info.id, title, updatedAt: new Date().toISOString() },
-    current.data,
-    current.body,
-    current.bom,
+    input.projectId === undefined || input.projectId === null
+      ? undefined
+      : yield* ensureProjectFolder(vault, input.projectId)
+  const result = yield* enginePages<{ page: Page; updated: number } & PageEffects>(relative, (engine) =>
+    engine.vaultPageMove(
+      vault.directory,
+      relative,
+      input.expectedRevision,
+      input.title,
+      folder,
+      input.projectId === null,
+    ),
   )
-  if (samePlace) {
-    const written = yield* writeFileIfUnchanged(vault, relative, source, current.bytes)
-    if (!written.done) return yield* new ConflictError({ reason: "stale" })
-    forgetPage(written.path)
-  } else {
-    const created = yield* createFile(vault, next, source)
-    if (!created.done) return yield* new ConflictError({ reason: "exists" })
-    forgetPage((yield* removeFile(vault, relative)).path)
-    forgetPage(created.path)
-    yield* moveHistory(vault, relative, next).pipe(
-      Effect.catch((error) => Effect.logWarning("Could not move page history", { path: relative, error: error._tag })),
-    )
-  }
-  const page = decode(next, source, byFolder)
-  const oldKeys = WikiLinks.pageKeys(current.info)
-  const newKeys = WikiLinks.pageKeys(page.info)
-  const others = (yield* everyPage(vault, after)).filter((item) => item.info.path !== next)
-  const otherKeys = new Set(others.flatMap((item) => [...WikiLinks.pageKeys(item.info)]))
-  const stale = new Set([...oldKeys].filter((key) => !newKeys.has(key) && !otherKeys.has(key)))
-  let updatedLinks = 0
-  for (const other of others) {
-    const rewritten = WikiLinks.rewriteLinks(other.body, stale, title)
-    if (rewritten.count === 0) continue
-    const content = encode(
-      { id: other.info.id, title: other.info.title, updatedAt: new Date().toISOString() },
-      other.data,
-      rewritten.body,
-      other.bom,
-    )
-    const saved = yield* keepVersion(vault, other.info.path, other).pipe(
-      Effect.andThen(writeFileIfUnchanged(vault, other.info.path, content, other.bytes)),
-      Effect.tap((written) => Effect.sync(() => forgetPage(written.path))),
-      Effect.flatMap((written) =>
-        written.done ? Effect.succeed(true) : Effect.fail(new FileMutation.StaleContentError({ path: written.path })),
-      ),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not update a link to a moved page", { path: other.info.path, error: error._tag }).pipe(
-          Effect.as(false),
-        ),
-      ),
-    )
-    if (saved) updatedLinks += rewritten.count
-  }
-  return { page: { info: page.info, body: page.body, revision: page.revision }, updatedLinks }
+  return { page: result.page, updatedLinks: result.updated }
 })
 
 export const pageHistory = Effect.fn("KnowledgeVault.pageHistory")(function* (vault: Vault, input: string) {
-  return (yield* versions(vault, yield* pagePath(input))).slice(0, historyLimit).map((name) => ({
-    revision: name,
-    updatedAt: new Date(Number(name.slice(0, 13))).toISOString(),
-  }))
+  const relative = yield* pagePath(input)
+  return yield* engineJson<(typeof PageVersion.Type)[]>((engine) => engine.vaultPageHistory(vault.directory, relative))
 })
 
 export const pageVersion = Effect.fn("KnowledgeVault.pageVersion")(function* (
@@ -577,10 +413,9 @@ export const pageVersion = Effect.fn("KnowledgeVault.pageVersion")(function* (
   revision: string,
 ) {
   const relative = yield* pagePath(input)
-  if (!revisionPattern.test(revision)) return yield* new InvalidError({ reason: "invalid_revision" })
-  const bytes = yield* readVaultFile(vault, `${historyFolder(relative)}/${revision}.md`)
-  if (bytes === undefined) return yield* new NotFoundError({ path: relative })
-  return { revision, body: decode(relative, utf8.decode(bytes), new Map()).body }
+  return yield* enginePages<typeof PageVersionBody.Type>(relative, (engine) =>
+    engine.vaultPageVersion(vault.directory, relative, revision),
+  )
 })
 
 export const history = Effect.fn("KnowledgeVault.history")(function* (vault: Vault, input: string, revision?: string) {
@@ -944,15 +779,6 @@ function insideFolder(relative: string, folder: string) {
   return rest.length > 0 && foldName(top) === foldName(folder) ? [folder, ...rest].join("/") : `${folder}/${relative}`
 }
 
-export function newPagePath(value: string, projects: ReadonlyMap<string, string>) {
-  const folders = value.split("/")
-  const name = folders.pop()!.normalize("NFC")
-  const normal = [...folders, name].join("/")
-  if (!isPagePath(normal) || /[. ]$/.test(name.slice(0, -3))) return undefined
-  const folder = [...projects.values()].find((item) => foldName(item) === foldName(folders[0] ?? ""))
-  return folder === undefined ? normal : insideFolder(normal, folder)
-}
-
 function projectFolderIndex(projects: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
   const index = new Map<string, string>()
   for (const [id, folder] of projects) {
@@ -962,41 +788,11 @@ function projectFolderIndex(projects: ReadonlyMap<string, string>): ReadonlyMap<
   return index
 }
 
-function isListedPage(file: string, byFolder: ReadonlyMap<string, string>) {
-  return isPagePath(file) && isWritablePageFolder(file, byFolder) && !isConflictCopy(path.posix.basename(file))
-}
-
-function isWritablePageFolder(file: string, byFolder: ReadonlyMap<string, string>) {
-  const segments = file.split("/")
-  return !(segments.length > 2 && byFolder.has(foldName(segments[0])) && segments[1].toLowerCase() === "log")
-}
-
-function isWritablePage(file: string, projects: ReadonlyMap<string, string>) {
-  return isWritablePageFolder(file, projectFolderIndex(projects))
-}
-
 function projectOfFolder(relative: string, byFolder: ReadonlyMap<string, string>) {
   const slash = relative.indexOf("/")
   if (slash === -1) return null
   return byFolder.get(foldName(relative.slice(0, slash))) ?? null
 }
-
-type PageFile = Page & { data: Record<string, unknown>; bom: boolean }
-
-const readPageFile = Effect.fnUntraced(function* (
-  vault: Vault,
-  relative: string,
-  projects: ReadonlyMap<string, string>,
-  byFolder: ReadonlyMap<string, string> = projectFolderIndex(projects),
-) {
-  const bytes = yield* readVaultFile(vault, relative)
-  if (bytes === undefined) return yield* new NotFoundError({ path: relative })
-  const page = yield* Effect.try({
-    try: () => decode(relative, utf8.decode(bytes), byFolder),
-    catch: () => new InvalidError({ reason: "invalid_page" }),
-  })
-  return { ...page, bytes }
-})
 
 function forgetPage(canonical: string) {
   for (const [directory, entry] of vaultIndexes) {
@@ -1149,27 +945,6 @@ const buildVaultIndex = Effect.fnUntraced(function* (vault: Vault, entry: VaultI
   return built
 })
 
-function decode(relative: string, raw: string, byFolder: ReadonlyMap<string, string>): PageFile {
-  const bom = raw.startsWith("﻿")
-  const parsed = Frontmatter.parse(bom ? raw.slice(1) : raw)
-  const data = { ...(parsed.data as Record<string, unknown>) }
-  const base = describe(relative, data, () => titleFromBody(parsed.content))
-  return {
-    info: {
-      id: base.id,
-      path: base.path,
-      title: base.title,
-      projectId: projectOfFolder(relative, byFolder),
-      properties: base.properties,
-      updatedAt: base.updatedAt,
-    },
-    body: parsed.content,
-    revision: hash(raw),
-    data,
-    bom,
-  }
-}
-
 function describe(relative: string, data: Record<string, unknown>, bodyTitle: () => string): PageBase {
   const title = typeof data.title === "string" ? data.title.trim() : ""
   return {
@@ -1189,69 +964,6 @@ function describe(relative: string, data: Record<string, unknown>, bodyTitle: ()
           : "",
   }
 }
-
-function encode(
-  head: { id: string; title: string; updatedAt: string },
-  properties: Record<string, unknown>,
-  body: string,
-  bom: boolean,
-) {
-  const rest = Object.fromEntries(Object.entries(properties).filter(([key]) => !reservedKeys.has(key)))
-  const source = Frontmatter.stringify(body, { id: head.id, title: head.title, ...rest, updated_at: head.updatedAt })
-  return bom ? `﻿${source}` : source
-}
-
-function validProperties(properties: Record<string, unknown>) {
-  const scalar = (value: unknown) =>
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))
-  const entries = Object.entries(properties)
-  if (entries.length > 64 || JSON.stringify(properties).length > 16 * 1024) return null
-  const valid = entries.every(
-    ([key, value]) =>
-      /^[A-Za-z_][\w-]{0,63}$/.test(key) &&
-      !reservedKeys.has(key) &&
-      (scalar(value) || (Array.isArray(value) && value.length <= 100 && value.every(scalar))),
-  )
-  return valid ? properties : null
-}
-
-function historyFolder(relative: string) {
-  return `.history/${relative.slice(0, -3)}`
-}
-
-const versions = Effect.fnUntraced(function* (vault: Vault, relative: string) {
-  const entries = yield* fileEntries(vault, historyFolder(relative))
-  return entries
-    .filter(
-      (entry) => entry.type === "file" && entry.name.endsWith(".md") && revisionPattern.test(entry.name.slice(0, -3)),
-    )
-    .map((entry) => entry.name.slice(0, -3))
-    .sort()
-    .reverse()
-})
-
-const keepVersion = Effect.fnUntraced(function* (
-  vault: Vault,
-  relative: string,
-  current: PageFile & { bytes: Uint8Array },
-) {
-  const time = Date.parse(current.info.updatedAt)
-  const name = `${String(Number.isFinite(time) ? time : Date.now()).padStart(13, "0")}-${current.revision.slice(0, 16)}`
-  yield* createFile(vault, `${historyFolder(relative)}/${name}.md`, current.bytes)
-  yield* versions(vault, relative).pipe(
-    Effect.flatMap((all) =>
-      Effect.forEach(
-        all.slice(historyLimit),
-        (version) => removeFile(vault, `${historyFolder(relative)}/${version}.md`),
-        { discard: true },
-      ),
-    ),
-    Effect.catch((error) => Effect.logWarning("Could not prune page history", { path: relative, error: error._tag })),
-  )
-})
 
 function timeline(projectId: string, revision: string, items: ReadonlyArray<TimelineItem>): Timeline {
   const tasks = items.filter((item) => item.kind === "task")
@@ -1308,18 +1020,19 @@ function parents(file: string) {
   return segments.flatMap((_, index) => (index >= stop ? [segments.slice(0, index + 1).join("/")] : []))
 }
 
-function fileError(code: string) {
+function fileError(code: string, relative = "") {
   const [kind = "", reason = ""] = code.split(":")
   if (kind === "invalid") return new InvalidError({ reason })
   if (kind === "conflict") return new ConflictError({ reason })
+  if (kind === "missing") return new NotFoundError({ path: relative })
   return Native.engineSystemError(code)
 }
 
-const engineFiles = <A>(run: (engine: Native.NativeEngine) => Promise<A>) =>
+const engineFiles = <A>(run: (engine: Native.NativeEngine) => Promise<A>, relative = "") =>
   Effect.tryPromise({ try: () => run(Native.engine()), catch: (error) => error }).pipe(
     Effect.catch((error) => {
       const code = Native.engineReason(error)
-      return code === undefined ? Effect.die(error) : Effect.fail(fileError(code))
+      return code === undefined ? Effect.die(error) : Effect.fail(fileError(code, relative))
     }),
   )
 
@@ -1329,8 +1042,27 @@ function bufferOf(content: string | Uint8Array) {
     : Buffer.from(content.buffer, content.byteOffset, content.byteLength)
 }
 
-const engineJson = <A>(run: (engine: Native.NativeEngine) => Promise<Buffer>) =>
-  engineFiles(run).pipe(Effect.map((bytes) => JSON.parse(utf8.decode(bytes)) as A))
+const engineJson = <A>(run: (engine: Native.NativeEngine) => Promise<Buffer>, relative = "") =>
+  engineFiles(run, relative).pipe(Effect.map((bytes) => JSON.parse(utf8.decode(bytes)) as A))
+
+type PageEffects = { forget?: string[]; warnings?: [string, string, string][] }
+
+const warningTag = (code: string) =>
+  code === "conflict:stale_content" ? "FileMutation.StaleContentError" : fileError(code)._tag
+
+const enginePages = <A extends object>(relative: string, run: (engine: Native.NativeEngine) => Promise<Buffer>) =>
+  engineJson<A & PageEffects>(run, relative).pipe(
+    Effect.tap((result) =>
+      Effect.forEach(
+        result.warnings ?? [],
+        ([message, file, code]) => Effect.logWarning(message, { path: file, error: warningTag(code) }),
+        { discard: true },
+      ).pipe(Effect.andThen(Effect.sync(() => (result.forget ?? []).forEach(forgetPage)))),
+    ),
+  )
+
+const enginePage = (relative: string, run: (engine: Native.NativeEngine) => Promise<Buffer>) =>
+  enginePages<{ page: Page }>(relative, run)
 
 const readVaultFile = (vault: Vault, relative: string, limit = maxBytes) =>
   engineFiles((engine) => engine.vaultFileRead(vault.directory, relative, limit)).pipe(
@@ -1339,17 +1071,6 @@ const readVaultFile = (vault: Vault, relative: string, limit = maxBytes) =>
 
 const createFile = (vault: Vault, relative: string, content: string | Uint8Array) =>
   engineFiles((engine) => engine.vaultFileCreate(vault.directory, relative, bufferOf(content)))
-
-const writeFileIfUnchanged = (vault: Vault, relative: string, content: string, expected: Uint8Array) =>
-  engineFiles((engine) =>
-    engine.vaultFileWriteIfUnchanged(vault.directory, relative, bufferOf(content), bufferOf(expected)),
-  )
-
-const removeFile = (vault: Vault, relative: string) =>
-  engineFiles((engine) => engine.vaultFileRemove(vault.directory, relative))
-
-const fileEntries = (vault: Vault, relative: string) =>
-  engineFiles((engine) => engine.vaultFileEntries(vault.directory, relative)).pipe(Effect.map((found) => found ?? []))
 
 const resolveUnder = Effect.fnUntraced(function* (base: string, relative: string) {
   const fs = yield* FSUtil.Service
@@ -1386,14 +1107,4 @@ const readSmall = Effect.fnUntraced(function* (file: string, limit: number) {
 
 function hash(source: string) {
   return createHash("sha256").update(source).digest("hex")
-}
-
-export function titleFromBody(body: string) {
-  const heading = /^ {0,3}#[ \t]+(.*)$/m.exec(body)?.[1]
-  if (!heading) return ""
-  const text = heading.slice(0, 1000).trimEnd()
-  let end = text.length
-  while (end > 0 && text[end - 1] === "#") end--
-  const closed = end === 0 || text[end - 1] === " " || text[end - 1] === "\t"
-  return (closed ? text.slice(0, end) : text).trim()
 }

@@ -118,7 +118,12 @@ caps and atomic writes as `FileMutation`. The vault's `project.json` and
 without following symlinked folders.
 Project timelines and logs are read and written by the engine through the
 same vault containment and the 5 MiB cap; a damaged timeline is moved aside,
-never parsed further.
+never parsed further. Vault pages are decoded, validated, written, moved and
+versioned in the engine too. `vault.ts` checks every page path before the
+call, and the engine checks it again with the Project folder applied,
+together with the property limits (64 keys, 16 KiB, scalar values) and the
+reserved `log` folders. Front matter whose aliases form a cycle is refused as
+`invalid_page`.
 `FileMutation`, which agent tools and the file HTTP handler write through,
 runs in the engine too (`fileMutation*`). It only receives canonical targets
 that `LocationMutation` has already resolved and checked, and keeps the same

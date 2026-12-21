@@ -60,17 +60,6 @@ describe("KnowledgeVault", () => {
     const nfd = "Cafe\u0301"
     expect(KnowledgeVault.uniqueFolder(nfc, [nfd.toUpperCase()])).toBe(`${nfc} (2)`)
     expect(KnowledgeVault.uniqueFolder(nfd, [])).toBe(nfc)
-    const projects = new Map([["project_1", nfd]])
-    expect(KnowledgeVault.newPagePath(`${nfc}/${nfd}.md`, projects)).toBe(`${nfd}/${nfc}.md`)
-    expect(KnowledgeVault.newPagePath(`${nfd}.md`, projects)).toBe(`${nfc}.md`)
-    expect(KnowledgeVault.newPagePath(`${nfd}/${nfd}.md`, new Map())).toBe(`${nfd}/${nfc}.md`)
-  })
-
-  test("a new page cannot have a stem whose .history folder would end in a dot or space", () => {
-    for (const refused of ["Plan .md", "Plan..md", "a/Plan .md"]) {
-      expect(KnowledgeVault.newPagePath(refused, new Map())).toBeUndefined()
-      expect(KnowledgeVault.isPagePath(refused)).toBe(true)
-    }
   })
 
   test("a moved vault keeps workspaces whose id reached the new root, on both platforms", () => {
@@ -89,13 +78,4 @@ describe("KnowledgeVault", () => {
     expect(KnowledgeVault.machineName("")).toMatch(/^machine-[0-9a-f]{6}$/)
     expect(KnowledgeVault.machineName("Ana's MacBook Pro.local")).not.toBe(first)
   })
-})
-
-test("a heading title is read in linear time and keeps CommonMark closing rules", () => {
-  expect(KnowledgeVault.titleFromBody("intro\n# Plan ##\nbody")).toBe("Plan")
-  expect(KnowledgeVault.titleFromBody("# Learn C#")).toBe("Learn C#")
-  expect(KnowledgeVault.titleFromBody("#\nNot a heading")).toBe("")
-  const started = performance.now()
-  expect(KnowledgeVault.titleFromBody("# a" + " ".repeat(100_000) + "x")).toStartWith("a")
-  expect(performance.now() - started).toBeLessThan(100)
 })

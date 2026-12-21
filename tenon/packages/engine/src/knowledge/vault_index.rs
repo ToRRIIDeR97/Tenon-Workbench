@@ -534,6 +534,15 @@ fn reserved_device(segment: &[u16]) -> bool {
         || ((head(b"com") || head(b"lpt")) && digit(3) && stem(4))
 }
 
+pub fn markdown_files(directory: &Path) -> Vec<Vec<u16>> {
+    let nocase = cfg!(any(windows, target_os = "macos"));
+    let mut found = Vec::new();
+    walk(directory, &mut Vec::new(), &mut found, &|name| {
+        markdown_name(name, nocase)
+    });
+    found
+}
+
 pub fn conflict_copies(directory: &Path) -> Vec<Vec<u16>> {
     let mut found = Vec::new();
     walk(directory, &mut Vec::new(), &mut found, &is_conflict_copy);

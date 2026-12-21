@@ -324,3 +324,45 @@ writer.
   Log reads are slower through the server: the parsed lines cross to
   JavaScript as JSON to be sorted. They get faster once the host serves the
   route itself.
+- Vault pages have moved (`engine/src/knowledge/vault_pages.rs`,
+  `vaultPage*` and `vaultFolderPages`). The engine decodes a page from the
+  front matter graph: title, id, properties and `updated_at`, with the same
+  defaults, the same 200-character title cut and the same `page_` id taken
+  from the path's SHA-256. It encodes a page as the old object spread and
+  `Object.assign` did: integer keys first, then `id`, `title`, the other
+  keys and `updated_at`, with a root `__proto__` key dropped and the byte
+  order mark kept. It also validates new properties, works out new page
+  paths (NFC names, the Project folder), keeps and prunes history versions,
+  and moves pages with their history and the link rewrite in other pages.
+  `vault.ts` still checks the page path, finds or creates the Project folder
+  before the call, makes the ULID for a new page and logs the warnings the
+  engine returns with the old messages and error tags. The engine adds the
+  `unicode-normalization` crate for NFC. With the user's agreement, a few
+  results differ on unusual input:
+  - A front matter key that YAML reads as a date (`2026-01-01: x`) is now
+    named by its ISO time (`2026-01-01T00:00:00.000Z`), not by the
+    JavaScript `Date` text (`Thu Jan 01 2026 00:00:00 GMT+0000 (…)`).
+  - `updated_at` is accepted as a date by the calendar's date rules, and a
+    time without an offset counts as UTC when it names a history version;
+    `Date.parse` accepted more forms and used local time.
+  - Front matter whose aliases form a cycle is now `invalid_page`. Before, the
+    page read but the response could not be written as JSON.
+  - A history version whose front matter is broken now gives `invalid_page`;
+    it used to crash the request.
+  - Moving a page to a Project creates the Project folder before the page's
+    revision and title are checked.
+
+  A differential run of 24,000 random reads, writes, creates, removals,
+  moves, history and version reads, backlinks and folder listings over 800
+  seeds found no other mismatches in results, warnings or the files left on
+  disk. Times on a 300-page vault (pages of about 2 KB with 30 links), both
+  versions in turn (3 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | 200 page reads | 59–136 ms | 41–62 ms |
+  | 200 page writes with history | 350–432 ms | 261–355 ms |
+  | 100 page creates | 82–96 ms | 62–84 ms |
+  | 100 history listings | 11–13 ms | 10–12 ms |
+  | 50 folder listings, 100 pages | 247–319 ms | 162–176 ms |
+  | 10 renames with link rewrites | 599–674 ms | 395–434 ms |

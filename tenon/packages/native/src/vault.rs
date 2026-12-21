@@ -5,6 +5,9 @@ use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
 use tenon_engine::knowledge::vault_files::{self, Entry, Kind, Scanned};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
+use tenon_engine::knowledge::vault_pages::{
+    self, ByFolder, Effects, Move, Projects, Target, Write,
+};
 use tenon_engine::knowledge::vault_project;
 use tenon_engine::planner::cards::{Cards, Found};
 use tenon_engine::planner::store::StoreError;
@@ -584,5 +587,149 @@ pub fn vault_log_remove(base: String, relative: String, line: String) -> AsyncTa
     file_task(move || {
         let done = vault_project::remove_log_line(base.as_ref(), &relative, &line)?;
         Ok(FileOut::Written(done, relative))
+    })
+}
+
+fn page_out(
+    page: &vault_pages::Page,
+    updated: Option<usize>,
+    effects: &Effects,
+) -> Result<FileOut, StoreError> {
+    let mut out = String::from("{\"page\":");
+    out.push_str(&vault_pages::page_json(page)?);
+    if let Some(updated) = updated {
+        out.push_str(&format!(",\"updated\":{updated}"));
+    }
+    out.push(',');
+    out.push_str(&vault_pages::effects_json(effects));
+    out.push('}');
+    Ok(FileOut::Bytes(Some(out.into_bytes())))
+}
+
+#[napi]
+pub fn vault_page_read(base: String, relative: String, projects: bool) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let by_folder = if projects {
+            Projects::scan(base.as_ref()).by_folder()
+        } else {
+            ByFolder::empty()
+        };
+        let page = vault_pages::read_page(base.as_ref(), &relative, &by_folder)?;
+        page_out(&page, None, &Effects::default())
+    })
+}
+
+#[napi(object)]
+pub struct PageWrite {
+    pub body: String,
+    pub title: Option<String>,
+    pub properties: Option<String>,
+    pub expected: Option<String>,
+    pub create: bool,
+    pub folder: Option<String>,
+    pub id: String,
+}
+
+#[napi]
+pub fn vault_page_write(base: String, relative: String, input: PageWrite) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let mut effects = Effects::default();
+        let write = Write {
+            body: &input.body,
+            title: input.title.as_deref(),
+            properties: input.properties.as_deref(),
+            expected: input.expected.as_deref(),
+            create: input.create,
+            folder: input.folder.as_deref(),
+            id: &input.id,
+        };
+        let page = vault_pages::write_page(base.as_ref(), &relative, write, &mut effects)?;
+        page_out(&page, None, &effects)
+    })
+}
+
+#[napi]
+pub fn vault_page_remove(base: String, relative: String, expected: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let mut effects = Effects::default();
+        vault_pages::remove_page(base.as_ref(), &relative, &expected, &mut effects)?;
+        let out = format!("{{{}}}", vault_pages::effects_json(&effects));
+        Ok(FileOut::Bytes(Some(out.into_bytes())))
+    })
+}
+
+#[napi]
+pub fn vault_page_move(
+    base: String,
+    relative: String,
+    expected: String,
+    title: Option<String>,
+    folder: Option<String>,
+    root: bool,
+) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let mut effects = Effects::default();
+        let target = match (&folder, root) {
+            (Some(folder), _) => Target::Folder(folder),
+            (None, true) => Target::Root,
+            (None, false) => Target::Same,
+        };
+        let input = Move {
+            expected: &expected,
+            title: title.as_deref(),
+            target,
+        };
+        let (page, updated) =
+            vault_pages::move_page(base.as_ref(), &relative, input, &mut effects)?;
+        page_out(&page, Some(updated), &effects)
+    })
+}
+
+#[napi]
+pub fn vault_page_history(base: String, relative: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        Ok(FileOut::Bytes(Some(
+            vault_pages::history(base.as_ref(), &relative)?.into_bytes(),
+        )))
+    })
+}
+
+#[napi]
+pub fn vault_page_version(base: String, relative: String, revision: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let out = vault_pages::version(base.as_ref(), &relative, &revision)?;
+        Ok(FileOut::Bytes(Some(out.into_bytes())))
+    })
+}
+
+#[napi]
+pub fn vault_folder_pages(base: String, name: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let mut effects = Effects::default();
+        let pages = vault_pages::folder_pages(base.as_ref(), &name, &mut effects);
+        let mut out = String::from("{\"pages\":[");
+        let mut first = true;
+        for page in &pages {
+            let json = match vault_pages::page_json(page) {
+                Ok(json) => json,
+                Err(error) => {
+                    effects.warnings.push((
+                        "Skipping unreadable vault page",
+                        page.info.path.clone(),
+                        error.code(),
+                    ));
+                    continue;
+                }
+            };
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            out.push_str(&json);
+        }
+        out.push_str("],");
+        out.push_str(&vault_pages::effects_json(&effects));
+        out.push('}');
+        Ok(FileOut::Bytes(Some(out.into_bytes())))
     })
 }

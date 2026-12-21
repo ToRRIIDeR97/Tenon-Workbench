@@ -87,7 +87,7 @@ export function stringify(body: string, data: Record<string, unknown>) {
   throw new Error(written.message)
 }
 
-function encode(root: object) {
+export function encode(root: object) {
   const ids = new Map<object, number>()
   const nodes: unknown[] = []
   const item = (value: unknown): unknown => {

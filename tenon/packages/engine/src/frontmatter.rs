@@ -1,6 +1,6 @@
 use crate::json::is_js_space;
-use crate::yaml::dump::{self, Error as DumpError};
-use crate::yaml::load::{load, Error as LoadError};
+use crate::yaml::dump::{self, Error as DumpError, Item, Shape};
+use crate::yaml::load::{load as load_graph, Error as LoadError};
 use crate::yaml::value::{Graph, Node, Object, Text, Value};
 
 pub const MAX_LENGTH: usize = 64 * 1024;
@@ -198,12 +198,12 @@ fn load_yaml(matter: &[u16]) -> Result<(Value, Graph), Failure> {
         LoadError::Depth => Failure::Depth,
     };
     if nesting_bound(matter) <= INLINE_NESTING {
-        match load(matter, Graph::default(), INLINE_NESTING + 2) {
+        match load_graph(matter, Graph::default(), INLINE_NESTING + 2) {
             Err(LoadError::Depth) => {}
             other => return other.map_err(failure),
         }
     }
-    on_deep_stack(|| load(matter, Graph::default(), MAX_NESTING))
+    on_deep_stack(|| load_graph(matter, Graph::default(), MAX_NESTING))
         .ok_or(Failure::Depth)?
         .map_err(failure)
 }
@@ -234,7 +234,21 @@ fn empty_object(graph: &mut Graph) -> Value {
     graph.add(Node::Object(Object::default()))
 }
 
+pub struct Loaded {
+    pub data: Value,
+    pub graph: Graph,
+    pub content: usize,
+}
+
 pub fn parse(source: &[u16]) -> Result<Parsed, Failure> {
+    let loaded = load(source)?;
+    Ok(Parsed {
+        data: loaded.graph.encode(&loaded.data),
+        content: loaded.content,
+    })
+}
+
+pub fn load(source: &[u16]) -> Result<Loaded, Failure> {
     let normalized = source.strip_prefix(&[BOM]).unwrap_or(source);
     let length = block_length(normalized);
     if length > MAX_LENGTH {
@@ -246,16 +260,18 @@ pub fn parse(source: &[u16]) -> Result<Parsed, Failure> {
     let mut graph = Graph::default();
     if normalized.is_empty() {
         let data = empty_object(&mut graph);
-        return Ok(Parsed {
-            data: graph.encode(&data),
+        return Ok(Loaded {
+            data,
+            graph,
             content: source.len(),
         });
     }
     let content = normalized.strip_prefix(&[BOM]).unwrap_or(normalized);
     if !starts_with_dashes(content) || content.get(3) == Some(&DASH) {
         let data = empty_object(&mut graph);
-        return Ok(Parsed {
-            data: graph.encode(&data),
+        return Ok(Loaded {
+            data,
+            graph,
             content: offset(source, content),
         });
     }
@@ -330,8 +346,9 @@ pub fn parse(source: &[u16]) -> Result<Parsed, Failure> {
         }
         offset(source, rest)
     };
-    Ok(Parsed {
-        data: graph.encode(&data),
+    Ok(Loaded {
+        data,
+        graph,
         content: body,
     })
 }
@@ -542,7 +559,11 @@ pub enum WriteFailure {
 
 pub fn stringify(encoded: &[u16]) -> Result<Vec<u16>, WriteFailure> {
     let (nodes, root) = dump::decode(encoded).ok_or(WriteFailure::Input)?;
-    let run = |max_depth| dump::dump(&nodes, &root, max_depth);
+    write(&nodes, &root)
+}
+
+pub fn write(nodes: &[Shape], root: &Item) -> Result<Vec<u16>, WriteFailure> {
+    let run = |max_depth| dump::dump(nodes, root, max_depth);
     let inline = (nodes.len() <= INLINE_NESTING)
         .then(|| run(INLINE_NESTING + 2))
         .filter(|result| *result != Err(DumpError::Depth));

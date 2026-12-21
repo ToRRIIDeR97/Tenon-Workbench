@@ -283,9 +283,76 @@ pub fn parses_as_date(text: &str) -> bool {
     !trimmed.is_empty() && (iso(trimmed) || legacy(trimmed))
 }
 
+pub fn parse_ms(text: &str) -> Option<f64> {
+    let text = text.trim();
+    if !iso(text) {
+        return None;
+    }
+    let (date, rest) = match text.find(['T', 't', ' ']) {
+        Some(index) => (&text[..index], Some(&text[index + 1..])),
+        None => (text, None),
+    };
+    let (year, tail) = match date.as_bytes()[0] {
+        b'+' => (date[1..7].parse::<f64>().ok()?, &date[7..]),
+        b'-' => (-date[1..7].parse::<f64>().ok()?, &date[7..]),
+        _ => (date[..4].parse::<f64>().ok()?, &date[4..]),
+    };
+    let mut parts = tail.split('-').skip(1);
+    let month = parts.next().map_or(Some(1.0), |m| m.parse::<f64>().ok())?;
+    let day = parts.next().map_or(Some(1.0), |d| d.parse::<f64>().ok())?;
+    let (mut hour, mut minute, mut second, mut ms, mut offset) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    if let Some(time) = rest {
+        let (clock, zone) = match time.find(['Z', 'z', '+', '-']) {
+            Some(index) => (&time[..index], Some(&time[index..])),
+            None => (time, None),
+        };
+        let (clock, fraction) = clock.split_once('.').unwrap_or((clock, ""));
+        let fields: Vec<f64> = clock
+            .split(':')
+            .map(|field| field.parse::<f64>().ok())
+            .collect::<Option<_>>()?;
+        hour = fields[0];
+        minute = fields[1];
+        second = fields.get(2).copied().unwrap_or(0.0);
+        ms = format!("{:0<3}", &fraction[..fraction.len().min(3)])
+            .parse::<f64>()
+            .unwrap_or(0.0);
+        if let Some(zone) = zone.filter(|zone| !zone.eq_ignore_ascii_case("z")) {
+            let sign = if zone.starts_with('-') { -1.0 } else { 1.0 };
+            let digits: String = zone[1..].chars().filter(char::is_ascii_digit).collect();
+            let (hours, minutes) = match digits.len() {
+                2 => (&digits[..2], "0"),
+                _ => (&digits[..2], &digits[2..]),
+            };
+            offset = sign * (hours.parse::<f64>().ok()? * 60.0 + minutes.parse::<f64>().ok()?);
+        }
+    }
+    if day > f64::from(days_in_month(year.abs() as u32, month as u32)) {
+        return None;
+    }
+    let value = crate::yaml::types::date_utc(year, month - 1.0, day, hour, minute, second, ms)
+        - offset * 60_000.0;
+    (value.is_finite() && value.abs() <= 8.64e15).then_some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_iso_times_to_milliseconds() {
+        assert_eq!(
+            parse_ms("2026-12-01T10:00:00.000Z"),
+            Some(1_796_119_200_000.0)
+        );
+        assert_eq!(parse_ms("2026-12-01"), Some(1_796_083_200_000.0));
+        assert_eq!(
+            parse_ms("2026-12-01T11:00:00.5+01:00"),
+            Some(1_796_119_200_500.0)
+        );
+        assert_eq!(parse_ms("1970-01-01T00:00:00.1234Z"), Some(123.0));
+        assert_eq!(parse_ms("hello 2024"), None);
+    }
 
     #[test]
     fn checks_real_dates_like_date_utc() {

@@ -102,6 +102,32 @@ export interface NativeAddon {
   vaultTimelineWrite?(base: string, folder: string, items: string, expected: string | undefined): Promise<Buffer>
   vaultLogRead?(base: string, folder: string): Promise<Buffer>
   vaultLogRemove?(base: string, relative: string, line: string): Promise<NativeVaultWritten>
+  vaultPageRead?(base: string, relative: string, projects: boolean): Promise<Buffer>
+  vaultPageWrite?(
+    base: string,
+    relative: string,
+    input: {
+      body: string
+      title?: string
+      properties?: string
+      expected?: string
+      create: boolean
+      folder?: string
+      id: string
+    },
+  ): Promise<Buffer>
+  vaultPageRemove?(base: string, relative: string, expected: string): Promise<Buffer>
+  vaultPageMove?(
+    base: string,
+    relative: string,
+    expected: string,
+    title: string | undefined,
+    folder: string | undefined,
+    root: boolean,
+  ): Promise<Buffer>
+  vaultPageHistory?(base: string, relative: string): Promise<Buffer>
+  vaultPageVersion?(base: string, relative: string, revision: string): Promise<Buffer>
+  vaultFolderPages?(base: string, name: string): Promise<Buffer>
   fileMutationCreate?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWrite?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWritePreservingBom?(path: string, text: string): Promise<NativeVaultWritten>
@@ -203,6 +229,13 @@ const engineFunctions = [
   "vaultTimelineWrite",
   "vaultLogRead",
   "vaultLogRemove",
+  "vaultPageRead",
+  "vaultPageWrite",
+  "vaultPageRemove",
+  "vaultPageMove",
+  "vaultPageHistory",
+  "vaultPageVersion",
+  "vaultFolderPages",
   "fileMutationCreate",
   "fileMutationWrite",
   "fileMutationWritePreservingBom",

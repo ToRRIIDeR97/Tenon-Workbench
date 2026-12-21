@@ -17,6 +17,7 @@ pub enum StoreError {
     Invalid(&'static str),
     Conflict(&'static str),
     Path(&'static str),
+    Missing,
     Io(&'static str, String),
 }
 
@@ -26,6 +27,7 @@ impl StoreError {
             StoreError::Invalid(reason) => format!("invalid:{reason}"),
             StoreError::Conflict(reason) => format!("conflict:{reason}"),
             StoreError::Path(reason) => format!("path:{reason}"),
+            StoreError::Missing => "missing:".into(),
             StoreError::Io(method, kind) => format!("io:{method}:{kind}"),
         }
     }
