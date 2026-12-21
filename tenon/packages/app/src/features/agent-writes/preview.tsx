@@ -1,5 +1,6 @@
-import { createEffect, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { useLanguage } from "@/context/language"
+import { useIsland } from "@/utils/island"
 import {
   prefersReducedMotion,
   type CalendarPreview,
@@ -13,109 +14,68 @@ import {
 export function AgentWritePreview(props: { kind: Kind; preview: unknown; typing?: boolean }) {
   const language = useLanguage()
   const reduced = prefersReducedMotion()
-  const typing = () => Boolean(props.typing) && !reduced
   const value = () =>
     (props.preview && typeof props.preview === "object" ? props.preview : {}) as Record<string, unknown>
-  return (
-    <div data-slot="agent-write-preview" class="min-w-0 text-[13px] leading-5 text-v2-text-text-base">
-      <Switch>
-        <Match when={props.kind === "note"}>
-          <NoteBody preview={value() as NotePreview} typing={typing()} />
-        </Match>
-        <Match when={props.kind === "tasks"}>
-          <div role="group" class="flex flex-col gap-1" aria-label={language.t("secondBrain.agentWrites.kind.tasks")}>
-            <For each={(value() as TasksPreview).tasks ?? []}>
-              {(task) => (
-                <div data-slot="agent-write-task" class="flex items-center gap-2 min-w-0">
-                  <span aria-hidden="true" class="size-3 shrink-0 rounded-[4px] border border-v2-border-border-muted" />
-                  <span class="truncate">{task.title}</span>
-                  <Show when={task.dueDate}>
-                    {(due) => <span class="ml-auto shrink-0 text-v2-text-text-muted">{due()}</span>}
-                  </Show>
-                </div>
-              )}
-            </For>
-          </div>
-        </Match>
-        <Match when={props.kind === "calendar"}>
-          <div class="flex flex-col gap-1.5">
-            <For each={(value() as CalendarPreview).events ?? []}>
-              {(event) => (
-                <div
-                  data-slot="agent-write-event"
-                  class="flex flex-col rounded-[8px] border-l-2 border-v2-border-border-muted bg-v2-background-bg-layer-02 px-2.5 py-1.5"
-                >
-                  <span class="truncate font-[500]">{event.title}</span>
-                  <span class="text-v2-text-text-muted">
-                    {[event.date, event.start && event.end ? `${event.start}–${event.end}` : undefined]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </div>
-              )}
-            </For>
-          </div>
-        </Match>
-        <Match when={props.kind === "timeline"}>
-          <TimelineBars preview={value() as TimelinePreview} />
-        </Match>
-        <Match when={props.kind === "email"}>
-          <EmailDraft preview={value() as EmailPreview} typing={typing()} />
-        </Match>
-      </Switch>
-    </div>
+  const typed = useTyped(
+    () =>
+      props.kind === "note"
+        ? ((value() as NotePreview).text ?? "")
+        : props.kind === "email"
+          ? ((value() as EmailPreview).body ?? "")
+          : "",
+    () => Boolean(props.typing) && !reduced,
   )
+  const view = createMemo(() => {
+    const note = value() as NotePreview
+    const email = value() as EmailPreview
+    const items = props.kind === "timeline" ? ((value() as TimelinePreview).items ?? []) : []
+    const bar = timelineBar(items)
+    return {
+      kind: props.kind,
+      title: props.kind === "note" ? note.title : undefined,
+      text: typed(),
+      tasks:
+        props.kind === "tasks"
+          ? ((value() as TasksPreview).tasks ?? []).map((task) => ({ title: task.title, due: task.dueDate }))
+          : [],
+      events:
+        props.kind === "calendar"
+          ? ((value() as CalendarPreview).events ?? []).map((event) => ({
+              title: event.title,
+              meta: [event.date, event.start && event.end ? `${event.start}–${event.end}` : undefined]
+                .filter(Boolean)
+                .join(" · "),
+            }))
+          : [],
+      bars: items.map((item) => ({ title: item.title, status: item.status, ...bar(item) })),
+      to: props.kind === "email" ? (email.to ?? "") : "",
+      subject: props.kind === "email" ? (email.subject ?? "") : "",
+      labels: {
+        tasks: language.t("secondBrain.agentWrites.kind.tasks"),
+        to: language.t("secondBrain.agentWrites.email.to"),
+        subject: language.t("secondBrain.agentWrites.email.subject"),
+        draft: language.t("secondBrain.agentWrites.email.draft"),
+      },
+    }
+  })
+  let root!: HTMLDivElement
+  useIsland(
+    (bindings) => new bindings.AgentWritePreview(root, view()),
+    view,
+    (island) => island.update(view()),
+  )
+  return <div ref={root} data-slot="agent-write-preview" class="min-w-0 text-[13px] leading-5 text-v2-text-text-base" />
 }
 
-function NoteBody(props: { preview: NotePreview; typing?: boolean }) {
-  const text = useTyped(
-    () => props.preview.text ?? "",
-    () => props.typing,
-  )
-  return (
-    <div class="flex flex-col gap-1 min-w-0">
-      <Show when={props.preview.title}>{(title) => <span class="font-[500] truncate">{title()}</span>}</Show>
-      <p class="whitespace-pre-wrap break-words text-v2-text-text-muted line-clamp-6">{text()}</p>
-    </div>
-  )
-}
-
-function EmailDraft(props: { preview: EmailPreview; typing?: boolean }) {
-  const language = useLanguage()
-  const body = useTyped(
-    () => props.preview.body ?? "",
-    () => props.typing,
-  )
-  return (
-    <div class="flex flex-col gap-1 min-w-0">
-      <div class="flex gap-2 min-w-0">
-        <span class="shrink-0 text-v2-text-text-muted">{language.t("secondBrain.agentWrites.email.to")}</span>
-        <span class="truncate">{props.preview.to}</span>
-      </div>
-      <div class="flex gap-2 min-w-0">
-        <span class="shrink-0 text-v2-text-text-muted">{language.t("secondBrain.agentWrites.email.subject")}</span>
-        <span class="truncate font-[500]">{props.preview.subject}</span>
-      </div>
-      <p class="whitespace-pre-wrap break-words line-clamp-6">{body()}</p>
-      <p class="text-[12px] leading-4 text-v2-text-text-muted">{language.t("secondBrain.agentWrites.email.draft")}</p>
-    </div>
-  )
-}
-
-function TimelineBars(props: { preview: TimelinePreview }) {
-  const items = () => props.preview.items ?? []
-  const range = () => {
-    const times = items()
-      .flatMap((item) => [item.start, item.end])
-      .filter((value): value is string => Boolean(value))
-      .map((value) => Date.parse(value))
-      .filter(Number.isFinite)
-    if (times.length === 0) return undefined
-    const from = Math.min(...times)
-    return { from, span: Math.max(1, Math.max(...times) - from) }
-  }
-  const bar = (item: { start?: string; end?: string }) => {
-    const span = range()
+function timelineBar(items: NonNullable<TimelinePreview["items"]>) {
+  const times = items
+    .flatMap((item) => [item.start, item.end])
+    .filter((value): value is string => Boolean(value))
+    .map((value) => Date.parse(value))
+    .filter(Number.isFinite)
+  const from = Math.min(...times)
+  const span = times.length === 0 ? undefined : { from, span: Math.max(1, Math.max(...times) - from) }
+  return (item: { start?: string; end?: string }) => {
     const start = item.start ? Date.parse(item.start) : NaN
     const end = item.end ? Date.parse(item.end) : start
     if (!span || !Number.isFinite(start)) return { left: "0%", width: "100%" }
@@ -123,31 +83,6 @@ function TimelineBars(props: { preview: TimelinePreview }) {
     const width = Math.max(4, ((Math.max(end, start) - start) / span.span) * 100)
     return { left: `${Math.min(96, left)}%`, width: `${Math.min(100 - Math.min(96, left), width)}%` }
   }
-  return (
-    <div class="flex flex-col gap-1.5">
-      <For each={items()}>
-        {(item) => (
-          <div
-            data-slot="agent-write-bar"
-            data-status={item.status}
-            class="grid grid-cols-[minmax(0,40%)_1fr] gap-2 items-center"
-          >
-            <span class="truncate">{item.title}</span>
-            <span class="relative h-2 rounded-full bg-v2-background-bg-layer-02">
-              <span
-                class="absolute inset-y-0 rounded-full"
-                classList={{
-                  "bg-v2-icon-icon-muted": item.status === "done",
-                  "bg-v2-border-border-muted": item.status !== "done",
-                }}
-                style={bar(item)}
-              />
-            </span>
-          </div>
-        )}
-      </For>
-    </div>
-  )
 }
 
 function useTyped(text: () => string, typing: () => boolean | undefined) {

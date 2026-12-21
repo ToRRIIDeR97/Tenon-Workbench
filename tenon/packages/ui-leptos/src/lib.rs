@@ -18,6 +18,7 @@ mod usage_rows;
 mod vault_rows;
 mod version_rows;
 mod widget_rows;
+mod write_preview;
 
 use js_sys::{Function, JsString, Number, Object, Reflect};
 use wasm_bindgen::prelude::*;
@@ -42,6 +43,7 @@ pub use usage_rows::UsageThreadRows;
 pub use vault_rows::VaultRows;
 pub use version_rows::VersionRows;
 pub use widget_rows::WidgetStatusRows;
+pub use write_preview::AgentWritePreview;
 
 #[derive(Clone)]
 pub(crate) struct Translate(Function);

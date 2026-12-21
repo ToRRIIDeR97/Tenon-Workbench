@@ -1,5 +1,6 @@
 import type { Islands } from "./index"
 
+export declare const AgentWritePreview: Islands["AgentWritePreview"]
 export declare const ApprovalQueueRows: Islands["ApprovalQueueRows"]
 export declare const BacklinkRows: Islands["BacklinkRows"]
 export declare const GithubTaskRows: Islands["GithubTaskRows"]

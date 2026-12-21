@@ -300,6 +300,17 @@ Two constraints make a mixed app workable:
     after Show more, busy and failed, then opened a question's thread. DOM,
     all four screenshots and the thread URL were identical.
   - The module is 612 KB (196 KB gzipped) with twenty islands.
+- The twenty-first island is the agent write preview (`AgentWritePreview`),
+  shown in the inline write card and the write pill: the note, task list,
+  calendar events, timeline bars and email draft. Solid keeps the typing
+  animation (`useTyped`) and the timeline bar positions and passes the typed
+  text and the `left` and `width` values in; the island switches on a memo of
+  the kind, so typing updates only the text node.
+  - The capture recorded each of the five kinds with reduced motion (a long
+    note, a task without a due date, events with and without times, timeline
+    items without dates). DOM and all five screenshots were identical. The
+    agent write suites, typing and reduced motion included, pass unchanged.
+  - The module is 656 KB (209 KB gzipped) with twenty-one islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

@@ -224,6 +224,34 @@ export interface UsageThreadRows {
   free(): void
 }
 
+export type AgentWritePreviewView = {
+  readonly kind: string
+  readonly title?: string
+  readonly text: string
+  readonly tasks: ReadonlyArray<{ readonly title: string; readonly due?: string }>
+  readonly events: ReadonlyArray<{ readonly title: string; readonly meta: string }>
+  readonly bars: ReadonlyArray<{
+    readonly title: string
+    readonly status?: string
+    readonly left: string
+    readonly width: string
+  }>
+  readonly to: string
+  readonly subject: string
+  readonly labels: {
+    readonly tasks: string
+    readonly to: string
+    readonly subject: string
+    readonly draft: string
+  }
+}
+
+export interface AgentWritePreview {
+  update(view: AgentWritePreviewView): void
+  unmount(): void
+  free(): void
+}
+
 export type ApprovalQueueView = {
   readonly rows: ReadonlyArray<{
     readonly id: string
@@ -400,6 +428,7 @@ export interface Islands {
     selected: string,
     select: (revision: string) => void,
   ) => VersionRows
+  readonly AgentWritePreview: new (parent: HTMLElement, view: AgentWritePreviewView) => AgentWritePreview
   readonly ApprovalQueueRows: new (
     parent: HTMLElement,
     view: ApprovalQueueView,
