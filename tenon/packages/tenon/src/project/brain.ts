@@ -12,6 +12,7 @@ import { SessionTable } from "@tenon/core/session/sql"
 import { WorkspaceInstructions } from "@tenon/core/workspace-instructions"
 import { and, count, inArray, isNull, max } from "drizzle-orm"
 import { Effect, Option, Schema } from "effect"
+import { systemError, type SystemErrorTag } from "effect/PlatformError"
 import path from "node:path"
 import { ulid } from "ulid"
 import type { PlannerCalendar } from "../planner/calendar"
@@ -228,20 +229,17 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
   if (existing.some((project) => project.name.toLowerCase() === info.name.toLowerCase())) {
     return yield* new ConflictError({ reason: "duplicate_name" })
   }
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: managedProjectPath(info.id), kind: "file" })
-  yield* files
-    .create({ target, content: encode(info, {}, `# ${info.name}\n\n${info.outcome}\n`) })
-    .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "exists" }))))
+  const created = yield* cardFiles.create(
+    managedProjectPath(info.id),
+    encode(info, {}, `# ${info.name}\n\n${info.outcome}\n`),
+  )
+  if (!created.done) return yield* new ConflictError({ reason: "exists" })
   yield* Effect.gen(function* () {
-    const notesTarget = yield* mutation.resolve({ path: `${info.folder}/notes/.gitkeep`, kind: "file" })
-    yield* files.write({ target: notesTarget, content: "" })
-    const timelineTarget = yield* mutation.resolve({ path: `${info.folder}/timeline/calendar.json`, kind: "file" })
-    yield* files.write({
-      target: timelineTarget,
-      content: timelineSource({ version: 2, revision: "", events: [], tasks: [] }),
-    })
+    yield* cardFiles.write(`${info.folder}/notes/.gitkeep`, "")
+    yield* cardFiles.write(
+      `${info.folder}/timeline/calendar.json`,
+      timelineSource({ version: 2, revision: "", events: [], tasks: [] }),
+    )
     if (folder) {
       const location = yield* Location.Service
       const fs = yield* FSUtil.Service
@@ -250,12 +248,9 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
   }).pipe(
     Effect.onError(() =>
       Effect.gen(function* () {
-        const card = yield* mutation.resolve({ path: managedProjectPath(info.id), kind: "file" })
-        yield* files.remove({ target: card })
-        const notes = yield* mutation.resolve({ path: `${info.folder}/notes/.gitkeep`, kind: "file" })
-        yield* files.remove({ target: notes })
-        const timeline = yield* mutation.resolve({ path: `${info.folder}/timeline/calendar.json`, kind: "file" })
-        yield* files.remove({ target: timeline })
+        yield* cardFiles.remove(managedProjectPath(info.id))
+        yield* cardFiles.remove(`${info.folder}/notes/.gitkeep`)
+        yield* cardFiles.remove(`${info.folder}/timeline/calendar.json`)
       }).pipe(Effect.ignore),
     ),
   )
@@ -300,19 +295,9 @@ export const update = Effect.fn("BrainProject.update")(function* (
   ) {
     return yield* new ConflictError({ reason: "duplicate_name" })
   }
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: card.path, kind: "file" })
-  yield* files
-    .writeIfUnchanged({
-      target,
-      content: encode(info, card.data, card.body),
-      expected: card.bytes,
-    })
-    .pipe(
-      Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-      Effect.ensuring(Effect.sync(() => forgetCard(target.canonical))),
-    )
+  const written = yield* cardFiles.writeIfUnchanged(card.path, encode(info, card.data, card.body), card.bytes)
+  forgetCard(written.path)
+  if (!written.done) return yield* new ConflictError({ reason: "stale" })
   return info
 })
 
@@ -320,12 +305,7 @@ const readImage = Effect.fnUntraced(function* (id: string, kind: ImageKind) {
   const info = yield* get(id)
   const name = info[kind]
   if (!name || !imageNames[kind].test(name)) return { dataUrl: null } satisfies Cover
-  const mutation = yield* LocationMutation.Service
-  const fs = yield* FSUtil.Service
-  const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
-  const bytes = yield* fs
-    .readFile(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
+  const bytes = yield* cardFiles.read(`${info.folder}/${name}`, Number.MAX_SAFE_INTEGER)
   const type = coverTypes[name.slice(name.indexOf(".") + 1) as CoverExtension]
   if (!bytes || bytes.length > coverLimit || !type?.magic(bytes)) return { dataUrl: null } satisfies Cover
   return { dataUrl: `data:${type.mime};base64,${Buffer.from(bytes).toString("base64")}` } satisfies Cover
@@ -339,10 +319,7 @@ const writeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind, inp
   if (input.frame !== undefined && !validFrame(input.frame)) return yield* new InvalidError({ reason: "invalid_frame" })
   const info = yield* get(id)
   const name = `${kind}.${image.extension}`
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
-  yield* files.write({ target, content: image.bytes })
+  yield* cardFiles.write(`${info.folder}/${name}`, image.bytes)
   const previous = info[kind]
   if (previous && previous !== name) yield* removeImageFile(info.folder, previous)
   return yield* update(id, { [kind]: name, [frameKeys[kind]]: input.frame ?? null })
@@ -369,10 +346,7 @@ export const writeIcon = Effect.fn("BrainProject.writeIcon")((id: string, input:
 export const removeIcon = Effect.fn("BrainProject.removeIcon")((id: string) => removeImage(id, "icon"))
 
 const removeImageFile = Effect.fnUntraced(function* (folder: string, name: string) {
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: `${folder}/${name}`, kind: "file" })
-  yield* files.remove({ target }).pipe(Effect.ignore)
+  yield* cardFiles.remove(`${folder}/${name}`).pipe(Effect.ignore)
 })
 
 export function parseCover(dataUrl: string) {
@@ -771,10 +745,7 @@ export const threadDirectory = Effect.fn("BrainProject.threadDirectory")(functio
   const fs = yield* FSUtil.Service
   const directory = path.join(location.directory, project.folder)
   if (!(yield* fs.existsSafe(directory))) {
-    const mutation = yield* LocationMutation.Service
-    const files = yield* FileMutation.Service
-    const target = yield* mutation.resolve({ path: `${project.folder}/notes/.gitkeep`, kind: "file" })
-    yield* files.write({ target, content: "" })
+    yield* cardFiles.write(`${project.folder}/notes/.gitkeep`, "")
   }
   return { kind: "folder" as const, directory, workspace: undefined }
 })
@@ -902,25 +873,80 @@ export const syncTouched = Effect.fn("BrainProject.syncTouched")(function* (
 ) {
   if (touched !== undefined && touched.size === 0) return
   const projects = (yield* all()).filter((project) => touched === undefined || touched.has(project.id))
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const fs = yield* FSUtil.Service
   yield* Effect.forEach(
     projects,
     (project) =>
       Effect.gen(function* () {
-        const target = yield* mutation.resolve({
-          path: `${project.folder}/timeline/calendar.json`,
-          kind: "file",
-        })
+        const file = `${project.folder}/timeline/calendar.json`
         const next = projectTimeline(snapshot, project.id)
-        const current = yield* fs.readFileString(target.canonical).pipe(Effect.option)
-        if (Option.isSome(current) && sameTimeline(current.value, next)) return
-        yield* files.write({ target, content: timelineSource(next) })
+        const current = yield* cardFiles.read(file, Number.MAX_SAFE_INTEGER).pipe(Effect.option)
+        if (Option.isSome(current) && current.value !== undefined && sameTimeline(utf8.decode(current.value), next))
+          return
+        yield* cardFiles.write(file, timelineSource(next))
       }),
     { concurrency: 8, discard: true },
   )
 })
+
+const systemTags: Record<string, SystemErrorTag> = {
+  NotFound: "NotFound",
+  PermissionDenied: "PermissionDenied",
+  AlreadyExists: "AlreadyExists",
+  ResourceBusy: "Busy",
+  TimedOut: "TimedOut",
+  UnexpectedEof: "UnexpectedEof",
+  WouldBlock: "WouldBlock",
+  WriteZero: "WriteZero",
+  InvalidData: "InvalidData",
+  NotADirectory: "BadResource",
+  IsADirectory: "BadResource",
+  DirectoryNotEmpty: "BadResource",
+  FilesystemLoop: "BadResource",
+}
+
+function fileError(path: string, code: string) {
+  const [kind = "", reason = "", detail = ""] = code.split(":")
+  if (kind === "invalid") return new InvalidError({ reason })
+  if (kind === "path")
+    return new LocationMutation.PathError({ path, reason: reason as LocationMutation.PathError["reason"] })
+  return systemError({ _tag: systemTags[detail] ?? "Unknown", module: "FileSystem", method: reason })
+}
+
+const locationCall = <A>(path: string, run: (engine: Native.NativeEngine, directory: string) => Promise<A>) =>
+  Effect.gen(function* () {
+    const location = yield* Location.Service
+    return yield* Effect.tryPromise({
+      try: () => run(Native.engine(), location.directory),
+      catch: (error) => error,
+    }).pipe(
+      Effect.catch((error) => {
+        const code = Native.engineReason(error)
+        return code === undefined ? Effect.die(error) : Effect.fail(fileError(path, code))
+      }),
+    )
+  })
+
+function bufferOf(content: string | Uint8Array) {
+  return typeof content === "string"
+    ? Buffer.from(content, "utf8")
+    : Buffer.from(content.buffer, content.byteOffset, content.byteLength)
+}
+
+const cardFiles = {
+  read: (path: string, limit: number) =>
+    locationCall(path, (engine, directory) => engine.locationFileRead(directory, path, limit)).pipe(
+      Effect.map((bytes): Uint8Array | undefined => bytes ?? undefined),
+    ),
+  write: (path: string, content: string | Uint8Array) =>
+    locationCall(path, (engine, directory) => engine.locationFileWrite(directory, path, bufferOf(content))),
+  create: (path: string, content: string) =>
+    locationCall(path, (engine, directory) => engine.locationFileCreate(directory, path, bufferOf(content))),
+  writeIfUnchanged: (path: string, content: string, expected: Uint8Array) =>
+    locationCall(path, (engine, directory) =>
+      engine.locationFileWriteIfUnchanged(directory, path, bufferOf(content), bufferOf(expected)),
+    ),
+  remove: (path: string) => locationCall(path, (engine, directory) => engine.locationFileRemove(directory, path)),
+}
 
 type CardScanner = { native: Native.NativeProjectCards; infos: Map<number, Info | string> }
 
@@ -965,32 +991,8 @@ const scanCards = Effect.fnUntraced(function* (location: string) {
   return cards
 })
 
-const statCard = Effect.fnUntraced(function* (path: string) {
-  const mutation = yield* LocationMutation.Service
-  const fs = yield* FSUtil.Service
-  const target = yield* mutation.resolve({ path, kind: "file" })
-  const stat = yield* fs
-    .stat(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  if (stat === undefined) return yield* new NotFoundError({ id: pathId(path) ?? path })
-  return { target, stat }
-})
-
 const readCard = Effect.fn("BrainProject.readCard")(function* (path: string) {
-  const { target, stat } = yield* statCard(path)
-  return yield* readStatted(path, target, stat)
-})
-
-const readStatted = Effect.fnUntraced(function* (
-  path: string,
-  target: { canonical: string },
-  stat: { size: number | bigint },
-) {
-  const fs = yield* FSUtil.Service
-  if (Number(stat.size) > cardLimit) return yield* new InvalidError({ reason: "too_large" })
-  const bytes = yield* fs
-    .readFile(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
+  const bytes = yield* cardFiles.read(path, cardLimit)
   if (bytes === undefined) return yield* new NotFoundError({ id: pathId(path) ?? path })
   const card = yield* Effect.try({
     try: () => decode(utf8.decode(bytes), path),

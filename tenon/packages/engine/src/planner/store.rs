@@ -133,6 +133,12 @@ pub(crate) fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+pub fn resolve_in_location(directory: &Path, relative: &str) -> Result<PathBuf, StoreError> {
+    Ok(Location::open(directory)?
+        .resolve(relative, directory)?
+        .canonical)
+}
+
 pub(crate) struct Target {
     pub(crate) canonical: PathBuf,
 }

@@ -103,6 +103,22 @@ pub fn read_small(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, StoreError
     }
 }
 
+pub fn read_capped(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, StoreError> {
+    let metadata = match fs::metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(io("stat")(error)),
+    };
+    if metadata.len() > limit {
+        return Err(StoreError::Invalid("too_large"));
+    }
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(io("readFile")(error)),
+    }
+}
+
 pub fn create(path: &Path, content: &[u8]) -> Result<bool, StoreError> {
     with_lock(path, || {
         publish_new(path, content).map(|created| matches!(created, Created::Done))

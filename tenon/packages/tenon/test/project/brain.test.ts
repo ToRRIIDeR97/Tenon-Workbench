@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Cause, Effect, Exit, Layer } from "effect"
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { FileMutation } from "@tenon/core/file-mutation"
@@ -13,57 +13,6 @@ import { AbsolutePath } from "@tenon/core/schema"
 import { canSymlink, tmpdir } from "../fixture/fixture"
 import { PlannerCalendar } from "../../src/planner/calendar"
 import { BrainProject } from "../../src/project/brain"
-
-const failingCreateLayer = Layer.succeed(
-  FileMutation.Service,
-  FileMutation.Service.of({
-    create: (input) => Effect.fail(new FileMutation.TargetExistsError({ path: input.target.canonical })),
-    write: (input) =>
-      Effect.sync(() => {
-        mkdirSync(path.dirname(input.target.canonical), { recursive: true })
-        writeFileSync(input.target.canonical, input.content)
-        return {
-          operation: "write" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed: existsSync(input.target.canonical),
-        }
-      }),
-    writeTextPreservingBom: (input) =>
-      Effect.sync(() => {
-        mkdirSync(path.dirname(input.target.canonical), { recursive: true })
-        writeFileSync(input.target.canonical, input.content)
-        return {
-          operation: "write" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed: false,
-        }
-      }),
-    writeIfUnchanged: (input) =>
-      Effect.sync(() => {
-        mkdirSync(path.dirname(input.target.canonical), { recursive: true })
-        writeFileSync(input.target.canonical, input.content)
-        return {
-          operation: "write" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed: true,
-        }
-      }),
-    remove: (input) =>
-      Effect.sync(() => {
-        const existed = existsSync(input.target.canonical)
-        if (existed) rmSync(input.target.canonical)
-        return {
-          operation: "remove" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed,
-        }
-      }),
-  }),
-)
 
 describe("BrainProject cards", () => {
   test("migrates v1 metadata while preserving unknown fields and the Markdown body", () => {
@@ -207,16 +156,19 @@ Keep this body intact.
   test("a failed card create leaves no orphaned derived files", async () => {
     await using tmp = await tmpdir()
     const directory = AbsolutePath.make(tmp.path)
+    mkdirSync(path.join(tmp.path, ".tenon"), { recursive: true })
+    writeFileSync(path.join(tmp.path, ".tenon", "projects"), "not a folder")
     const exit = await Effect.runPromiseExit(
       BrainProject.create({ name: "Alpha", outcome: "Ship it" }).pipe(
         Effect.provide(LocationMutation.locationLayer),
         Effect.provideService(Location.Service, { directory, project: { id: ProjectV2.ID.global, directory } }),
         Effect.provide(LayerNode.compile(FSUtil.node)),
-        Effect.provide(failingCreateLayer),
+        Effect.provide(LayerNode.compile(FileMutation.node)),
       ),
     )
     expect(Exit.isFailure(exit)).toBe(true)
-    expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toBeInstanceOf(BrainProject.ConflictError)
+    expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toMatchObject({ _tag: "PlatformError" })
+    expect(readFileSync(path.join(tmp.path, ".tenon", "projects"), "utf8")).toBe("not a folder")
     expect(existsSync(path.join(tmp.path, "projects"))).toBe(false)
   })
 })

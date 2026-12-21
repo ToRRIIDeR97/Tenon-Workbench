@@ -412,3 +412,71 @@ pub fn vault_conflicts(directory: String) -> AsyncTask<FileTask> {
         ))
     })
 }
+
+fn located(directory: &str, relative: &str) -> Result<std::path::PathBuf, StoreError> {
+    tenon_engine::planner::store::resolve_in_location(directory.as_ref(), relative)
+}
+
+#[napi]
+pub fn location_file_read(directory: String, relative: String, limit: f64) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let target = located(&directory, &relative)?;
+        Ok(FileOut::Bytes(vault_files::read_capped(
+            &target,
+            limit as u64,
+        )?))
+    })
+}
+
+#[napi]
+pub fn location_file_write(
+    directory: String,
+    relative: String,
+    content: Buffer,
+) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    file_task(move || {
+        let target = located(&directory, &relative)?;
+        vault_files::write(&target, &content)?;
+        Ok(FileOut::Written(true, shown(&target)))
+    })
+}
+
+#[napi]
+pub fn location_file_create(
+    directory: String,
+    relative: String,
+    content: Buffer,
+) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    file_task(move || {
+        let target = located(&directory, &relative)?;
+        let done = vault_files::create(&target, &content)?;
+        Ok(FileOut::Written(done, shown(&target)))
+    })
+}
+
+#[napi]
+pub fn location_file_write_if_unchanged(
+    directory: String,
+    relative: String,
+    content: Buffer,
+    expected: Buffer,
+) -> AsyncTask<FileTask> {
+    let content = content.to_vec();
+    let expected = expected.to_vec();
+    file_task(move || {
+        let target = located(&directory, &relative)?;
+        let done = vault_files::write_if_unchanged(&target, &content, &expected)?;
+        Ok(FileOut::Written(done, shown(&target)))
+    })
+}
+
+#[napi]
+pub fn location_file_remove(directory: String, relative: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        let target = located(&directory, &relative)?;
+        let done = vault_files::remove(&target)?;
+        Ok(FileOut::Written(done, shown(&target)))
+    })
+}

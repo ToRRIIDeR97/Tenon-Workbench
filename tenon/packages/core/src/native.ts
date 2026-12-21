@@ -71,6 +71,16 @@ export interface NativeAddon {
   wikiNormalize?(value: string): string
   VaultIndex?: new (directory: string) => NativeVaultIndex
   ProjectCards?: new (directory: string) => NativeProjectCards
+  locationFileRead?(directory: string, relative: string, limit: number): Promise<Buffer | null>
+  locationFileWrite?(directory: string, relative: string, content: Buffer): Promise<NativeVaultWritten>
+  locationFileCreate?(directory: string, relative: string, content: Buffer): Promise<NativeVaultWritten>
+  locationFileWriteIfUnchanged?(
+    directory: string,
+    relative: string,
+    content: Buffer,
+    expected: Buffer,
+  ): Promise<NativeVaultWritten>
+  locationFileRemove?(directory: string, relative: string): Promise<NativeVaultWritten>
   vaultScanFolders?(
     directory: string,
     name: string,
@@ -166,6 +176,11 @@ const engineFunctions = [
   "frontmatterStringify",
   "VaultIndex",
   "ProjectCards",
+  "locationFileRead",
+  "locationFileWrite",
+  "locationFileCreate",
+  "locationFileWriteIfUnchanged",
+  "locationFileRemove",
   "vaultScanFolders",
   "vaultConflicts",
   "vaultFileRead",
