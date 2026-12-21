@@ -1,8 +1,8 @@
-import { A, useNavigate } from "@solidjs/router"
+import { useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
-import { Switch } from "@tenon/ui/v2/switch-v2"
-import { createEffect, For, Show } from "solid-js"
+import "@tenon/ui/v2/switch-v2.css"
+import { createEffect, createMemo, Show } from "solid-js"
 import { createCachedResource } from "@/utils/page-cache"
 import { createStore } from "solid-js/store"
 import { PageEmpty, PageFrame, PageHeader } from "@/components/page"
@@ -28,6 +28,8 @@ import { settled } from "@/utils/resource"
 import { sessionHref } from "@/utils/session-route"
 import { showToast } from "@/utils/toast"
 import { createVisibleInterval } from "@/utils/visible-interval"
+import { useIsland } from "@/utils/island"
+import type { RoutineRow } from "@tenon/ui-leptos"
 
 export default function RoutinesPage() {
   const language = useLanguage()
@@ -59,6 +61,48 @@ export default function RoutinesPage() {
     value
       ? new Date(value).toLocaleString(language.intl(), { dateStyle: "medium", timeStyle: "short" })
       : language.t("secondBrain.routines.never")
+
+  const rows = createMemo((): ReadonlyArray<RoutineRow> =>
+    items().map((routine) => {
+      const unsupported = routine.unsupported ?? []
+      const denied = routine.denied ?? []
+      const status =
+        routine.lastStatus === "failed"
+          ? language.t("secondBrain.routines.failed")
+          : routine.lastStatus === "unfiled"
+            ? language.t("secondBrain.routines.unfiled")
+            : routine.lastStatus === "running"
+              ? language.t("secondBrain.routines.running")
+              : undefined
+      return {
+        id: routine.id,
+        name: routine.name,
+        href: routineHref(routine.path),
+        off: routine.enabled ? undefined : language.t("secondBrain.routines.disabled"),
+        unsupported:
+          unsupported.length > 0
+            ? language.t("secondBrain.routines.unsupported", { fields: unsupported.join(", ") })
+            : undefined,
+        approval: routine.needsApproval ? language.t("secondBrain.routines.needsApproval") : undefined,
+        review: language.t("secondBrain.routines.review"),
+        denied:
+          denied.length > 0
+            ? language.t("secondBrain.routines.denied", { permissions: denied.join(", ") })
+            : undefined,
+        schedule: routine.schedule,
+        last: time(routine.lastRun),
+        status,
+        critical: routine.lastStatus === "failed" || routine.lastStatus === "unfiled",
+        next: routine.enabled ? time(routine.nextRun) : "—",
+        toggleLabel: language.t("secondBrain.routines.enable", { name: routine.name }),
+        enabled: routine.enabled,
+        toggling: state.toggling[routine.id] === true,
+        action: language.t(routine.needsApproval ? "secondBrain.routines.approve" : "secondBrain.routines.runNow"),
+        variant: routine.needsApproval ? "tonal" : "ghost",
+        busy: state.running[routine.id] === true || (!routine.needsApproval && routine.lastStatus === "running"),
+      }
+    }),
+  )
 
   const run = async (routine: Routine) => {
     const directory = workspace()
@@ -207,103 +251,43 @@ export default function RoutinesPage() {
                   </th>
                 </tr>
               </thead>
-              <tbody>
-                <For each={items()}>
-                  {(routine) => (
-                    <tr class="text-v2-text-text-base" data-routine={routine.id}>
-                      <td class="px-3 py-2">
-                        <A href={routineHref(routine.path)} class="type-row-title hover:underline">
-                          {routine.name}
-                        </A>
-                        <Show when={!routine.enabled}>
-                          <span class="ml-2 type-caption text-v2-text-text-muted">
-                            {language.t("secondBrain.routines.disabled")}
-                          </span>
-                        </Show>
-                        <Show when={(routine.unsupported ?? []).length > 0}>
-                          <span class="block type-meta text-v2-text-text-muted">
-                            {language.t("secondBrain.routines.unsupported", {
-                              fields: (routine.unsupported ?? []).join(", "),
-                            })}
-                          </span>
-                        </Show>
-                        <Show when={routine.needsApproval}>
-                          <span class="mt-1 flex flex-wrap items-center gap-2">
-                            <span class="rounded-full bg-v2-state-bg-warning px-2 py-0.5 type-caption text-v2-state-fg-warning">
-                              {language.t("secondBrain.routines.needsApproval")}
-                            </span>
-                            <A
-                              href={routineHref(routine.path)}
-                              class="type-meta text-v2-text-text-muted underline hover:text-v2-text-text-base"
-                            >
-                              {language.t("secondBrain.routines.review")}
-                            </A>
-                          </span>
-                        </Show>
-                        <Show when={(routine.denied ?? []).length > 0}>
-                          <span class="block type-meta text-v2-text-text-muted">
-                            {language.t("secondBrain.routines.denied", {
-                              permissions: (routine.denied ?? []).join(", "),
-                            })}
-                          </span>
-                        </Show>
-                      </td>
-                      <td class="px-3 py-2 font-mono type-meta text-v2-text-text-muted">{routine.schedule}</td>
-                      <td class="px-3 py-2 type-meta text-v2-text-text-muted">
-                        {time(routine.lastRun)}
-                        <Show when={routine.lastStatus === "failed"}>
-                          <span class="ml-2 text-v2-text-text-critical">
-                            {language.t("secondBrain.routines.failed")}
-                          </span>
-                        </Show>
-                        <Show when={routine.lastStatus === "unfiled"}>
-                          <span class="ml-2 text-v2-text-text-critical">
-                            {language.t("secondBrain.routines.unfiled")}
-                          </span>
-                        </Show>
-                        <Show when={routine.lastStatus === "running"}>
-                          <span class="ml-2">{language.t("secondBrain.routines.running")}</span>
-                        </Show>
-                      </td>
-                      <td class="px-3 py-2 type-meta text-v2-text-text-muted">
-                        {routine.enabled ? time(routine.nextRun) : "—"}
-                      </td>
-                      <td class="px-3 py-2">
-                        <div class="flex items-center justify-end gap-3">
-                          <Switch
-                            hideLabel
-                            size="small"
-                            checked={routine.enabled}
-                            disabled={state.toggling[routine.id] === true}
-                            onChange={(enabled) => void setEnabled(routine, enabled)}
-                          >
-                            {language.t("secondBrain.routines.enable", { name: routine.name })}
-                          </Switch>
-                          <ButtonV2
-                            size="small"
-                            variant={routine.needsApproval ? "tonal" : "ghost"}
-                            disabled={
-                              state.running[routine.id] === true ||
-                              (!routine.needsApproval && routine.lastStatus === "running")
-                            }
-                            onClick={() => void (routine.needsApproval ? approve(routine) : run(routine))}
-                          >
-                            {language.t(
-                              routine.needsApproval ? "secondBrain.routines.approve" : "secondBrain.routines.runNow",
-                            )}
-                          </ButtonV2>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
+              <RoutineList
+                rows={rows()}
+                toggle={(id, enabled) => {
+                  const routine = items().find((item) => item.id === id)
+                  if (routine) void setEnabled(routine, enabled)
+                }}
+                act={(id) => {
+                  const routine = items().find((item) => item.id === id)
+                  if (routine) void (routine.needsApproval ? approve(routine) : run(routine))
+                }}
+              />
             </table>
           </Show>
         </div>
       </Show>
     </PageFrame>
   )
+}
+
+function RoutineList(props: {
+  rows: ReadonlyArray<RoutineRow>
+  toggle: (id: string, enabled: boolean) => void
+  act: (id: string) => void
+}) {
+  let body!: HTMLTableSectionElement
+  useIsland(
+    (bindings) =>
+      new bindings.RoutineRows(
+        body,
+        props.rows,
+        (id, enabled) => props.toggle(id, enabled),
+        (id) => props.act(id),
+      ),
+    () => props.rows,
+    (island) => island.update(props.rows),
+  )
+  return <tbody ref={body} />
 }
 
 const routineHref = (path: string) => `/projects?page=${encodeURIComponent(path)}&from=routines`

@@ -386,6 +386,22 @@ Two constraints make a mixed app workable:
     identical; the Command Centre suite, whose crew test checks the spinner's
     animation, passes.
   - The module is 919 KB (270 KB gzipped) with twenty-nine islands.
+- The thirtieth island is the Routines table body (`RoutineRows`), keyed by
+  routine: the name link, Off, unsupported, needs approval and denied notes,
+  schedule, last and next run, the on/off switch and Run now or Approve. Solid
+  keeps the data, the polling and the requests, and passes each row's
+  translated text in. The island renders the Kobalte switch's markup with its
+  own generated IDs and resets the input to the routine's state after a
+  change, as the controlled switch did. The name and review links are plain
+  anchors with the router's `link` attribute, so the Solid router's document
+  click handler navigates in place. The page now imports `switch-v2.css`
+  itself, which the Solid switch had brought in.
+  - The capture showed five routines (done, off, failed with unsupported
+    fields, running and waiting for approval with denied permissions, and
+    unfiled) at a fixed clock, switched one on, ran one, approved one and
+    followed a link. DOM, both screenshots, the requests in order and the
+    in-place navigation were identical; the Routines suite passes.
+  - The module is 958 KB (280 KB gzipped) with thirty islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to

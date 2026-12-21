@@ -147,6 +147,34 @@ export type RunRow = {
   readonly project: string
 }
 
+export type RoutineRow = {
+  readonly id: string
+  readonly name: string
+  readonly href: string
+  readonly off?: string
+  readonly unsupported?: string
+  readonly approval?: string
+  readonly review: string
+  readonly denied?: string
+  readonly schedule: string
+  readonly last: string
+  readonly status?: string
+  readonly critical: boolean
+  readonly next: string
+  readonly toggleLabel: string
+  readonly enabled: boolean
+  readonly toggling: boolean
+  readonly action: string
+  readonly variant: string
+  readonly busy: boolean
+}
+
+export interface RoutineRows {
+  update(routines: ReadonlyArray<RoutineRow>): void
+  unmount(): void
+  free(): void
+}
+
 export interface RunRows {
   update(runs: ReadonlyArray<RunRow>, selected: string): void
   unmount(): void
@@ -533,6 +561,12 @@ export interface Islands {
     rows: ReadonlyArray<ReviewRow>,
     open: (key: string) => void,
   ) => ReviewRows
+  readonly RoutineRows: new (
+    parent: HTMLElement,
+    routines: ReadonlyArray<RoutineRow>,
+    toggle: (id: string, enabled: boolean) => void,
+    act: (id: string) => void,
+  ) => RoutineRows
   readonly RunRows: new (
     parent: HTMLElement,
     runs: ReadonlyArray<RunRow>,
