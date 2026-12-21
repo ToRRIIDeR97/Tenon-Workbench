@@ -133,22 +133,22 @@ pub(crate) fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-struct Target {
-    canonical: PathBuf,
+pub(crate) struct Target {
+    pub(crate) canonical: PathBuf,
 }
 
-struct Location {
+pub(crate) struct Location {
     root: PathBuf,
 }
 
 impl Location {
-    fn open(directory: &Path) -> Result<Self, StoreError> {
+    pub(crate) fn open(directory: &Path) -> Result<Self, StoreError> {
         Ok(Location {
             root: canonical(directory).map_err(io("realPath"))?,
         })
     }
 
-    fn resolve(&self, relative: &str, directory: &Path) -> Result<Target, StoreError> {
+    pub(crate) fn resolve(&self, relative: &str, directory: &Path) -> Result<Target, StoreError> {
         let absolute = normalize(&directory.join(relative));
         let resolved = match canonical(&absolute) {
             Ok(existing) => existing,

@@ -70,6 +70,7 @@ export interface NativeAddon {
   wikiTargetKey?(reference: string): string
   wikiNormalize?(value: string): string
   VaultIndex?: new (directory: string) => NativeVaultIndex
+  ProjectCards?: new (directory: string) => NativeProjectCards
   vaultFileRead?(base: string, relative: string, limit: number): Promise<Buffer | null>
   vaultFileCreate?(base: string, relative: string, content: Buffer): Promise<NativeVaultWritten>
   vaultFileWriteIfUnchanged?(
@@ -102,6 +103,11 @@ export interface NativeVaultRefresh {
 export interface NativeVaultHit {
   stamp: number
   snippet: string
+}
+
+export interface NativeProjectCards {
+  forget(canonical: string): void
+  scan(): Promise<{ path: string; stamp?: number; data?: string; content?: string; error?: string }[]>
 }
 
 export interface NativeVaultWritten {
@@ -153,6 +159,7 @@ const engineFunctions = [
   "frontmatterParse",
   "frontmatterStringify",
   "VaultIndex",
+  "ProjectCards",
   "vaultFileRead",
   "vaultFileCreate",
   "vaultFileWriteIfUnchanged",

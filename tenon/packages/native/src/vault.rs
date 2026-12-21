@@ -5,6 +5,7 @@ use napi::{Env, JsObject, JsString, JsUnknown, Task};
 use napi_derive::napi;
 use tenon_engine::knowledge::vault_files::{self, Entry, Kind};
 use tenon_engine::knowledge::vault_index::{Hit, Index, Refresh};
+use tenon_engine::planner::cards::{Cards, Found};
 use tenon_engine::planner::store::StoreError;
 
 use crate::wiki::{string, units};
@@ -289,4 +290,82 @@ pub fn vault_file_entries(base: String, relative: String) -> AsyncTask<FileTask>
         let target = vault_files::resolve(base.as_ref(), &relative)?;
         Ok(FileOut::Entries(vault_files::entries(&target)))
     })
+}
+
+#[napi]
+pub struct ProjectCards {
+    directory: String,
+    inner: Arc<Mutex<Cards>>,
+}
+
+pub struct CardScan {
+    directory: String,
+    inner: Arc<Mutex<Cards>>,
+}
+
+impl Task for CardScan {
+    type Output = Vec<(String, Found)>;
+    type JsValue = JsObject;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .scan(self.directory.as_ref())
+            .map_err(|error| napi::Error::from_reason(error.code()))
+    }
+
+    fn resolve(&mut self, env: Env, found: Self::Output) -> napi::Result<JsObject> {
+        let mut array = env.create_array_with_length(found.len())?;
+        for (at, (path, card)) in found.into_iter().enumerate() {
+            let mut item = env.create_object()?;
+            item.set_named_property("path", env.create_string(&path)?)?;
+            match card {
+                Found::Cached(stamp) => {
+                    item.set_named_property("stamp", env.create_uint32(stamp)?)?;
+                }
+                Found::Fresh {
+                    stamp,
+                    data,
+                    content,
+                } => {
+                    item.set_named_property("stamp", env.create_uint32(stamp)?)?;
+                    item.set_named_property("data", env.create_string(&data)?)?;
+                    item.set_named_property("content", string(&env, &content)?)?;
+                }
+                Found::Skipped(error) => {
+                    item.set_named_property("error", env.create_string(error)?)?;
+                }
+            }
+            array.set_element(at as u32, item)?;
+        }
+        Ok(array)
+    }
+}
+
+#[napi]
+impl ProjectCards {
+    #[napi(constructor)]
+    pub fn new(directory: String) -> Self {
+        ProjectCards {
+            directory,
+            inner: Arc::new(Mutex::new(Cards::default())),
+        }
+    }
+
+    #[napi]
+    pub fn forget(&self, canonical: String) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .forget(canonical.as_ref());
+    }
+
+    #[napi(ts_return_type = "Promise<unknown>")]
+    pub fn scan(&self) -> AsyncTask<CardScan> {
+        AsyncTask::new(CardScan {
+            directory: self.directory.clone(),
+            inner: self.inner.clone(),
+        })
+    }
 }

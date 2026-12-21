@@ -7,6 +7,7 @@ import { Frontmatter } from "@tenon/core/frontmatter"
 import { Global } from "@tenon/core/global"
 import { Location } from "@tenon/core/location"
 import { LocationMutation } from "@tenon/core/location-mutation"
+import { Native } from "@tenon/core/native"
 import { SessionTable } from "@tenon/core/session/sql"
 import { WorkspaceInstructions } from "@tenon/core/workspace-instructions"
 import { and, count, inArray, isNull, max } from "drizzle-orm"
@@ -161,32 +162,17 @@ export const list = Effect.fn("BrainProject.list")(function* () {
 
 const all = Effect.fn("BrainProject.all")(function* () {
   const location = yield* Location.Service
-  const fs = yield* FSUtil.Service
-  const paths = yield* fs.glob(
-    `{${directory}/project_*/project.md,${legacyDirectory}/project_*.md,${legacyDirectory}/project_*/project.md}`,
-    {
-      cwd: location.directory,
-      absolute: false,
-      include: "file",
-      dot: true,
-    },
-  )
-  const cards = yield* Effect.forEach(
-    paths.map((path) => path.replaceAll("\\", "/")),
-    (path) =>
-      listedCard(path).pipe(
-        Effect.flatMap((info) =>
-          info.id === pathId(path)
-            ? Effect.succeed({ path, info })
-            : Effect.logWarning("Skipping Project card whose id does not match its path", { path }).pipe(
-                Effect.as(undefined),
-              ),
-        ),
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable Project card", { path, error: error._tag }).pipe(Effect.as(undefined)),
-        ),
-      ),
-    { concurrency: 8 },
+  const scanned = yield* scanCards(location.directory)
+  const cards = yield* Effect.forEach(scanned, (card) =>
+    card.info === undefined
+      ? Effect.logWarning("Skipping unreadable Project card", { path: card.path, error: card.error }).pipe(
+          Effect.as(undefined),
+        )
+      : card.info.id === pathId(card.path)
+        ? Effect.succeed({ path: card.path, info: card.info })
+        : Effect.logWarning("Skipping Project card whose id does not match its path", { path: card.path }).pipe(
+            Effect.as(undefined),
+          ),
   )
   const byId = new Map<string, Info>()
   cards
@@ -325,7 +311,7 @@ export const update = Effect.fn("BrainProject.update")(function* (
     })
     .pipe(
       Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-      Effect.ensuring(Effect.sync(() => cardCache.delete(target.canonical))),
+      Effect.ensuring(Effect.sync(() => forgetCard(target.canonical))),
     )
   return info
 })
@@ -936,35 +922,47 @@ export const syncTouched = Effect.fn("BrainProject.syncTouched")(function* (
   )
 })
 
-const cardCache = new Map<string, { path: string; mtime: number; size: number; info: Info }>()
-const cardCacheLimit = 2_000
+type CardScanner = { native: Native.NativeProjectCards; infos: Map<number, Info | string> }
 
-const listedCard = Effect.fnUntraced(function* (path: string) {
-  const { target, stat } = yield* statCard(path)
-  const mtime = Option.match(stat.mtime, { onNone: () => 0, onSome: (date) => date.getTime() })
-  const size = Number(stat.size)
-  const cached = cardCache.get(target.canonical)
-  cardCache.delete(target.canonical)
-  if (
-    cached &&
-    stat.type === "File" &&
-    mtime > 0 &&
-    cached.path === path &&
-    cached.mtime === mtime &&
-    cached.size === size
-  ) {
-    cardCache.set(target.canonical, cached)
-    return cached.info
+const cardScanners = new Map<string, CardScanner>()
+const cardScannerLimit = 16
+
+function forgetCard(canonical: string) {
+  for (const scanner of cardScanners.values()) scanner.native.forget(canonical)
+}
+
+const scanCards = Effect.fnUntraced(function* (location: string) {
+  const known = cardScanners.get(location)
+  cardScanners.delete(location)
+  const scanner = known ?? { native: new (Native.engine().ProjectCards)(location), infos: new Map() }
+  cardScanners.set(location, scanner)
+  for (const key of cardScanners.keys()) {
+    if (cardScanners.size <= cardScannerLimit) break
+    cardScanners.delete(key)
   }
-  const card = yield* readStatted(path, target, stat)
-  if (mtime > 0) {
-    cardCache.set(target.canonical, { path, mtime, size, info: card.info })
-    for (const key of cardCache.keys()) {
-      if (cardCache.size <= cardCacheLimit) break
-      cardCache.delete(key)
-    }
-  }
-  return card.info
+  const found = yield* Effect.promise(() => scanner.native.scan().catch(() => []))
+  const infos = new Map<number, Info | string>()
+  const cards = found.map((card): { path: string; info?: Info; error?: string } => {
+    if (card.stamp === undefined) return { path: card.path, error: card.error }
+    const known = card.data === undefined ? scanner.infos.get(card.stamp) : undefined
+    const info =
+      known ??
+      (() => {
+        try {
+          return decodeParsed(
+            { ...(Frontmatter.revive(card.data!) as Record<string, unknown>) },
+            card.content!,
+            card.path,
+          ).info
+        } catch (error) {
+          return error instanceof InvalidError ? error._tag : "BrainProject.InvalidError"
+        }
+      })()
+    infos.set(card.stamp, info)
+    return typeof info === "string" ? { path: card.path, error: info } : { path: card.path, info }
+  })
+  scanner.infos = infos
+  return cards
 })
 
 const statCard = Effect.fnUntraced(function* (path: string) {
@@ -1003,7 +1001,11 @@ const readStatted = Effect.fnUntraced(function* (
 
 export function decode(source: string, path?: string): Card {
   const parsed = Frontmatter.parse(source)
-  const data = { ...(parsed.data as Record<string, unknown>) }
+  return decodeParsed({ ...(parsed.data as Record<string, unknown>) }, parsed.content, path)
+}
+
+function decodeParsed(data: Record<string, unknown>, content: string, path?: string): Card {
+  const parsed = { content }
   const version = typeof data.version === "number" ? data.version : 1
   if (version > 2) throw new InvalidError({ reason: "unsupported_version" })
   const location =
