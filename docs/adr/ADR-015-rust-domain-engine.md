@@ -432,3 +432,26 @@ writer.
 
   Encoding reads the previous front matter again in the engine, about 25 µs
   more per card than reusing the parsed data; it doesn't show in updates.
+- The workspace's project folder scan and manifest read are in the engine
+  (`engine/src/workspace.rs`, `workspaceProjectFolders` and
+  `workspaceManifestRead`). The scan lists the folders under any `projects`
+  folder (any case), skipping hidden folders, `project_*` ids, symlinks and
+  working copies (a `.git` file, or only subfolders that each have one), and
+  sorts them with the engine's collation in place of `localeCompare`. The
+  manifest read keeps the 1 MiB cap, the `manifest_unreadable` and
+  `invalid_manifest` reasons and the schema's rules (version 1, string
+  arrays, unknown keys dropped). `brain.ts` still checks linked folders,
+  writes the manifest through `FileMutation` and writes the link index. A
+  manifest string holding a lone surrogate escape now reads as
+  `invalid_manifest`; Tenon never writes one, since such a path can't be a
+  folder. A differential run of 4,800 random scans, adopts, ignores, links,
+  unlinks and listings over 400 seeds (folders in `Projects`, `projects` and
+  `PROJECTS`, worktrees, nested working copies, symlinks, files, and valid,
+  damaged, oversized, folder and byte-order-marked manifests) gave the same
+  results, cards, manifests and link index. Times on 200 folders, both
+  versions in turn (3 rounds):
+
+  | Operation | TypeScript | Rust |
+  | --- | ---: | ---: |
+  | First scan, adopting 160 folders | 319–401 ms | 268–297 ms |
+  | 50 scans | 1,237–1,456 ms | 214–252 ms |

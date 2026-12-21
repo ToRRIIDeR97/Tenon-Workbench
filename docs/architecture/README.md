@@ -91,7 +91,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   Project timeline files go through the engine's location file functions
   (`locationFile*`). `FileMutation`, used by agent tools, the file HTTP
   handler, `AGENTS.md` and the workspace manifest, calls the engine
-  (`fileMutation*`), so every writer shares one per-file lock in Rust.
+  (`fileMutation*`), so every writer shares one per-file lock in Rust. The
+  workspace's project folder scan and manifest read are engine functions too
+  (`engine/src/workspace.rs`).
 - The renderer reaches the server through a loopback gateway in the Rust host
   (`desktop/src-tauri/src/gateway.rs`,
   [ADR-016](../adr/ADR-016-desktop-gateway.md)). The gateway serves

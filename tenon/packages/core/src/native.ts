@@ -131,6 +131,8 @@ export interface NativeAddon {
   projectCardDecode?(source: string, path: string): string
   projectCardEncode?(info: string, previous: string | undefined, body: string | undefined): string
   collateKeys?(values: string[]): Buffer[]
+  workspaceProjectFolders?(root: string): Promise<string[]>
+  workspaceManifestRead?(root: string): Promise<string>
   fileMutationCreate?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWrite?(path: string, content: Buffer): Promise<NativeVaultWritten>
   fileMutationWritePreservingBom?(path: string, text: string): Promise<NativeVaultWritten>
@@ -241,6 +243,8 @@ const engineFunctions = [
   "projectCardDecode",
   "projectCardEncode",
   "collateKeys",
+  "workspaceProjectFolders",
+  "workspaceManifestRead",
   "fileMutationCreate",
   "fileMutationWrite",
   "fileMutationWritePreservingBom",

@@ -395,6 +395,30 @@ pub fn vault_scan_folders(directory: String, name: String, limit: f64) -> AsyncT
 }
 
 #[napi]
+pub fn workspace_project_folders(root: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        Ok(FileOut::Units(
+            tenon_engine::workspace::project_folders(root.as_ref())
+                .iter()
+                .map(|folder| folder.encode_utf16().collect())
+                .collect(),
+        ))
+    })
+}
+
+#[napi]
+pub fn workspace_manifest_read(root: String) -> AsyncTask<FileTask> {
+    file_task(move || {
+        Ok(FileOut::Path(
+            match tenon_engine::workspace::read_manifest(root.as_ref()) {
+                Ok(value) => value.to_string(),
+                Err(reason) => format!("{{\"reason\":\"{reason}\"}}"),
+            },
+        ))
+    })
+}
+
+#[napi]
 pub fn vault_conflicts(directory: String) -> AsyncTask<FileTask> {
     file_task(move || {
         Ok(FileOut::Units(

@@ -577,25 +577,10 @@ export const removeInstructions = Effect.fn("BrainProject.removeInstructions")(f
 
 const readManifest = Effect.fn("BrainProject.readManifest")(function* () {
   const location = yield* Location.Service
-  const fs = yield* FSUtil.Service
-  const file = path.join(location.directory, WorkspaceInstructions.manifestPath)
-  const unreadable = () => new InvalidError({ reason: "manifest_unreadable" })
-  const stat = yield* fs.stat(file).pipe(
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
-    Effect.mapError(unreadable),
-  )
-  if (stat !== undefined && (stat.type !== "File" || Number(stat.size) > cardLimit)) return yield* unreadable()
-  const source =
-    stat === undefined
-      ? undefined
-      : yield* fs.readFileString(file).pipe(
-          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
-          Effect.mapError(unreadable),
-        )
-  if (source === undefined) return { exists: false, value: { version: 1 as const, linkedFolders: [] } }
-  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Manifest))(source)
-  if (Option.isNone(decoded)) return yield* new InvalidError({ reason: "invalid_manifest" })
-  return { exists: true, value: decoded.value }
+  const read = yield* Effect.promise(() => Native.engine().workspaceManifestRead(location.directory))
+  const manifest = JSON.parse(read) as { exists: boolean; value: Manifest } | { reason: string }
+  if ("reason" in manifest) return yield* new InvalidError({ reason: manifest.reason })
+  return manifest
 })
 
 const writeManifest = Effect.fn("BrainProject.writeManifest")(function* (manifest: Manifest) {
@@ -606,32 +591,7 @@ const writeManifest = Effect.fn("BrainProject.writeManifest")(function* (manifes
 })
 
 const projectFolders = Effect.fn("BrainProject.projectFolders")(function* (root: string) {
-  const fs = yield* FSUtil.Service
-  const entries = yield* fs.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []))
-  const parents = entries.filter((entry) => entry.type === "directory" && entry.name.toLowerCase() === "projects")
-  const list = (folder: string) => fs.readDirectoryEntries(folder).pipe(Effect.orElseSucceed(() => []))
-  const isWorktree = (items: ReadonlyArray<FSUtil.DirEntry>) =>
-    items.some((item) => item.name === ".git" && item.type === "file")
-  const isWorkingCopy = Effect.fnUntraced(function* (folder: string) {
-    const items = yield* list(folder)
-    if (isWorktree(items)) return true
-    const folders = items.filter((item) => item.type === "directory" && !item.name.startsWith("."))
-    if (folders.length === 0) return false
-    const nested = yield* Effect.forEach(folders, (item) =>
-      list(path.join(folder, item.name)).pipe(Effect.map(isWorktree)),
-    )
-    return nested.every(Boolean)
-  })
-  const children = yield* Effect.forEach(parents, (parent) =>
-    Effect.gen(function* () {
-      const items = (yield* list(path.join(root, parent.name))).filter(
-        (item) => item.type === "directory" && !item.name.startsWith(".") && !idPattern.test(item.name),
-      )
-      const copies = yield* Effect.forEach(items, (item) => isWorkingCopy(path.join(root, parent.name, item.name)))
-      return items.filter((_, index) => !copies[index]).map((item) => `${parent.name}/${item.name}`)
-    }),
-  )
-  return children.flat().sort((a, b) => a.localeCompare(b))
+  return yield* Effect.promise(() => Native.engine().workspaceProjectFolders(root))
 })
 
 const newProjectFolder = Effect.fn("BrainProject.newProjectFolder")(function* (

@@ -29,7 +29,8 @@ Workspace Projects add three file surfaces:
 
 - `POST /second-brain/projects/scan` writes only under the workspace's
   `.tenon/` (cards and `workspace.json`) through `LocationMutation`, lists
-  folders without reading their content, and refuses to overwrite a manifest it
+  folders without reading their content (the listing and the manifest read run
+  in the Rust engine, `engine/src/workspace.rs`), and refuses to overwrite a manifest it
   cannot parse or read (only a missing manifest is created). It also writes
   `workspace-links.json` (linked folder -> workspace) in the server data
   folder; that file is a rebuildable cache. Folders named in a hand-edited
