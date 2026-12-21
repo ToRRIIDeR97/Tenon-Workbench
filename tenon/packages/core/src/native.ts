@@ -57,6 +57,7 @@ export interface NativeAddon {
   editReplace?(content: string, oldString: string, newString: string, replaceAll: boolean): string
   readLines?(path: string, offset: number, limit: number): Promise<NativeReadLines>
   truncateCut?(text: string, maxLines: number, maxBytes: number, tail: boolean): NativeTruncateCut | null
+  shellTail?(text: string, maxLines: number, maxBytes: number): string | null
   wildcardMatch?(input: string, pattern: string): boolean
   permissionLastRule?(permission: string, pattern: string, permissions: string[], patterns: string[]): number
   patchDerive?(path: string, chunks: string, original: string, strict: boolean): NativePatchUpdate
@@ -254,6 +255,7 @@ const engineFunctions = [
   "patchParse",
   "editReplace",
   "truncateCut",
+  "shellTail",
   "wildcardMatch",
   "permissionLastRule",
   "readLines",

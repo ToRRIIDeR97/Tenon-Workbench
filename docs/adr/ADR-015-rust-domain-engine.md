@@ -620,6 +620,12 @@ writer.
   and patterns over 3 seeds, lone surrogates and newlines included, gave the
   same answer. One match 0.34 to 0.38 µs (was 0.46 to 0.55); a 40-rule
   evaluation 8 to 11 µs (was 26 to 33).
+- The shell tool's output tail is cut in the engine
+  (`engine/src/truncate.rs`, `shellTail`): the last lines within the line and
+  UTF-8 byte limits, or the end of the last line cut at a character boundary
+  when that line alone is over the byte limit. 400,000 random outputs and
+  limits over 4 seeds gave the same result. 200 KB 0.10 to 0.12 ms (was 0.33
+  to 0.46), 5 MB 2.1 to 3.3 ms (was 3.1 to 3.3).
 - Project cover and icon images are checked in the engine
   (`engine/src/planner/image.rs`, `projectImageDecode`, `projectImageDataUrl`):
   the data URL's format and base64 (decoded as Bun does, stopping at the

@@ -58,6 +58,43 @@ pub fn cut(text: &str, max_lines: f64, max_bytes: f64, tail: bool) -> Option<Cut
     })
 }
 
+pub fn shell_tail(text: &str, max_lines: f64, max_bytes: f64) -> Option<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() as f64 <= max_lines && text.len() as f64 <= max_bytes {
+        return None;
+    }
+    let mut first = lines.len();
+    let mut bytes = 0usize;
+    for index in (0..lines.len()).rev() {
+        let kept = lines.len() - first;
+        if kept as f64 >= max_lines {
+            break;
+        }
+        let size = lines[index].len() + usize::from(kept > 0);
+        if (bytes + size) as f64 > max_bytes {
+            if kept == 0 {
+                return Some(last_bytes(lines[index], max_bytes));
+            }
+            break;
+        }
+        bytes += size;
+        first = index;
+    }
+    Some(lines[first..].join("\n"))
+}
+
+fn last_bytes(line: &str, max_bytes: f64) -> String {
+    let start = (line.len() as f64 - max_bytes).max(0.0);
+    if start.fract() != 0.0 {
+        return String::from_utf8_lossy(&line.as_bytes()[start as usize..]).into_owned();
+    }
+    let mut start = start as usize;
+    while start < line.len() && !line.is_char_boundary(start) {
+        start += 1;
+    }
+    line[start..].to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +127,13 @@ mod tests {
             cut("abc", 10.0, 1.0, false),
             Some(Cut { preview: String::new(), removed: 3, bytes: true })
         );
+    }
+
+    #[test]
+    fn shell_tail_keeps_the_end() {
+        assert_eq!(shell_tail("a\nb", 2.0, 10.0), None);
+        assert_eq!(shell_tail("one\ntwo\nthree", 2.0, 100.0), Some("two\nthree".into()));
+        assert_eq!(shell_tail("one\nabcdef", 5.0, 4.0), Some("cdef".into()));
+        assert_eq!(shell_tail("x\naé", 5.0, 1.0), Some("".into()));
     }
 }

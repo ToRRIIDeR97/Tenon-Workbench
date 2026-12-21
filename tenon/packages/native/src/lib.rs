@@ -62,6 +62,11 @@ pub fn truncate_cut(text: String, max_lines: f64, max_bytes: f64, tail: bool) ->
 }
 
 #[napi]
+pub fn shell_tail(text: String, max_lines: f64, max_bytes: f64) -> Option<String> {
+    tenon_engine::truncate::shell_tail(&text, max_lines, max_bytes)
+}
+
+#[napi]
 pub fn wildcard_match(input: String, pattern: String) -> bool {
     tenon_engine::wildcard::matches(&input, &pattern, cfg!(windows))
 }
