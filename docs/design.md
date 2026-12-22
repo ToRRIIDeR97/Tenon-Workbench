@@ -415,11 +415,16 @@ Use `[font-weight:N]` when a weight must differ from the role.
   muted check that draws itself for a finished task, a 7px accent dot
   otherwise), what changed ("Completed **task**", "Planned 5 tasks",
   "Started **task**"; the task in weight 500 and base text, the verb muted,
-  12.5px), "N of M" in tabular figures and a chevron. Clicking the line unfolds
-  the whole list as it stood then (the steps card's grid reveal): a muted check
-  and dimmed text for done, the accent dot and weight 500 for the task in
-  progress, a hollow ring for tasks to come, struck through when cancelled. An
-  update that repeats the previous list shows nothing.
+  12.5px) and "N of M" in tabular figures. A line that reports a finished task
+  ("Completed …") is a plain row, not a control: no chevron, cursor default,
+  and it never opens. Its task name is muted and a 1.5px slash sweeps left to
+  right through it as the check draws (instant under reduced motion); when it
+  names no single task ("Completed 2 tasks") the slash runs through the whole
+  label. Every other line (planned, started, updated) ends in a chevron and
+  clicking it unfolds the whole list as it stood then (the steps card's grid
+  reveal): a muted check and dimmed text for done, the accent dot and weight
+  500 for the task in progress, a hollow ring for tasks to come, struck through
+  when cancelled. An update that repeats the previous list shows nothing.
 - **Reply to a passage** (`selection-reply.tsx`): the selection pill grows
   into a 400px floating card (radius 20px, floating elevation, ~74px tall):
   the pill's own "↩ Reply" label, one faint truncated line of the passage and
