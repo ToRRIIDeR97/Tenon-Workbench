@@ -30,6 +30,10 @@ const PROJECT_ICON: &str = "/second-brain/project/icon";
 const INSTRUCTIONS: &str = "/second-brain/instructions";
 const FILE: &str = "/file";
 const FILE_CONTENT: &str = "/file/content";
+const THREADS: &str = "/session";
+const ALL_THREADS: &str = "/experimental/session";
+const THREAD_INDEX: &str = "/api/session";
+const CURRENT_PROJECT: &str = "/project/current";
 const VAULT: &str = "/second-brain/vault";
 const VAULT_PAGES: &str = "/second-brain/vault/pages";
 const VAULT_PAGE: &str = "/second-brain/vault/page";
@@ -40,8 +44,9 @@ const VAULT_TIMELINE: &str = "/second-brain/vault/timeline";
 const VAULT_LOG: &str = "/second-brain/vault/log";
 const VAULT_CONFLICTS: &str = "/second-brain/vault/conflicts";
 const VAULT_TRUST: Duration = Duration::from_secs(10);
+const PROJECT_TRUST: Duration = Duration::from_secs(10);
 const VAULT_LIMIT: usize = 16;
-const VAULT_INFO_LIMIT: usize = 64 * 1024;
+const INFO_LIMIT: usize = 64 * 1024;
 const PROJECT_LIMIT: usize = 1_000;
 const MAX_BODY: u64 = 32 * 1024 * 1024;
 const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
@@ -59,6 +64,7 @@ struct Upstream {
     client: Client<HttpConnector, Body>,
     vaults: Mutex<HashMap<PathBuf, Vault>>,
     sessions: Option<Arc<sessions::Store>>,
+    projects: Mutex<HashMap<PathBuf, (String, Instant)>>,
 }
 
 #[derive(Clone)]
@@ -90,6 +96,7 @@ pub async fn start(authority: &str, password: &str, database: Option<PathBuf>) -
         client: Client::builder(TokioExecutor::new()).build_http(),
         vaults: Mutex::new(HashMap::new()),
         sessions: database.map(|file| Arc::new(sessions::Store::new(file))),
+        projects: Mutex::new(HashMap::new()),
     });
     tokio::spawn(async move {
         loop {
@@ -149,6 +156,18 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
         return match vault_write(&parts, body, upstream, extra).await {
             Served::Done(response) => Ok(response),
             Served::Pass(body) => forward(Request::from_parts(parts, body), upstream).await,
+        };
+    }
+    if [THREADS, ALL_THREADS, THREAD_INDEX].contains(&path) && request.method() == Method::GET {
+        let (parts, body) = request.into_parts();
+        let served = match parts.uri.path() {
+            THREADS => project_threads(&parts, upstream).await,
+            ALL_THREADS => all_threads(&parts, upstream).await,
+            _ => thread_index(&parts, upstream).await,
+        };
+        return match served {
+            Some(response) => Ok(response),
+            None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
         };
     }
     if let Some(route) = sessions::route(path).filter(|_| request.method() == Method::GET) {
@@ -291,6 +310,116 @@ fn vault_query(path: &str) -> Option<&'static [&'static str]> {
         VAULT_CONFLICTS => &[],
         _ => return None,
     })
+}
+
+fn thread_filter(extra: &HashMap<&'static str, String>) -> Option<sessions::Filter> {
+    let flag = |name: &str| match extra.get(name).map(String::as_str) {
+        None | Some("false") => Some(false),
+        Some("true") => Some(true),
+        Some(_) => None,
+    };
+    Some(sessions::Filter {
+        directory: None,
+        project: None,
+        roots: flag("roots")?,
+        archived: flag("archived")?,
+        search: extra.get("search").cloned(),
+        limit: match extra.get("limit") {
+            Some(value) => Some(sessions::page_limit(value)?),
+            None => None,
+        },
+    })
+}
+
+fn named_directory(parts: &Parts) -> bool {
+    url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes())
+        .find(|(key, _)| key == "directory")
+        .is_some_and(|(_, value)| !value.is_empty())
+}
+
+async fn project_threads(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+    let store = upstream.sessions.clone()?;
+    let target = admit(parts, &upstream.authorization, &["roots", "search", "limit"])?;
+    let mut filter = thread_filter(&target.extra)?;
+    if named_directory(parts) {
+        filter.directory = Some(target.directory.to_str()?.to_string());
+    }
+    filter.project = Some(current_project(parts, upstream, &target.directory).await?);
+    let page = tokio::task::spawn_blocking(move || store.project_threads(&filter)).await.ok()??;
+    Some(snapshot(page.body, target.origin))
+}
+
+async fn all_threads(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+    const EXTRA: &[&str] = &["roots", "search", "limit", "archived"];
+    let store = upstream.sessions.clone()?;
+    let (filter, origin) = if named_directory(parts) {
+        let target = admit(parts, &upstream.authorization, EXTRA)?;
+        let mut filter = thread_filter(&target.extra)?;
+        if !target.directory.is_dir() {
+            return None;
+        }
+        filter.directory = Some(target.directory.to_str()?.to_string());
+        (filter, target.origin)
+    } else {
+        if ["x-tenon-directory", "x-opencode-directory"].iter().any(|name| parts.headers.contains_key(*name)) {
+            return None;
+        }
+        let origin = trusted(parts, &upstream.authorization)?;
+        (thread_filter(&plain_query(parts, EXTRA)?)?, origin)
+    };
+    let page = tokio::task::spawn_blocking(move || store.all_threads(&filter)).await.ok()??;
+    let mut response = snapshot(page.body, origin);
+    if let Some(cursor) = page.next {
+        response.headers_mut().insert("x-next-cursor", HeaderValue::from_str(&cursor).ok()?);
+    }
+    Some(response)
+}
+
+async fn thread_index(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+    let store = upstream.sessions.clone()?;
+    let origin = trusted(parts, &upstream.authorization)?;
+    let mut query = plain_query(parts, &["order", "search", "directory", "limit", "cursor"])?;
+    let mut browse = sessions::Browse {
+        limit: match query.get("limit") {
+            Some(value) => Some(sessions::page_limit(value)?),
+            None => None,
+        },
+        order: query.remove("order"),
+        search: query.remove("search"),
+        directory: query.remove("directory"),
+        anchor: None,
+    };
+    if let Some(cursor) = query.get("cursor") {
+        browse.resume(cursor)?;
+    }
+    let page = tokio::task::spawn_blocking(move || store.browse(&browse)).await.ok()??;
+    Some(snapshot(page.body, origin))
+}
+
+fn plain_query(parts: &Parts, names: &[&'static str]) -> Option<HashMap<&'static str, String>> {
+    let mut found = HashMap::new();
+    for (key, value) in url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes()) {
+        let name = names.iter().find(|name| **name == key)?;
+        if found.insert(*name, value.into_owned()).is_some() {
+            return None;
+        }
+    }
+    Some(found)
+}
+
+async fn current_project(parts: &Parts, upstream: &Upstream, directory: &Path) -> Option<String> {
+    if let Some((id, checked)) = locked(&upstream.projects).get(directory) {
+        if checked.elapsed() < PROJECT_TRUST {
+            return Some(id.clone());
+        }
+    }
+    let checked = Instant::now();
+    let info = ask(parts, upstream, CURRENT_PROJECT, directory).await?;
+    let id = info["id"].as_str()?.to_string();
+    let mut projects = locked(&upstream.projects);
+    projects.retain(|_, (_, checked)| checked.elapsed() < PROJECT_TRUST);
+    projects.insert(directory.to_path_buf(), (id.clone(), checked));
+    Some(id)
 }
 
 async fn session_read(parts: &Parts, upstream: &Upstream, route: sessions::Route) -> Option<Response<Body>> {
@@ -499,15 +628,10 @@ fn vault_body(
     }
 }
 
-async fn opened_vault(parts: &Parts, upstream: &Upstream, workspace: &Path) -> Option<Vault> {
-    let known = locked(&upstream.vaults).get(workspace).cloned();
-    if let Some(vault) = known.as_ref().filter(|vault| vault.checked.elapsed() < VAULT_TRUST) {
-        return Some(vault.clone());
-    }
-    let checked = Instant::now();
-    let encoded: String = percent_encoding::utf8_percent_encode(workspace.to_str()?, percent_encoding::NON_ALPHANUMERIC).to_string();
+async fn ask(parts: &Parts, upstream: &Upstream, path: &str, directory: &Path) -> Option<serde_json::Value> {
+    let encoded: String = percent_encoding::utf8_percent_encode(directory.to_str()?, percent_encoding::NON_ALPHANUMERIC).to_string();
     let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("directory", &encoded).finish();
-    let mut request = Request::get(format!("{VAULT}?{query}"))
+    let mut request = Request::get(format!("{path}?{query}"))
         .body(Full::new(Bytes::new()).map_err(|never| match never {}).boxed())
         .ok()?;
     for name in [AUTHORIZATION, HOST, ORIGIN] {
@@ -519,8 +643,17 @@ async fn opened_vault(parts: &Parts, upstream: &Upstream, workspace: &Path) -> O
     if response.status() != StatusCode::OK {
         return None;
     }
-    let bytes = Limited::new(response.into_body(), VAULT_INFO_LIMIT).collect().await.ok()?.to_bytes();
-    let info: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let bytes = Limited::new(response.into_body(), INFO_LIMIT).collect().await.ok()?.to_bytes();
+    serde_json::from_slice(&bytes).ok()
+}
+
+async fn opened_vault(parts: &Parts, upstream: &Upstream, workspace: &Path) -> Option<Vault> {
+    let known = locked(&upstream.vaults).get(workspace).cloned();
+    if let Some(vault) = known.as_ref().filter(|vault| vault.checked.elapsed() < VAULT_TRUST) {
+        return Some(vault.clone());
+    }
+    let checked = Instant::now();
+    let info = ask(parts, upstream, VAULT, workspace).await?;
     let directory = Path::new(info["root"].as_str()?).join(info["workspace"]["folder"].as_str()?);
     let mut vaults = locked(&upstream.vaults);
     let reader = vaults
@@ -751,12 +884,19 @@ fn strip(headers: &mut HeaderMap) {
 
 async fn forward(request: Request<Body>, upstream: &Upstream) -> Result<Response<Body>, Failure> {
     let (mut parts, body) = request.into_parts();
+    let changing = ![Method::GET, Method::HEAD, Method::OPTIONS].contains(&parts.method);
+    if changing {
+        locked(&upstream.projects).clear();
+    }
     let path = parts.uri.path_and_query().map(|value| value.as_str()).unwrap_or("/");
     parts.uri = format!("http://{}{path}", upstream.authority).parse()?;
     parts.version = Version::HTTP_11;
     parts.extensions = Default::default();
     strip(&mut parts.headers);
     let response = upstream.client.request(Request::from_parts(parts, body)).await?;
+    if changing {
+        locked(&upstream.projects).clear();
+    }
     let (mut parts, body) = response.into_parts();
     strip(&mut parts.headers);
     Ok(Response::from_parts(parts, body.boxed()))

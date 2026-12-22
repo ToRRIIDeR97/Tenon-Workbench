@@ -361,8 +361,8 @@ keep their sandbox and CSP either way.
   containment as the server's. Project
   creates and updates, their images and `AGENTS.md` writes pass the same
   request checks, payload checks and location containment. Skipped pages are
-  logged by path only. Thread reads
-  (`/session/:id`) use a read-only connection to the server's database with
+  logged by path only. Thread lists
+  and reads (`/session`, `/api/session`, `/experimental/session`) use a read-only connection to the server's database with
   bound parameters; only plain IDs are accepted, and message content is never
   logged. File listings, reads and
   saves (`/file`, `/file/content`) stay inside the folder: the path is checked

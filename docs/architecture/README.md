@@ -113,7 +113,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   (`engine/src/knowledge/vault_read.rs`) and its page and timeline writes
   (`engine/src/knowledge/vault_write.rs`). Project and `AGENTS.md` writes are
   served from `engine/src/planner/project_write.rs`, and the file tree and
-  editor reads and saves from `engine/src/files.rs`. Threads are read from the
+  editor reads and saves from `engine/src/files.rs`. Threads are listed
+  and read from the
   server's SQLite database over a read-only connection
   (`desktop/src-tauri/src/sessions.rs`). It forwards
   everything else unchanged, streaming bodies and tunnelling WebSocket

@@ -222,7 +222,24 @@ would serialize them.
   - Median times, server against gateway: thread details 1.1 / 0.2 ms, 20
     messages (193 KB) 3.2 / 1.0 ms, 80 messages (775 KB) 6.9 / 2.8 ms, 200
     messages (1.9 MB) 14.5 / 5.8 ms, a whole 400-message thread 47 / 33 ms.
-  - Listing threads and every change to a thread stay on the server.
+  - Every change to a thread stays on the server.
+- The gateway also serves the thread lists: `GET /api/session` (sidebar and
+  home), `GET /experimental/session` (search and archived threads) and
+  `GET /session` (one folder).
+  - `GET /session` needs the folder's project ID. The gateway asks the server
+    for `/project/current` and trusts the answer for 10 seconds, or until any
+    change passes through to the server, such as `git init` from the app.
+  - `GET /session` sorts by update time only, so threads updated in the same
+    millisecond have no fixed order. Such a list goes to the server, as do
+    lists with a malformed row and queries by project, workspace or start time.
+  - 7,656 random requests over 8 seeds matched the server; the gateway served
+    5,029.
+  - Median times, server against gateway, with 1,000 threads: the newest 50
+    3.0–4.4 / 1.0–1.5 ms, 500 threads 17–21 / 8–10 ms, search 1.9–2.7 /
+    1.7–2.3 ms, one folder's newest 100 8–9 / 6–8 ms. Folder lists gain
+    little: they carry every thread's stored diffs, 660 KB here.
+  - Compiling the engine, JSON and SQLite packages for speed gained about 10%
+    for 1.1 MB more binary, so the build still optimises for size.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote

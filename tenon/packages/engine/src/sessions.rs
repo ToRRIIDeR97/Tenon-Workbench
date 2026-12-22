@@ -450,6 +450,90 @@ pub static SESSION: Shape = Object(&[
     ),
 ]);
 
+pub static HARNESS_MODEL: Shape = Object(&[
+    need("id", Text),
+    maybe("reasoningEffort", Text),
+    maybe("serviceTier", Text),
+]);
+
+pub static ORIGIN: Shape = Object(&[
+    need("sessionID", Text),
+    need("commandCentre", Bool),
+    maybe("handOff", Bool),
+    maybe("lead", Bool),
+]);
+
+static CHANGE: Shape = Object(&[
+    need("path", Text),
+    need("status", One(&["added", "modified", "deleted"])),
+    need("additions", Natural),
+    need("deletions", Natural),
+    need("patch", Text),
+]);
+
+pub static SUMMARY: Shape = Object(&[
+    need("id", SESSION_ID),
+    maybe("parentID", SESSION_ID),
+    need("projectID", Text),
+    need("harnessInstanceID", Text),
+    maybe("harnessModel", Any),
+    maybe("harnessRevision", Number),
+    maybe("origin", Any),
+    maybe("agent", Text),
+    maybe(
+        "model",
+        Object(&[
+            need("id", Text),
+            need("providerID", Text),
+            maybe("variant", Text),
+        ]),
+    ),
+    need("cost", Number),
+    need(
+        "tokens",
+        Object(&[
+            need("input", Number),
+            need("output", Number),
+            need("reasoning", Number),
+            need("cache", CACHE),
+        ]),
+    ),
+    need(
+        "time",
+        Object(&[
+            need("created", Natural),
+            need("updated", Natural),
+            maybe("archived", Natural),
+            maybe("pinned", Natural),
+        ]),
+    ),
+    need("title", Text),
+    need(
+        "location",
+        Object(&[
+            need("directory", Text),
+            maybe("workspaceID", Prefixed("wrk")),
+        ]),
+    ),
+    maybe("subpath", Text),
+    maybe(
+        "revert",
+        Object(&[
+            need("messageID", MESSAGE_ID),
+            maybe("partID", Text),
+            maybe("snapshot", Text),
+            maybe("diff", Text),
+            maybe("files", List(&CHANGE)),
+        ]),
+    ),
+]);
+
+pub fn shaped(value: &Value, shape: &Shape) -> Option<Value> {
+    let mut out = Vec::new();
+    encode(&mut out, value, shape)?;
+    serde_json::from_slice(&out).ok()
+}
+
 fn write_list<T>(
     out: &mut Vec<u8>,
     ends: [u8; 2],
