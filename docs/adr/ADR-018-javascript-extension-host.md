@@ -112,6 +112,26 @@ skills and project references. `engine/src/context/instructions.rs` finds the
 - Difference: TypeScript ignores a compaction that is event number 0 of a
   thread. Threads never start with one.
 
+`permission.rs` decides whether a tool call may run: the rules from the
+settings, asking the user, "always" answers and rejections. `tools` has the
+three tools that change files (`write`, `edit`, `apply_patch`), the check for
+paths outside the project and shortening long output. A tool reaches the rest
+of the app through the `Host` trait: asking, events, formatters and language
+servers. The diff code moved from the addon to `engine/src/diff.rs` so both use
+it.
+
+- Gate: `agent/tests/fixtures/file-tools.jsonl` holds 400 tool calls on real
+  folders and 800 permission steps, checked by
+  `tenon/test/tool/file-tools-parity.test.ts` and the agent's tests. Regenerate
+  it with `UPDATE_FILE_TOOLS=true bun test
+  test/tool/file-tools-parity.test.ts` in `packages/tenon`. That also writes
+  `agent/src/tools/definitions.json`, the tool descriptions and argument
+  schemas sent to models. 96,000 generated tool calls and 192,000 permission
+  steps gave the same results, questions, events and files.
+- Kept on purpose: a patch that moves a file onto its own path deletes the
+  file, as in TypeScript. Both need the same fix.
+- Not checked on Windows, where the shared test is skipped.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.

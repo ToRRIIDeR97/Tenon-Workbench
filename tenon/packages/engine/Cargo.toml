@@ -7,6 +7,7 @@ description = "Tenon Workbench domain logic shared by the server addon and the d
 publish = false
 
 [dependencies]
+imara-diff = "0.2"
 memchr = "2"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

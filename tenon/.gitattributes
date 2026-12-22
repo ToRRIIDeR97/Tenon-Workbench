@@ -4,3 +4,4 @@ packages/core/src/database/migration.gen.ts linguist-generated
 packages/httpapi-codegen/test/generated/** text eol=lf
 # Compiled into the Rust engine and sent to models, so the text must not change with the platform.
 packages/engine/src/context/chat-display.txt text eol=lf
+packages/agent/src/tools/definitions.json text eol=lf
