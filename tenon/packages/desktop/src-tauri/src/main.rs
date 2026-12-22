@@ -25,6 +25,7 @@ mod protocol;
 mod remote_access;
 mod secrets;
 mod services;
+mod sessions;
 mod shell_env;
 mod sidecar;
 mod store;

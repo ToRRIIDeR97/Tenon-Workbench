@@ -399,7 +399,12 @@ async fn launch() -> Result<(Value, String), String> {
         }
     }
     let sidecar = format!("http://{HOSTNAME}:{port}");
-    let url = match crate::gateway::start(&format!("{HOSTNAME}:{port}"), &password).await {
+    let database = crate::sessions::database(
+        std::env::var("TENON_DB").ok().as_deref(),
+        std::env::var("XDG_DATA_HOME").ok().as_deref(),
+        &paths().home,
+    );
+    let url = match crate::gateway::start(&format!("{HOSTNAME}:{port}"), &password, database).await {
         Ok(url) => {
             crate::services::block_browser_origin(&url);
             logging::info("gateway listening", json!({ "url": url }));

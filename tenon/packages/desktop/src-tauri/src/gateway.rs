@@ -1,11 +1,12 @@
 use crate::logging::{self, Level};
+use crate::sessions;
 use base64::Engine as _;
 use bytes::Bytes;
 use http_body_util::{combinators::BoxBody, BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::header::{
-    HeaderMap, HeaderName, HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CONNECTION, CONTENT_ENCODING,
-    CONTENT_LENGTH, CONTENT_TYPE, HOST, ORIGIN, UPGRADE, VARY,
+    HeaderMap, HeaderName, HeaderValue, ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, AUTHORIZATION, CONNECTION, CONTENT_ENCODING,
+    CONTENT_LENGTH, CONTENT_TYPE, HOST, LINK, ORIGIN, UPGRADE, VARY,
 };
 use hyper::http::request::Parts;
 use hyper::{Method, Request, Response, StatusCode, Version};
@@ -57,6 +58,7 @@ struct Upstream {
     authorization: HeaderValue,
     client: Client<HttpConnector, Body>,
     vaults: Mutex<HashMap<PathBuf, Vault>>,
+    sessions: Option<Arc<sessions::Store>>,
 }
 
 #[derive(Clone)]
@@ -78,7 +80,7 @@ enum Served {
     Pass(Body),
 }
 
-pub async fn start(authority: &str, password: &str) -> std::io::Result<String> {
+pub async fn start(authority: &str, password: &str, database: Option<PathBuf>) -> std::io::Result<String> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = listener.local_addr()?.port();
     let token = base64::engine::general_purpose::STANDARD.encode(format!("opencode:{password}"));
@@ -87,6 +89,7 @@ pub async fn start(authority: &str, password: &str) -> std::io::Result<String> {
         authorization: HeaderValue::from_str(&format!("Basic {token}")).map_err(std::io::Error::other)?,
         client: Client::builder(TokioExecutor::new()).build_http(),
         vaults: Mutex::new(HashMap::new()),
+        sessions: database.map(|file| Arc::new(sessions::Store::new(file))),
     });
     tokio::spawn(async move {
         loop {
@@ -146,6 +149,13 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
         return match vault_write(&parts, body, upstream, extra).await {
             Served::Done(response) => Ok(response),
             Served::Pass(body) => forward(Request::from_parts(parts, body), upstream).await,
+        };
+    }
+    if let Some(route) = sessions::route(path).filter(|_| request.method() == Method::GET) {
+        let (parts, body) = request.into_parts();
+        return match session_read(&parts, upstream, route).await {
+            Some(response) => Ok(response),
+            None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
         };
     }
     if [FILE, FILE_CONTENT].contains(&path) && request.method() == Method::GET {
@@ -281,6 +291,45 @@ fn vault_query(path: &str) -> Option<&'static [&'static str]> {
         VAULT_CONFLICTS => &[],
         _ => return None,
     })
+}
+
+async fn session_read(parts: &Parts, upstream: &Upstream, route: sessions::Route) -> Option<Response<Body>> {
+    let store = upstream.sessions.clone()?;
+    let origin = trusted(parts, &upstream.authorization)?;
+    let paged = matches!(route, sessions::Route::Messages(_));
+    let mut query: Vec<(String, String)> = Vec::new();
+    for (key, value) in url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes()) {
+        let known = key == "directory" || (paged && (key == "limit" || key == "before"));
+        if !known || query.iter().any(|(name, _)| *name == key) {
+            return None;
+        }
+        query.push((key.into_owned(), value.into_owned()));
+    }
+    let find = |name: &str| query.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+    let limit = match find("limit") {
+        Some(value) => Some(sessions::page_limit(&value)?),
+        None => None,
+    };
+    let before = find("before");
+    if before.is_some() && limit.is_none() {
+        return None;
+    }
+    let page = tokio::task::spawn_blocking(move || store.read(&route, limit, before.as_deref())).await.ok()??;
+    let mut response = snapshot(page.body, origin);
+    if let Some(cursor) = page.next {
+        match query.iter_mut().find(|(key, _)| key == "before") {
+            Some((_, value)) => value.clone_from(&cursor),
+            None => query.push(("before".into(), cursor.clone())),
+        }
+        let search = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(&query).finish();
+        let host = single(&parts.headers, HOST.as_str())??;
+        let link = format!("<http://{host}{}?{search}>; rel=\"next\"", parts.uri.path());
+        let headers = response.headers_mut();
+        headers.insert(ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static("Link, X-Next-Cursor"));
+        headers.insert(LINK, HeaderValue::from_str(&link).ok()?);
+        headers.insert("x-next-cursor", HeaderValue::from_str(&cursor).ok()?);
+    }
+    Some(response)
 }
 
 async fn file_read(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
@@ -503,7 +552,7 @@ fn skipped_pages(skipped: &vault_read::Skipped) {
     }
 }
 
-fn admit(parts: &Parts, authorization: &HeaderValue, extra: &[&'static str]) -> Option<Target> {
+fn trusted(parts: &Parts, authorization: &HeaderValue) -> Option<Option<HeaderValue>> {
     let headers = &parts.headers;
     let mut auth = headers.get_all(AUTHORIZATION).iter();
     if auth.next() != Some(authorization) || auth.next().is_some() {
@@ -518,6 +567,12 @@ fn admit(parts: &Parts, authorization: &HeaderValue, extra: &[&'static str]) -> 
     if origin.is_some_and(|origin| !allowed_origin(origin)) {
         return None;
     }
+    Some(origin.and_then(|origin| HeaderValue::from_str(origin).ok()))
+}
+
+fn admit(parts: &Parts, authorization: &HeaderValue, extra: &[&'static str]) -> Option<Target> {
+    let origin = trusted(parts, authorization)?;
+    let headers = &parts.headers;
     let mut query = None;
     let mut found = HashMap::new();
     for (key, value) in url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes()) {
@@ -546,7 +601,7 @@ fn admit(parts: &Parts, authorization: &HeaderValue, extra: &[&'static str]) -> 
     }
     Some(Target {
         directory: store::resolve_directory(&decoded).ok()?,
-        origin: origin.and_then(|origin| HeaderValue::from_str(origin).ok()),
+        origin,
         extra: found,
     })
 }
@@ -839,7 +894,7 @@ mod tests {
                 });
             }
         });
-        let gateway = start(&authority, "pw").await.unwrap();
+        let gateway = start(&authority, "pw", None).await.unwrap();
         let dir = tempfile::tempdir().unwrap();
         let directory = dir.path().to_string_lossy().to_string();
         let calendar = format!("{gateway}{CALENDAR}?directory={}", url::form_urlencoded::byte_serialize(directory.as_bytes()).collect::<String>());
@@ -955,7 +1010,7 @@ mod tests {
                 });
             }
         });
-        let gateway = start(&authority, "pw").await.unwrap();
+        let gateway = start(&authority, "pw", None).await.unwrap();
         let workspace = tempfile::tempdir().unwrap();
         let directory: String = url::form_urlencoded::byte_serialize(workspace.path().to_string_lossy().as_bytes()).collect();
         let client = reqwest::Client::builder().no_proxy().build().unwrap();

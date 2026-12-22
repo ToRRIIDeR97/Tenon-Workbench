@@ -200,6 +200,30 @@ would serialize them.
     1,000 entries 9.2 / 6.7 ms, read 5 KB 1.7 / 0.2 ms, read 1 MB of text
     7.7 / 3.6 ms, read a 1 MB image 6.8 / 6.7 ms, save 2.9 / 1.2 ms.
   - File search, text search and reverting changes stay on the server.
+- The gateway serves reading a thread: `GET /session/:id`, `/todo`,
+  `/message` (with paging) and `/message/:messageID`.
+  - `desktop/src-tauri/src/sessions.rs` opens the server's SQLite database
+    read-only, so the server stays its only writer. Each request reads in one
+    transaction, and sees everything the server committed before it.
+  - The host works out the database path from `TENON_DB` and `XDG_DATA_HOME`,
+    which it passes to the server. Development builds don't set `TENON_DB`,
+    so there every thread request goes to the server.
+  - When older messages remain, the server sends rows as stored, and so does
+    the gateway. Otherwise the server applies the message schema, whose shapes
+    and field order are in `engine/src/sessions.rs`. A schema change in
+    `schema/src/v1/session.ts` needs the same change there.
+  - Rows that don't fit, unknown threads, threads in a remote workspace or a
+    missing folder, and unusual paging values go to the server. Such a thread
+    keeps its error response.
+  - Opening a thread no longer loads its folder's project services on the
+    server; the app's other requests for that folder still do.
+  - 16,973 random requests over 12 seeds, with malformed rows, gave the same
+    responses; the gateway served 7,137. A title changed on the server was
+    read back at once 400 times out of 400, during 5,010 concurrent reads.
+  - Median times, server against gateway: thread details 1.1 / 0.2 ms, 20
+    messages (193 KB) 3.2 / 1.0 ms, 80 messages (775 KB) 6.9 / 2.8 ms, 200
+    messages (1.9 MB) 14.5 / 5.8 ms, a whole 400-message thread 47 / 33 ms.
+  - Listing threads and every change to a thread stay on the server.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote
