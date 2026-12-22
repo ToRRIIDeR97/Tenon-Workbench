@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createMemo, createSignal, type Accessor } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { Icon } from "@tenon/ui/v2/icon"
 import type { PlanChange, PlanTask } from "@tenon/session-ui/step-kind"
 import { useLanguage } from "@/context/language"
@@ -35,53 +36,82 @@ export function TaskUpdateLine(props: {
       after: value.text.slice(at + value.strong.length),
     }
   })
+  const state = createMemo(() => taskUpdateState(change(), !!pieces().strong))
+  const openable = () => state().openable
+  const expanded = () => openable() && open()
   const toggle = () => {
+    if (!openable()) return
     setOpen(!open())
     props.onResize?.()
   }
   return (
-    <div data-slot="task-update" class="min-w-0">
-      <button
-        type="button"
+    <div data-slot="task-update" data-kind={change().kind} class="min-w-0">
+      <Dynamic
+        component={openable() ? "button" : "div"}
+        type={openable() ? "button" : undefined}
         data-slot="task-update-line"
+        data-static={openable() ? undefined : ""}
         class="flex min-h-6 w-full min-w-0 items-center gap-2 text-start text-[12.5px] text-v2-text-text-muted"
-        aria-expanded={open()}
-        onClick={toggle}
+        aria-expanded={openable() ? expanded() : undefined}
+        onClick={openable() ? toggle : undefined}
       >
         <TaskMark status={change().kind === "completed" ? "completed" : "in_progress"} draw />
-        <span class="min-w-0 truncate">
+        <span
+          data-slot="task-update-label"
+          data-slash={state().slash === "label" ? "" : undefined}
+          class="min-w-0 truncate"
+        >
           {pieces().before}
           <Show when={pieces().strong}>
-            <strong class="font-medium text-v2-text-text-base">{pieces().strong}</strong>
+            <strong
+              data-slot="task-update-task"
+              data-slash={state().slash === "task" ? "" : undefined}
+              class={
+                change().kind === "completed"
+                  ? "font-medium text-v2-text-text-muted"
+                  : "font-medium text-v2-text-text-base"
+              }
+            >
+              {pieces().strong}
+            </strong>
           </Show>
           {pieces().after}
         </span>
         <span class="shrink-0 text-[12px] tabular-nums">
           {language.t("secondBrain.todo.count", { done: change().done, total: change().total })}
         </span>
-        <Icon
-          name="chevron-right"
-          size="small"
-          class="shrink-0 transition-transform motion-reduce:transition-none"
-          classList={{ "rotate-90 rtl:-rotate-90": open() }}
-        />
-      </button>
-      <div data-slot="turn-steps-reveal" data-open={open() ? "" : undefined}>
-        <div>
-          <div class="flex flex-col gap-0.5 pt-0.5 pb-1.5 ps-[22px]">
-            <For each={props.update()?.tasks ?? []}>
-              {(task) => (
-                <div data-slot="task-update-item" data-state={task.status}>
-                  <TaskMark status={task.status} />
-                  <span class="min-w-0">{task.content}</span>
-                </div>
-              )}
-            </For>
+        <Show when={openable()}>
+          <Icon
+            name="chevron-right"
+            size="small"
+            class="shrink-0 transition-transform motion-reduce:transition-none"
+            classList={{ "rotate-90 rtl:-rotate-90": expanded() }}
+          />
+        </Show>
+      </Dynamic>
+      <Show when={openable()}>
+        <div data-slot="turn-steps-reveal" data-open={expanded() ? "" : undefined}>
+          <div>
+            <div class="flex flex-col gap-0.5 pt-0.5 pb-1.5 ps-[22px]">
+              <For each={props.update()?.tasks ?? []}>
+                {(task) => (
+                  <div data-slot="task-update-item" data-state={task.status}>
+                    <TaskMark status={task.status} />
+                    <span class="min-w-0">{task.content}</span>
+                  </div>
+                )}
+              </For>
+            </div>
           </div>
         </div>
-      </div>
+      </Show>
     </div>
   )
+}
+
+export function taskUpdateState(change: PlanChange, hasTask: boolean) {
+  if (change.kind !== "completed") return { openable: true, slash: undefined }
+  return { openable: false, slash: hasTask ? ("task" as const) : ("label" as const) }
 }
 
 const EMPTY: PlanChange = { kind: "updated", tasks: [], done: 0, total: 0 }

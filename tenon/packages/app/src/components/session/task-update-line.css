@@ -4,6 +4,10 @@
 
 [data-slot="task-update-line"] {
   cursor: pointer;
+
+  &[data-static] {
+    cursor: default;
+  }
 }
 
 [data-slot="task-update-dot"],
@@ -38,6 +42,39 @@
 @keyframes task-update-draw {
   from {
     stroke-dashoffset: 12;
+  }
+}
+
+[data-slot="task-update-task"],
+[data-slot="task-update-label"] {
+  position: relative;
+
+  &[data-slash]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1.5px;
+    border-radius: 999px;
+    background: currentColor;
+    transform: translateY(-50%) scaleX(0);
+    transform-origin: left center;
+    animation: task-update-slash var(--v2-duration-medium) var(--v2-ease-emphasized-decelerate)
+      calc(var(--v2-duration-short) * 0.8) both;
+  }
+
+  &:dir(rtl)[data-slash]::after {
+    transform-origin: right center;
+  }
+}
+
+@keyframes task-update-slash {
+  from {
+    transform: translateY(-50%) scaleX(0);
+  }
+  to {
+    transform: translateY(-50%) scaleX(1);
   }
 }
 
@@ -76,5 +113,11 @@
   [data-slot="task-update"],
   [data-slot="task-update-check"][data-draw] path {
     animation: none;
+  }
+
+  [data-slot="task-update-task"][data-slash]::after,
+  [data-slot="task-update-label"][data-slash]::after {
+    animation: none;
+    transform: translateY(-50%) scaleX(1);
   }
 }

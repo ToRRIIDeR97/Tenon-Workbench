@@ -2297,8 +2297,9 @@ Other harness output is mapped onto the built-in views:
   shows each plan call as one task-update line, not as a step: the timeline
   reads every plan call of the session in order (`planOf`, which mirrors
   `planFromToolCall`), compares it with the one before (`planChange`) and draws
-  what finished, started or was planned, with "N of M" and the full list on
-  click. There is no task list above the composer.
+  what finished, started or was planned, with "N of M". A completed line stays
+  closed and slashes through the finished task; the other lines unfold the full
+  list on click. There is no task list above the composer.
   `todo.updated` is live-only (not durable), so an update sent while the app's
   event stream was down is never replayed. The app therefore re-reads the
   checklist instead of trusting the stream alone: the reconnect resync calls
