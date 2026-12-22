@@ -1255,11 +1255,11 @@ const layer = Layer.effect(
               return Effect.fail(
                 new HarnessUpdate.UpdateError({ reason: "not-found", message: `No harness CLI has ID "${id}".` }),
               )
-            return HarnessUpdate.upgrade(process, command, HarnessSetup.recipe(instance.id)?.packageName).pipe(
+            return closeRuntimes(instance.id).pipe(
+              Effect.andThen(HarnessUpdate.upgrade(process, command, HarnessSetup.recipe(instance.id)?.packageName)),
               Effect.andThen(
                 instance.id === Harness.ClaudeCode ? HarnessUpdate.upgradeCompanion(process, "claude") : Effect.void,
               ),
-              Effect.andThen(closeRuntimes(instance.id)),
               Effect.andThen(Effect.sync(() => forget(instance.id))),
               Effect.andThen(updateStatus(instance, command)),
             )
