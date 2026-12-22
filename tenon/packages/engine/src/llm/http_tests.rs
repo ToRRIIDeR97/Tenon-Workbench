@@ -28,7 +28,7 @@ fn pairs(headers: &Map<String, Value>) -> Vec<(String, String)> {
 fn found(case: &Case) -> Value {
     let headers = pairs(&case.headers);
     if let Some(credentials) = &case.credentials {
-        let text = |name: &str| credentials.get(name).and_then(Value::as_str);
+        let text = |name: &str| credentials.get(name)?.as_str().map(str::to_owned);
         let credentials = Credentials {
             region: text("region").unwrap(),
             access_key_id: text("accessKeyId").unwrap(),

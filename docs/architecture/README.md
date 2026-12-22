@@ -55,6 +55,10 @@ and a coverage index are in [the UML architecture views](uml.md).
 - The server loads `tenon_native.node`, a Rust N-API addon, for diffs, the
   workspace walk, fuzzy filtering and snapshot `git` runs, with JavaScript
   fallbacks (see [release operations](../release-operations.md#native-addon-rust)).
+- `tenon/packages/agent` (crate `tenon-agent`) is the start of the Rust agent
+  runtime ([ADR-018](../adr/ADR-018-javascript-extension-host.md)). It sends
+  requests to model providers and streams their events. The app doesn't use it
+  yet.
 - The same addon carries the Rust domain engine (`tenon/packages/engine`,
   [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The
   planner calendar codec lives there: `PlannerCalendar.decode`, `encode` and

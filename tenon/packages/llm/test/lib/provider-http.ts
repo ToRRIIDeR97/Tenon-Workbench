@@ -17,7 +17,7 @@ export interface HttpCase {
   readonly credentials?: Credentials
 }
 
-const atFixedTime = async <A>(run: () => Promise<A>) => {
+export const atFixedTime = async <A>(run: () => Promise<A>) => {
   const RealDate = globalThis.Date
   globalThis.Date = class extends RealDate {
     constructor(...input: ReadonlyArray<number>) {

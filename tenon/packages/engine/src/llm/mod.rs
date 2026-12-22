@@ -10,7 +10,7 @@ mod openai_responses;
 mod overflow;
 mod request;
 mod tools;
-mod url;
+pub mod url;
 mod usage;
 
 use std::borrow::Cow;
@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value};
 use crate::sessions::{conform, Shape};
 pub use framing::{AwsEventStream, Framing, Sse};
 pub use overflow::is_context_overflow;
-pub use request::{body, Body};
+pub use request::{body, openai_defaults, resolve, Body};
 pub use usage::Usage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]

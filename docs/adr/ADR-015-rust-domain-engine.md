@@ -734,15 +734,15 @@ writer.
     regenerates it) and agreed with TypeScript on 80,000 generated cases.
     Difference: a `retry-after` date is read only in the standard HTTP or ISO
     form.
-  - Still TypeScript: sending the request, choosing the credential and the
-    retry loop.
+  - Sending the request and the retry loop are in `tenon/packages/agent`
+    ([ADR-018](ADR-018-javascript-extension-host.md)).
 - The same providers' request bodies are built in the engine too
   (`engine/src/llm/request`): messages, tools and their schemas adapted for
   Gemini, Moonshot and OpenAI, cache breakpoints, media checks and options.
   **Nothing calls this yet either.** The input is the resolved request as JSON,
   with binary media already in base64. OpenRouter's extra fields and
-  `http.body` overlays are applied too. Merging the route, model and request
-  defaults into that input is still TypeScript.
+  `http.body` overlays are applied too. `resolve` merges the route, model and request
+  defaults into that input.
   - Gate: `llm/test/fixtures/encoded-requests.jsonl`, 278 requests with the
     exact body text or error, checked by `llm/test/encoded-requests.test.ts`
     and the engine's tests. Regenerate it with

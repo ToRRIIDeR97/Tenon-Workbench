@@ -2,11 +2,12 @@ use sha2::{Digest, Sha256};
 
 use super::url::{strict, Url};
 
-pub struct Credentials<'a> {
-    pub region: &'a str,
-    pub access_key_id: &'a str,
-    pub secret_access_key: &'a str,
-    pub session_token: Option<&'a str>,
+#[derive(Clone)]
+pub struct Credentials {
+    pub region: String,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+    pub session_token: Option<String>,
 }
 
 const SERVICE: &str = "bedrock";
@@ -61,7 +62,11 @@ pub fn sign(
     };
     set("content-type", "application/json");
     set("x-amz-date", timestamp);
-    if let Some(token) = credentials.session_token.filter(|token| !token.is_empty()) {
+    if let Some(token) = credentials
+        .session_token
+        .as_deref()
+        .filter(|token| !token.is_empty())
+    {
         set("x-amz-security-token", token);
     }
 
@@ -118,7 +123,7 @@ pub fn sign(
         hex(&Sha256::digest(request))
     );
     let secret = format!("AWS4{}", credentials.secret_access_key);
-    let key = [date, credentials.region, SERVICE, "aws4_request"]
+    let key = [date, &credentials.region, SERVICE, "aws4_request"]
         .iter()
         .fold(secret.into_bytes(), |key, part| hmac(&key, part).to_vec());
     let signature = hex(&hmac(&key, &message));

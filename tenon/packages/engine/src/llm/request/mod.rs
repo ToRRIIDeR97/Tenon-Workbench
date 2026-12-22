@@ -5,6 +5,8 @@ mod gemini;
 mod openai_chat;
 mod openai_responses;
 mod overlay;
+
+pub use overlay::{openai_defaults, resolve};
 mod schema;
 #[cfg(test)]
 mod tests;

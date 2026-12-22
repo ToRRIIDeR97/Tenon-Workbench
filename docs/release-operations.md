@@ -224,7 +224,7 @@ build takes about half a minute. `scripts/bundle.ts` adds the file to the app's
 `native/` resources. Packaged builds set `TENON_NATIVE_ADDON` to it; debug
 desktop builds point it at the copy in `packages/native`, and the server tests
 load that copy too. Run `cargo test` inside `tenon/packages/engine` and
-`tenon/packages/native` for the Rust tests (`test:engine` runs the engine's).
+`tenon/packages/native` for the Rust tests (`test:engine` runs the engine's and `tenon/packages/agent`'s).
 
 The engine is required: without it the calendar routes and planner tools fail
 with `EngineUnavailableError` ("The Tenon native engine is not built") and

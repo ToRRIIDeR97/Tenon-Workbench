@@ -54,6 +54,7 @@ pub struct Received<'a> {
     pub body: Option<&'a str>,
 }
 
+#[derive(Debug)]
 pub struct Failure {
     pub reason: Value,
     pub retryable: bool,
@@ -283,6 +284,30 @@ pub fn from_status(sent: &Sent, received: &Received, now: f64) -> Failure {
         reason,
         retryable,
         retry_after,
+    }
+}
+
+pub fn invalid_request(message: &str) -> Failure {
+    Failure {
+        reason: json!({ "_tag": "InvalidRequest", "message": message }),
+        retryable: false,
+        retry_after: None,
+    }
+}
+
+pub fn invalid_output(message: &str, route: &str, raw: Option<&str>) -> Failure {
+    let mut reason = json!({
+        "_tag": "InvalidProviderOutput",
+        "message": message,
+        "route": route,
+    });
+    if let Some(raw) = raw {
+        reason["raw"] = json!(raw);
+    }
+    Failure {
+        reason,
+        retryable: false,
+        retry_after: None,
     }
 }
 

@@ -53,6 +53,26 @@ the server for the listeners.
 - Dropping JavaScript extensions would remove Bun completely, but it removes a
   feature.
 
+## Where the runtime lives
+
+`tenon/packages/agent` (crate `tenon-agent`) holds the parts that need the
+network or a timer; rules without side effects stay in `tenon/packages/engine`.
+The desktop host will depend on it. It uses `reqwest`, `tokio` and `rand`, which
+the host already ships.
+
+It has one module so far, `provider.rs`: it merges defaults, builds the URL and
+headers, sends the request, retries twice when a provider is busy, and passes
+events to a callback. Dropping the future cancels the request.
+`packages/llm/test/fixtures/sent-requests.jsonl` holds 212 requests checked by
+the TypeScript and Rust tests (`UPDATE_SENT_REQUESTS=true` with
+`test/sent-requests.test.ts` regenerates it), and 40,000 generated ones matched.
+Differences from TypeScript:
+
+- Tracing headers (`b3`, `traceparent`) are not sent to providers.
+- When three layers of `http.body` settings hold empty objects under the same
+  key, that key can end up later in the body.
+- OpenAI's WebSocket transport, which is opt-in, is not ported.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.
