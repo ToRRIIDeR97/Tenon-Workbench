@@ -309,7 +309,7 @@ export function TurnStepsSummary(props: {
   }
   const childStatus = (id: string) => data.store.session_status[id]?.type
   const lanes = createMemo(() =>
-    shown() ? [] : visibleLanes(subagentLanes(props.parts, childSteps, childStatus), props.working),
+    shown() ? [] : visibleLanes(subagentLanes(props.parts, childSteps, childStatus, data.store.session), props.working),
   )
   const server = useServer()
   const serverSync = useServerSync()

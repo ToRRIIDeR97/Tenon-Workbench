@@ -75,14 +75,19 @@ export function laneHarness(part: ToolPart) {
   return delegation?.via === "agent" ? delegation.agent : undefined
 }
 
+export function isDelegatedAgent(part: ToolPart) {
+  return delegationOf(part)?.via === "agent"
+}
+
 export function subagentLane(
   part: ToolPart,
   childSteps?: (part: ToolPart) => LaneStep[] | undefined,
   childStatus?: ChildStatus,
+  sessions?: ReadonlyArray<ChildSession>,
 ): Lane {
   const acp = laneSteps(part.metadata?.acpSteps)
   const steps = acp.length > 0 ? acp : (childSteps?.(part) ?? [])
-  const child = laneHarness(part) !== undefined && part.state.status !== "error" ? taskSessionID(part) : undefined
+  const child = isDelegatedAgent(part) && part.state.status !== "error" ? taskSessionID(part, sessions) : undefined
   const status = child ? childStatus?.(child) : undefined
   return {
     part,
@@ -97,14 +102,15 @@ export function subagentLanes(
   parts: readonly Part[],
   childSteps?: (part: ToolPart) => LaneStep[] | undefined,
   childStatus?: ChildStatus,
+  sessions?: ReadonlyArray<ChildSession>,
 ) {
-  return parts.filter(isSubagentPart).map((part) => subagentLane(part, childSteps, childStatus))
+  return parts.filter(isSubagentPart).map((part) => subagentLane(part, childSteps, childStatus, sessions))
 }
 
 export function visibleLanes(lanes: readonly Lane[], live: boolean) {
   return live
     ? [...lanes]
-    : lanes.filter((lane) => lane.running && (laneHarness(lane.part) !== undefined || workingInBackground(lane.part)))
+    : lanes.filter((lane) => lane.running && (isDelegatedAgent(lane.part) || workingInBackground(lane.part)))
 }
 
 export function steadyStep(previous: LaneStep | undefined, next: LaneStep | undefined) {

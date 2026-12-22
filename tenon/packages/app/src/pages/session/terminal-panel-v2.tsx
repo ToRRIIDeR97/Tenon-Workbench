@@ -2,21 +2,26 @@ import { For, Show, createEffect, createMemo, on, onCleanup, onMount, untrack } 
 import { createStore } from "solid-js/store"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createMediaQuery } from "@solid-primitives/media"
-import { DragDropProvider, PointerSensor } from "@dnd-kit/solid"
-import { isSortable } from "@dnd-kit/solid/sortable"
-import { Accessibility, AutoScroller, Feedback, PointerActivationConstraints } from "@dnd-kit/dom"
-import { RestrictToHorizontalAxis } from "@dnd-kit/abstract/modifiers"
-import { RestrictToElement } from "@dnd-kit/dom/modifiers"
 import { ResizeHandle } from "@tenon/ui/resize-handle"
+import { ScrollView } from "@tenon/ui/scroll-view"
+import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
-import { TabsV2 } from "@tenon/ui/v2/tabs-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
 
-import { SortableTerminalTabV2 } from "@/components/session/session-sortable-terminal-tab-v2"
 import { useLiveTerminals, useThreadTasks } from "@/components/session/background-tasks-tab"
-import { COMMANDS_TAB_ID, unifiedCommands } from "@/components/session/unified-terminal"
+import { stopTarget, taskElapsed } from "@/components/session/background-tasks"
+import { useNow } from "@/components/session/subagent-tab"
+import { formatTurnDuration } from "@/components/session/turn-steps-summary"
+import {
+  resolveSelectedCommand,
+  unifiedCommands,
+  unifiedTerminalItems,
+  type TerminalDrawerFilter,
+  type TerminalDrawerItem,
+  type UnifiedCommand,
+} from "@/components/session/unified-terminal"
 import { Terminal } from "@/components/terminal"
 import { useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
@@ -24,7 +29,6 @@ import { useLayout } from "@/context/layout"
 import { useTerminal } from "@/context/terminal"
 import { useSDK } from "@/context/sdk"
 import { terminalTabLabel } from "@/pages/session/terminal-label"
-import { TerminalCommandsView } from "@/pages/session/terminal-commands-view"
 import { createSizing, focusTerminalById } from "@/pages/session/helpers"
 import { getTerminalHandoff, setTerminalHandoff } from "@/pages/session/handoff"
 import { useSessionLayout } from "@/pages/session/session-layout"
@@ -35,7 +39,7 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
   const sdk = useSDK()
   const language = useLanguage()
   const command = useCommand()
-  const { sessionKey, view } = useSessionLayout()
+  const { params, sessionKey, view } = useSessionLayout()
 
   const isDesktop = createMediaQuery("(min-width: 768px)")
   const opened = createMemo(() => view().terminal.opened())
@@ -48,20 +52,22 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
       fallbackTitle: language.t("secondBrain.backgroundTasks.commandFallback"),
     }),
   )
-  const runningCommands = createMemo(() => commands().filter((item) => item.status === "running").length)
-  const showCommandsTab = createMemo(() => commands().length > 0 || terminal.mode() === "commands")
-  const activeTab = createMemo(() => (terminal.mode() === "commands" ? COMMANDS_TAB_ID : terminal.active()))
+  const runningCommands = createMemo(() => commands().some((item) => item.status === "running"))
+  const now = useNow(() => opened() && runningCommands())
   const size = createSizing()
   const height = createMemo(() => layout.terminal.height())
   const close = () => view().terminal.close()
   let root: HTMLDivElement | undefined
-  let tabList: HTMLDivElement | undefined
+  let outputBox: HTMLPreElement | undefined
 
   onCleanup(() => terminal.cancelFocus())
 
   const [store, setStore] = createStore({
     servedKey: undefined as string | undefined,
     recovered: {} as Record<string, boolean>,
+    filter: "all" as TerminalDrawerFilter,
+    copied: false,
+    follow: true,
     view: typeof window === "undefined" ? 1000 : (window.visualViewport?.height ?? window.innerHeight),
   })
 
@@ -105,6 +111,7 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
         if (prevCount === undefined || prevCount <= 0 || count !== 0) return
         if (!opened()) return
         if (untrack(() => terminal.mode()) === "commands") return
+        if (untrack(() => commands().length) > 0) return
         close()
       },
     ),
@@ -128,6 +135,13 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
     active.blur()
   })
 
+  const ptyLabel = (pty: { title: string; titleNumber: number }) =>
+    terminalTabLabel({
+      title: pty.title,
+      titleNumber: pty.titleNumber,
+      t: language.t as (key: string, vars?: Record<string, string | number | boolean>) => string,
+    })
+
   createEffect(() => {
     const dir = sdk().directory
     if (!dir) return
@@ -136,13 +150,7 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
 
     setTerminalHandoff(
       sessionKey(),
-      terminal.all().map((pty) =>
-        terminalTabLabel({
-          title: pty.title,
-          titleNumber: pty.titleNumber,
-          t: language.t as (key: string, vars?: Record<string, string | number | boolean>) => string,
-        }),
-      ),
+      terminal.all().map((pty) => ptyLabel(pty)),
     )
   })
 
@@ -153,7 +161,58 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
   })
 
   const all = terminal.all
-  const ids = createMemo(() => all().map((pty) => pty.id))
+  const labeledPtys = createMemo(() => all().map((pty) => ({ id: pty.id, label: ptyLabel(pty) })))
+  const allItems = createMemo(() => unifiedTerminalItems(labeledPtys(), commands(), "all"))
+  const totalCount = createMemo(() => allItems().running.length + allItems().recent.length)
+  const sections = createMemo(() => unifiedTerminalItems(labeledPtys(), commands(), store.filter))
+  const selectedCommand = createMemo(() => resolveSelectedCommand(commands(), terminal.selectedCommand()))
+
+  const activeItem = createMemo<TerminalDrawerItem | undefined>(() => {
+    const list = [...sections().running, ...sections().recent]
+    if (terminal.mode() === "commands") {
+      const cmd = selectedCommand()
+      if (cmd) return list.find((item) => item.kind === "command" && item.command.id === cmd.id) ?? list[0]
+    }
+    const activePty = terminal.active()
+    if (activePty) {
+      const byPty = list.find((item) => item.ptyID === activePty)
+      if (byPty) return byPty
+    }
+    return list[0]
+  })
+
+  const activePty = createMemo(() => {
+    const item = activeItem()
+    const id = item?.ptyID
+    return id ? all().find((pty) => pty.id === id) : undefined
+  })
+
+  const activeCommand = createMemo(() => {
+    const item = activeItem()
+    return item?.kind === "command" ? item.command : undefined
+  })
+
+  createEffect(() => {
+    activeCommand()?.id
+    setStore("follow", true)
+  })
+
+  createEffect(() => {
+    activeCommand()?.output
+    if (outputBox && store.follow) outputBox.scrollTop = outputBox.scrollHeight
+  })
+
+  const selectItem = (item: TerminalDrawerItem) => {
+    if (item.kind === "pty") {
+      terminal.open(item.ptyID)
+      return
+    }
+    if (item.ptyID) {
+      terminal.open(item.ptyID)
+      return
+    }
+    terminal.openCommand(item.command.id)
+  }
 
   const recoverTerminal = (key: string, id: string, clone: (id: string) => Promise<void>) => {
     if (store.recovered[key]) return
@@ -170,13 +229,108 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
     trim(id)
   }
 
-  const handleTerminalDragEnd = () => {
-    const activeId = terminal.active()
-    if (!activeId) return
-    requestAnimationFrame(() => {
-      if (terminal.active() !== activeId) return
-      focusTerminalById(activeId)
-    })
+  const commandSubtitle = (item: UnifiedCommand) => {
+    const duration = formatTurnDuration(language, taskElapsed(item.task.part, now(), live()))
+    if (item.status === "running") {
+      return [item.sourceLabel, duration].filter(Boolean).join(" · ")
+    }
+    const status = language.t(`secondBrain.backgroundTasks.status.${item.status}`)
+    const exit =
+      item.exitCode === undefined ? undefined : language.t("secondBrain.backgroundTasks.exit", { code: item.exitCode })
+    return [item.sourceLabel, status, duration, exit].filter(Boolean).join(" · ")
+  }
+
+  const copyActiveOutput = () => {
+    const pty = activePty()
+    const cmd = activeCommand()
+    const text = (pty ? terminal.output(pty.id) : undefined) ?? cmd?.output ?? ""
+    if (!text.trim()) return
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setStore("copied", true)
+        setTimeout(() => setStore("copied", false), 2000)
+      })
+      .catch(() => {})
+  }
+
+  const stopActive = () => {
+    const cmd = activeCommand()
+    if (cmd) {
+      const target = stopTarget(cmd.task, params.id, live())
+      if (target?.scope === "terminal") return void terminal.close(target.terminalID).catch(() => {})
+      if (target)
+        return void sdk()
+          .api.session.interrupt({ sessionID: target.sessionID })
+          .catch(() => {})
+    }
+    const pty = activePty()
+    if (pty) void terminal.close(pty.id).catch(() => {})
+  }
+
+  const filters: TerminalDrawerFilter[] = ["all", "shells", "agent"]
+
+  const filterLabel = (filter: TerminalDrawerFilter) => {
+    if (filter === "all") {
+      const count = totalCount()
+      const base = language.t("secondBrain.terminal.filter.all")
+      return count > 0 ? `${base} (${count.toLocaleString(language.intl())})` : base
+    }
+    if (filter === "shells") return language.t("secondBrain.terminal.filter.shells")
+    return language.t("secondBrain.terminal.filter.agent")
+  }
+
+  const renderRow = (item: TerminalDrawerItem) => {
+    const isActive = () => activeItem()?.key === item.key
+    const failed = () => item.kind === "command" && item.command.status === "failed"
+    return (
+      <div class="group relative flex items-center">
+        <button
+          type="button"
+          data-slot="terminal-drawer-item"
+          data-active={isActive() ? "true" : "false"}
+          data-source={item.source}
+          class="flex w-full min-w-0 flex-col gap-0.5 rounded-[10px] px-2.5 py-2 text-start transition-colors duration-short ease-standard motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
+          classList={{
+            "bg-v2-background-bg-accent-container/70 text-v2-text-text-on-accent-container": isActive(),
+            "text-v2-text-text-base hover:bg-v2-overlay-simple-overlay-hover": !isActive(),
+          }}
+          onClick={() => selectItem(item)}
+        >
+          <span class="flex min-w-0 items-center gap-1.5">
+            <Show when={item.running}>
+              <span class="size-1.5 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
+            </Show>
+            <span class="min-w-0 flex-1 truncate font-mono text-[12px] leading-4 [font-weight:500]">{item.title}</span>
+          </span>
+          <span
+            class="min-w-0 truncate text-[11px] leading-4"
+            classList={{
+              "text-v2-text-text-critical": failed() && !isActive(),
+              "text-v2-text-text-muted": !failed() && !isActive(),
+              "opacity-80": isActive(),
+            }}
+          >
+            {item.kind === "pty" ? language.t("secondBrain.terminal.shellInteractive") : commandSubtitle(item.command)}
+          </span>
+        </button>
+        <Show when={item.kind === "pty" ? item.ptyID : undefined}>
+          {(ptyID) => (
+            <button
+              type="button"
+              aria-label={language.t("secondBrain.terminal.closeShell")}
+              class="absolute right-1.5 top-1.5 hidden size-5 items-center justify-center rounded-[6px] text-v2-text-text-muted transition-colors hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base group-hover:flex focus-visible:flex"
+              onClick={(event) => {
+                event.stopPropagation()
+                void terminal.close(ptyID()).catch(() => {})
+              }}
+            >
+              <Icon name="close" size="small" />
+            </button>
+          )}
+        </Show>
+      </div>
+    )
   }
 
   return (
@@ -227,141 +381,207 @@ export function TerminalPanelV2(props: { stacked?: boolean; harnessName?: (id: s
           when={terminal.ready()}
           fallback={
             <div class="flex flex-col h-full pointer-events-none">
-              <div class="flex h-12 shrink-0 items-center gap-0.5 overflow-hidden px-2.5 pt-2 pb-1">
+              <div class="flex h-11 shrink-0 items-center gap-2 overflow-hidden border-b border-v2-border-border-muted px-3">
                 <For each={handoff()}>
                   {(title) => (
-                    <div class="flex h-8 max-w-40 items-center truncate rounded-full px-3 text-[13px] font-medium text-v2-text-text-muted">
+                    <div class="flex h-7 max-w-40 items-center truncate rounded-full px-2.5 text-[12px] font-medium text-v2-text-text-muted">
                       {title}
                     </div>
                   )}
                 </For>
                 <div class="flex-1" />
-                <div role="status" class="pr-2 text-[12px] text-v2-text-text-muted">
+                <div role="status" class="text-[12px] text-v2-text-text-muted">
                   {language.t("common.loading")}
                   {language.t("common.loading.ellipsis")}
                 </div>
               </div>
-              <div class="mx-2.5 mb-2.5 flex flex-1 items-center justify-center rounded-[16px] bg-v2-background-bg-layer-01 text-[13px] text-v2-text-text-muted">
+              <div class="m-2.5 flex flex-1 items-center justify-center rounded-[12px] bg-v2-background-bg-layer-01 text-[13px] text-v2-text-text-muted">
                 {language.t("terminal.loading")}
               </div>
             </div>
           }
         >
-          <DragDropProvider
-            sensors={[
-              PointerSensor.configure({
-                activationConstraints: [new PointerActivationConstraints.Distance({ value: 4 })],
-                preventActivation: (event) =>
-                  event.target instanceof Element &&
-                  !!event.target.closest('[data-slot="tabs-v2-close-button"], input, [contenteditable="true"]'),
-              }),
-            ]}
-            modifiers={[RestrictToHorizontalAxis, RestrictToElement.configure({ element: () => tabList ?? null })]}
-            plugins={(defaults) => [
-              ...defaults.filter((plugin) => plugin !== Accessibility),
-              AutoScroller.configure({ acceleration: 8, threshold: { x: 0.05, y: 0 } }),
-              Feedback.configure({ dropAnimation: null }),
-            ]}
-            onDragEnd={(event) => {
-              const source = event.operation.source
-              if (!event.canceled && isSortable(source) && source.initialIndex !== source.index) {
-                terminal.move(source.id.toString(), source.index)
-              }
-              handleTerminalDragEnd()
-            }}
-          >
-            <div class="flex flex-col h-full">
-              <TabsV2
-                value={activeTab()}
-                onChange={(id) => (id === COMMANDS_TAB_ID ? terminal.openCommand() : terminal.open(id))}
-                class="thread-tabs !h-auto !flex-none px-2.5 pt-2 pb-1"
+          <div class="flex h-full min-h-0 flex-col">
+            <div
+              data-slot="terminal-drawer-header"
+              class="flex h-11 shrink-0 items-center gap-2 border-b border-v2-border-border-muted px-3"
+            >
+              <span class="shrink-0 text-[14px] leading-5 text-v2-text-text-base [font-weight:500]">
+                {language.t("terminal.title")}
+              </span>
+              <div
+                role="tablist"
+                aria-label={language.t("terminal.title")}
+                class="flex shrink-0 items-center rounded-full bg-v2-background-bg-layer-01 p-0.5"
               >
-                <TabsV2.List
-                  ref={tabList}
-                  onPointerDown={(event: PointerEvent & { currentTarget: HTMLDivElement }) => {
-                    const active = document.activeElement
-                    if (event.target === active) return
-                    if (active instanceof HTMLInputElement && event.currentTarget.contains(active)) active.blur()
-                  }}
-                >
-                  <For each={all()}>
-                    {(pty, index) => <SortableTerminalTabV2 terminal={pty} index={index} onClose={close} />}
-                  </For>
-                  <Show when={showCommandsTab()}>
-                    <TabsV2.Trigger value={COMMANDS_TAB_ID} data-slot="terminal-commands-tab" class="gap-1.5">
-                      <Show when={runningCommands() > 0}>
-                        <span class="size-1.5 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
-                      </Show>
-                      <span>{language.t("secondBrain.terminal.commandsTab")}</span>
-                      <Show when={commands().length > 0}>
-                        <span class="tabular-nums text-[11px] opacity-70">
-                          {commands().length.toLocaleString(language.intl())}
-                        </span>
-                      </Show>
-                    </TabsV2.Trigger>
-                  </Show>
-                  <div class="flex h-8 shrink-0 items-center justify-center pl-1">
-                    <TooltipV2
-                      value={
-                        <>
-                          {language.t("command.terminal.new")}
-                          <Show when={newTerminalKeybind().length > 0}>
-                            <KeybindV2 keys={newTerminalKeybind()} variant="neutral" />
-                          </Show>
-                        </>
-                      }
-                      placement="bottom"
-                      class="flex items-center"
-                    >
-                      <IconButtonV2
-                        icon={<Icon name="plus" />}
-                        variant="ghost-muted"
-                        onClick={() => terminal.new({ focus: true })}
-                        aria-label={language.t("command.terminal.new")}
-                      />
-                    </TooltipV2>
-                  </div>
-                </TabsV2.List>
-              </TabsV2>
-              <div class="relative mx-2.5 mb-2.5 min-h-0 flex-1 overflow-hidden rounded-[16px]">
-                <Show
-                  when={opened() && terminal.mode() === "commands"}
-                  fallback={
-                    <Show when={opened() && terminal.active()} keyed>
-                      {(id) => {
-                        const ops = terminal.bind()
-                        return (
-                          <Show when={all().find((pty) => pty.id === id)}>
-                            {(pty) => (
-                              <div id={`terminal-wrapper-${id}`} class="absolute inset-0">
-                                <Terminal
-                                  pty={pty()}
-                                  autoFocus={terminal.focusRequested(id)}
-                                  onAutoFocus={() => terminal.consumeFocus(id)}
-                                  class="!px-[14px]"
-                                  onConnect={() => markTerminalConnected(terminalRecoveryKey(pty()), id, ops.trim)}
-                                  onCleanup={ops.update}
-                                  onConnectError={() => recoverTerminal(terminalRecoveryKey(pty()), id, ops.clone)}
-                                />
-                              </div>
-                            )}
-                          </Show>
-                        )
+                <For each={filters}>
+                  {(filter) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={store.filter === filter}
+                      class="h-6 rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-short ease-standard motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
+                      classList={{
+                        "bg-v2-background-bg-layer-02 text-v2-text-text-base [font-weight:500]":
+                          store.filter === filter,
+                        "text-v2-text-text-muted hover:text-v2-text-text-base": store.filter !== filter,
                       }}
+                      onClick={() => setStore("filter", filter)}
+                    >
+                      {filterLabel(filter)}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <div class="flex-1" />
+              <TooltipV2
+                value={
+                  <>
+                    {language.t("command.terminal.new")}
+                    <Show when={newTerminalKeybind().length > 0}>
+                      <KeybindV2 keys={newTerminalKeybind()} variant="neutral" />
                     </Show>
-                  }
-                >
-                  <TerminalCommandsView
-                    commands={commands()}
-                    selected={terminal.selectedCommand()}
-                    live={live()}
-                    onSelect={(partID) => terminal.openCommand(partID)}
-                    onOpenPty={(ptyID) => terminal.open(ptyID)}
-                  />
+                  </>
+                }
+                placement="bottom"
+                class="flex items-center"
+              >
+                <ButtonV2 size="small" variant="neutral" class="gap-1" onClick={() => terminal.new({ focus: true })}>
+                  <Icon name="plus" size="small" />
+                  <span>{language.t("secondBrain.terminal.newShell")}</span>
+                </ButtonV2>
+              </TooltipV2>
+              <IconButtonV2
+                icon={<Icon name="close" size="small" />}
+                variant="ghost-muted"
+                onClick={close}
+                aria-label={language.t("common.close")}
+              />
+            </div>
+
+            <div class="@container flex min-h-0 flex-1 flex-col gap-2.5 p-2.5 @[520px]:flex-row">
+              <div
+                data-slot="terminal-sessions-drawer"
+                class="flex max-h-[36%] shrink-0 flex-col overflow-hidden rounded-[12px] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)] @[520px]:max-h-none @[520px]:w-[204px]"
+              >
+                <ScrollView class="h-full">
+                  <div class="flex flex-col gap-0.5 p-1.5">
+                    <Show when={sections().running.length > 0}>
+                      <div class="px-2 pt-1 pb-0.5 text-[11px] leading-4 text-v2-text-text-faint [font-weight:500]">
+                        {language.t("secondBrain.terminal.section.running")}
+                      </div>
+                      <For each={sections().running}>{renderRow}</For>
+                    </Show>
+                    <Show when={sections().recent.length > 0}>
+                      <div
+                        class="px-2 pb-0.5 text-[11px] leading-4 text-v2-text-text-faint [font-weight:500]"
+                        classList={{ "pt-2.5": sections().running.length > 0, "pt-1": sections().running.length === 0 }}
+                      >
+                        {language.t("secondBrain.terminal.section.recent")}
+                      </div>
+                      <For each={sections().recent}>{renderRow}</For>
+                    </Show>
+                    <Show when={sections().running.length === 0 && sections().recent.length === 0}>
+                      <div class="px-2 py-4 text-center text-[12px] text-v2-text-text-muted">
+                        {language.t("secondBrain.terminal.commandsEmpty")}
+                      </div>
+                    </Show>
+                  </div>
+                </ScrollView>
+              </div>
+
+              <div
+                data-slot="terminal-active-viewport"
+                class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[12px] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]"
+              >
+                <Show when={activeItem()}>
+                  {(item) => {
+                    const subtitle = () => {
+                      const current = item()
+                      if (current.kind === "pty") return language.t("secondBrain.terminal.shellInteractive")
+                      if (current.ptyID) return `· ${language.t("secondBrain.terminal.agentPty")}`
+                      return `· ${commandSubtitle(current.command)}`
+                    }
+                    const canStop = () => {
+                      const current = item()
+                      if (current.kind === "pty") return true
+                      return !!stopTarget(current.command.task, params.id, live())
+                    }
+                    return (
+                      <div class="flex h-9 shrink-0 items-center gap-2 border-b border-v2-border-border-muted px-3">
+                        <span class="min-w-0 truncate font-mono text-[12px] leading-4 text-v2-text-text-base [font-weight:500]">
+                          {item().title}
+                        </span>
+                        <span class="shrink-0 text-[11px] leading-4 text-v2-text-text-muted">{subtitle()}</span>
+                        <div class="flex-1" />
+                        <ButtonV2 size="small" variant="ghost" onClick={copyActiveOutput}>
+                          {language.t(
+                            store.copied
+                              ? "secondBrain.backgroundTasks.copied"
+                              : "secondBrain.backgroundTasks.copyOutput",
+                          )}
+                        </ButtonV2>
+                        <Show when={canStop()}>
+                          <ButtonV2 size="small" variant="neutral" onClick={stopActive}>
+                            {item().kind === "pty"
+                              ? language.t("secondBrain.terminal.closeShell")
+                              : language.t("secondBrain.backgroundTasks.stop")}
+                          </ButtonV2>
+                        </Show>
+                      </div>
+                    )
+                  }}
                 </Show>
+
+                <div class="relative min-h-0 flex-1 overflow-hidden">
+                  <Show
+                    when={opened() && activePty()}
+                    keyed
+                    fallback={
+                      <Show
+                        when={activeCommand()}
+                        fallback={
+                          <div class="flex h-full items-center justify-center px-4 text-[13px] text-v2-text-text-muted">
+                            {language.t("secondBrain.terminal.commandsEmpty")}
+                          </div>
+                        }
+                      >
+                        {(cmd) => (
+                          <pre
+                            ref={outputBox}
+                            class="h-full overflow-auto whitespace-pre-wrap break-words px-3.5 py-2.5 font-mono text-[12px] leading-5 text-v2-text-text-base"
+                            onScroll={(event) => {
+                              const el = event.currentTarget
+                              setStore("follow", el.scrollHeight - el.scrollTop - el.clientHeight < 24)
+                            }}
+                          >
+                            {cmd().output || language.t("secondBrain.backgroundTasks.noOutput")}
+                          </pre>
+                        )}
+                      </Show>
+                    }
+                  >
+                    {(pty) => {
+                      const ops = terminal.bind()
+                      return (
+                        <div id={`terminal-wrapper-${pty.id}`} class="absolute inset-0">
+                          <Terminal
+                            pty={pty}
+                            autoFocus={terminal.focusRequested(pty.id)}
+                            onAutoFocus={() => terminal.consumeFocus(pty.id)}
+                            class="!px-[14px]"
+                            onConnect={() => markTerminalConnected(terminalRecoveryKey(pty), pty.id, ops.trim)}
+                            onCleanup={ops.update}
+                            onConnectError={() => recoverTerminal(terminalRecoveryKey(pty), pty.id, ops.clone)}
+                          />
+                        </div>
+                      )
+                    }}
+                  </Show>
+                </div>
               </div>
             </div>
-          </DragDropProvider>
+          </div>
         </Show>
       </div>
     </aside>
