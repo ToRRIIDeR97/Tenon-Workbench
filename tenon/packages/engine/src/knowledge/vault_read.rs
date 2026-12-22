@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::vault_index::{conflict_copies, Hit, Index, Skip};
 use super::vault_pages::{self, trim, ByFolder, Projects};
-use super::vault_project;
+use super::vault_project::{self, Item};
 use super::wiki_links::{lowercase, page_keys, space};
 use crate::json::{js_number, write_string};
 use crate::planner::store::StoreError;
@@ -137,7 +137,7 @@ fn owner<'a>(path: &[u16], by_folder: &'a ByFolder) -> Option<&'a str> {
     by_folder.get(&String::from_utf16_lossy(&path[..slash]))
 }
 
-fn checked(path: &str) -> Result<&str, StoreError> {
+pub(super) fn checked(path: &str) -> Result<&str, StoreError> {
     if vault_pages::is_path(path) {
         return Ok(path);
     }
@@ -166,7 +166,7 @@ pub fn history(directory: &Path, path: &str, revision: Option<&str>) -> Result<S
     }
 }
 
-fn folder(directory: &Path, project: &str) -> Option<String> {
+pub(super) fn folder(directory: &Path, project: &str) -> Option<String> {
     if !vault_pages::is_project_id(project) {
         return None;
     }
@@ -180,7 +180,11 @@ pub fn timeline(directory: &Path, project: &str) -> Option<String> {
     if read.damaged {
         return None;
     }
-    let (done, tasks) = vault_project::progress(&read.items);
+    timeline_text(project, &read.revision, &read.items)
+}
+
+pub(super) fn timeline_text(project: &str, revision: &str, items: &[Item]) -> Option<String> {
+    let (done, tasks) = vault_project::progress(items);
     let progress = if tasks == 0 {
         0.0
     } else {
@@ -189,9 +193,9 @@ pub fn timeline(directory: &Path, project: &str) -> Option<String> {
     let mut out = b"{\"projectId\":".to_vec();
     write_string(&mut out, project);
     out.extend_from_slice(b",\"revision\":");
-    write_string(&mut out, &read.revision);
+    write_string(&mut out, revision);
     out.extend_from_slice(b",\"items\":");
-    out.extend_from_slice(&vault_project::items_compact(&read.items));
+    out.extend_from_slice(&vault_project::items_compact(items));
     out.extend_from_slice(format!(",\"progress\":{}}}", js_number(progress)).as_bytes());
     String::from_utf8(out).ok()
 }

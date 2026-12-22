@@ -358,7 +358,9 @@ keep their sandbox and CSP either way.
   only after the server has opened that vault for the same credential, host and
   origin within the last 10 seconds. The vault folder must still carry the ID
   the server named, and page paths go through the same rules and symlink
-  containment as the server's. Skipped pages are logged by path only. The internal `POST /second-brain/calendar/timelines`
+  containment as the server's. Skipped pages are logged by path only. Page saves, moves and
+  removals and timeline saves follow the same rules, with a JSON body limited
+  as for the calendar. The internal `POST /second-brain/calendar/timelines`
   route stays on the server as an ordinary authenticated route: it takes only
   project IDs and rewrites the derived timeline files from the stored
   calendar. Companion devices are denied it. The embedded browser blocks the

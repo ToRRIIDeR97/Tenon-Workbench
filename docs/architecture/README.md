@@ -110,7 +110,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   cover and icon reads from the engine (`engine/src/planner/projects.rs`), and
   `GET /second-brain/instructions` (`engine/src/workspace.rs`). Once the server
   has opened a workspace's vault, it serves the vault's reads too
-  (`engine/src/knowledge/vault_read.rs`). It forwards
+  (`engine/src/knowledge/vault_read.rs`) and its page and timeline writes
+  (`engine/src/knowledge/vault_write.rs`). It forwards
   everything else unchanged, streaming bodies and tunnelling WebSocket
   upgrades.
 - Former Rust policy and release documents are historical requirements, not

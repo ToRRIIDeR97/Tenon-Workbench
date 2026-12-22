@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tenon_engine::knowledge::{vault_migrate, vault_read};
+use tenon_engine::knowledge::{vault_migrate, vault_read, vault_write};
 use tenon_engine::planner::{projects, store, timelines};
 use tenon_engine::workspace::{self, Instructions};
 
@@ -29,6 +29,7 @@ const INSTRUCTIONS: &str = "/second-brain/instructions";
 const VAULT: &str = "/second-brain/vault";
 const VAULT_PAGES: &str = "/second-brain/vault/pages";
 const VAULT_PAGE: &str = "/second-brain/vault/page";
+const VAULT_MOVE: &str = "/second-brain/vault/page/move";
 const VAULT_HISTORY: &str = "/second-brain/vault/page/history";
 const VAULT_BACKLINKS: &str = "/second-brain/vault/backlinks";
 const VAULT_TIMELINE: &str = "/second-brain/vault/timeline";
@@ -137,6 +138,13 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
             None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
         };
     }
+    if let Some(extra) = vault_change(request.method(), path) {
+        let (parts, body) = request.into_parts();
+        return match vault_write(&parts, body, upstream, extra).await {
+            Served::Done(response) => Ok(response),
+            Served::Pass(body) => forward(Request::from_parts(parts, body), upstream).await,
+        };
+    }
     if path != CALENDAR {
         return forward(request.map(BodyExt::boxed), upstream).await;
     }
@@ -164,20 +172,10 @@ async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served 
     if parts.method != Method::PUT {
         return Served::Pass(body.boxed());
     }
-    let length = single(&parts.headers, CONTENT_LENGTH.as_str())
-        .flatten()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|length| *length <= MAX_BODY);
-    let json = single(&parts.headers, CONTENT_TYPE.as_str()).flatten().is_some_and(|value| {
-        value.split(';').next().is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
-    });
-    let (Some(length), true, false) = (length, json, parts.headers.contains_key(CONTENT_ENCODING)) else {
-        return Served::Pass(body.boxed());
+    let bytes = match json_body(parts, body).await {
+        Ok(bytes) => bytes,
+        Err(served) => return served,
     };
-    let Ok(collected) = Limited::new(body, length as usize).collect().await else {
-        return Served::Done(empty(StatusCode::BAD_REQUEST));
-    };
-    let bytes = collected.to_bytes();
     let directory = target.directory.clone();
     let source = bytes.clone();
     let saved = tokio::task::spawn_blocking(move || {
@@ -197,6 +195,23 @@ async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served 
         sync_report(synced.ok());
     }
     Served::Done(snapshot(saved.snapshot, target.origin))
+}
+
+async fn json_body(parts: &Parts, body: Incoming) -> Result<Bytes, Served> {
+    let length = single(&parts.headers, CONTENT_LENGTH.as_str())
+        .flatten()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|length| *length <= MAX_BODY);
+    let json = single(&parts.headers, CONTENT_TYPE.as_str()).flatten().is_some_and(|value| {
+        value.split(';').next().is_some_and(|mime| mime.trim().eq_ignore_ascii_case("application/json"))
+    });
+    let (Some(length), true, false) = (length, json, parts.headers.contains_key(CONTENT_ENCODING)) else {
+        return Err(Served::Pass(body.boxed()));
+    };
+    match Limited::new(body, length as usize).collect().await {
+        Ok(collected) => Ok(collected.to_bytes()),
+        Err(_) => Err(Served::Done(empty(StatusCode::BAD_REQUEST))),
+    }
 }
 
 async fn project_read(
@@ -247,6 +262,70 @@ fn vault_query(path: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+fn vault_change(method: &Method, path: &str) -> Option<&'static [&'static str]> {
+    Some(match (method.as_str(), path) {
+        ("PUT", VAULT_PAGE) => &["path"],
+        ("DELETE", VAULT_PAGE) => &["path", "expectedRevision"],
+        ("POST", VAULT_MOVE) => &[],
+        ("PUT", VAULT_TIMELINE) => &["project"],
+        _ => return None,
+    })
+}
+
+async fn vault_write(parts: &Parts, body: Incoming, upstream: &Upstream, extra: &[&'static str]) -> Served {
+    let Some(target) = admit(parts, &upstream.authorization, extra) else {
+        return Served::Pass(body.boxed());
+    };
+    let Some(vault) = opened_vault(parts, upstream, &target.directory).await else {
+        return Served::Pass(body.boxed());
+    };
+    let bytes = if parts.method == Method::DELETE {
+        if !hyper::body::Body::is_end_stream(&body) {
+            return Served::Pass(body.boxed());
+        }
+        Bytes::new()
+    } else {
+        match json_body(parts, body).await {
+            Ok(bytes) => bytes,
+            Err(served) => return served,
+        }
+    };
+    let source = bytes.clone();
+    let uri = parts.uri.clone();
+    let removing = parts.method == Method::DELETE;
+    let Target { directory, origin, extra } = target;
+    let written = tokio::task::spawn_blocking(move || {
+        if !vault_ready(&directory, &vault) {
+            return None;
+        }
+        let payload = std::str::from_utf8(&source).ok()?;
+        let value = |name| extra.get(name).map(String::as_str);
+        let base = &vault.directory;
+        match (uri.path(), value("expectedRevision")) {
+            (VAULT_PAGE, Some(expected)) => vault_write::remove(base, value("path")?, expected),
+            (VAULT_PAGE, None) if removing => return None,
+            (VAULT_PAGE, None) => vault_write::page(base, value("path")?, payload, &revision()),
+            (VAULT_MOVE, _) => vault_write::relocate(base, payload),
+            _ => vault_write::timeline(base, value("project")?, payload),
+        }
+        .ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(written) = written else {
+        return Served::Pass(Full::new(bytes).map_err(|never| match never {}).boxed());
+    };
+    for (message, path, error) in written.warnings {
+        logging::write("gateway", message, json!({ "path": path, "error": error }), Level::Warn);
+    }
+    Served::Done(snapshot(written.json, origin))
+}
+
+fn vault_ready(workspace: &Path, vault: &Vault) -> bool {
+    vault_read::is_workspace(&vault.directory, &vault.id) && vault_migrate::sources(workspace).is_empty()
+}
+
 async fn vault(parts: &Parts, upstream: &Upstream, extra: &[&'static str]) -> Option<Response<Body>> {
     let target = admit(parts, &upstream.authorization, extra)?;
     let vault = opened_vault(parts, upstream, &target.directory).await?;
@@ -262,7 +341,7 @@ fn vault_body(
     vault: &Vault,
     query: &HashMap<&'static str, String>,
 ) -> Option<String> {
-    if !vault_read::is_workspace(&vault.directory, &vault.id) || !vault_migrate::sources(workspace).is_empty() {
+    if !vault_ready(workspace, vault) {
         return None;
     }
     let value = |name| query.get(name).map(String::as_str);
@@ -804,6 +883,27 @@ mod tests {
         assert!(get(VAULT_PAGE, "&path=Home.md").await.contains(r##""body":"# Home\nHi""##));
         assert_eq!(get(VAULT_CONFLICTS, "").await, "[]");
         assert_eq!(*locked(&seen), [VAULT]);
+
+        let put = |body: &str| {
+            let request = client
+                .put(format!("{gateway}{VAULT_PAGE}?directory={directory}&path=New.md"))
+                .basic_auth("opencode", Some("pw"))
+                .header("content-type", "application/json")
+                .body(body.to_string());
+            async move { request.send().await.unwrap().text().await.unwrap() }
+        };
+        let made = put(r#"{"body":"one","create":true}"#).await;
+        let page: serde_json::Value = serde_json::from_str(&made).unwrap();
+        assert_eq!(page["body"], "one\n");
+        assert_eq!(put(r#"{"body":"two","expectedRevision":"stale"}"#).await, "upstream");
+        assert_eq!(put(r#"{"body":2}"#).await, "upstream");
+        assert!(folder.join("New.md").exists());
+        let revision = page["revision"].as_str().unwrap();
+        let removed = client
+            .delete(format!("{gateway}{VAULT_PAGE}?directory={directory}&path=New.md&expectedRevision={revision}"))
+            .basic_auth("opencode", Some("pw"));
+        assert_eq!(removed.send().await.unwrap().text().await.unwrap(), r#"{"removed":true}"#);
+        assert!(!folder.join("New.md").exists());
 
         assert_eq!(get(VAULT_PAGE, "&path=None.md").await, "upstream");
         assert_eq!(get(VAULT_PAGE, "").await, "upstream");

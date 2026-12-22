@@ -324,7 +324,7 @@ pub(crate) fn publish_new(path: &Path, content: &[u8]) -> Result<Created, StoreE
     result
 }
 
-fn fingerprint(path: &Path) -> u64 {
+pub(crate) fn fingerprint(path: &Path) -> u64 {
     path.to_string_lossy()
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
@@ -333,6 +333,10 @@ fn fingerprint(path: &Path) -> u64 {
 }
 
 pub(crate) fn lock(target: &Path) -> Result<File, StoreError> {
+    lock_file(&format!("calendar-{:016x}", fingerprint(target)))
+}
+
+pub(crate) fn lock_file(name: &str) -> Result<File, StoreError> {
     let folder = std::env::temp_dir().join("tenon-locks");
     fs::create_dir_all(&folder).map_err(io("ensureDir"))?;
     let file = OpenOptions::new()
@@ -340,7 +344,7 @@ pub(crate) fn lock(target: &Path) -> Result<File, StoreError> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(folder.join(format!("calendar-{:016x}.lock", fingerprint(target))))
+        .open(folder.join(format!("{name}.lock")))
         .map_err(io("open"))?;
     file.lock().map_err(io("lock"))?;
     Ok(file)

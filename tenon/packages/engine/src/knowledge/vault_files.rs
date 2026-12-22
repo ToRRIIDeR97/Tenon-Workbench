@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::vault_index::inside;
 use crate::planner::store::{
-    canonical, io, normalize, publish_new, replace, retry, Created, StoreError,
+    canonical, fingerprint, io, lock_file, normalize, publish_new, replace, retry, Created,
+    StoreError,
 };
 
 pub enum Kind {
@@ -21,6 +22,8 @@ pub struct Entry {
     pub name: String,
     pub kind: Kind,
 }
+
+const STRIPES: u64 = 256;
 
 type Locks = Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>;
 
@@ -38,6 +41,7 @@ pub(crate) fn with_lock<T>(target: &Path, work: impl FnOnce() -> T) -> T {
     };
     let result = {
         let _held = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _shared = lock_file(&format!("files-{:03}", fingerprint(target) % STRIPES));
         work()
     };
     let mut table = locks()

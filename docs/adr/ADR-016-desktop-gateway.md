@@ -137,6 +137,26 @@ would serialize them.
 
     Lists are slower in large vaults because the gateway checks every file
     each time, where the server has a file watcher.
+- The gateway saves, removes and moves vault pages and saves Project timelines
+  too (`engine/src/knowledge/vault_write.rs`), under the same conditions as the
+  vault reads.
+  - It forwards a write that the engine rejects, a payload the schema wouldn't
+    accept, and a write to a Project without a vault folder, which the server
+    creates. Log entries stay on the server, because the machine name in the
+    file name comes from its data folder.
+  - The engine's per-file lock now also takes an OS lock on one of 256 files in
+    `tenon-locks` in the temp folder, so the two processes can't overwrite each
+    other's changes. In a test with four processes making 6,000
+    compare-and-write increments, all 6,000 survived; without the shared lock
+    1,699 did. If the lock file can't be opened, the write continues with the
+    in-process lock only.
+  - If a move fails after the new page is created, the forwarded retry can
+    report that the page exists instead of the file error.
+  - 5,939 random writes over 12 seeds, run against twin workspaces, gave the
+    same responses and files as the server apart from IDs, times and
+    revisions. The gateway served 952 of them; most of the rest were invalid
+    on purpose.
+  - Saving a page takes 2.0 ms against 5.7 ms (median).
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote
