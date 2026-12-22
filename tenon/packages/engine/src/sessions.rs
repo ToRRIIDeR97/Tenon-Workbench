@@ -15,6 +15,8 @@ pub enum Shape {
     Text,
     Prefixed(&'static str),
     One(&'static [&'static str]),
+    Nullable(&'static Shape),
+    First(&'static [Shape]),
     Map(&'static Shape),
     List(&'static Shape),
     Object(&'static [Field]),
@@ -23,11 +25,11 @@ pub enum Shape {
 
 pub struct Field(&'static str, bool, Shape);
 
-const fn need(name: &'static str, shape: Shape) -> Field {
+pub const fn need(name: &'static str, shape: Shape) -> Field {
     Field(name, true, shape)
 }
 
-const fn maybe(name: &'static str, shape: Shape) -> Field {
+pub const fn maybe(name: &'static str, shape: Shape) -> Field {
     Field(name, false, shape)
 }
 
@@ -528,6 +530,44 @@ pub static SUMMARY: Shape = Object(&[
     ),
 ]);
 
+pub fn conform(value: Value, shape: &Shape) -> Option<Value> {
+    let valid = match (shape, value) {
+        (Nullable(_), Value::Null) => Value::Null,
+        (Nullable(shape), value) => return conform(value, shape),
+        (First(shapes), value) => {
+            return shapes
+                .iter()
+                .find_map(|shape| conform(value.clone(), shape))
+        }
+        (List(shape), Value::Array(items)) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| conform(item, shape))
+                .collect::<Option<_>>()?,
+        ),
+        (Object(fields), Value::Object(mut map)) => {
+            let mut kept = serde_json::Map::new();
+            for Field(name, required, shape) in *fields {
+                match map.get_mut(*name).map(Value::take) {
+                    Some(value) => {
+                        kept.insert((*name).to_owned(), conform(value, shape)?);
+                    }
+                    None if *required => return None,
+                    None => {}
+                }
+            }
+            Value::Object(kept)
+        }
+        (Any, value) => value,
+        (Text, value @ Value::String(_))
+        | (Number, value @ Value::Number(_))
+        | (Bool, value @ Value::Bool(_)) => value,
+        (Text | Number | Bool | List(_) | Object(_), _) => return None,
+        (shape, value) => return shaped(&value, shape),
+    };
+    Some(valid)
+}
+
 pub fn shaped(value: &Value, shape: &Shape) -> Option<Value> {
     let mut out = Vec::new();
     encode(&mut out, value, shape)?;
@@ -551,7 +591,7 @@ fn write_list<T>(
     Some(())
 }
 
-fn array_index(key: &str) -> Option<u32> {
+pub(crate) fn array_index(key: &str) -> Option<u32> {
     let index = key.parse::<u32>().ok()?;
     (index != u32::MAX && index.to_string() == key).then_some(index)
 }
@@ -595,6 +635,14 @@ pub fn encode(out: &mut Vec<u8>, value: &Value, shape: &Shape) -> Option<()> {
         Prefixed(prefix) => value.as_str()?.starts_with(prefix),
         One(options) => options.contains(&value.as_str()?),
         Number => value.is_number(),
+        Nullable(_) if value.is_null() => true,
+        Nullable(shape) => return encode(out, value, shape),
+        First(shapes) => {
+            let found = shapes
+                .iter()
+                .find_map(|shape| conform(value.clone(), shape))?;
+            return write_value(out, &found);
+        }
         Positive => value.as_f64()? >= 0.0,
         Natural => {
             let number = value.as_f64()?;

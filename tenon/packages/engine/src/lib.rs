@@ -5,6 +5,7 @@ pub mod frontmatter;
 pub mod ignore;
 pub mod json;
 pub mod knowledge;
+pub mod llm;
 pub mod patch;
 pub mod planner;
 pub mod read;

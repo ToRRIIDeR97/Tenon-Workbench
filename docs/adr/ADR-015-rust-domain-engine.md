@@ -25,8 +25,9 @@ writer.
 ## Decision
 
 - Domain logic moves first, into `tenon/packages/engine` (crate
-  `tenon-engine`). It is plain Rust that depends only on `serde`,
-  `serde_json` and `sha2`, with no Node, Tauri or async runtime.
+  `tenon-engine`). It is plain Rust that depends only on small
+  libraries (`serde`, `serde_json`, `sha2`, `memchr`, `regex`,
+  `unicode-normalization`), with no Node, Tauri or async runtime.
 - The server reaches the engine through the existing N-API addon
   (`tenon/packages/native`, `tenon_native.node`). TypeScript keeps the Effect
   services, file I/O, locks and HTTP handlers for now, and calls the engine for
@@ -693,3 +694,28 @@ writer.
   a 300 KB image takes 0.13 to 0.26 ms to encode (was 0.13 to 0.17) and
   0.56 ms to decode (was 0.11); a 5 MB image 6 to 9 ms and 10 ms (was 3.5 and
   2 ms).
+- The streaming decoders for model providers are in the engine
+  (`engine/src/llm`): Anthropic Messages, OpenAI Chat (also used by
+  OpenAI-compatible providers), OpenAI Responses and Gemini. Each takes one
+  server-sent event's data and returns typed events for text, reasoning, tool
+  calls, usage, finish reasons and errors. **Nothing calls them yet.** They are
+  for the Rust agent runtime
+  ([ADR-018](ADR-018-javascript-extension-host.md)), and by default the app
+  still streams through the AI SDK. The TypeScript protocols in `packages/llm`
+  stay until that switch, so a change to either side has to be made in both.
+  - Gate: `llm/test/fixtures/decoded-streams.jsonl` holds 189 streams with
+    their expected events (44 recorded provider responses, the rest written or
+    generated). `llm/test/decoded-streams.test.ts` and the engine's tests both
+    check against it. After changing a protocol, regenerate it with
+    `UPDATE_DECODED_STREAMS=true bun test test/decoded-streams.test.ts`.
+  - Differential runs: 104,000 generated streams, many of them malformed, gave
+    the same events and errors as the TypeScript protocols.
+  - Speed: 5 to 6 µs an event against 8 to 11 µs in TypeScript, on the
+    recorded and written streams. Next to a model's response time neither is
+    noticeable.
+  - Difference: half of a surrogate pair becomes U+FFFD at once. TypeScript
+    keeps it until the text is stored or sent, so it can still join two halves
+    that arrive in separate events. Not matched either: numbers too large for a
+    double, and JSON nested more than 128 levels deep. Both are errors here.
+  - Still TypeScript: building requests, Bedrock, the event-stream framing,
+    HTTP, authentication and retries.
