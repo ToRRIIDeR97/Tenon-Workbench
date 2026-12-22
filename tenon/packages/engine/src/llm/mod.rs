@@ -4,6 +4,7 @@ mod lifecycle;
 mod openai_chat;
 mod openai_responses;
 mod overflow;
+mod request;
 mod tools;
 mod usage;
 
@@ -14,6 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::sessions::{conform, Shape};
 pub use overflow::is_context_overflow;
+pub use request::{body, Body};
 pub use usage::Usage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]

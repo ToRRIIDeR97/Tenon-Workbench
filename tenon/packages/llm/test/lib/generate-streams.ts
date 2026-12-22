@@ -1,6 +1,6 @@
 import type { StreamCase } from "./decode-stream"
 
-const random = (seed: number) => () => {
+export const random = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
   let value = Math.imul(seed ^ (seed >>> 15), 1 | seed)
   value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value
@@ -8,7 +8,19 @@ const random = (seed: number) => () => {
 }
 
 const TEXTS = ["", "a", "Hi ", "\n", "é", "😀", "\u2028", "<b>", "\ud83d", "0"]
-const ARGUMENTS = ["", "{", "}", '{"a":1}', '"a":', "1", ',"b":[2.50,1e3]', "{}", '{"b":1,"2":2,"1":3}', '"\\ud83d"', " "]
+const ARGUMENTS = [
+  "",
+  "{",
+  "}",
+  '{"a":1}',
+  '"a":',
+  "1",
+  ',"b":[2.50,1e3]',
+  "{}",
+  '{"b":1,"2":2,"1":3}',
+  '"\\ud83d"',
+  " ",
+]
 const ERRORS = [
   "",
   "prompt is too long",

@@ -717,5 +717,19 @@ writer.
     keeps it until the text is stored or sent, so it can still join two halves
     that arrive in separate events. Not matched either: numbers too large for a
     double, and JSON nested more than 128 levels deep. Both are errors here.
-  - Still TypeScript: building requests, Bedrock, the event-stream framing,
-    HTTP, authentication and retries.
+  - Still TypeScript: Bedrock, the event-stream framing, HTTP, authentication
+    and retries.
+- The same four providers' request bodies are built in the engine too
+  (`engine/src/llm/request`): messages, tools and their schemas adapted for
+  Gemini, Moonshot and OpenAI, cache breakpoints, media checks and options.
+  **Nothing calls this yet either.** The input is the resolved request as JSON,
+  with binary media already in base64. Merging defaults and `http.body`
+  overlays, and the changes OpenRouter makes to the body, are still
+  TypeScript.
+  - Gate: `llm/test/fixtures/encoded-requests.jsonl`, 221 requests with the
+    exact body text or error, checked by `llm/test/encoded-requests.test.ts`
+    and the engine's tests. Regenerate it with
+    `UPDATE_ENCODED_REQUESTS=true bun test test/encoded-requests.test.ts`.
+  - Differential run on the final code: 120,000 generated requests gave the
+    same body, byte for byte, or the same error. The key order matters because
+    providers cache prompts by prefix.

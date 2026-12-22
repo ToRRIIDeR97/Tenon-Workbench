@@ -67,9 +67,7 @@ export const decodeStream = (input: StreamCase) => {
         throw new Error(`Unknown protocol ${input.protocol}`)
     }
   })()
-  return JSON.parse(JSON.stringify(result), (_key, value) =>
-    typeof value === "string" ? value.toWellFormed() : value,
-  )
+  return JSON.parse(JSON.stringify(result), (_key, value) => (typeof value === "string" ? value.toWellFormed() : value))
 }
 
 export const recordedStreams = async (): Promise<StreamCase[]> => {
