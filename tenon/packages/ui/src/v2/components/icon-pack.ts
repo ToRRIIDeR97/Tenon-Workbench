@@ -158,6 +158,8 @@ export const iconPack = {
   mail: `<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 4.5 8 8.75l5.5-4.25"/>`,
   skills: `<path d="M10.75 2c.25 1.65 1.35 2.75 3 3-1.65.25-2.75 1.35-3 3-.25-1.65-1.35-2.75-3-3 1.65-.25 2.75-1.35 3-3ZM2.75 13.25 7 9"/>${dot(4.5, 4.5, 0.8)}`,
   "model-profile": `<rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.75" cy="7" r="1.5"/><path d="M3.75 10.75c.4-1 1.1-1.5 2-1.5s1.6.5 2 1.5M9.5 6.5h2.5M9.5 9h2.5"/>`,
+  volume: `<path d="M2.5 6.25h2.25L8 3.25v9.5l-3.25-3H2.5a.75.75 0 0 1-.75-.75V7a.75.75 0 0 1 .75-.75ZM10.5 5.75a3.25 3.25 0 0 1 0 4.5M12.25 4a5.75 5.75 0 0 1 0 8"/>`,
+  "volume-off": `<path d="M2.5 6.25h2.25L8 3.25v9.5l-3.25-3H2.5a.75.75 0 0 1-.75-.75V7a.75.75 0 0 1 .75-.75ZM10.75 6.25l3.5 3.5M14.25 6.25l-3.5 3.5"/>`,
 } satisfies Record<string, string>
 
 export const iconPackSymbol = (body: string) =>

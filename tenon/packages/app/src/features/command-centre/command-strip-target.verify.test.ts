@@ -13,9 +13,12 @@ describe("command card wiring", () => {
     expect(strip).toContain('data-slot="command-card-runs-on"')
   })
 
-  test("AC-9 the card switches the thread it replies to", () => {
-    expect(strip).toContain("stripTarget(")
-    expect(strip).toContain('data-action="command-card-threads"')
+  test("AC-9 the bar continues the single Command Centre conversation from the center slit", () => {
+    expect(strip).toContain("centre.latest()")
+    expect(strip).toContain("commandStripAnchor()")
+    expect(strip).toContain('data-slot="command-trigger-slit"')
+    expect(strip).toContain('data-action="command-bar-history"')
+    expect(strip).toContain('data-action="command-bar-tts"')
   })
 
   test("AC-9 the card shows its shortcut", () => {

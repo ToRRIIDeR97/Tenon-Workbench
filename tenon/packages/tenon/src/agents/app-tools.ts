@@ -19,6 +19,8 @@ import { Global } from "@tenon/core/global"
 import { HarnessAppTools } from "@tenon/core/harness/app-tools"
 import { Location } from "@tenon/core/location"
 import { LocationServiceMap, locationServiceMapLayer } from "@tenon/core/location-services"
+import { Pty } from "@tenon/core/pty"
+import { PtyID } from "@tenon/core/pty/schema"
 import { AbsolutePath } from "@tenon/core/schema"
 import { SessionV2 } from "@tenon/core/session"
 import type { SessionMessage } from "@tenon/core/session/message"
@@ -49,6 +51,8 @@ const READ_MESSAGES = 40
 const READ_CHARS = 12_000
 const READ_MESSAGE_CHARS = 2_000
 const STEER_LIMIT = 4_000
+const NUDGE_LIMIT = 280
+const STUCK_MINUTES = 10
 const UNDO_LIMIT = 500
 const UNDO_TTL_MS = 24 * 60 * 60_000
 const LOG_AUTHOR = "agent"
@@ -302,7 +306,49 @@ export const COMMAND_TOOLS: ReadonlyArray<HarnessAppTools.Tool> = [
       additionalProperties: false,
     },
   },
+  {
+    name: "notify_user",
+    description:
+      "Nudge the user with a short ping sound and popover badge when something genuinely needs their attention (a blocker, decision, major milestone finished, or failure). Never call this for routine check-ins where work is on track.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        summary: {
+          type: "string",
+          description: "One crisp sentence (at most 280 characters) telling the user what happened.",
+        },
+        urgency: { type: "string", enum: ["info", "attention", "error"] },
+        projectId: { type: "string", description: "Optional Project id this nudge relates to." },
+      },
+      required: ["summary"],
+      additionalProperties: false,
+    },
+  },
   ...[
+    {
+      name: "system_diagnostics",
+      annotations: readOnly,
+      description:
+        "Inspect Tenon Workbench runtime health: server process memory/uptime, active or potentially stalled sessions across Projects, and running terminal processes.",
+      inputSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "system_stop_terminal",
+      description:
+        "Stop and close a hung or runaway terminal process (pty_…) in any Project of the workspace. Get terminalId from system_diagnostics.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          terminalId: { type: "string", description: "Terminal id (pty_…) from system_diagnostics." },
+        },
+        required: ["terminalId"],
+        additionalProperties: false,
+      },
+    },
     {
       name: "threads_overview",
       annotations: readOnly,
@@ -356,6 +402,13 @@ export const COMMAND_TOOLS: ReadonlyArray<HarnessAppTools.Tool> = [
 
 const commandArgs = {
   memory_search: Schema.Struct({ query: Schema.String }),
+  notify_user: Schema.Struct({
+    summary: Schema.String,
+    urgency: Schema.optional(Schema.Literals(["info", "attention", "error"])),
+    projectId: Schema.optional(Schema.String),
+  }),
+  system_diagnostics: Schema.Struct({}),
+  system_stop_terminal: Schema.Struct({ terminalId: Schema.String }),
   threads_overview: Schema.Struct({
     projectId: Schema.optional(Schema.String),
     limit: Schema.optional(Schema.Number),
@@ -554,6 +607,7 @@ export const layer = Layer.effectDiscard(
       Effect.sync(() => {
         state.context = context
         void CommandMemory.resolveFolders()
+        void CommandMemory.refreshInstructions()
         const uninstall = HarnessAppTools.install({
           catalog: [...catalog(), ...AgentTerminalTools.TOOLS],
           catalogFor,
@@ -951,6 +1005,18 @@ const commandTool = Effect.fnUntraced(function* (
     const args = yield* decode(name, commandArgs.memory_search, input)
     return { hits: yield* CommandMemory.search(args.query) }
   }
+  if (name === "notify_user") {
+    const args = yield* decode(name, commandArgs.notify_user, input)
+    return yield* notifyUser(sessionID, args)
+  }
+  if (name === "system_diagnostics") {
+    yield* decode(name, commandArgs.system_diagnostics, input)
+    return yield* systemDiagnostics(yield* commandScope(sessionID, input))
+  }
+  if (name === "system_stop_terminal") {
+    const args = yield* decode(name, commandArgs.system_stop_terminal, input)
+    return yield* systemStopTerminal(yield* commandScope(sessionID, input), args, origin)
+  }
   if (name === "threads_overview") {
     const args = yield* decode(name, commandArgs.threads_overview, input)
     return yield* threadsOverview(yield* commandScope(sessionID, input), args)
@@ -1103,6 +1169,147 @@ const threadStates = Effect.fnUntraced(function* (folders: ReadonlyArray<ThreadF
   const running = new Set([...active, ...inFolders.flatMap((item) => item.running)])
   const asked = new Set(inFolders.flatMap((item) => item.asked))
   return (id: string) => (asked.has(id) ? "needs_you" : running.has(id) ? "running" : "idle")
+})
+
+const notifyUser = Effect.fnUntraced(function* (sessionID: string, args: typeof commandArgs.notify_user.Type) {
+  const summary = args.summary.trim().slice(0, NUDGE_LIMIT)
+  if (!summary) return yield* new ToolError({ message: "notify_user needs a non-empty summary." })
+  const sessions = yield* Session.Service
+  const session = yield* sessions.get(SessionID.make(sessionID))
+  const id = `nudge_${ulid()}`
+  const urgency = args.urgency ?? "info"
+  const at = Date.now()
+  GlobalBus.emit("event", {
+    directory: session.directory,
+    payload: {
+      type: "command.nudge",
+      properties: {
+        id,
+        sessionID: session.id,
+        summary,
+        urgency,
+        ...(args.projectId ? { projectId: args.projectId } : {}),
+        at,
+      },
+    },
+  })
+  return { notified: true, id, urgency, at }
+})
+
+const systemDiagnostics = Effect.fnUntraced(function* (scope: Scope) {
+  const sessions = yield* Session.Service
+  const folders = yield* threadFolders(scope.workspace)
+  const stateOf = yield* threadStates(folders)
+  const now = Date.now()
+  const listed = yield* Effect.forEach(
+    folders,
+    (folder) =>
+      sessions
+        .listGlobal({ directory: folder.directory, roots: true, limit: THREAD_FOLDER_LIMIT })
+        .pipe(Effect.map((items) => items.map((session) => ({ session, project: folder.project })))),
+    { concurrency: 4 },
+  )
+  const seen = new Set<string>()
+  const activeSessions = listed
+    .flat()
+    .filter(
+      (item) =>
+        !CommandMemory.isCommandDirectory(item.session.directory) &&
+        !seen.has(item.session.id) &&
+        seen.add(item.session.id),
+    )
+    .map((item) => {
+      const state = stateOf(item.session.id)
+      const idleMinutes = Math.max(0, Math.round((now - item.session.time.updated) / 60_000))
+      return {
+        threadId: item.session.id,
+        title: item.session.title,
+        project: folderName(item.project, item.session.directory),
+        ...(item.project ? { projectId: item.project.id } : {}),
+        state,
+        idleMinutes,
+        possiblyStuck: state === "running" && idleMinutes >= STUCK_MINUTES,
+      }
+    })
+    .filter((item) => item.state !== "idle")
+
+  const terminals = (yield* Effect.forEach(
+    folders,
+    (folder) =>
+      inDirectory(
+        folder.directory,
+        Effect.gen(function* () {
+          const pty = yield* Pty.Service
+          const items = yield* pty.list()
+          return items.map((info) => ({
+            terminalId: info.id,
+            title: info.title,
+            status: info.status,
+            pid: info.pid,
+            cwd: info.cwd,
+            project: folderName(folder.project, folder.directory),
+            ...(info.sessionID ? { sessionID: info.sessionID } : {}),
+            ...(info.exitCode !== undefined ? { exitCode: info.exitCode } : {}),
+          }))
+        }),
+      ).pipe(Effect.orElseSucceed(() => [])),
+    { concurrency: 4 },
+  )).flat()
+
+  const mem = process.memoryUsage()
+  return {
+    workspace: scope.workspace,
+    runtime: {
+      pid: process.pid,
+      platform: process.platform,
+      uptimeSeconds: Math.round(process.uptime()),
+      memoryMB: {
+        rss: Math.round(mem.rss / (1024 * 1024)),
+        heapUsed: Math.round(mem.heapUsed / (1024 * 1024)),
+      },
+    },
+    activeSessions,
+    possiblyStuckCount: activeSessions.filter((item) => item.possiblyStuck).length,
+    terminals,
+  }
+})
+
+const systemStopTerminal = Effect.fnUntraced(function* (
+  scope: Scope,
+  args: typeof commandArgs.system_stop_terminal.Type,
+  origin: Scope["origin"],
+) {
+  const id = Option.getOrUndefined(Schema.decodeUnknownOption(PtyID)(args.terminalId))
+  if (!id) return yield* new ToolError({ message: `Invalid terminal id: ${args.terminalId}` })
+  const folders = yield* threadFolders(scope.workspace)
+  for (const folder of folders) {
+    const found = yield* inDirectory(
+      folder.directory,
+      Effect.gen(function* () {
+        const pty = yield* Pty.Service
+        const info = yield* pty.get(id).pipe(Effect.orElseSucceed(() => undefined))
+        if (!info) return undefined
+        yield* pty.remove(id).pipe(Effect.orElseSucceed(() => undefined))
+        return info
+      }),
+    ).pipe(Effect.orElseSucceed(() => undefined))
+    if (found) {
+      announce(
+        { session: scope.session, origin },
+        "stop",
+        found.title || id,
+        { terminalId: id, project: folderName(folder.project, folder.directory) },
+        {},
+      )
+      return {
+        stopped: true,
+        terminalId: id,
+        title: found.title,
+        project: folderName(folder.project, folder.directory),
+      }
+    }
+  }
+  return yield* new ToolError({ message: `No running terminal ${args.terminalId} was found in this workspace.` })
 })
 
 const threadsOverview = Effect.fnUntraced(function* (scope: Scope, args: typeof commandArgs.threads_overview.Type) {
