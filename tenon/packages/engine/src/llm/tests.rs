@@ -38,7 +38,7 @@ fn decoded(case: &Case) -> (Value, Option<Value>) {
     (serde_json::to_value(events).unwrap(), fault)
 }
 
-fn whole_numbers(value: &mut Value) {
+pub fn whole_numbers(value: &mut Value) {
     match value {
         Value::Number(number) => {
             let float = number.as_f64().unwrap();

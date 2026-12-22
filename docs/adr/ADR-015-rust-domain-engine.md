@@ -725,8 +725,17 @@ writer.
     gave the same events. Only the detail text of a damaged Bedrock frame's
     error differs. A Bedrock message over 25 MiB is refused at once instead
     of being buffered.
-  - Still TypeScript: HTTP, authentication (including AWS signing) and
-    retries.
+  - `engine/src/llm/failure.rs` turns a provider's HTTP failure into the same
+    typed error, with secrets removed from the URL, headers and body, and says
+    how long to wait before a retry. `engine/src/llm/aws.rs` signs Bedrock
+    requests with `sha2`, which the engine already had. Both are checked by
+    `llm/test/fixtures/provider-http.jsonl` (204 cases,
+    `UPDATE_PROVIDER_HTTP=true` with `test/provider-http.test.ts`
+    regenerates it) and agreed with TypeScript on 80,000 generated cases.
+    Difference: a `retry-after` date is read only in the standard HTTP or ISO
+    form.
+  - Still TypeScript: sending the request, choosing the credential and the
+    retry loop.
 - The same providers' request bodies are built in the engine too
   (`engine/src/llm/request`): messages, tools and their schemas adapted for
   Gemini, Moonshot and OpenAI, cache breakpoints, media checks and options.

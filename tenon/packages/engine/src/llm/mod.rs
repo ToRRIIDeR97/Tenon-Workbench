@@ -1,5 +1,7 @@
 mod anthropic;
+pub mod aws;
 mod bedrock;
+pub mod failure;
 mod framing;
 mod gemini;
 mod lifecycle;
@@ -8,6 +10,7 @@ mod openai_responses;
 mod overflow;
 mod request;
 mod tools;
+mod url;
 mod usage;
 
 use std::borrow::Cow;
@@ -312,5 +315,7 @@ static NUMBER_REF: Shape = Shape::Number;
 const TEXT_OR_NULL: Shape = Shape::Nullable(&TEXT_REF);
 const NUMBER_OR_NULL: Shape = Shape::Nullable(&NUMBER_REF);
 
+#[cfg(test)]
+mod http_tests;
 #[cfg(test)]
 mod tests;
