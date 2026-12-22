@@ -19,6 +19,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line)
   if (request.type === "load") {
     if (process.env.FAKE_DICTATION_HANG_LOAD === "1") return
+    if (process.env.FAKE_DICTATION_FAIL_LOAD === "1")
+      return send({ type: "error", id: request.id, code: "load_failed", message: "model load failed" })
     return setTimeout(
       () => {
         loaded = true

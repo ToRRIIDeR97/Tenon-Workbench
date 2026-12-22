@@ -1,59 +1,44 @@
-import { useLocation, useNavigate } from "@solidjs/router"
+import { useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
-import { MenuV2 } from "@tenon/ui/v2/menu-v2"
+import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { makeEventListener } from "@solid-primitives/event-listener"
-import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { Markdown } from "@tenon/session-ui/markdown"
-import { createEffect, createMemo, For, on, Show } from "solid-js"
+import { createEffect, createMemo, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import { ComposerBox } from "@/components/prompt-input/composer-box"
-import { createComposerController } from "@/components/prompt-input/composer-controller"
 import { ComposerModelPill, createComposerHarness } from "@/components/prompt-input/composer-harness"
-import { useSidebarController } from "@/components/sidebar/sidebar-controller"
+import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
 import { formatKeybind, useCommand } from "@/context/command"
-import { useSettings } from "@/context/settings"
-import { useServerSDK } from "@/context/server-sdk"
-import { useServerSync } from "@/context/server-sync"
-import { permissionSummary } from "@/pages/session/composer/permission-summary"
-import { createWaitingQueue, type WaitingRequest } from "./agent-hands-view"
-import { BRIEFING_RUNNING, commandBriefing } from "./command-briefing"
-import { createMissionThreads } from "./mission-board-view"
 import { useLanguage } from "@/context/language"
-import { useServer } from "@/context/server"
-import { sessionHref } from "@/utils/session-route"
+import { usePlatform } from "@/context/platform"
+import { useSettings } from "@/context/settings"
+import { Persist, persisted } from "@/utils/persist"
 import { useCommandCentre } from "./command-centre"
-import { commandStripAnchor, commandStripStyle } from "./command-strip-anchor"
-import { runsOnLabel, stripTarget } from "./command-strip-target"
-import { commandBackState } from "./thread-back"
-
-const THREAD_MENU = 8
+import { commandStripAnchor } from "./command-strip-anchor"
+import { runsOnLabel } from "./command-strip-target"
+import { speakReply, stopSpeech, ttsSupported } from "./command-tts"
 
 export function CommandStrip() {
   const language = useLanguage()
   const navigate = useNavigate()
-  const location = useLocation()
-  const back = () => ({ state: commandBackState(location.pathname + location.search) })
   const command = useCommand()
   const centre = useCommandCentre()
-  const server = useServer()
+  const platform = usePlatform()
+  const settings = useSettings()
+  const [ttsPref, setTtsPref] = persisted(Persist.global("command.tts"), createStore({ enabled: false }))
   const [state, setState] = createStore({
     open: false,
-    fresh: false,
-    chosen: undefined as string | undefined,
     expanded: false,
-    overflow: false,
-    busy: undefined as string | undefined,
-    answered: {} as Record<string, true>,
+    draft: "",
+    speaking: false,
   })
-  const settings = useSettings()
-  const targetID = createMemo(() =>
-    stripTarget(state.fresh ? null : state.chosen, centre.threads(), centre.latest()?.id),
-  )
-  const target = () => centre.threads().find((thread) => thread.id === targetID())
-  const lastReply = createMemo(() => centre.replyOf(targetID() ?? undefined))
-  const lastAsk = createMemo(() => centre.askOf(targetID() ?? undefined))
-  const waitingHere = () => centre.waitingOn(targetID() ?? undefined)
+
+  const target = createMemo(() => centre.latest())
+  const targetID = createMemo(() => target()?.id)
+  const history = createMemo(() => centre.messages(targetID()))
+  const working = createMemo(() => centre.working(targetID()))
+  const nudge = () => centre.nudge()
+
   const harness = createComposerHarness({
     scope: "command",
     directory: () => centre.directory() ?? "",
@@ -64,7 +49,8 @@ export function CommandStrip() {
         : undefined
     },
   })
-  const runsOn = () => {
+
+  const runsOn = createMemo(() => {
     const thread = target()
     if (!thread) return ""
     return runsOnLabel({
@@ -73,53 +59,86 @@ export function CommandStrip() {
       defaultModel: settings.commandCentre.current().modelID,
       instances: harness.controller.instances(),
     })
-  }
-  const shortcut = () => formatKeybind("mod+j")
-  const serverSDK = useServerSDK()
-  const serverSync = useServerSync()
-  const ctrl = useSidebarController()
-  const board = createMissionThreads(ctrl)
-  const queue = createWaitingQueue(ctrl, board)
-  const waiting = createMemo(() => queue().filter((entry) => !state.answered[entry.item.requestID]))
-  const brief = createMemo(() =>
-    state.open ? commandBriefing(board(), (id) => serverSync().session.data.todo[id], Date.now()) : undefined,
-  )
-  createEffect(() => {
-    for (const run of brief()?.running.slice(0, BRIEFING_RUNNING) ?? []) void serverSync().session.todo(run.thread.id)
   })
-  const answer = (entry: WaitingRequest, reply: "once" | "reject") => {
-    if (state.busy) return
-    setState("busy", entry.item.requestID)
-    void serverSDK()
-      .ensureDirSdkContext(entry.root.directory)
-      .api.permission.reply({ sessionID: entry.item.sessionID, requestID: entry.item.requestID, reply })
-      .then(
-        () => setState({ busy: undefined, answered: { ...state.answered, [entry.item.requestID]: true } }),
-        () => setState("busy", undefined),
-      )
-  }
-  const openThread = (id: string) => {
-    setState("open", false)
-    navigate(sessionHref(server.key, id), back())
-  }
+
+  const shortcut = () => formatKeybind("mod+j")
+
   let input: HTMLTextAreaElement | undefined
   let card: HTMLDivElement | undefined
-  let full: HTMLButtonElement | undefined
+  let stream: HTMLDivElement | undefined
   let returnFocus: HTMLElement | undefined
-  let reply: HTMLDivElement | undefined
-  const measureReply = () => {
-    if (!reply || state.expanded) return
-    setState("overflow", reply.scrollHeight > reply.clientHeight + 1)
+  let spokenMessageID: string | undefined
+  let spokenNudgeID: string | undefined
+
+  const stopSpeaking = () => {
+    stopSpeech()
+    setState("speaking", false)
   }
-  createResizeObserver(() => reply, measureReply)
+
+  onCleanup(stopSpeaking)
+
+  const speakText = (text: string) => {
+    if (!ttsPref.enabled || !ttsSupported()) return
+    const started = speakReply(text, () => setState("speaking", false))
+    setState("speaking", started)
+  }
+
+  const lastDoneAssistant = createMemo(() => {
+    const last = history().findLast((message) => message.role === "assistant" && message.done && !!message.text.trim())
+    return last ? { id: last.id, text: last.text } : undefined
+  })
+
   createEffect(
-    on([lastReply, () => state.open], () => {
-      setState("expanded", false)
-      queueMicrotask(measureReply)
+    on(
+      lastDoneAssistant,
+      (reply, previous) => {
+        if (!reply || !previous || reply.id === previous.id) return
+        if (reply.id === spokenMessageID) return
+        spokenMessageID = reply.id
+        if (state.open && ttsPref.enabled) speakText(reply.text)
+      },
+      { defer: true },
+    ),
+  )
+
+  createEffect(
+    on(nudge, (active) => {
+      if (!active || active.id === spokenNudgeID) return
+      spokenNudgeID = active.id
+      if (ttsPref.enabled) speakText(active.summary)
     }),
   )
 
-  const toggle = () => setState("open", (open) => !open)
+  const toggleTts = () => {
+    const next = !ttsPref.enabled
+    setTtsPref("enabled", next)
+    if (!next) stopSpeaking()
+  }
+
+  const scrollStream = () => {
+    if (!stream) return
+    stream.scrollTop = stream.scrollHeight
+  }
+
+  const openPopover = (expand?: boolean) => {
+    const hasNudge = !!nudge()
+    const shouldExpand = expand ?? (hasNudge || working())
+    if (hasNudge) centre.dismissNudge()
+    setState({ open: true, expanded: shouldExpand })
+    const id = targetID()
+    if (id) centre.sync(id)
+  }
+
+  const closePopover = () => {
+    stopSpeaking()
+    setState("open", false)
+  }
+
+  const toggle = () => {
+    if (state.open) closePopover()
+    else openPopover()
+  }
+
   command.register("command-strip", () => [
     {
       id: "commandCentre.strip.toggle",
@@ -129,394 +148,391 @@ export function CommandStrip() {
       onSelect: toggle,
     },
   ])
+
   createEffect(() => {
     if (state.open) {
       centre.clearError()
       if (!card?.contains(document.activeElement)) returnFocus = document.activeElement as HTMLElement | undefined
-      queueMicrotask(() => (input && !input.disabled ? input : full)?.focus())
+      queueMicrotask(() => {
+        input?.focus()
+        if (state.expanded) scrollStream()
+      })
       return
     }
     if (document.activeElement !== document.body && !card?.contains(document.activeElement)) return
-    const target = returnFocus?.isConnected ? returnFocus : undefined
+    const restore = returnFocus?.isConnected ? returnFocus : undefined
     returnFocus = undefined
-    if (target) target.focus()
+    if (restore) restore.focus()
     else (document.activeElement as HTMLElement | null)?.blur()
   })
+
+  createEffect(
+    on(
+      () => [state.open, state.expanded, history().length, history().at(-1)?.text] as const,
+      ([open, expanded]) => {
+        if (open && expanded) queueMicrotask(scrollStream)
+      },
+    ),
+  )
+
   makeEventListener(window, "keydown", (event) => {
     if (event.key !== "Escape" || !state.open || event.defaultPrevented) return
     event.preventDefault()
-    setState("open", false)
+    closePopover()
   })
 
-  const composer = createComposerController({
-    send: async (text) => {
-      const id = targetID()
-      const sent = await centre.send(
-        text,
-        id,
-        id
-          ? undefined
-          : { harnessID: harness.harnessID(), harnessModel: harness.harnessModel(), model: harness.builtInModel() },
-      )
-      if (sent) setState({ fresh: false, chosen: sent })
-      return !!sent
-    },
-    disabled: () => !centre.directory(),
-    blocked: () => centre.sending() || (!targetID() && harness.waiting()),
-    persist: "command",
-  })
-  const shown = () => !!targetID()
-  const startNew = () => {
-    setState("fresh", true)
-    queueMicrotask(() => input?.focus())
-  }
-  const pick = (id: string) => {
-    setState({ fresh: false, chosen: id })
-    queueMicrotask(() => input?.focus())
-  }
-  const openFull = () => {
+  const canSend = () =>
+    !!centre.directory() && !!state.draft.trim() && !centre.sending() && (!!targetID() || !harness.waiting())
+
+  const submit = async () => {
+    const text = state.draft.trim()
+    if (!text || !canSend()) return
+    stopSpeaking()
+    setState({ draft: "", expanded: true })
     const id = targetID()
-    setState("open", false)
-    navigate(id ? sessionHref(server.key, id) : "/command", id ? back() : undefined)
+    const sent = await centre.send(
+      text,
+      id,
+      id
+        ? undefined
+        : { harnessID: harness.harnessID(), harnessModel: harness.harnessModel(), model: harness.builtInModel() },
+    )
+    if (!sent) setState("draft", text)
+    queueMicrotask(() => {
+      scrollStream()
+      input?.focus()
+    })
+  }
+
+  const openDashboard = () => {
+    closePopover()
+    navigate("/command")
+  }
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault()
+      void submit()
+    }
+  }
+
+  const urgencyDotClass = (urgency: "info" | "attention" | "error") => {
+    if (urgency === "error") return "bg-v2-state-fill-danger"
+    if (urgency === "attention") return "bg-v2-state-fill-warning"
+    return "bg-v2-icon-icon-accent running-pulse"
+  }
+
+  const centerLeft = () => {
+    const anchor = commandStripAnchor()
+    return anchor ? `${anchor.center}px` : "50%"
+  }
+
+  const cardWidth = () => {
+    const anchor = commandStripAnchor()
+    return anchor ? `${Math.min(540, Math.max(300, anchor.span))}px` : "min(540px, calc(100% - 32px))"
   }
 
   return (
     <div
       data-command-strip
       data-state={state.open ? "open" : "closed"}
-      class="pointer-events-none absolute z-(--z-command-strip) h-5 -translate-x-1/2"
-      style={commandStripStyle(commandStripAnchor())}
+      class="pointer-events-none absolute inset-0 z-(--z-command-strip)"
     >
-      <button
-        type="button"
-        tabIndex={state.open ? -1 : undefined}
+      <div
+        style={{ left: centerLeft() }}
         classList={{
-          "group mx-auto flex h-5 w-28 items-center justify-center rounded-t-[10px] transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus motion-reduce:duration-0": true,
+          "absolute bottom-1 flex -translate-x-1/2 flex-col items-center gap-2 transition-opacity motion-reduce:duration-0": true,
           "opacity-0 duration-short ease-standard": state.open,
           "pointer-events-auto opacity-100 duration-medium ease-standard": !state.open,
         }}
-        aria-label={language.t("secondBrain.commandCentre.strip.open")}
-        aria-keyshortcuts="Control+J Meta+J"
-        title={language.t("secondBrain.commandCentre.strip.openShortcut", { shortcut: shortcut() })}
         aria-hidden={state.open ? true : undefined}
-        onClick={() => setState("open", true)}
       >
-        <span class="h-1 w-12 rounded-full bg-v2-border-border-strong transition-colors duration-short ease-standard group-hover:bg-v2-icon-icon-muted motion-reduce:transition-none" />
-      </button>
+        <Show when={nudge()} keyed>
+          {(active) => (
+            <div
+              data-slot="command-nudge"
+              data-urgency={active.urgency}
+              role="status"
+              class="flex max-w-[min(380px,calc(100vw-32px))] items-start gap-2 rounded-[18px] bg-v2-background-bg-floating py-2.5 pl-3.5 pr-2 shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong"
+            >
+              <button
+                type="button"
+                class="flex min-w-0 flex-1 items-start gap-2 text-left outline-none focus-visible:rounded-[10px] focus-visible:ring-2 focus-visible:ring-v2-border-border-focus"
+                onClick={() => openPopover(true)}
+              >
+                <span class={`mt-1.5 size-2 shrink-0 rounded-full ${urgencyDotClass(active.urgency)}`} />
+                <span class="min-w-0 flex-1 text-[13px] leading-[18px] text-v2-text-text-base">{active.summary}</span>
+              </button>
+              <button
+                type="button"
+                data-action="command-nudge-dismiss"
+                aria-label={language.t("secondBrain.commandCentre.strip.dismissNudge")}
+                class="flex size-6 shrink-0 items-center justify-center rounded-full text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
+                onClick={() => centre.dismissNudge()}
+              >
+                <Icon name="close" size="small" />
+              </button>
+            </div>
+          )}
+        </Show>
+
+        <button
+          type="button"
+          data-slot="command-trigger-slit"
+          tabIndex={state.open ? -1 : undefined}
+          aria-label={language.t("secondBrain.commandCentre.strip.open")}
+          aria-keyshortcuts="Control+J Meta+J"
+          title={language.t("secondBrain.commandCentre.strip.openShortcut", { shortcut: shortcut() })}
+          class="group flex h-5 min-w-20 items-center justify-center rounded-full px-2 outline-none focus-visible:ring-2 focus-visible:ring-v2-border-border-focus"
+          onClick={() => openPopover()}
+        >
+          <span
+            classList={{
+              "inline-flex items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full transition-[width,height,background-color,box-shadow,padding,color] duration-medium ease-emphasized-decelerate motion-reduce:transition-none": true,
+              "h-1 w-14 bg-v2-icon-icon-accent shadow-[0_0_10px_var(--v2-icon-icon-accent)]": working(),
+              "h-1 w-12 bg-v2-border-border-strong": !working(),
+              "group-hover:h-7 group-hover:w-36 group-hover:bg-v2-background-bg-floating group-hover:px-3 group-hover:text-v2-text-text-base group-hover:shadow-[var(--v2-elevation-floating)] group-hover:ring-1 group-hover:ring-v2-border-border-strong group-focus-visible:h-7 group-focus-visible:w-36 group-focus-visible:bg-v2-background-bg-floating group-focus-visible:px-3 group-focus-visible:text-v2-text-text-base group-focus-visible:shadow-[var(--v2-elevation-floating)] group-focus-visible:ring-1 group-focus-visible:ring-v2-border-border-strong": true,
+            }}
+          >
+            <span class="inline-flex items-center gap-1.5 text-[11.5px] [font-weight:500] opacity-0 transition-opacity duration-short ease-standard group-hover:opacity-100 group-focus-visible:opacity-100">
+              <Show
+                when={working()}
+                fallback={<Icon name="command-centre" size="small" class="text-v2-text-text-muted" />}
+              >
+                <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
+              </Show>
+              <span>{language.t("secondBrain.commandCentre.strip.chip")}</span>
+              <kbd class="rounded-[5px] bg-v2-background-bg-layer-02 px-1 py-0.5 font-sans text-[10.5px] leading-none text-v2-text-text-muted">
+                {shortcut()}
+              </kbd>
+            </span>
+          </span>
+        </button>
+      </div>
+
+      <div
+        data-slot="command-strip-backdrop"
+        classList={{
+          "fixed inset-0 transition-opacity motion-reduce:duration-0": true,
+          "pointer-events-auto opacity-100 duration-short ease-standard": state.open,
+          "pointer-events-none opacity-0 duration-exit-small ease-exit": !state.open,
+        }}
+        onClick={closePopover}
+      />
+
       <div
         data-command-strip-card
         ref={card}
         inert={state.open ? undefined : true}
+        style={{ left: centerLeft(), width: cardWidth() }}
         classList={{
-          "absolute inset-x-0 bottom-1.5 origin-bottom motion-reduce:duration-0": true,
+          "absolute bottom-3 -translate-x-1/2 origin-bottom motion-reduce:duration-0": true,
           "pointer-events-auto translate-y-0 scale-100 opacity-100 transition-[opacity,translate,scale] duration-medium ease-emphasized-decelerate":
             state.open,
-          "invisible translate-y-3 scale-[0.97] opacity-0 transition-[opacity,translate,scale,visibility] duration-exit ease-emphasized-accelerate":
+          "invisible translate-y-3 scale-[0.97] opacity-0 transition-[opacity,translate,scale,visibility] duration-exit-small ease-exit":
             !state.open,
         }}
       >
         <div
           role="dialog"
           aria-label={language.t("secondBrain.commandCentre.strip.title")}
-          class="flex flex-col gap-2 rounded-[24px] bg-v2-background-bg-floating p-3 shadow-[var(--v2-elevation-floating)]"
+          class="flex flex-col overflow-hidden rounded-[24px] bg-v2-background-bg-floating shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong"
         >
-          <div class="flex h-7 min-w-0 items-center gap-0.5 pl-2">
-            <span
-              data-slot="command-card-title"
-              class="shrink-0 text-[13px] leading-5 [font-weight:600] text-v2-text-text-base"
-            >
-              {language.t("secondBrain.commandCentre.strip.title")}
-            </span>
-            <kbd
-              data-slot="command-card-shortcut"
-              class="ml-1.5 shrink-0 rounded-[6px] bg-v2-background-bg-layer-02 px-1.5 font-sans text-[11px] leading-5 text-v2-text-text-muted"
-            >
-              {shortcut()}
-            </kbd>
-            <span
-              data-slot="command-card-counts"
-              class="ml-1.5 min-w-0 flex-1 truncate type-meta text-v2-text-text-muted"
-            >
-              {brief()
-                ? language.t("secondBrain.commandCentre.strip.counts", {
-                    running: brief()!.counts.running,
-                    waiting: waiting().length,
-                    done: brief()!.counts.done,
-                  })
-                : ""}
-            </span>
-            <Show when={shown() ? centre.lastWriteOf(targetID() ?? undefined) : undefined} keyed>
-              {(write) => (
-                <Show
-                  when={write.undoState === "idle" || write.undoState === "pending"}
-                  fallback={
-                    <span class="shrink-0 type-meta text-v2-text-text-muted" role="status">
-                      {language.t(
-                        write.undoState === "undone"
-                          ? "secondBrain.agentWrites.undone"
-                          : write.undoState === "changed"
-                            ? "secondBrain.agentWrites.changed"
-                            : "secondBrain.agentWrites.undoFailed",
-                      )}
+          <Show when={state.expanded}>
+            <div data-slot="command-bar-drawer" class="flex flex-col border-b border-v2-border-border-muted">
+              <div class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted px-3 py-1.5">
+                <div class="flex min-w-0 items-center gap-2">
+                  <Show when={target()} fallback={<ComposerModelPill harness={harness} />}>
+                    <span
+                      data-slot="command-card-runs-on"
+                      title={language.t("secondBrain.commandCentre.strip.runsOn", { name: runsOn() })}
+                      class="max-w-56 truncate px-1 type-meta text-v2-text-text-muted"
+                    >
+                      {runsOn()}
                     </span>
+                  </Show>
+                  <Show when={state.speaking}>
+                    <span
+                      data-slot="command-bar-speaking"
+                      class="inline-flex items-center gap-1 rounded-full bg-v2-background-bg-accent-soft px-2 py-0.5 text-[11px] [font-weight:500] text-v2-text-text-accent"
+                    >
+                      <span class="size-1.5 rounded-full bg-v2-icon-icon-accent running-pulse" />
+                      {language.t("secondBrain.commandCentre.strip.speaking")}
+                    </span>
+                  </Show>
+                  <Show when={centre.lastWriteOf(targetID())} keyed>
+                    {(write) => (
+                      <Show
+                        when={write.undoState === "idle" || write.undoState === "pending"}
+                        fallback={
+                          <span class="shrink-0 type-meta text-v2-text-text-muted" role="status">
+                            {language.t(
+                              write.undoState === "undone"
+                                ? "secondBrain.agentWrites.undone"
+                                : write.undoState === "changed"
+                                  ? "secondBrain.agentWrites.changed"
+                                  : "secondBrain.agentWrites.undoFailed",
+                            )}
+                          </span>
+                        }
+                      >
+                        <ButtonV2
+                          size="small"
+                          variant="ghost-muted"
+                          data-action="command-strip-undo"
+                          disabled={write.undoState === "pending"}
+                          onClick={() => void centre.undo(write.id)}
+                        >
+                          {language.t("secondBrain.agentWrites.undo")}
+                        </ButtonV2>
+                      </Show>
+                    )}
+                  </Show>
+                </div>
+
+                <ButtonV2
+                  size="small"
+                  variant="ghost-muted"
+                  data-action="command-bar-dashboard"
+                  onClick={openDashboard}
+                >
+                  {language.t("secondBrain.commandCentre.strip.dashboard")}
+                </ButtonV2>
+              </div>
+
+              <div
+                ref={stream}
+                data-slot="command-bar-history-list"
+                class="flex max-h-[340px] flex-col gap-3 overflow-y-auto px-4 py-3"
+              >
+                <div class="flex items-center gap-2.5 text-center type-meta text-v2-text-text-faint">
+                  <span class="h-px flex-1 bg-v2-border-border-muted" />
+                  <span>{language.t("secondBrain.commandCentre.strip.memoryHint")}</span>
+                  <span class="h-px flex-1 bg-v2-border-border-muted" />
+                </div>
+
+                <Show
+                  when={history().length > 0}
+                  fallback={
+                    <p class="m-0 py-2 text-center text-[13px] leading-5 text-v2-text-text-muted">
+                      {language.t("secondBrain.commandCentre.strip.empty")}
+                    </p>
                   }
                 >
-                  <ButtonV2
-                    size="small"
-                    variant="ghost-muted"
-                    data-action="command-strip-undo"
-                    disabled={write.undoState === "pending"}
-                    onClick={() => void centre.undo(write.id)}
-                  >
-                    {language.t("secondBrain.agentWrites.undo")}
-                  </ButtonV2>
-                </Show>
-              )}
-            </Show>
-            <MenuV2 gutter={4} modal={false} placement="bottom-end">
-              <MenuV2.Trigger
-                as={ButtonV2}
-                size="small"
-                variant="ghost-muted"
-                data-action="command-card-threads"
-                aria-label={language.t("secondBrain.commandCentre.strip.threadMenu")}
-              >
-                <span class="max-w-40 truncate">
-                  {target()
-                    ? centre.label(target()!) || language.t("secondBrain.commandCentre.threads.untitled")
-                    : language.t("secondBrain.commandCentre.strip.newThread")}
-                </span>
-                <Icon name="chevron-down" size="small" />
-              </MenuV2.Trigger>
-              <MenuV2.Portal>
-                <MenuV2.Content class="max-w-80">
-                  <For each={centre.threads().slice(0, THREAD_MENU)}>
-                    {(thread) => (
-                      <MenuV2.Item onSelect={() => pick(thread.id)}>
-                        <span class="min-w-0 flex-1 truncate">
-                          {centre.label(thread) || language.t("secondBrain.commandCentre.threads.untitled")}
-                        </span>
-                        <Show when={centre.working(thread.id)}>
-                          <span class="size-1.5 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
-                        </Show>
-                      </MenuV2.Item>
-                    )}
-                  </For>
-                  <MenuV2.Item data-action="command-card-new" onSelect={startNew}>
-                    {language.t("secondBrain.commandCentre.strip.newThread")}
-                  </MenuV2.Item>
-                </MenuV2.Content>
-              </MenuV2.Portal>
-            </MenuV2>
-            <ButtonV2 ref={full} size="small" variant="ghost-muted" onClick={openFull}>
-              {language.t("secondBrain.commandCentre.strip.openFull")}
-            </ButtonV2>
-          </div>
-          <Show when={waiting()[0]} keyed>
-            {(entry) => {
-              const summary = entry.permission ? permissionSummary(entry.permission) : undefined
-              return (
-                <div
-                  data-slot="command-card-needs"
-                  data-kind={entry.item.kind}
-                  class="flex min-w-0 items-center gap-2 rounded-[16px] bg-v2-state-bg-warning py-1.5 pl-3.5 pr-1.5"
-                >
-                  <div class="flex min-w-0 flex-1 flex-col">
-                    <span class="min-w-0 truncate text-[13px] leading-5 [font-weight:500] text-v2-state-fg-warning">
-                      {language.t("secondBrain.commandCentre.strip.needsTitle", {
-                        title: entry.root.title,
-                        project: entry.item.project,
-                      })}
-                    </span>
-                    <span class="min-w-0 truncate type-meta text-v2-text-text-base">
-                      {summary
-                        ? language.plural(summary.key, summary.count, { count: summary.count, tool: summary.tool })
-                        : (entry.question?.questions[0]?.question ?? entry.item.title)}
-                    </span>
-                  </div>
-                  <Show when={waiting().length > 1}>
-                    <ButtonV2
-                      size="small"
-                      variant="ghost-muted"
-                      data-action="command-card-waiting"
-                      onClick={() => {
-                        setState("open", false)
-                        navigate("/command?view=waiting")
-                      }}
-                    >
-                      {language.t("secondBrain.commandCentre.strip.moreWaiting", { count: waiting().length - 1 })}
-                    </ButtonV2>
-                  </Show>
-                  <Show
-                    when={entry.item.kind === "permission"}
-                    fallback={
-                      <ButtonV2 size="small" variant="contrast" onClick={() => openThread(entry.root.id)}>
-                        {language.t("secondBrain.commandCentre.strip.answer")}
-                      </ButtonV2>
-                    }
-                  >
-                    <ButtonV2
-                      size="small"
-                      variant="outline"
-                      data-action="command-card-deny"
-                      disabled={state.busy === entry.item.requestID}
-                      onClick={() => answer(entry, "reject")}
-                    >
-                      {language.t("ui.permission.deny")}
-                    </ButtonV2>
-                    <ButtonV2
-                      size="small"
-                      variant="contrast"
-                      data-action="command-card-allow"
-                      disabled={state.busy === entry.item.requestID}
-                      onClick={() => answer(entry, "once")}
-                    >
-                      {language.t("ui.permission.allowOnce")}
-                    </ButtonV2>
-                  </Show>
-                </div>
-              )
-            }}
-          </Show>
-          <Show when={brief()?.running.length ? brief() : undefined}>
-            {(value) => (
-              <ul data-slot="command-card-running" class="m-0 flex list-none flex-col p-0 px-1">
-                <For each={value().running.slice(0, BRIEFING_RUNNING)}>
-                  {(run) => (
-                    <li class="flex min-w-0 flex-col gap-1 py-1.5">
-                      <button
-                        type="button"
-                        class="flex min-w-0 items-center gap-2 rounded-[8px] text-left text-[13px] leading-5 outline-none focus-visible:shadow-[0_0_0_2px_var(--v2-border-border-focus)]"
-                        onClick={() => openThread(run.thread.id)}
-                      >
-                        <span
-                          aria-hidden="true"
-                          class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse"
-                        />
-                        <span class="min-w-0 truncate [font-weight:500] text-v2-text-text-base">
-                          {run.thread.title}
-                        </span>
-                        <span class="min-w-0 flex-1 truncate text-v2-text-text-muted">{run.thread.project}</span>
-                        <Show when={run.total > 0}>
-                          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">
-                            {language.t("secondBrain.commandCentre.strip.steps", { done: run.done, total: run.total })}
-                          </span>
-                        </Show>
-                      </button>
-                      <Show when={run.step}>
-                        {(step) => (
-                          <span class="min-w-0 truncate pl-4 type-meta text-v2-text-text-muted">{step()}</span>
-                        )}
-                      </Show>
-                      <Show when={run.total > 0}>
-                        <div class="ml-4 h-[3px] overflow-hidden rounded-full bg-v2-background-bg-layer-02">
+                  <For each={history()}>
+                    {(message) => (
+                      <Show
+                        when={message.role === "user"}
+                        fallback={
                           <div
-                            class="h-full rounded-full bg-v2-icon-icon-accent transition-[width] duration-medium ease-emphasized-decelerate motion-reduce:transition-none"
-                            style={{ width: `${Math.round((run.done / run.total) * 100)}%` }}
-                          />
+                            data-slot="command-bar-reply"
+                            class="self-start text-[13px] leading-[21px] text-v2-text-text-base [&_li]:my-0 [&_li>p]:my-0 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+                          >
+                            <Show
+                              when={message.text.trim()}
+                              fallback={
+                                <span class="text-v2-text-text-muted">
+                                  {language.t("secondBrain.commandCentre.working")}
+                                </span>
+                              }
+                            >
+                              <Markdown text={message.text} class="text-[13px]" />
+                            </Show>
+                          </div>
+                        }
+                      >
+                        <div
+                          data-slot="command-bar-ask"
+                          class="max-w-[85%] self-end rounded-[16px] rounded-br-[6px] bg-v2-background-bg-layer-02 px-3 py-2 text-[13px] leading-5 text-v2-text-text-base"
+                        >
+                          {message.text}
                         </div>
                       </Show>
-                    </li>
-                  )}
-                </For>
-                <Show when={value().running.length > BRIEFING_RUNNING}>
-                  <li class="pl-4 type-meta text-v2-text-text-muted">
-                    {language.t("secondBrain.commandCentre.strip.moreRunning", {
-                      count: value().running.length - BRIEFING_RUNNING,
-                    })}
-                  </li>
+                    )}
+                  </For>
                 </Show>
-              </ul>
-            )}
-          </Show>
-          <Show when={shown()}>
-            <div class="flex min-w-0 flex-col gap-2.5 px-1">
-              <Show when={lastAsk()}>
-                {(ask) => (
-                  <div
-                    data-slot="command-card-ask"
-                    class="flex min-w-0 flex-col gap-1 rounded-[16px] bg-v2-overlay-simple-overlay-hover px-3.5 py-2.5"
-                  >
-                    <span class="text-[12px] leading-4 text-v2-text-text-muted">
-                      {language.t("secondBrain.commandCentre.strip.you")}
-                    </span>
-                    <p class="m-0 line-clamp-2 text-[13px] leading-5 text-v2-text-text-base" title={ask()}>
-                      {ask()}
-                    </p>
-                  </div>
-                )}
-              </Show>
-              <Show
-                when={!centre.error() && lastReply()}
-                fallback={
-                  <p data-slot="command-card-reply" class="m-0 px-1 text-[13px] leading-[21px] text-v2-text-text-muted">
-                    {centre.error()
-                      ? language.t("common.requestFailed")
-                      : language.t("secondBrain.commandCentre.strip.empty")}
-                  </p>
-                }
-              >
-                <div class="flex min-w-0 flex-col items-start gap-1">
-                  <div
-                    ref={reply}
-                    data-slot="command-card-reply"
-                    data-expanded={state.expanded ? "" : undefined}
-                    class="w-full min-w-0 px-1 text-[13px] leading-[21px] text-v2-text-text-base [&_li]:my-0 [&_li>p]:my-0 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-                    classList={{
-                      "max-h-[105px] overflow-hidden": !state.expanded,
-                      "[mask-image:linear-gradient(to_bottom,black_65%,transparent)]":
-                        state.overflow && !state.expanded,
-                      "max-h-64 overflow-y-auto": state.expanded,
-                    }}
-                  >
-                    <Markdown text={lastReply()} class="text-[13px]" />
-                  </div>
-                  <Show when={state.overflow || state.expanded}>
-                    <ButtonV2
-                      size="small"
-                      variant="ghost-muted"
-                      data-action="command-card-reply-more"
-                      aria-expanded={state.expanded}
-                      onClick={() => setState("expanded", (expanded) => !expanded)}
-                    >
-                      {language.t(state.expanded ? "ui.sessionTurn.diffs.showLess" : "ui.common.showMore")}
-                    </ButtonV2>
-                  </Show>
-                </div>
-              </Show>
-              <Show when={waitingHere()}>
-                <div class="flex min-w-0 items-center gap-2 rounded-[16px] bg-v2-state-bg-warning px-3 py-1.5">
-                  <span class="min-w-0 flex-1 truncate text-[13px] leading-5 text-v2-state-fg-warning">
-                    {language.t("secondBrain.commandCentre.strip.waiting")}
-                  </span>
-                  <ButtonV2 size="small" variant="outline" data-action="command-card-review" onClick={openFull}>
-                    {language.t("secondBrain.commandCentre.strip.review")}
-                  </ButtonV2>
-                </div>
-              </Show>
+
+                <Show when={centre.error()}>
+                  <p class="m-0 text-[12px] leading-4 text-v2-state-fg-danger">{centre.error()}</p>
+                </Show>
+              </div>
             </div>
           </Show>
-          <ComposerBox
-            size="compact"
-            ref={(element) => (input = element)}
-            controller={composer}
-            label={language.t("secondBrain.commandCentre.composer.label")}
-            placeholder={language.t(
-              shown() ? "secondBrain.commandCentre.strip.reply" : "secondBrain.commandCentre.composer.placeholder",
-            )}
-            sendLabel={language.t("secondBrain.commandCentre.composer.send")}
-            controls={
-              <Show when={shown()} fallback={<ComposerModelPill harness={harness} />}>
-                <span
-                  data-slot="command-card-runs-on"
-                  title={language.t("secondBrain.commandCentre.strip.runsOn", { name: runsOn() })}
-                  class="max-w-56 truncate px-2 type-meta text-v2-text-text-muted"
+
+          <div class="flex items-center gap-1.5 py-2 pl-4 pr-2">
+            <Show
+              when={working() || centre.sending() || state.speaking}
+              fallback={<Icon name="command-centre" size="small" class="shrink-0 text-v2-text-text-muted" />}
+            >
+              <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
+            </Show>
+            <textarea
+              ref={input}
+              rows={1}
+              data-slot="command-bar-input"
+              aria-label={language.t("secondBrain.commandCentre.composer.label")}
+              placeholder={language.t("secondBrain.commandCentre.strip.placeholder")}
+              disabled={!centre.directory()}
+              value={state.draft}
+              onInput={(event) => setState("draft", event.currentTarget.value)}
+              onKeyDown={handleKeyDown}
+              class="max-h-28 min-h-[24px] flex-1 resize-none border-none bg-transparent py-0.5 text-[14px] leading-6 text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint disabled:opacity-50"
+            />
+            <Show when={platform.dictation}>
+              {(dictation) => <PromptDictationButton dictation={dictation()} restoreFocus={() => input?.focus()} />}
+            </Show>
+            <Show when={ttsSupported()}>
+              <TooltipV2
+                placement="top"
+                value={language.t(
+                  ttsPref.enabled ? "secondBrain.commandCentre.strip.ttsOn" : "secondBrain.commandCentre.strip.ttsOff",
+                )}
+              >
+                <button
+                  type="button"
+                  data-action="command-bar-tts"
+                  aria-pressed={ttsPref.enabled}
+                  aria-label={language.t(
+                    ttsPref.enabled
+                      ? "secondBrain.commandCentre.strip.ttsOn"
+                      : "secondBrain.commandCentre.strip.ttsOff",
+                  )}
+                  onClick={toggleTts}
+                  classList={{
+                    "flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-short ease-standard focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus": true,
+                    "bg-v2-background-bg-accent-soft text-v2-text-text-accent": ttsPref.enabled,
+                    "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base":
+                      !ttsPref.enabled,
+                  }}
                 >
-                  {runsOn()}
-                </span>
-              </Show>
-            }
-          />
+                  <Icon name={ttsPref.enabled ? "volume" : "volume-off"} size="small" />
+                </button>
+              </TooltipV2>
+            </Show>
+            <ButtonV2
+              size="small"
+              variant="ghost-muted"
+              data-action="command-bar-history"
+              aria-expanded={state.expanded}
+              onClick={() => setState("expanded", (expanded) => !expanded)}
+            >
+              {language.t(
+                state.expanded
+                  ? "secondBrain.commandCentre.strip.hideHistory"
+                  : "secondBrain.commandCentre.strip.history",
+              )}
+            </ButtonV2>
+            <button
+              type="button"
+              data-action="command-bar-send"
+              aria-label={language.t("secondBrain.commandCentre.composer.send")}
+              disabled={!canSend()}
+              onClick={() => void submit()}
+              class="flex size-8 shrink-0 items-center justify-center rounded-full bg-v2-background-bg-accent text-white transition-opacity duration-short ease-standard hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus disabled:opacity-40"
+            >
+              <Icon name="arrow-up" size="small" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

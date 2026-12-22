@@ -15,6 +15,9 @@ describe("Command Centre agent instructions", () => {
     expect(COMMAND_AGENT.startsWith("<!-- Managed by Tenon Workbench")).toBe(true)
     expect(COMMAND_AGENT).toContain("# Command Centre agent")
     expect(COMMAND_AGENT).toContain("Never send email")
+    expect(COMMAND_AGENT).toContain("notify_user")
+    expect(COMMAND_AGENT).toContain("system_diagnostics")
+    expect(COMMAND_AGENT).toContain("system_stop_terminal")
   })
 
   test("writes AGENTS.md into a new Command Centre folder", () =>

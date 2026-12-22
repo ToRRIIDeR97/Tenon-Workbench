@@ -628,7 +628,7 @@ const checkInMarker = (taskID: string) => `Check-in on task_id ${taskID}`
 function checkInNotice(title: string, taskID: string, minutes: number) {
   return [
     `${NOTICE_PREFIX}${checkInMarker(taskID)}: your delegated task "${title}" has been running for ${minutes} minutes.`,
-    "Call task_result with wait_seconds 0 to see its checklist and latest note. If it is off track, steer it with message_task (or stop it with cancel_task); if it is fine, end your turn. You will hear again when it finishes.",
+    "Call task_result with wait_seconds 0 to see its checklist and latest note. If it is off track, steer it with message_task (or stop it with cancel_task); if it is on track, stay silent and end your turn without calling notify_user. Only call notify_user if there is a blocker, decision, failure, or major milestone worth surfacing to the user.",
   ].join("\n")
 }
 

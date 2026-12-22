@@ -56,6 +56,14 @@ export async function writeInstructions(folder: string) {
   await writeFile(file, COMMAND_AGENT)
 }
 
+export const refreshInstructions = () =>
+  Promise.all(
+    folders().map(async (folder) => {
+      await mkdir(folder, { recursive: true }).catch(() => undefined)
+      await writeInstructions(folder).catch(() => undefined)
+    }),
+  )
+
 const fold = (value: string) => {
   const resolved = path.resolve(value)
   return process.platform === "win32" ? resolved.toLowerCase() : resolved

@@ -10,6 +10,7 @@ import {
   compactionDue,
   lastReplyText,
   modelChoice,
+  parseCommandNudge,
   sameDirectory,
   threadLabel,
   threadWorking,
@@ -53,6 +54,37 @@ describe("Command Centre helpers", () => {
     const writes = [write("a", 100), write("b", 200), write("c", 300)]
     expect(turnWrites(writes, 200).map((item) => item.id)).toEqual(["b", "c"])
     expect(turnWrites(writes, undefined).map((item) => item.id)).toEqual(["a", "b", "c"])
+  })
+
+  test("parseCommandNudge accepts valid nudge events and rejects invalid ones", () => {
+    expect(
+      parseCommandNudge({
+        type: "command.nudge",
+        properties: {
+          id: "nudge_1",
+          sessionID: "ses_1",
+          summary: "  Billing hit a blocker. ",
+          urgency: "attention",
+          at: 42,
+        },
+      }),
+    ).toEqual({
+      id: "nudge_1",
+      sessionID: "ses_1",
+      summary: "Billing hit a blocker.",
+      urgency: "attention",
+      at: 42,
+    })
+    expect(
+      parseCommandNudge({
+        type: "command.nudge",
+        properties: { id: "nudge_2", sessionID: "ses_1", summary: "Done", urgency: "unknown" },
+      })?.urgency,
+    ).toBe("info")
+    expect(parseCommandNudge({ type: "other", properties: {} })).toBeUndefined()
+    expect(
+      parseCommandNudge({ type: "command.nudge", properties: { id: "nudge_3", sessionID: "ses_1", summary: "   " } }),
+    ).toBeUndefined()
   })
 })
 

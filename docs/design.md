@@ -512,13 +512,16 @@ Use `[font-weight:N]` when a weight must differ from the role.
   the foot (the light composer's raised pill, 560px): focusing it opens a 24px
   floating sheet above it with the latest exchange and Open thread. Views
   fade through (`ViewSwitch`); panels and the sheet use `Presence`.
-- **Command Centre threads** (`command-thread-chrome.tsx`): a Command Centre
-  thread is the ordinary thread view, never a second chat UI. Its extras sit
-  around it: the page's title, thread menu and views in the thread's header,
-  the Mission board as a side panel, and each turn's actions as one
-  Done-for-you list under the reply. The Ctrl+J card briefs before it
-  converses: counts, then what needs you (answered in place), then what's
-  running with its checklist step, then the latest exchange and composer.
+- **Command Centre threads & Ctrl+J popover** (`command-thread-chrome.tsx`,
+  `command-strip.tsx`): `/command` remains the full agent dashboard. From any
+  other page, a recessed bottom-center slit (52×4px, glowing accent blue while
+  working, expanding on hover to `Command · Ctrl+J`) opens a minimal floating
+  prompt bar upward (24px corners, `bg-floating`, floating elevation) with
+  built-in dictation mic and a persisted TTS speaker toggle (`speechSynthesis`).
+  It opens as the bare bar by default and progressively expands upward into a
+  scrollable history drawer of the single continuous Command Centre conversation
+  when the user sends a message, toggles History, or clicks a proactive nudge
+  (`command.nudge`) popped above the slit, with a direct link to `/command`.
 - **Started by Command Centre:** a thread the Command Centre started (a task
   it delegated into a Project, or `thread_start`) shows the Command Centre's
   rail icon (`console`, muted, small) in its sidebar row before the status

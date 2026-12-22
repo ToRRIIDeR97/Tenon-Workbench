@@ -205,7 +205,7 @@ export function createDictation(input: {
       const model = input.model?.()
       if (model) await load(current, model)
     } catch (error) {
-      if (error instanceof DictationError && error.code === "engine_unavailable") discard(current)
+      discard(current, error instanceof DictationError && error.code === "engine_unavailable")
       throw error
     }
     return current

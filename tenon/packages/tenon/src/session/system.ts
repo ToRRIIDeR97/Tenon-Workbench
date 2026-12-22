@@ -22,6 +22,7 @@ import { Location } from "@tenon/core/location"
 import { LocationServiceMap, locationServiceMapLayer } from "@tenon/core/location-services"
 import { Reference } from "@tenon/core/reference"
 import { MCP } from "@/mcp"
+import { CommandMemory } from "@/agents/command-memory"
 import { PermissionV1 } from "@tenon/core/v1/permission"
 import { ChatDisplay } from "@tenon/core/chat-display"
 
@@ -83,6 +84,9 @@ const layer = Layer.effect(
             `</env>`,
           ].join("\n"),
           ChatDisplay.abilities("native"),
+          CommandMemory.isCommandDirectory(ctx.directory)
+            ? "Command Centre reply rule: reply in 1-3 short conversational sentences by default. Lead with the answer or action. Never use headings, bullet lists, or full breakdowns unless the user explicitly asks for details."
+            : undefined,
           references.length === 0
             ? undefined
             : [

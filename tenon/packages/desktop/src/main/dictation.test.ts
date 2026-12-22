@@ -118,6 +118,25 @@ test("warm without a model starts nothing", async () => {
   })
 })
 
+test("a load failure discards the engine instead of leaving it stuck returning no_model", async () => {
+  const log = join(mkdtempSync(join(tmpdir(), "tenon-dictation-")), "spawns.log")
+  await withEnv(
+    { FAKE_DICTATION_SPAWN_LOG: log, FAKE_DICTATION_FAIL_LOAD: "1", FAKE_DICTATION_NEEDS_LOAD: "1" },
+    async () => {
+      const dictation = createDictation({
+        command: process.execPath,
+        args: [engine],
+        log: () => {},
+        model: () => "model.bin",
+      })
+      await expect(dictation.warm()).rejects.toMatchObject({ code: "load_failed" })
+      await expect(dictation.start()).rejects.toMatchObject({ code: "load_failed" })
+      expect(spawns(log)).toBe(2)
+      dictation.dispose()
+    },
+  )
+})
+
 test("without an idle timeout a warmed engine stays loaded", async () => {
   const messages: string[] = []
   const dictation = createDictation({
