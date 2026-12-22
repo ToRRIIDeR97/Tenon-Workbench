@@ -1,4 +1,6 @@
 mod anthropic;
+mod bedrock;
+mod framing;
 mod gemini;
 mod lifecycle;
 mod openai_chat;
@@ -14,6 +16,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use crate::sessions::{conform, Shape};
+pub use framing::{AwsEventStream, Framing, Sse};
 pub use overflow::is_context_overflow;
 pub use request::{body, Body};
 pub use usage::Usage;
@@ -123,6 +126,8 @@ pub enum Event {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         classification: Option<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        retryable: Option<bool>,
     },
 }
 
@@ -138,25 +143,37 @@ pub enum Fault {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Protocol {
     AnthropicMessages,
+    BedrockConverse,
     Gemini,
     OpenAiChat,
     OpenAiResponses,
+    OpenRouterChat,
 }
 
 impl Protocol {
     pub fn from_id(id: &str) -> Option<Protocol> {
         Some(match id {
             "anthropic-messages" => Protocol::AnthropicMessages,
+            "bedrock-converse" => Protocol::BedrockConverse,
             "gemini" => Protocol::Gemini,
             "openai-chat" => Protocol::OpenAiChat,
             "openai-responses" => Protocol::OpenAiResponses,
+            "openrouter-chat" => Protocol::OpenRouterChat,
             _ => return None,
         })
+    }
+
+    pub fn framing(self) -> Framing {
+        match self {
+            Protocol::BedrockConverse => Framing::AwsEventStream(AwsEventStream::default()),
+            _ => Framing::Sse(Sse::default()),
+        }
     }
 }
 
 enum State {
     Anthropic(anthropic::State),
+    Bedrock(bedrock::State),
     Gemini(gemini::State),
     Chat(openai_chat::State),
     Responses(openai_responses::State),
@@ -171,8 +188,9 @@ impl Decoder {
     pub fn new(protocol: Protocol, store: Option<bool>) -> Decoder {
         let state = match protocol {
             Protocol::AnthropicMessages => State::Anthropic(Default::default()),
+            Protocol::BedrockConverse => State::Bedrock(Default::default()),
             Protocol::Gemini => State::Gemini(Default::default()),
-            Protocol::OpenAiChat => State::Chat(Default::default()),
+            Protocol::OpenAiChat | Protocol::OpenRouterChat => State::Chat(Default::default()),
             Protocol::OpenAiResponses => State::Responses(openai_responses::State::new(store)),
         };
         Decoder { state, done: false }
@@ -189,6 +207,7 @@ impl Decoder {
         }
         let shape = match &self.state {
             State::Anthropic(_) => &anthropic::EVENT,
+            State::Bedrock(_) => &bedrock::EVENT,
             State::Gemini(_) => &gemini::EVENT,
             State::Chat(_) => &openai_chat::EVENT,
             State::Responses(_) => &openai_responses::EVENT,
@@ -198,6 +217,7 @@ impl Decoder {
             .ok_or(Fault::Event)?;
         match &mut self.state {
             State::Anthropic(state) => state.step(&event, &mut events)?,
+            State::Bedrock(state) => state.step(&event, &mut events)?,
             State::Gemini(state) => state.step(&event, &mut events),
             State::Chat(state) => state.step(&event, &mut events)?,
             State::Responses(state) => {
@@ -210,6 +230,7 @@ impl Decoder {
 
     pub fn halt(self) -> Vec<Event> {
         match self.state {
+            State::Bedrock(state) => state.halt(),
             State::Gemini(state) => state.halt(),
             State::Chat(state) => state.halt(),
             State::Anthropic(_) | State::Responses(_) => Vec::new(),
@@ -280,6 +301,7 @@ fn provider_error(message: String, overflow: bool) -> Event {
     Event::ProviderError {
         message,
         classification: overflow.then_some("context-overflow"),
+        retryable: None,
     }
 }
 

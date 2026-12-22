@@ -41,6 +41,22 @@ const BAD_MEDIA: ReadonlyArray<readonly [string, string]> = [
   ["image/png", "data:image/png,AAAA"],
   ["image/png", "data:image/png;base64,A\nAA"],
 ]
+const DOCUMENTS: ReadonlyArray<readonly [string, string]> = [
+  ["application/pdf", "AAAA"],
+  ["Text/CSV", "data:text/csv;base64,AAAA"],
+  ["application/msword", "AAAA"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "AAAA"],
+  ["application/vnd.ms-excel", "AAAA"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "AAAA"],
+  ["text/html", "AAAA"],
+  ["text/plain", "AAAA"],
+  ["text/markdown", "AAAA"],
+  ["image/jpg", "AAAA"],
+  ["image/gif", "AAAA"],
+  ["image/webp", "AAAA"],
+  ["text/plain", "data:text/csv;base64,AAAA"],
+  ["text/plain", "AAA"],
+]
 const TYPES = ["string", "number", "integer", "boolean", "null", "array", "object"]
 const NAMES = ["a", "b", "1", "0"]
 
@@ -65,6 +81,7 @@ export const generateRequest = (protocol: string, seed: number): RequestCase => 
       () => ({
         ...maybe("anthropic", () => ({ signature: pick(["sig", "", 1]) })),
         ...maybe("google", () => ({ thoughtSignature: pick(["sig", "", 1]) })),
+        ...(protocol === "bedrock-converse" ? { bedrock: { signature: pick(["sig", "", 1]) } } : {}),
         ...maybe("openai", () => ({
           itemId: pick(["rs_1", "rs_1", "rs_2", "", 1]),
           ...maybe("reasoningEncryptedContent", () => pick(["enc", "enc2", "", null, 1])),
@@ -96,11 +113,12 @@ export const generateRequest = (protocol: string, seed: number): RequestCase => 
     }
   }
 
-  const media = () => pick(odd && some(0.5) ? BAD_MEDIA : MEDIA)
+  const media = () =>
+    pick(odd && some(0.5) ? BAD_MEDIA : protocol === "bedrock-converse" && some(0.4) ? DOCUMENTS : MEDIA)
   const textPart = () => ({ type: "text", text: text(), ...cache() })
   const mediaPart = () => {
     const [mediaType, data] = media()
-    return { type: "media", mediaType, data }
+    return { type: "media", mediaType, data, ...(protocol === "bedrock-converse" ? maybe("filename", text) : {}) }
   }
   const reasoningPart = () => ({ type: "reasoning", text: text(), ...maybe("encrypted", text, 0.2), ...metadata() })
   const callPart = (callID = id()) => ({
@@ -150,7 +168,9 @@ export const generateRequest = (protocol: string, seed: number): RequestCase => 
             reasoningPart,
             reasoningPart,
             callPart,
-            ...(protocol === "gemini" || protocol === "openai-chat" ? [] : [() => resultPart(true)]),
+            ...(["anthropic-messages", "openai-responses"].includes(protocol) === false
+              ? []
+              : [() => resultPart(true)]),
           ])(),
         ),
         ...maybe(
@@ -238,9 +258,37 @@ export const generateRequest = (protocol: string, seed: number): RequestCase => 
             }),
             0.8,
           ),
+          ...(protocol === "openrouter-chat"
+            ? {
+                openrouter: {
+                  ...maybe("usage", () => pick<unknown>([true, false, { include: false, b: 1 }, [], "x"])),
+                  ...maybe("reasoning", () => pick(JUNK)),
+                  ...maybe("promptCacheKey", () => pick(["key", "", 1])),
+                },
+              }
+            : {}),
         }),
         0.8,
       ),
+      ...(["bedrock-converse", "openrouter-chat"].includes(protocol)
+        ? maybe(
+            "http",
+            () =>
+              maybe(
+                "body",
+                () => ({
+                  ...maybe("additionalModelRequestFields", () => pick([{}, { top_k: 5, x: [1] }, 3]), 0.4),
+                  ...maybe("provider", () => pick(JUNK)),
+                  ...maybe("reasoning", () => pick<unknown>([{}, { b: { c: 1 }, "2": null }, null]), 0.4),
+                  ...maybe("1", text, 0.1),
+                  ...(odd ? maybe("top_p", () => 1) : {}),
+                  ...(odd ? maybe("messages", () => []) : {}),
+                }),
+                0.9,
+              ),
+            0.4,
+          )
+        : {}),
       ...maybe("cache", () =>
         pick<unknown>([
           "auto",
@@ -293,10 +341,48 @@ const repeatedReferences = (): RequestCase[] =>
     }
   })
 
+const bodyRequests = (): RequestCase[] =>
+  [
+    { protocol: "bedrock-converse", generation: { stop: [] } },
+    {
+      protocol: "bedrock-converse",
+      generation: { topK: 5 },
+      http: { body: { additionalModelRequestFields: { x: { a: 1 } } } },
+    },
+    {
+      protocol: "openrouter-chat",
+      providerOptions: { openrouter: { reasoning: { a: 1, b: {} } } },
+      http: { body: { reasoning: { b: {}, c: 1 } } },
+    },
+  ].map(({ protocol, ...rest }, index) => ({
+    name: `body#${index}`,
+    protocol,
+    request: {
+      model: { id: "model", route: protocol },
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [],
+      ...rest,
+    },
+  }))
+
 export const sharedRequests = () => [
+  ...bodyRequests(),
   ...mediaRequests(),
   ...repeatedReferences(),
-  ...["anthropic-messages", "gemini", "openai-chat", "openai-responses"].flatMap((protocol) =>
-    Array.from({ length: 50 }, (_, seed) => generateRequest(protocol, seed)),
+  ...DOCUMENTS.map(
+    ([mediaType, data], index): RequestCase => ({
+      name: `document#${index}`,
+      protocol: "bedrock-converse",
+      request: {
+        model: { id: "model", route: "bedrock-converse" },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "media", mediaType, data }] }],
+        tools: [],
+      },
+    }),
+  ),
+  ...["anthropic-messages", "gemini", "openai-chat", "openai-responses", "bedrock-converse", "openrouter-chat"].flatMap(
+    (protocol) => Array.from({ length: 40 }, (_, seed) => generateRequest(protocol, seed)),
   ),
 ]

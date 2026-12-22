@@ -2,6 +2,36 @@ use serde_json::{json, Value};
 
 use super::{kind, role, text};
 
+pub struct Breakpoints {
+    remaining: usize,
+    pub dropped: usize,
+}
+
+impl Default for Breakpoints {
+    fn default() -> Breakpoints {
+        Breakpoints {
+            remaining: 4,
+            dropped: 0,
+        }
+    }
+}
+
+impl Breakpoints {
+    pub fn take(&mut self, item: &Value) -> Option<bool> {
+        let cache = &item["cache"];
+        if !matches!(text(cache, "type"), Some("ephemeral" | "persistent")) {
+            return None;
+        }
+        if self.remaining == 0 {
+            self.dropped += 1;
+            return None;
+        }
+        self.remaining -= 1;
+        let ttl = cache["ttlSeconds"].as_f64();
+        Some(ttl.is_some_and(|ttl| ttl >= 3600.0))
+    }
+}
+
 fn has_hint(item: &Value) -> bool {
     item.get("cache").is_some_and(|cache| !cache.is_null())
 }

@@ -64,7 +64,7 @@ const ERRORS = [
   "maximum context length is many tokens",
 ]
 export const generatedStreams = () =>
-  ["anthropic-messages", "gemini", "openai-chat", "openai-responses"].flatMap((protocol) =>
+  ["anthropic-messages", "gemini", "openai-chat", "openai-responses", "bedrock-converse"].flatMap((protocol) =>
     Array.from({ length: 25 }, (_, seed) => generateStream(protocol, seed)),
   )
 
@@ -94,6 +94,28 @@ export const fixedStreams = (): StreamCase[] => [
       ].map((frame) => JSON.stringify(frame)),
     })),
   ),
+  {
+    name: "signatures of reused blocks",
+    protocol: "bedrock-converse",
+    frames: [
+      ...["a", "b"].map((signature) => ({
+        contentBlockDelta: { contentBlockIndex: 0, delta: { reasoningContent: { text: "Hi", signature } } },
+      })),
+      { contentBlockStop: { contentBlockIndex: 0 } },
+      { contentBlockDelta: { contentBlockIndex: 0, delta: { reasoningContent: { text: "Hi" } } } },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+    ].map((frame) => JSON.stringify(frame)),
+  },
+  {
+    name: "negative usage",
+    protocol: "bedrock-converse",
+    frames: [JSON.stringify({ metadata: { usage: { inputTokens: -1 } } })],
+  },
+  {
+    name: "throttled",
+    protocol: "bedrock-converse",
+    frames: [JSON.stringify({ throttlingException: { message: "prompt is too long" } })],
+  },
   {
     name: "tool calls out of order",
     protocol: "openai-chat",
@@ -375,6 +397,77 @@ export const generateStream = (protocol: string, seed: number): StreamCase => {
     }
   }
 
+  const failure = () => ({ message: pick(ERRORS) })
+  const bedrock = () =>
+    pick([
+      () => ({ messageStart: { role: "assistant" } }),
+      ...Array(3).fill(() => ({
+        contentBlockStart: {
+          contentBlockIndex: index(),
+          ...maybe("start", () => maybe("toolUse", () => ({ toolUseId: id(), name: id() }), 0.9), 0.95),
+        },
+      })),
+      ...Array(8).fill(() => ({
+        contentBlockDelta: {
+          contentBlockIndex: index(),
+          ...maybe(
+            "delta",
+            () =>
+              pick([
+                () => ({ text: text() }),
+                () => ({ toolUse: { input: pick(ARGUMENTS) } }),
+                () => ({ reasoningContent: { ...maybe("text", text), ...maybe("signature", text, 0.4) } }),
+                () => ({ ...maybe("text", text), toolUse: { input: pick(ARGUMENTS) } }),
+              ])(),
+            0.98,
+          ),
+        },
+      })),
+      ...Array(3).fill(() => ({ contentBlockStop: { contentBlockIndex: index() } })),
+      () => ({
+        messageStop: {
+          stopReason: pick([
+            "end_turn",
+            "stop_sequence",
+            "max_tokens",
+            "tool_use",
+            "content_filtered",
+            "guardrail_intervened",
+            "other",
+          ]),
+          ...maybe("additionalModelResponseFields", () => pick(JUNK)),
+        },
+      }),
+      () => ({
+        metadata: {
+          ...maybe(
+            "usage",
+            () => ({
+              ...maybe("cacheReadInputTokens", count),
+              ...maybe("totalTokens", count),
+              ...maybe("inputTokens", count),
+              ...maybe("outputTokens", count),
+              ...maybe("cacheWriteInputTokens", count),
+              extra: 1,
+            }),
+            0.9,
+          ),
+          metrics: { latencyMs: 1 },
+        },
+      }),
+      ...(some(0.3)
+        ? [
+            () => ({ internalServerException: failure() }),
+            () => ({ modelStreamErrorException: failure() }),
+            () => ({ validationException: failure() }),
+            () => ({ throttlingException: failure() }),
+            () => ({ serviceUnavailableException: failure() }),
+            () => ({ validationException: failure(), throttlingException: failure() }),
+            () => ({ other: 1 }),
+          ]
+        : []),
+    ])()
+
   const damage = (value: unknown): unknown => {
     if (some(0.15)) return pick(JUNK)
     if (Array.isArray(value)) return value.map((item) => (some(0.5) ? damage(item) : item))
@@ -388,6 +481,7 @@ export const generateStream = (protocol: string, seed: number): StreamCase => {
 
   const events: Record<string, () => unknown> = {
     "anthropic-messages": anthropic,
+    "bedrock-converse": bedrock,
     gemini,
     "openai-chat": chat,
     "openai-responses": responses,
@@ -395,7 +489,7 @@ export const generateStream = (protocol: string, seed: number): StreamCase => {
   const frames = Array.from({ length: 1 + Math.floor(next() * 20) }, () => {
     const event = events[protocol]!()
     const frame = JSON.stringify(some(0.02) ? damage(event) : event)
-    return some(0.003) ? frame.slice(0, -1) : frame
+    return protocol !== "bedrock-converse" && some(0.003) ? frame.slice(0, -1) : frame
   })
   const store = pick([undefined, true, false])
   return {

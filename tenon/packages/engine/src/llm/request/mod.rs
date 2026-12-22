@@ -1,8 +1,10 @@
 mod anthropic;
+mod bedrock;
 mod cache;
 mod gemini;
 mod openai_chat;
 mod openai_responses;
+mod overlay;
 mod schema;
 #[cfg(test)]
 mod tests;
@@ -23,12 +25,17 @@ type Lowered<T> = Result<T, String>;
 pub fn body(protocol: Protocol, request: &Value) -> Lowered<Body> {
     let marked = cache::mark(request);
     let request = marked.as_ref().unwrap_or(request);
-    let (body, dropped_cache_breakpoints) = match protocol {
+    let (mut body, dropped_cache_breakpoints) = match protocol {
         Protocol::AnthropicMessages => anthropic::body(request)?,
+        Protocol::BedrockConverse => bedrock::body(request)?,
         Protocol::Gemini => (gemini::body(request)?, 0),
-        Protocol::OpenAiChat => (openai_chat::body(request)?, 0),
+        Protocol::OpenAiChat | Protocol::OpenRouterChat => (openai_chat::body(request)?, 0),
         Protocol::OpenAiResponses => (openai_responses::body(request)?, 0),
     };
+    if protocol == Protocol::OpenRouterChat {
+        overlay::openrouter(&mut body, request);
+    }
+    overlay::apply(&mut body, request)?;
     Ok(Body {
         text: encode_json(&body),
         dropped_cache_breakpoints,

@@ -2,29 +2,14 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
+use super::cache::Breakpoints;
 use super::*;
 
 const ROUTE: &str = "Anthropic Messages";
 
-struct Breakpoints {
-    remaining: usize,
-    dropped: usize,
-}
-
 impl Breakpoints {
     fn control(&mut self, item: &Value) -> Option<Value> {
-        let cache = &item["cache"];
-        if !matches!(text(cache, "type"), Some("ephemeral" | "persistent")) {
-            return None;
-        }
-        if self.remaining == 0 {
-            self.dropped += 1;
-            return None;
-        }
-        self.remaining -= 1;
-        let hour = cache["ttlSeconds"]
-            .as_f64()
-            .is_some_and(|ttl| ttl >= 3600.0);
+        let hour = self.take(item)?;
         Some(fields([
             ("type", Some(json!("ephemeral"))),
             ("ttl", hour.then(|| json!("1h"))),
@@ -227,10 +212,7 @@ fn thinking(request: &Value) -> Lowered<Option<Value>> {
 
 pub fn body(request: &Value) -> Lowered<(Value, usize)> {
     let choice = tool_choice(ROUTE, request)?;
-    let mut breakpoints = Breakpoints {
-        remaining: 4,
-        dropped: 0,
-    };
+    let mut breakpoints = Breakpoints::default();
     let model = &request["model"];
     let tools = list(request, "tools");
     let tools = (!tools.is_empty() && !matches!(choice, Some(Choice::None))).then(|| {

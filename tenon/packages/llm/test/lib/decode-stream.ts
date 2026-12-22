@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { Cause, Effect, Exit, Schema, Stream } from "effect"
-import { AnthropicMessages, Gemini, OpenAIChat, OpenAIResponses } from "../../src/protocols"
+import { AnthropicMessages, BedrockConverse, Gemini, OpenAIChat, OpenAIResponses } from "../../src/protocols"
+import { BedrockEventStream } from "../../src/protocols/bedrock-event-stream"
 import { sseFraming } from "../../src/protocols/shared"
 import type { Protocol } from "../../src/route/protocol"
 import { LLMError, type LLMEvent, type LLMRequest } from "../../src/schema"
@@ -18,6 +19,7 @@ const RECORDINGS = path.join(import.meta.dir, "../fixtures/recordings")
 const DIRECTORIES: Record<string, string> = {
   "anthropic-messages": "anthropic-messages",
   "anthropic-messages-cache": "anthropic-messages",
+  "bedrock-converse": "bedrock-converse",
   "cloudflare-ai-gateway": "openai-chat",
   "cloudflare-workers-ai": "openai-chat",
   gemini: "gemini",
@@ -27,16 +29,35 @@ const DIRECTORIES: Record<string, string> = {
   "openai-responses-cache": "openai-responses",
 }
 
+export const frameChunks = async (protocol: string, chunks: ReadonlyArray<Uint8Array>) => {
+  const frames: string[] = []
+  const bytes = Stream.fromIterable(chunks).pipe(Stream.rechunk(1))
+  const framed: Stream.Stream<string | object, LLMError> =
+    protocol === "bedrock-converse" ? BedrockEventStream.framing(protocol).frame(bytes) : sseFraming(bytes)
+  const result = await Effect.runPromiseExit(
+    Stream.runForEach(framed, (frame) =>
+      Effect.sync(() => {
+        frames.push(typeof frame === "string" ? frame : JSON.stringify(frame))
+      }),
+    ),
+  )
+  if (Exit.isSuccess(result)) return { frames }
+  const error = Cause.squash(result.cause)
+  if (!(error instanceof LLMError) || error.reason._tag !== "InvalidProviderOutput") throw error
+  return { frames, fault: error.reason.message }
+}
+
 const run = <State>(
-  protocol: Protocol<any, string, any, State>,
+  protocol: Protocol<any, any, any, State>,
   input: StreamCase,
+  open: (frame: string) => unknown = (frame) => frame,
 ): { readonly events: ReadonlyArray<LLMEvent>; readonly fault?: unknown } => {
   const decode = Schema.decodeUnknownExit(protocol.stream.event)
   const events: LLMEvent[] = []
   const request = { providerOptions: { openai: { store: input.store } } } as unknown as LLMRequest
   let state = protocol.stream.initial(request)
   for (const frame of input.frames) {
-    const event = decode(frame)
+    const event = decode(open(frame))
     if (Exit.isFailure(event)) return { events, fault: "event" }
     const stepped = Effect.runSyncExit(protocol.stream.step(state, event.value))
     if (Exit.isFailure(stepped)) {
@@ -57,6 +78,8 @@ export const decodeStream = (input: StreamCase) => {
     switch (input.protocol) {
       case "anthropic-messages":
         return run(AnthropicMessages.protocol, input)
+      case "bedrock-converse":
+        return run(BedrockConverse.protocol, input, JSON.parse)
       case "gemini":
         return run(Gemini.protocol, input)
       case "openai-chat":
@@ -77,14 +100,13 @@ export const recordedStreams = async (): Promise<StreamCase[]> => {
       const recording = JSON.parse(readFileSync(path.join(RECORDINGS, directory, file), "utf8"))
       for (const [index, interaction] of recording.interactions.entries()) {
         if (interaction.transport !== "http") continue
-        const frames = await Effect.runPromise(
-          Stream.runCollect(sseFraming(Stream.make(new TextEncoder().encode(interaction.response.body)))),
-        )
+        const { body, bodyEncoding } = interaction.response
+        const { frames } = await frameChunks(protocol, [Buffer.from(body, bodyEncoding ?? "utf8")])
         cases.push({
           name: `${directory}/${path.basename(file, ".json")}#${index}`,
           protocol,
           ...(protocol === "openai-responses" ? { store: false } : {}),
-          frames: [...frames],
+          frames,
         })
       }
     }

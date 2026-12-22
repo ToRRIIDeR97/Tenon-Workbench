@@ -696,19 +696,19 @@ writer.
   2 ms).
 - The streaming decoders for model providers are in the engine
   (`engine/src/llm`): Anthropic Messages, OpenAI Chat (also used by
-  OpenAI-compatible providers), OpenAI Responses and Gemini. Each takes one
-  server-sent event's data and returns typed events for text, reasoning, tool
+  OpenAI-compatible providers and OpenRouter), OpenAI Responses, Gemini and
+  Bedrock Converse. Each takes one event's data and returns typed events for text, reasoning, tool
   calls, usage, finish reasons and errors. **Nothing calls them yet.** They are
   for the Rust agent runtime
   ([ADR-018](ADR-018-javascript-extension-host.md)), and by default the app
   still streams through the AI SDK. The TypeScript protocols in `packages/llm`
   stay until that switch, so a change to either side has to be made in both.
-  - Gate: `llm/test/fixtures/decoded-streams.jsonl` holds 189 streams with
-    their expected events (44 recorded provider responses, the rest written or
+  - Gate: `llm/test/fixtures/decoded-streams.jsonl` holds 221 streams with
+    their expected events (48 recorded provider responses, the rest written or
     generated). `llm/test/decoded-streams.test.ts` and the engine's tests both
     check against it. After changing a protocol, regenerate it with
     `UPDATE_DECODED_STREAMS=true bun test test/decoded-streams.test.ts`.
-  - Differential runs: 104,000 generated streams, many of them malformed, gave
+  - Differential runs: 144,000 generated streams, many of them malformed, gave
     the same events and errors as the TypeScript protocols.
   - Speed: 5 to 6 µs an event against 8 to 11 µs in TypeScript, on the
     recorded and written streams. Next to a model's response time neither is
@@ -717,19 +717,27 @@ writer.
     keeps it until the text is stored or sent, so it can still join two halves
     that arrive in separate events. Not matched either: numbers too large for a
     double, and JSON nested more than 128 levels deep. Both are errors here.
-  - Still TypeScript: Bedrock, the event-stream framing, HTTP, authentication
-    and retries.
-- The same four providers' request bodies are built in the engine too
+  - `engine/src/llm/framing.rs` splits the response bytes into those events:
+    server-sent events for most providers and the AWS event stream, with its
+    checksums, for Bedrock. `llm/test/fixtures/framed-streams.jsonl` holds 161
+    byte streams cut at random points (`UPDATE_FRAMED_STREAMS=true` with
+    `test/framed-streams.test.ts` regenerates it), and 40,000 generated ones
+    gave the same events. Only the detail text of a damaged Bedrock frame's
+    error differs. A Bedrock message over 25 MiB is refused at once instead
+    of being buffered.
+  - Still TypeScript: HTTP, authentication (including AWS signing) and
+    retries.
+- The same providers' request bodies are built in the engine too
   (`engine/src/llm/request`): messages, tools and their schemas adapted for
   Gemini, Moonshot and OpenAI, cache breakpoints, media checks and options.
   **Nothing calls this yet either.** The input is the resolved request as JSON,
-  with binary media already in base64. Merging defaults and `http.body`
-  overlays, and the changes OpenRouter makes to the body, are still
-  TypeScript.
-  - Gate: `llm/test/fixtures/encoded-requests.jsonl`, 221 requests with the
+  with binary media already in base64. OpenRouter's extra fields and
+  `http.body` overlays are applied too. Merging the route, model and request
+  defaults into that input is still TypeScript.
+  - Gate: `llm/test/fixtures/encoded-requests.jsonl`, 278 requests with the
     exact body text or error, checked by `llm/test/encoded-requests.test.ts`
     and the engine's tests. Regenerate it with
     `UPDATE_ENCODED_REQUESTS=true bun test test/encoded-requests.test.ts`.
-  - Differential run on the final code: 120,000 generated requests gave the
+  - Differential runs: 180,000 generated requests gave the
     same body, byte for byte, or the same error. The key order matters because
     providers cache prompts by prefix.
