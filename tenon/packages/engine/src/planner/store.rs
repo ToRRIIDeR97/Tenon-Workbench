@@ -72,7 +72,7 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
     }
 }
 
-pub(crate) fn canonical(path: &Path) -> io::Result<PathBuf> {
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(path).map(strip_verbatim)
 }
 
@@ -121,7 +121,7 @@ pub fn resolve_directory(directory: &str) -> io::Result<PathBuf> {
     }
 }
 
-pub(crate) fn normalize(path: &Path) -> PathBuf {
+pub fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {

@@ -92,6 +92,26 @@ Notifying listeners is not ported yet; it comes with the switch.
   that contains `-0` is accepted instead of refused, and a stored row nested
   more than 128 levels deep is an error.
 
+`store/context.rs` keeps the system context a thread starts with and tells the
+model when it changes. The text and the comparison rules are in
+`engine/src/context`: environment, date, chat guidance, instruction files,
+skills and project references. `engine/src/context/instructions.rs` finds the
+`AGENTS.md` and `DELEGATE.md` files under the same boundaries as
+`core/src/instruction-context.ts`.
+
+- Gate: `core/test/fixtures/context-steps.jsonl` holds 45 folders that change
+  step by step, checked by `core/test/context-steps.test.ts` and the agent's
+  tests. Regenerate it with
+  `UPDATE_CONTEXT_STEPS=true bun test test/context-steps.test.ts`, also after
+  changing the guidance text in `core/src/chat-display.ts`, which the engine
+  keeps in `engine/src/context/chat-display.txt`. 60,000 generated steps gave
+  the same text and the same stored state.
+- Not ported: listing the skills and references themselves, and the context of
+  the older session path (`tenon/src/session/system.ts`), which the agent loop
+  needs.
+- Difference: TypeScript ignores a compaction that is event number 0 of a
+  thread. Threads never start with one.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.

@@ -11,7 +11,7 @@ pub struct Entry {
 }
 
 impl Store {
-    fn latest_compaction(&self, thread_id: &str) -> Result<Option<i64>> {
+    pub(super) fn latest_compaction(&self, thread_id: &str) -> Result<Option<i64>> {
         Ok(self
             .db
             .query_row(

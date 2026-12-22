@@ -57,8 +57,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   fallbacks (see [release operations](../release-operations.md#native-addon-rust)).
 - `tenon/packages/agent` (crate `tenon-agent`) is the start of the Rust agent
   runtime ([ADR-018](../adr/ADR-018-javascript-extension-host.md)). It sends
-  requests to model providers and streams their events, and has the event log
-  and thread tables (`store`). The app doesn't use it yet; the server still
+  requests to model providers and streams their events, and has the event log,
+  the thread tables and the system context (`store`). The app doesn't use it yet; the server still
   writes threads.
 - The same addon carries the Rust domain engine (`tenon/packages/engine`,
   [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The
@@ -3444,7 +3444,9 @@ app's font and `color-scheme`, so diagrams read in light and dark themes. A
 theme change applies to windows mounted after it.
 
 Agents learn about this, the design blocks and file references below, and
-how to ask the user from fixed text in `core/src/chat-display.ts`:
+how to ask the user from fixed text in `core/src/chat-display.ts` (the Rust
+engine has a copy in `engine/src/context/chat-display.txt`, and a test fails
+when they differ):
 `ChatDisplay.abilities("native")` (names the `question` tool) goes into the
 `core/chat-display` system context entry (v2 runner) and the legacy
 `SystemPrompt.environment`, and is cut out of Codex's instructions;

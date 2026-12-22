@@ -1,3 +1,4 @@
+pub mod context;
 pub mod history;
 pub mod input;
 mod projector;
@@ -22,6 +23,7 @@ pub enum StoreError {
     ThreadExists,
     ThreadMissing(String),
     InputConflict(String),
+    ContextBlocked(Vec<&'static str>),
     RelativePath,
     Sql(rusqlite::Error),
 }
@@ -42,6 +44,11 @@ impl fmt::Display for StoreError {
             StoreError::ThreadExists => out.write_str("Thread already exists"),
             StoreError::ThreadMissing(id) => write!(out, "Thread not found: {id}"),
             StoreError::InputConflict(id) => write!(out, "Input {id} changed state"),
+            StoreError::ContextBlocked(keys) => write!(
+                out,
+                "System context initialization blocked by unavailable sources: {}",
+                keys.join(", ")
+            ),
             StoreError::RelativePath => out.write_str("Path is not absolute"),
             StoreError::Sql(error) => error.fmt(out),
         }

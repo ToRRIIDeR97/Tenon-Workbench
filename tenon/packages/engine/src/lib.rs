@@ -1,4 +1,5 @@
 pub mod collate;
+pub mod context;
 pub mod edit;
 pub mod files;
 pub mod frontmatter;

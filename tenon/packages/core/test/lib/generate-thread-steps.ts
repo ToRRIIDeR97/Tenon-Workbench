@@ -19,8 +19,17 @@ const keys = ["a", "b", "10", "2", "0", "__proto__", "", "long key", "é", "type
 const numbers = [0, 1, 2, 7, 15, 1000, 0.5, 1.25, 0.1, -3, 1e15 + 0.5, 1e-7, 123456789012]
 const harnesses = ["opencode", "claude-code", "codex"]
 
-export function generator(seed: number) {
+export function randomFrom(seed: number) {
   let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+export function generator(seed: number) {
   let eventCount = 0
   let messageCount = 0
   let now = 1_790_000_000_000
@@ -35,12 +44,7 @@ export function generator(seed: number) {
   const inputs = ["msg_none"]
   const prompts = new Map<string, Record_>()
 
-  const random = () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296
-  }
+  const random = randomFrom(seed)
   const below = (limit: number) => Math.floor(random() * limit)
   const chance = (odds: number) => random() < odds
   const pick = <T>(list: readonly T[]) => list[below(list.length)] as T
