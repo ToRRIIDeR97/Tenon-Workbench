@@ -27,8 +27,7 @@ describe("Meter", () => {
   })
 
   test("Home's project row keeps its bar out of the button's name, which already says the percentage", () => {
-    const home = readFileSync(path.resolve(import.meta.dir, "../pages/brain-home.tsx"), "utf8")
-    const row = home.slice(home.indexOf("{project.name}"), home.indexOf("{project.progressPercent}%"))
-    expect(row).toMatch(/<Meter class="w-16 shrink-0" value=\{project\.progressPercent\} \/>/)
+    const island = readFileSync(path.resolve(import.meta.dir, "../../../ui-leptos/src/project_rows.rs"), "utf8")
+    expect(island).toContain('rounded-full bg-v2-background-bg-layer-02 w-16 shrink-0" aria-hidden="true"')
   })
 })

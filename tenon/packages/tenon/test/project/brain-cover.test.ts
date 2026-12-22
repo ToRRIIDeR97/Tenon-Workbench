@@ -77,7 +77,7 @@ describe("BrainProject cover image", () => {
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
       },
-      {},
+      undefined,
       "",
     )
     const edited = card.replace("title: Acme", "title: Acme\ncover: ../../secrets.png")

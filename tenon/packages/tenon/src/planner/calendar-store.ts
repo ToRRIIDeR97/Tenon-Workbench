@@ -1,117 +1,130 @@
 export * as PlannerCalendarStore from "./calendar-store"
 
-import { FileMutation } from "@tenon/core/file-mutation"
 import { FSUtil } from "@tenon/core/fs-util"
+import { Location } from "@tenon/core/location"
 import { LocationMutation } from "@tenon/core/location-mutation"
+import { Native } from "@tenon/core/native"
 import { Effect, Schema } from "effect"
-import { rmdir } from "node:fs/promises"
-import path from "node:path"
-import { BrainProject } from "../project/brain"
+import { ulid } from "ulid"
 import { PlannerCalendar } from "./calendar"
 
 export const CALENDAR_PATH = ".tenon/calendar-v1.json"
-const LEGACY_CALENDAR_PATH = ".second-brain/calendar-v1.json"
-const CALENDAR_LIMIT = 16 * 1024 * 1024
 
 export class ConflictError extends Schema.TaggedError<ConflictError>()("PlannerCalendarStore.ConflictError", {
   reason: Schema.String,
 }) {}
 
-export const read = Effect.fn("PlannerCalendarStore.read")(function* () {
-  return yield* decodeCalendar((yield* calendarFile()).bytes)
-})
+type StoreError = PlannerCalendar.InvalidError | ConflictError | LocationMutation.PathError | FSUtil.FileSystemError
 
-const calendarFile = Effect.fn("PlannerCalendarStore.calendarFile")(function* () {
-  const mutation = yield* LocationMutation.Service
-  const fs = yield* FSUtil.Service
-  const target = yield* mutation.resolve({ path: CALENDAR_PATH, kind: "file" })
-  yield* migrateCalendar(target)
-  const stat = yield* fs
-    .stat(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  if (stat && Number(stat.size) > CALENDAR_LIMIT)
-    return yield* new PlannerCalendar.InvalidError({ reason: "too_large" })
-  const bytes = yield* fs
-    .readFile(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  return { target, bytes }
-})
+function storeError(code: string): StoreError {
+  const [kind = "", reason = "", detail] = code.split(":")
+  if (kind === "invalid") return new PlannerCalendar.InvalidError({ reason })
+  if (kind === "conflict") return new ConflictError({ reason })
+  if (kind === "path")
+    return new LocationMutation.PathError({
+      path: CALENDAR_PATH,
+      reason: reason as LocationMutation.PathError["reason"],
+    })
+  return new FSUtil.FileSystemError({ method: reason || "unknown", cause: detail })
+}
 
-const migrateCalendar = Effect.fn("PlannerCalendarStore.migrateCalendar")(function* (target: LocationMutation.Target) {
-  const mutation = yield* LocationMutation.Service
-  const fs = yield* FSUtil.Service
-  const files = yield* FileMutation.Service
-  if (yield* fs.existsSafe(target.canonical)) return
-  const legacy = yield* mutation.resolve({ path: LEGACY_CALENDAR_PATH, kind: "file" })
-  const bytes = yield* fs
-    .readFile(legacy.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  if (!bytes) return
-  yield* files
-    .create({ target, content: bytes })
-    .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.void))
-  yield* files.remove({ target: legacy })
-  yield* Effect.tryPromise(() => rmdir(path.dirname(legacy.canonical))).pipe(Effect.ignore)
-  yield* Effect.logInfo("Moved the Second Brain calendar into .tenon")
-})
+function timelineError(code: string) {
+  const [kind = ""] = code.split(":")
+  if (kind === "invalid") return { _tag: "BrainProject.InvalidError" }
+  if (kind === "path") return { _tag: "LocationMutation.PathError" }
+  return { _tag: "PlatformError" }
+}
 
-const decodeCalendar = (bytes: Uint8Array | undefined) =>
-  Effect.try({
-    try: () => PlannerCalendar.decode(bytes && new TextDecoder().decode(bytes)),
-    catch: (error) =>
-      error instanceof PlannerCalendar.InvalidError
-        ? error
-        : new PlannerCalendar.InvalidError({ reason: "invalid_document" }),
+const engineCall = <A>(call: (engine: Native.NativeEngine) => A) =>
+  Effect.suspend(() => {
+    const engine = Native.engine()
+    try {
+      return Effect.succeed(call(engine))
+    } catch (error) {
+      const code = Native.engineReason(error)
+      return code ? Effect.fail(storeError(code)) : Effect.die(error)
+    }
   })
+
+const report = Effect.fnUntraced(function* (result: { migrated: boolean; movedAside?: string | null }) {
+  if (result.migrated) yield* Effect.logInfo("Moved the Second Brain calendar into .tenon")
+  if (result.movedAside)
+    yield* Effect.logWarning("Moved an undecodable Second Brain calendar aside", {
+      path: CALENDAR_PATH,
+      reason: result.movedAside,
+    })
+})
+
+export const read = Effect.fn("PlannerCalendarStore.read")(function* () {
+  const location = yield* Location.Service
+  const result = yield* engineCall((engine) => engine.plannerCalendarRead(location.directory))
+  yield* report(result)
+  return JSON.parse(result.snapshot) as PlannerCalendar.Snapshot
+})
+
+export const search = Effect.fn("PlannerCalendarStore.search")(function* (query: string, limit: number) {
+  const location = yield* Location.Service
+  const result = yield* engineCall((engine) =>
+    engine.plannerCalendarSearch(location.directory, query.trim().toLowerCase(), limit),
+  )
+  yield* report(result)
+  return JSON.parse(result.result) as {
+    events: { id: string; title: string; date: string; snippet: string }[]
+    tasks: { id: string; title: string; snippet: string }[]
+  }
+})
 
 export const save = Effect.fn("PlannerCalendarStore.save")(function* (input: PlannerCalendar.WriteInput) {
-  const fs = yield* FSUtil.Service
-  const files = yield* FileMutation.Service
-  const file = yield* calendarFile()
-  const next = yield* Effect.try({
-    try: () => PlannerCalendar.encode(input.events, input.tasks),
-    catch: (error) =>
-      error instanceof PlannerCalendar.InvalidError
-        ? error
-        : new PlannerCalendar.InvalidError({ reason: "invalid_document" }),
-  })
-  if (Buffer.byteLength(next.source, "utf8") > CALENDAR_LIMIT)
-    return yield* new PlannerCalendar.InvalidError({ reason: "too_large" })
-  const current = yield* decodeCalendar(file.bytes).pipe(
-    Effect.catchIf(
-      (error) => error.reason === "invalid_json" || error.reason === "invalid_document",
-      (error) =>
-        Effect.gen(function* () {
-          yield* fs.rename(file.target.canonical, `${file.target.canonical}.corrupt-${Date.now()}`)
-          yield* Effect.logWarning("Moved an undecodable Second Brain calendar aside", {
-            path: CALENDAR_PATH,
-            reason: error.reason,
-          })
-          return undefined
-        }),
+  const location = yield* Location.Service
+  const result = yield* engineCall((engine) =>
+    engine.plannerCalendarSave(
+      location.directory,
+      JSON.stringify(input.events),
+      JSON.stringify(input.tasks),
+      input.expectedRevision,
+      ulid(),
     ),
   )
-  if (current && input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
-    return yield* new ConflictError({ reason: "stale" })
-  }
-  yield* current === undefined || file.bytes === undefined
-    ? files
-        .create({ target: file.target, content: next.source })
-        .pipe(
-          Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
-    : files
-        .writeIfUnchanged({ target: file.target, content: next.source, expected: file.bytes })
-        .pipe(
-          Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
-  const snapshot = { version: next.version, revision: next.revision, events: next.events, tasks: next.tasks }
-  yield* BrainProject.syncTimelines(snapshot, current).pipe(
+  yield* report(result)
+  const snapshot = JSON.parse(result.snapshot) as PlannerCalendar.Snapshot
+  yield* syncTimelines(result.touched ?? undefined)
+  return snapshot
+})
+
+export const syncTimelines = Effect.fn("PlannerCalendarStore.syncTimelines")(function* (
+  touched: ReadonlyArray<string> | undefined,
+) {
+  if (touched !== undefined && touched.length === 0) return
+  const location = yield* Location.Service
+  yield* Effect.tryPromise({
+    try: () => Native.engine().plannerTimelinesSync(location.directory, touched && [...touched]),
+    catch: (error) => error,
+  }).pipe(
+    Effect.catch((error) => {
+      const code = Native.engineReason(error)
+      return code === undefined ? Effect.die(error) : Effect.fail(storeError(code))
+    }),
+    Effect.flatMap((json) =>
+      Effect.gen(function* () {
+        const synced = JSON.parse(json) as {
+          migrated: boolean
+          movedAside: string | null
+          skipped: { path: string; error: string | null }[]
+          failure: string | null
+        }
+        yield* report({ migrated: synced.migrated, movedAside: synced.movedAside ?? undefined })
+        for (const card of synced.skipped) {
+          if (card.error === null)
+            yield* Effect.logWarning("Skipping Project card whose id does not match its path", { path: card.path })
+          else yield* Effect.logWarning("Skipping unreadable Project card", { path: card.path, error: card.error })
+        }
+        if (synced.failure !== null) yield* Effect.fail(timelineError(synced.failure))
+      }),
+    ),
     Effect.catch((error) =>
       Effect.logWarning("Second Brain project timeline sync failed; project timelines may be stale", {
         error: error._tag,
       }),
     ),
   )
-  return snapshot
 })

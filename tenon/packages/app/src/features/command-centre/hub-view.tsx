@@ -2,12 +2,11 @@ import { Harness } from "@tenon/schema/harness"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
-import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
 import { Presence } from "@tenon/ui/v2/presence"
 import { ViewSwitch } from "@tenon/ui/v2/view-switch"
-import { createEffect, createMemo, createResource, For, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
+import { createEffect, createMemo, on, onCleanup, Show, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
-import { HarnessIcon } from "@/components/harness-icon"
+import { HarnessIcon, harnessLogoView } from "@/components/harness-icon"
 import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
 import { useBrainProjects, type SidebarController } from "@/components/sidebar/sidebar-controller"
 import { useLanguage } from "@/context/language"
@@ -28,9 +27,6 @@ import {
   sessionHarness,
   sessionOrigin,
   todoStep,
-  type AtWorkAgent,
-  type CrewAgent,
-  type HubCard,
   type HubThread,
   type ModelCatalogue,
 } from "@/features/command-centre/hub-model"
@@ -42,6 +38,8 @@ import { agentRunStatus, needsYou } from "@/pages/activity-runs"
 import { rememberedHarnesses } from "@/utils/server"
 import { sessionTitle } from "@/utils/session-title"
 import { getRelativeTime } from "@/utils/time"
+import { useIsland } from "@/utils/island"
+import type { HubActivityRow, HubAgentView, HubCrewView, HubNeedView, HubProjectView } from "@tenon/ui-leptos"
 
 const HARNESS_NAMES: Record<string, string> = {
   [Harness.OpenCodeAcp]: "OpenCode",
@@ -254,30 +252,6 @@ export function CommandHub(props: {
       aria-label={language.t("secondBrain.sidebar.running")}
     />
   )
-  const StateLabel = (label: { state: HubCard["state"] }) => (
-    <Switch>
-      <Match when={label.state === "needs"}>
-        <span class="shrink-0 rounded-full bg-v2-state-bg-warning px-2.5 py-0.5 type-caption text-v2-state-fg-warning">
-          {language.t("secondBrain.commandCentre.hub.state.needs")}
-        </span>
-      </Match>
-      <Match when={label.state === "running"}>
-        <span class="flex shrink-0 items-center gap-1.5 type-caption text-v2-text-text-muted">
-          <Dot />
-          {language.t("secondBrain.commandCentre.hub.state.running")}
-        </span>
-      </Match>
-      <Match when={true}>
-        <span class="shrink-0 type-caption text-v2-text-text-muted">
-          {language.t(
-            label.state === "paused"
-              ? "secondBrain.commandCentre.hub.state.paused"
-              : "secondBrain.commandCentre.hub.state.idle",
-          )}
-        </span>
-      </Match>
-    </Switch>
-  )
   const Bar = (bar: { value: number; thin?: boolean }) => (
     <div
       class="overflow-hidden rounded-full bg-v2-background-bg-layer-02"
@@ -369,70 +343,50 @@ export function CommandHub(props: {
     )
   }
 
+  const needView = createMemo(
+    (): HubNeedView => ({
+      rows: waiting()
+        .slice(0, NEEDS_SHOWN)
+        .map((entry) => {
+          const detail =
+            entry.permission?.patterns.join(" · ") ||
+            entry.question?.questions[0]?.question ||
+            language.t("secondBrain.sidebar.needsYou")
+          const summary = entry.permission ? permissionSummary(entry.permission) : undefined
+          return {
+            id: entry.item.requestID,
+            session: entry.item.sessionID,
+            project: entry.root.project,
+            title: entry.root.title,
+            asks: summary
+              ? `${language.plural(summary.key, summary.count, { count: summary.count, tool: summary.tool })}: ${detail}`
+              : detail,
+            permission: !!entry.permission,
+            busy: state.busy === entry.item.requestID,
+            failed: state.failed === entry.item.requestID,
+          }
+        }),
+      labels: {
+        allow: language.t("secondBrain.commandCentre.hub.allow"),
+        deny: language.t("secondBrain.commandCentre.hub.deny"),
+        open: language.t("common.open"),
+        failed: language.t("common.requestFailed"),
+      },
+    }),
+  )
+
   const Needs = () => (
     <Show when={waiting().length > 0}>
       <section data-component="hub-needs" class="flex flex-col gap-2">
         <Caption label={language.t("secondBrain.commandCentre.hub.needsYou")} count={waiting().length} />
-        <ul class="flex flex-col gap-1.5">
-          <For each={waiting().slice(0, NEEDS_SHOWN)}>
-            {(entry) => {
-              const asks = () => {
-                const detail =
-                  entry.permission?.patterns.join(" · ") ||
-                  entry.question?.questions[0]?.question ||
-                  language.t("secondBrain.sidebar.needsYou")
-                if (!entry.permission) return detail
-                const summary = permissionSummary(entry.permission)
-                return `${language.plural(summary.key, summary.count, { count: summary.count, tool: summary.tool })}: ${detail}`
-              }
-              return (
-                <li
-                  data-need={entry.item.requestID}
-                  class="animate-enter flex min-w-0 flex-wrap items-center gap-3 rounded-[16px] bg-v2-background-bg-layer-02 px-3.5 py-2.5"
-                >
-                  <span class="flex shrink-0 text-v2-state-fg-warning" aria-hidden="true">
-                    <Icon name="warning" size="small" />
-                  </span>
-                  <div class="flex min-w-0 flex-[1_1_240px] flex-col">
-                    <span class="truncate type-row-title [font-weight:600] text-v2-text-text-base">
-                      {entry.root.project} › {entry.root.title}
-                    </span>
-                    <span class="truncate type-meta text-v2-text-text-muted">{asks()}</span>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1.5">
-                    <Show when={entry.permission}>
-                      <ButtonV2
-                        size="small"
-                        variant="contrast"
-                        data-action="hub-allow"
-                        disabled={state.busy === entry.item.requestID}
-                        onClick={() => answer(entry, "once")}
-                      >
-                        {language.t("secondBrain.commandCentre.hub.allow")}
-                      </ButtonV2>
-                      <ButtonV2
-                        size="small"
-                        variant="outline"
-                        disabled={state.busy === entry.item.requestID}
-                        onClick={() => answer(entry, "reject")}
-                      >
-                        {language.t("secondBrain.commandCentre.hub.deny")}
-                      </ButtonV2>
-                    </Show>
-                    <ButtonV2 size="small" variant="ghost" onClick={() => props.open(entry.item.sessionID)}>
-                      {language.t("common.open")}
-                    </ButtonV2>
-                  </div>
-                  <Show when={state.failed === entry.item.requestID}>
-                    <p role="alert" class="w-full type-meta text-v2-text-text-critical">
-                      {language.t("common.requestFailed")}
-                    </p>
-                  </Show>
-                </li>
-              )
-            }}
-          </For>
-        </ul>
+        <NeedRows
+          view={needView()}
+          answer={(id, reply) => {
+            const entry = waiting().find((item) => item.item.requestID === id)
+            if (entry) answer(entry, reply)
+          }}
+          open={(session) => props.open(session)}
+        />
       </section>
     </Show>
   )
@@ -445,102 +399,69 @@ export function CommandHub(props: {
     }),
   )
 
-  const AtWorkRow = (item: { agent: AtWorkAgent; index: number }) => (
-    <li>
-      <button
-        type="button"
-        data-hub-agent={item.agent.id}
-        class="animate-enter grid w-full min-w-0 grid-cols-[28px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 rounded-[12px] px-2 py-2.5 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus @[760px]:grid-cols-[28px_minmax(0,1fr)_220px]"
-        style={{ "animation-delay": `${Math.min(item.index, 8) * 40}ms` }}
-        onClick={() => props.open(item.agent.id)}
-      >
-        <span class="flex size-7 items-center justify-center rounded-[8px] bg-v2-background-bg-layer-02">
-          {logo(item.agent.harness)}
-        </span>
-        <span class="flex min-w-0 flex-col">
-          <span class="flex min-w-0 items-baseline gap-2">
-            <span class="shrink-0 type-row-title text-v2-text-text-base">{harnessName(item.agent.harness)}</span>
-            <span class="truncate type-meta text-v2-text-text-muted">
-              {[item.agent.model, item.agent.project.name].filter(Boolean).join(" · ")}
-            </span>
-          </span>
-          <span class="truncate type-meta text-v2-text-text-muted">{item.agent.title}</span>
-        </span>
-        <span class="col-start-2 flex min-w-0 flex-col gap-1.5 @[760px]:col-start-3">
-          <Show
-            when={item.agent.state === "needs"}
-            fallback={
-              <span class="flex min-w-0 items-center gap-2 type-meta text-v2-text-text-base">
-                <Dot />
-                <span class="truncate">
-                  {item.agent.step
-                    ? language.t("secondBrain.commandCentre.hub.stepOf", {
-                        text: item.agent.step.text,
-                        n: item.agent.step.n,
-                        of: item.agent.step.of,
-                      })
-                    : language.t("secondBrain.commandCentre.hub.state.running")}
-                </span>
-              </span>
-            }
-          >
-            <span class="flex min-w-0 items-center gap-2 type-meta text-v2-state-fg-warning">
-              <Icon name="warning" size="small" class="shrink-0" />
-              <span class="truncate">{language.t("secondBrain.commandCentre.hub.state.needs")}</span>
-            </span>
-          </Show>
-          <Bar
-            thin
-            value={item.agent.step ? (Math.max(0, item.agent.step.n - 1) / Math.max(1, item.agent.step.of)) * 100 : 0}
-          />
-        </span>
-      </button>
-    </li>
+  const agentView = createMemo(
+    (): HubAgentView => ({
+      rows: atWork().map((agent, index) => ({
+        id: agent.id,
+        logo: harnessLogoView({ id: agent.harness, name: harnessName(agent.harness) }),
+        name: harnessName(agent.harness),
+        meta: [agent.model, agent.project.name].filter(Boolean).join(" · "),
+        title: agent.title,
+        needs: agent.state === "needs",
+        status:
+          agent.state === "needs"
+            ? language.t("secondBrain.commandCentre.hub.state.needs")
+            : agent.step
+              ? language.t("secondBrain.commandCentre.hub.stepOf", {
+                  text: agent.step.text,
+                  n: agent.step.n,
+                  of: agent.step.of,
+                })
+              : language.t("secondBrain.commandCentre.hub.state.running"),
+        progress: `${Math.max(0, Math.min(100, agent.step ? (Math.max(0, agent.step.n - 1) / Math.max(1, agent.step.of)) * 100 : 0))}%`,
+        delay: `${Math.min(index, 8) * 40}ms`,
+      })),
+      running: language.t("secondBrain.sidebar.running"),
+    }),
   )
 
-  const ProjectRow = (item: { card: HubCard; index: number }) => {
-    const shown = () => item.card.harnesses.slice(0, 4)
-    return (
-      <li class="shadow-[inset_0_-1px_0_var(--v2-border-border-muted)] last:shadow-none">
-        <button
-          type="button"
-          data-hub-project={item.card.id}
-          class="animate-enter grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 rounded-[10px] px-2 py-2.5 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus @[760px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto_120px_44px]"
-          style={{ "animation-delay": `${Math.min(item.index, 8) * 40}ms` }}
-          onClick={() => props.selectProject(item.card.id)}
-        >
-          <span class="flex min-w-0 flex-col">
-            <span class="truncate type-row-title text-v2-text-text-base">{item.card.name}</span>
-            <span class="truncate type-meta text-v2-text-text-muted">{item.card.outcome}</span>
-          </span>
-          <span class="hidden min-w-0 truncate type-meta text-v2-text-text-muted @[760px]:block">
-            {item.card.milestone
-              ? language.t("secondBrain.commandCentre.hub.next", { milestone: item.card.milestone })
-              : ""}
-          </span>
-          <span class="hidden items-center @[760px]:flex" role="img" aria-label={shown().map(harnessName).join(", ")}>
-            <For each={shown()}>
-              {(harness, index) => (
-                <span
-                  class="flex size-6 items-center justify-center rounded-full bg-v2-background-bg-layer-02 shadow-[0_0_0_2px_var(--v2-background-bg-base)]"
-                  style={{ "margin-left": index() ? "-6px" : "0" }}
-                  title={harnessName(harness)}
-                >
-                  {logo(harness, "size-3.5")}
-                </span>
-              )}
-            </For>
-          </span>
-          <span class="flex justify-end @[760px]:justify-start">
-            <StateLabel state={item.card.state} />
-          </span>
-          <span class="hidden text-right type-meta tabular-nums text-v2-text-text-muted @[760px]:block">
-            {item.card.progress}%
-          </span>
-        </button>
-      </li>
-    )
-  }
+  const projectView = createMemo(
+    (): HubProjectView => ({
+      rows: cardIDs().flatMap((id, index) => {
+        const card = cardByID().get(id)
+        if (!card) return []
+        const shown = card.harnesses.slice(0, 4)
+        return [
+          {
+            id: card.id,
+            name: card.name,
+            outcome: card.outcome,
+            next: card.milestone
+              ? language.t("secondBrain.commandCentre.hub.next", { milestone: card.milestone })
+              : "",
+            harnesses: shown.map((harness) => ({
+              logo: harnessLogoView({ id: harness, name: harnessName(harness) }),
+              name: harnessName(harness),
+            })),
+            label: shown.map(harnessName).join(", "),
+            state: card.state,
+            status: language.t(
+              card.state === "needs"
+                ? "secondBrain.commandCentre.hub.state.needs"
+                : card.state === "running"
+                  ? "secondBrain.commandCentre.hub.state.running"
+                  : card.state === "paused"
+                    ? "secondBrain.commandCentre.hub.state.paused"
+                    : "secondBrain.commandCentre.hub.state.idle",
+            ),
+            progress: String(card.progress),
+            delay: `${Math.min(index, 8) * 40}ms`,
+          },
+        ]
+      }),
+      running: language.t("secondBrain.sidebar.running"),
+    }),
+  )
 
   const Hub = () => (
     <div data-component="command-hub" class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 pb-28 pt-1">
@@ -549,9 +470,7 @@ export function CommandHub(props: {
       <Show when={atWork().length > 0}>
         <section data-component="hub-at-work" class="flex flex-col gap-1">
           <Caption label={language.t("secondBrain.commandCentre.hub.atWork")} count={atWork().length} />
-          <ul class="flex flex-col">
-            <For each={atWork()}>{(agent, index) => <AtWorkRow agent={agent} index={index()} />}</For>
-          </ul>
+          <AgentRows view={agentView()} open={(id) => props.open(id)} />
         </section>
       </Show>
       <section class="flex flex-col gap-1">
@@ -562,33 +481,12 @@ export function CommandHub(props: {
             <p class="px-1 type-body text-v2-text-text-muted">{language.t("secondBrain.commandCentre.hub.empty")}</p>
           }
         >
-          <ul class="flex flex-col">
-            <For each={cardIDs()}>
-              {(id, index) => (
-                <Show when={cardByID().get(id)}>{(item) => <ProjectRow card={item()} index={index()} />}</Show>
-              )}
-            </For>
-          </ul>
+          <ProjectRows view={projectView()} select={(id) => props.selectProject(id)} />
         </Show>
       </section>
     </div>
   )
 
-  const PlanRow = (row: { text: string; status: string }) => (
-    <li class="flex min-h-7 items-center gap-2.5">
-      <StepMark status={row.status} />
-      <span
-        class="type-body"
-        classList={{
-          "text-v2-text-text-muted": row.status === "completed",
-          "text-v2-text-text-base": row.status !== "completed",
-          "[font-weight:500]": row.status === "in_progress",
-        }}
-      >
-        {row.text}
-      </span>
-    </li>
-  )
 
   const Lead = () => (
     <Show
@@ -634,9 +532,7 @@ export function CommandHub(props: {
               </Show>
             </div>
             <Show when={todos().length > 0}>
-              <ul class="flex flex-col pl-[38px]">
-                <For each={todos()}>{(todo) => <PlanRow text={todo.content} status={todo.status} />}</For>
-              </ul>
+              <Plan class="flex flex-col pl-[38px]" rows={todos()} />
             </Show>
           </section>
         )
@@ -644,88 +540,42 @@ export function CommandHub(props: {
     </Show>
   )
 
-  const AgentStatus = (status: { agent: CrewAgent }) => (
-    <div class="flex min-w-0 items-center gap-2">
-      <Switch>
-        <Match when={status.agent.state === "needs"}>
-          <span class="flex shrink-0 text-v2-state-fg-warning" aria-hidden="true">
-            <Icon name="warning" size="small" />
-          </span>
-          <span class="truncate type-meta text-v2-state-fg-warning">
-            {language.t("secondBrain.commandCentre.hub.state.needs")}
-          </span>
-        </Match>
-        <Match when={status.agent.state === "running"}>
-          <Dot />
-          <span class="truncate type-meta text-v2-text-text-base">
-            {status.agent.step?.text ?? language.t("secondBrain.commandCentre.hub.state.running")}
-            <Show when={status.agent.step}>
-              {(step) => (
-                <span class="tabular-nums text-v2-text-text-muted">
-                  {" · "}
-                  {language.t("secondBrain.commandCentre.hub.step", { n: step().n, of: step().of })}
-                </span>
-              )}
-            </Show>
-          </span>
-        </Match>
-        <Match when={true}>
-          <span class="flex shrink-0 text-v2-icon-icon-muted" aria-hidden="true">
-            <Icon name="check" size="small" />
-          </span>
-          <span class="truncate type-meta text-v2-text-text-muted">
-            {language.t("secondBrain.commandCentre.hub.finished")} · {ago(status.agent.updated)}
-          </span>
-        </Match>
-      </Switch>
-    </div>
-  )
-
-  const AgentCard = (item: { agent: CrewAgent; index: number }) => {
-    const progress = () => {
-      const step = item.agent.step
-      if (!step) return item.agent.state === "done" ? 100 : 0
-      return item.agent.state === "done" ? 100 : Math.round((Math.max(0, step.n - 1) / step.of) * 100)
-    }
-    return (
-      <button
-        type="button"
-        data-hub-agent={item.agent.id}
-        aria-pressed={state.agent === item.agent.id}
-        class="animate-enter flex min-w-0 flex-col gap-2.5 rounded-[16px] px-4 py-3.5 text-left transition-colors duration-short ease-standard hover:bg-v2-background-bg-layer-02 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
-        classList={{
-          "bg-v2-background-bg-layer-02": item.agent.state === "needs",
-          "bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]":
-            item.agent.state !== "needs" && state.agent !== item.agent.id,
-          "bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1.5px_var(--v2-border-border-focus)]":
-            state.agent === item.agent.id,
-        }}
-        style={{ "animation-delay": `${Math.min(item.index, 8) * 40}ms` }}
-        onClick={() => setState("agent", state.agent === item.agent.id ? undefined : item.agent.id)}
-      >
-        <div class="flex w-full min-w-0 items-center gap-2.5">
-          <Who
-            harness={item.agent.harness}
-            name={item.agent.model ?? harnessName(item.agent.harness)}
-            sub={harnessName(item.agent.harness)}
-          />
-          <Show when={item.agent.commandCentre}>
-            <span
-              class="ml-auto flex shrink-0 items-center text-v2-icon-icon-muted"
-              role="img"
-              aria-label={language.t("secondBrain.sidebar.startedByCommandCentre")}
-              title={language.t("secondBrain.sidebar.startedByCommandCentre")}
-            >
-              <Icon name="command-centre" size="small" />
-            </span>
-          </Show>
-        </div>
-        <span class="line-clamp-2 min-h-10 type-body text-v2-text-text-base">{item.agent.title}</span>
-        <AgentStatus agent={item.agent} />
-        <Bar value={progress()} thin />
-      </button>
-    )
-  }
+  const crewView = (ids: ReadonlyArray<string>): HubCrewView => ({
+    cards: ids.flatMap((id, index) => {
+      const agent = agentByID().get(id)
+      if (!agent) return []
+      const step = agent.step
+      const progress =
+        agent.state === "done" ? 100 : step ? Math.round((Math.max(0, step.n - 1) / step.of) * 100) : 0
+      return [
+        {
+          id: agent.id,
+          logo: harnessLogoView({ id: agent.harness, name: harnessName(agent.harness) }),
+          name: agent.model ?? harnessName(agent.harness),
+          sub: harnessName(agent.harness),
+          title: agent.title,
+          state: agent.state,
+          status:
+            agent.state === "needs"
+              ? language.t("secondBrain.commandCentre.hub.state.needs")
+              : agent.state === "running"
+                ? (step?.text ?? language.t("secondBrain.commandCentre.hub.state.running"))
+                : language.t("secondBrain.commandCentre.hub.finished"),
+          step:
+            agent.state === "running" && step
+              ? language.t("secondBrain.commandCentre.hub.step", { n: step.n, of: step.of })
+              : "",
+          ago: agent.state === "done" ? ago(agent.updated) : "",
+          progress: `${Math.max(0, Math.min(100, progress))}%`,
+          delay: `${Math.min(index, 8) * 40}ms`,
+          selected: state.agent === agent.id,
+          started: agent.commandCentre ? language.t("secondBrain.sidebar.startedByCommandCentre") : "",
+        },
+      ]
+    }),
+    running: language.t("secondBrain.sidebar.running"),
+  })
+  const toggleAgent = (id: string) => setState("agent", state.agent === id ? undefined : id)
 
   const Side = () => {
     const today = createMemo(() => {
@@ -762,19 +612,9 @@ export function CommandHub(props: {
               </p>
             }
           >
-            <ul class="flex flex-col">
-              <For each={today()}>
-                {(action) => (
-                  <li class="flex gap-2.5 py-2 shadow-[inset_0_-1px_0_var(--v2-border-border-muted)]">
-                    <span class="flex-1 type-body text-v2-text-text-muted">
-                      <span class="[font-weight:500] text-v2-text-text-base">{action.title}</span>
-                      <Show when={action.text}>{(text) => <>: {text()}</>}</Show>
-                    </span>
-                    <span class="shrink-0 type-meta text-v2-text-text-faint">{ago(action.at)}</span>
-                  </li>
-                )}
-              </For>
-            </ul>
+            <ActivityRows
+              rows={today().map((action) => ({ id: action.id, title: action.title, text: action.text ?? "", ago: ago(action.at) }))}
+            />
           </Show>
         </section>
       </div>
@@ -834,9 +674,7 @@ export function CommandHub(props: {
                       <span class="pb-1 type-caption text-v2-text-text-muted">
                         {language.t("secondBrain.commandCentre.hub.plan")}
                       </span>
-                      <ul class="flex flex-col">
-                        <For each={todos()}>{(todo) => <PlanRow text={todo.content} status={todo.status} />}</For>
-                      </ul>
+                      <Plan class="flex flex-col" rows={todos()} />
                     </div>
                   </Show>
                   <Show when={reply()}>
@@ -884,25 +722,13 @@ export function CommandHub(props: {
                   </p>
                 }
               >
-                <div class="grid grid-cols-1 gap-3 @[640px]:grid-cols-2">
-                  <For each={workingIDs()}>
-                    {(id, index) => (
-                      <Show when={agentByID().get(id)}>{(agent) => <AgentCard agent={agent()} index={index()} />}</Show>
-                    )}
-                  </For>
-                </div>
+                <CrewCards view={crewView(workingIDs())} select={toggleAgent} />
               </Show>
             </section>
             <Show when={finishedIDs().length > 0}>
               <section data-hub-crew="finished" class="flex flex-col gap-2">
                 <Caption label={language.t("secondBrain.commandCentre.hub.finished")} count={finishedIDs().length} />
-                <div class="grid grid-cols-1 gap-3 @[640px]:grid-cols-2">
-                  <For each={finishedIDs()}>
-                    {(id, index) => (
-                      <Show when={agentByID().get(id)}>{(agent) => <AgentCard agent={agent()} index={index()} />}</Show>
-                    )}
-                  </For>
-                </div>
+                <CrewCards view={crewView(finishedIDs())} select={toggleAgent} />
               </section>
             </Show>
           </Show>
@@ -1023,39 +849,74 @@ export function CommandHub(props: {
   )
 }
 
-function StepMark(props: { status: string }) {
-  return (
-    <Switch
-      fallback={
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0">
-          <circle
-            cx="8"
-            cy="8"
-            r="6"
-            fill="none"
-            stroke="var(--v2-icon-icon-muted)"
-            stroke-width="1.4"
-            stroke-dasharray="2.4 2.2"
-          />
-        </svg>
-      }
-    >
-      <Match when={props.status === "completed"}>
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" class="shrink-0">
-          <circle cx="8" cy="8" r="7" fill="var(--v2-background-bg-accent-container)" />
-          <path
-            d="M5 8.2l2 2 4-4.4"
-            fill="none"
-            stroke="var(--v2-text-text-on-accent-container)"
-            stroke-width="1.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </Match>
-      <Match when={props.status === "in_progress"}>
-        <LoaderV2 class="text-v2-icon-icon-accent" />
-      </Match>
-    </Switch>
+
+function ActivityRows(props: { rows: ReadonlyArray<HubActivityRow> }) {
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.HubActivityRows(list, props.rows),
+    () => props.rows,
+    (island) => island.update(props.rows),
   )
+  return <ul ref={list} class="flex flex-col" />
+}
+
+function NeedRows(props: {
+  view: HubNeedView
+  answer: (id: string, reply: "once" | "reject") => void
+  open: (session: string) => void
+}) {
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) =>
+      new bindings.HubNeedRows(
+        list,
+        props.view,
+        (id, reply) => props.answer(id, reply),
+        (session) => props.open(session),
+      ),
+    () => props.view,
+    (island) => island.update(props.view),
+  )
+  return <ul ref={list} class="flex flex-col gap-1.5" />
+}
+
+function AgentRows(props: { view: HubAgentView; open: (id: string) => void }) {
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.HubAgentRows(list, props.view, (id) => props.open(id)),
+    () => props.view,
+    (island) => island.update(props.view),
+  )
+  return <ul ref={list} class="flex flex-col" />
+}
+
+function ProjectRows(props: { view: HubProjectView; select: (id: string) => void }) {
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.HubProjectRows(list, props.view, (id) => props.select(id)),
+    () => props.view,
+    (island) => island.update(props.view),
+  )
+  return <ul ref={list} class="flex flex-col" />
+}
+
+function CrewCards(props: { view: HubCrewView; select: (id: string) => void }) {
+  let grid!: HTMLDivElement
+  useIsland(
+    (bindings) => new bindings.HubCrewCards(grid, props.view, (id) => props.select(id)),
+    () => props.view,
+    (island) => island.update(props.view),
+  )
+  return <div ref={grid} class="grid grid-cols-1 gap-3 @[640px]:grid-cols-2" />
+}
+
+function Plan(props: { class: string; rows: ReadonlyArray<{ content: string; status: string }> }) {
+  let list!: HTMLUListElement
+  const rows = () => props.rows.map((todo) => ({ text: todo.content, status: todo.status }))
+  useIsland(
+    (bindings) => new bindings.PlanRows(list, rows()),
+    rows,
+    (island) => island.update(rows()),
+  )
+  return <ul ref={list} class={props.class} />
 }

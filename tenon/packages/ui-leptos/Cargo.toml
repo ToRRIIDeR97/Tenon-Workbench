@@ -1,0 +1,24 @@
+[package]
+name = "tenon-ui-leptos"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tenon Workbench UI components in Leptos, mounted into the app as islands during the migration."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+leptos = { version = "0.8", default-features = false, features = ["csr"] }
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlElement"] }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

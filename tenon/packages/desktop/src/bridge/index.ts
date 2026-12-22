@@ -1,0 +1,304 @@
+import type { ElectronAPI, WslServersEvent } from "./types"
+import type { UpdaterState } from "@tenon/app/updater"
+import { installWindowChrome } from "./chrome"
+import { droppedPaths, installDropPaths } from "./drop"
+import { ipcRenderer, tauri } from "./ipc"
+
+const updaterCallbacks = new Set<(state: UpdaterState) => void>()
+let updaterState: UpdaterState | undefined
+let updaterSubscription: Promise<void> | undefined
+const updaterHandler = (_: unknown, state: UpdaterState) => {
+  updaterState = state
+  updaterCallbacks.forEach((callback) => callback(state))
+}
+
+const settled = async <T>(channel: string, ...args: unknown[]): Promise<T> => {
+  const result = (await ipcRenderer.invoke(channel, ...args)) as { value: T } | { error: string }
+  if ("error" in result) throw new Error(result.error)
+  return result.value
+}
+
+const raw = <T>(channel: string, data: ArrayBuffer) =>
+  ipcRenderer.wrap(channel, tauri().invoke<T>("ipc_raw", data, { headers: { "tenon-channel": channel } }))
+
+const bytes = (channel: string, ...args: unknown[]) =>
+  ipcRenderer.wrap(channel, tauri().invoke<ArrayBuffer>("ipc_bytes", { channel, args }))
+
+const clipboardImage = (buffer: ArrayBuffer) => {
+  if (buffer.byteLength < 24) return null
+  const view = new DataView(buffer)
+  return { buffer, width: view.getUint32(16), height: view.getUint32(20) }
+}
+
+const api: ElectronAPI = {
+  killSidecar: () => ipcRenderer.invoke("kill-sidecar"),
+  awaitInitialization: () => ipcRenderer.invoke("await-initialization"),
+  wslServers: {
+    getState: () => ipcRenderer.invoke("wsl-servers-get-state"),
+    subscribe: (cb) => {
+      const handler = (_: unknown, event: WslServersEvent) => cb(event)
+      ipcRenderer.on("wsl-servers-event", handler)
+      void ipcRenderer.invoke("wsl-servers-subscribe")
+      return () => {
+        ipcRenderer.removeListener("wsl-servers-event", handler)
+        void ipcRenderer.invoke("wsl-servers-unsubscribe")
+      }
+    },
+    probeRuntime: () => ipcRenderer.invoke("wsl-servers-probe-runtime"),
+    refreshDistros: () => ipcRenderer.invoke("wsl-servers-refresh-distros"),
+    installWsl: () => ipcRenderer.invoke("wsl-servers-install-wsl"),
+    installDistro: (name) => ipcRenderer.invoke("wsl-servers-install-distro", name),
+    probeAddable: (distros) => ipcRenderer.invoke("wsl-servers-probe-addable", distros),
+    openTerminal: (name) => ipcRenderer.invoke("wsl-servers-open-terminal", name),
+    addServer: (distro) => ipcRenderer.invoke("wsl-servers-add", distro),
+    removeServer: (id) => ipcRenderer.invoke("wsl-servers-remove", id),
+    startServer: (id) => ipcRenderer.invoke("wsl-servers-start", id),
+  },
+  updater: {
+    subscribe: async (cb) => {
+      updaterCallbacks.add(cb)
+      if (updaterState) cb(updaterState)
+      if (!updaterSubscription) {
+        ipcRenderer.on("updater-state", updaterHandler)
+        updaterSubscription = ipcRenderer.invoke("updater-subscribe")
+      }
+      await updaterSubscription
+      return () => {
+        updaterCallbacks.delete(cb)
+        if (updaterCallbacks.size > 0) return
+        ipcRenderer.removeListener("updater-state", updaterHandler)
+        updaterSubscription = undefined
+        void ipcRenderer.invoke("updater-unsubscribe")
+      }
+    },
+    check: () => ipcRenderer.invoke("updater-check"),
+    install: () => ipcRenderer.invoke("updater-install"),
+  },
+  googleCalendar: {
+    status: () => ipcRenderer.invoke("google-calendar-status"),
+    connect: (input) => ipcRenderer.invoke("google-calendar-connect", input),
+    sync: () => ipcRenderer.invoke("google-calendar-sync"),
+    write: (input) => ipcRenderer.invoke("google-calendar-write", input),
+    writeTask: (input) => ipcRenderer.invoke("google-task-write", input),
+    discardConflict: (input) => ipcRenderer.invoke("google-calendar-discard-conflict", input),
+    disconnect: (input) => ipcRenderer.invoke("google-calendar-disconnect", input),
+  },
+  remoteAccess: {
+    status: () => ipcRenderer.invoke("remote-access-status"),
+    configure: (input) => ipcRenderer.invoke("remote-access-configure", input),
+  },
+  threadSync: {
+    status: () => ipcRenderer.invoke("thread-sync-status"),
+    setClient: (input) => ipcRenderer.invoke("thread-sync-set-client", input),
+    signIn: () => ipcRenderer.invoke("thread-sync-sign-in"),
+    cancelSignIn: () => ipcRenderer.invoke("thread-sync-cancel-sign-in"),
+    signOut: () => ipcRenderer.invoke("thread-sync-sign-out"),
+    createKey: () => ipcRenderer.invoke("thread-sync-create-key"),
+    enterPhrase: (phrase) => ipcRenderer.invoke("thread-sync-enter-phrase", phrase),
+    forgetKey: () => ipcRenderer.invoke("thread-sync-forget-key"),
+  },
+  consumeInitialDeepLinks: () => ipcRenderer.invoke("consume-initial-deep-links"),
+  getDefaultServerUrl: () => ipcRenderer.invoke("get-default-server-url"),
+  setDefaultServerUrl: (url) => ipcRenderer.invoke("set-default-server-url", url),
+  getVaultFolder: () => ipcRenderer.invoke("get-vault-folder"),
+  chooseVaultFolder: () => ipcRenderer.invoke("choose-vault-folder"),
+  isFirstLaunchOnboardingPending: () => ipcRenderer.invoke("is-first-launch-onboarding-pending"),
+  finishFirstLaunchOnboarding: (createDefaultProject) =>
+    ipcRenderer.invoke("finish-first-launch-onboarding", createDefaultProject),
+  isOldLayoutEligible: () => ipcRenderer.invoke("is-old-layout-eligible"),
+  getDisplayBackend: () => ipcRenderer.invoke("get-display-backend"),
+  setDisplayBackend: (backend) => ipcRenderer.invoke("set-display-backend", backend),
+  checkAppExists: (appName) => ipcRenderer.invoke("check-app-exists", appName),
+  resolveAppPath: (appName) => ipcRenderer.invoke("resolve-app-path", appName),
+  storeGet: (name, key) => ipcRenderer.invoke("store-get", name, key),
+  storeSet: (name, key, value) => ipcRenderer.invoke("store-set", name, key, value),
+  storeDelete: (name, key) => ipcRenderer.invoke("store-delete", name, key),
+  storeClear: (name) => ipcRenderer.invoke("store-clear", name),
+  storeKeys: (name) => ipcRenderer.invoke("store-keys", name),
+  storeLength: (name) => ipcRenderer.invoke("store-length", name),
+  draftGet: (key) => ipcRenderer.invoke("draft-get", key),
+  draftSet: (key, value) => ipcRenderer.invoke("draft-set", key, value),
+  draftDelete: (key) => ipcRenderer.invoke("draft-delete", key),
+  draftBlobPut: (data) => raw("draft-blob-put", data),
+  draftBlobGet: async (id) => {
+    const data = await bytes("draft-blob-get", id)
+    if (data.byteLength > 0) return data
+    return (await tauri().invoke<boolean>("ipc_has_blob", { id })) ? data : null
+  },
+
+  getWindowID: () => ipcRenderer.invoke("get-window-id"),
+  onMenuCommand: (cb) => {
+    const handler = (_: unknown, id: string) => cb(id)
+    ipcRenderer.on("menu-command", handler)
+    return () => ipcRenderer.removeListener("menu-command", handler)
+  },
+  onDeepLink: (cb) => {
+    const handler = (_: unknown, urls: string[]) => cb(urls)
+    ipcRenderer.on("deep-link", handler)
+    return () => ipcRenderer.removeListener("deep-link", handler)
+  },
+
+  openDirectoryPicker: (opts) => ipcRenderer.invoke("open-directory-picker", opts),
+  openFilePicker: (opts) => ipcRenderer.invoke("open-file-picker", opts),
+  readPickedFile: (token, path) => bytes("read-picked-file", token, path),
+  releasePickedFiles: (token) => ipcRenderer.invoke("release-picked-files", token),
+  getPathForFile: (file) => droppedPaths.get(file.name) ?? "",
+  saveSessionExport: (input) => ipcRenderer.invoke("save-session-export", input),
+  saveFilePicker: (opts) => ipcRenderer.invoke("save-file-picker", opts),
+  openExternal: (url) => ipcRenderer.send("open-external", url),
+  openLocalFile: (url) => ipcRenderer.send("open-local-file", url),
+  fileViewerURL: (directory, path) => ipcRenderer.invoke("file-viewer-url", directory, path),
+  browser: {
+    show: (bounds) => ipcRenderer.invoke("browser-show", bounds),
+    navigate: (url) => ipcRenderer.invoke("browser-navigate", url),
+    history: (direction) => ipcRenderer.invoke("browser-history", direction),
+    capture: (rect) => ipcRenderer.invoke("browser-capture", rect),
+    pick: () => ipcRenderer.invoke("browser-pick"),
+    onState: (cb) => {
+      const handler = (_: unknown, state: Parameters<typeof cb>[0]) => cb(state)
+      ipcRenderer.on("browser-state", handler)
+      return () => ipcRenderer.removeListener("browser-state", handler)
+    },
+    onAgent: (cb) => {
+      const handler = (_: unknown, event: Parameters<typeof cb>[0]) => cb(event)
+      ipcRenderer.on("browser-agent", handler)
+      return () => ipcRenderer.removeListener("browser-agent", handler)
+    },
+  },
+  device: {
+    status: () => ipcRenderer.invoke("device-status"),
+    boot: (platform, id) => ipcRenderer.invoke("device-boot", platform, id),
+    screenshot: (platform, id) => ipcRenderer.invoke("device-screenshot", platform, id),
+    input: (platform, id, input) => ipcRenderer.invoke("device-input", platform, id, input),
+    onAgent: (cb) => {
+      const handler = (_: unknown, event: Parameters<typeof cb>[0]) => cb(event)
+      ipcRenderer.on("device-agent", handler)
+      return () => ipcRenderer.removeListener("device-agent", handler)
+    },
+  },
+  openPath: (path, app) => ipcRenderer.invoke("open-path", path, app),
+  revealPath: (path) => ipcRenderer.invoke("reveal-path", path),
+  readClipboardImage: () => bytes("read-clipboard-image").then(clipboardImage),
+  getWindowFocused: () => ipcRenderer.invoke("get-window-focused"),
+  getWindowFullscreen: () => ipcRenderer.invoke("get-window-fullscreen"),
+  onWindowFullscreenChanged: (cb) => {
+    const handler = (_: unknown, fullscreen: boolean) => cb(fullscreen)
+    ipcRenderer.on("window-fullscreen-changed", handler)
+    return () => ipcRenderer.removeListener("window-fullscreen-changed", handler)
+  },
+  setWindowFocus: () => ipcRenderer.invoke("set-window-focus"),
+  showWindow: () => ipcRenderer.invoke("show-window"),
+  relaunch: () => ipcRenderer.send("relaunch"),
+  confirmQuit: () => ipcRenderer.invoke("confirm-quit"),
+  setUnsavedChanges: (unsaved) => ipcRenderer.send("set-unsaved-changes", unsaved),
+  getZoomFactor: () => ipcRenderer.invoke("get-zoom-factor"),
+  setZoomFactor: (factor) => ipcRenderer.invoke("set-zoom-factor", factor),
+  getPinchZoomEnabled: () => ipcRenderer.invoke("get-pinch-zoom-enabled"),
+  setPinchZoomEnabled: (enabled) => ipcRenderer.invoke("set-pinch-zoom-enabled", enabled),
+  onPinchZoomEnabledChanged: (cb) => {
+    const handler = (_: unknown, enabled: boolean) => cb(enabled)
+    ipcRenderer.on("pinch-zoom-enabled-changed", handler)
+    return () => ipcRenderer.removeListener("pinch-zoom-enabled-changed", handler)
+  },
+  onZoomFactorChanged: (cb) => {
+    const handler = (_: unknown, factor: number) => cb(factor)
+    ipcRenderer.on("zoom-factor-changed", handler)
+    return () => ipcRenderer.removeListener("zoom-factor-changed", handler)
+  },
+  setTitlebar: (theme) => ipcRenderer.invoke("set-titlebar", theme),
+  runDesktopMenuAction: (action) => ipcRenderer.invoke("run-desktop-menu-action", action),
+  setBackgroundColor: (color: string) => ipcRenderer.invoke("set-background-color", color),
+  widget: {
+    toggle: () => ipcRenderer.invoke("widget-toggle"),
+    hide: () => ipcRenderer.invoke("widget-hide"),
+    resize: (height) => ipcRenderer.invoke("widget-resize", height),
+    openInApp: (path) => ipcRenderer.invoke("widget-open-in-app", path),
+  },
+  onNavigate: (cb) => {
+    const handler = (_: unknown, path: string) => cb(path)
+    ipcRenderer.on("navigate", handler)
+    return () => ipcRenderer.removeListener("navigate", handler)
+  },
+  exportDebugLogs: () => ipcRenderer.invoke("export-debug-logs"),
+  setForceFocus: (enabled) => ipcRenderer.invoke("set-force-focus", enabled),
+  recordFatalRendererError: (error) => ipcRenderer.invoke("record-fatal-renderer-error", error),
+  recordStartupMilestone: (name, sinceNavigation) =>
+    ipcRenderer.invoke("record-startup-milestone", name, sinceNavigation),
+  setNativeTranslations: (bundle) => ipcRenderer.invoke("set-native-translations", bundle),
+  dictation: {
+    start: (options) => ipcRenderer.invoke("dictation-start", options),
+    stop: () => ipcRenderer.invoke("dictation-stop"),
+    transcribe: (samples) =>
+      raw(
+        "dictation-transcribe",
+        new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength).slice().buffer,
+      ),
+    cancel: () => ipcRenderer.invoke("dictation-cancel"),
+    warm: () => ipcRenderer.invoke("dictation-warm"),
+    onLevel: (cb) => {
+      const handler = (_: unknown, rms: number) => cb(rms)
+      ipcRenderer.on("dictation-level", handler)
+      return () => ipcRenderer.removeListener("dictation-level", handler)
+    },
+    onBands: (cb) => {
+      const handler = (_: unknown, values: number[]) => cb(values)
+      ipcRenderer.on("dictation-bands", handler)
+      return () => ipcRenderer.removeListener("dictation-bands", handler)
+    },
+    onPartial: (cb) => {
+      const handler = (_: unknown, text: string) => cb(text)
+      ipcRenderer.on("dictation-partial", handler)
+      return () => ipcRenderer.removeListener("dictation-partial", handler)
+    },
+    onLimit: (cb) => {
+      const handler = () => cb()
+      ipcRenderer.on("dictation-limit", handler)
+      return () => ipcRenderer.removeListener("dictation-limit", handler)
+    },
+    models: () => ipcRenderer.invoke("dictation-models"),
+    lookupHf: (repository) => ipcRenderer.invoke("dictation-lookup-hf", repository),
+    addCustom: (input) => ipcRenderer.invoke("dictation-add-custom", input),
+    importLocal: (path) => ipcRenderer.invoke("dictation-import-local", path),
+    setActive: (id) => ipcRenderer.invoke("dictation-set-active", id),
+    remove: (id) => ipcRenderer.invoke("dictation-remove", id),
+    download: (id) => ipcRenderer.invoke("dictation-download", id),
+    cancelDownload: (id) => ipcRenderer.invoke("dictation-cancel-download", id),
+    onDownloadProgress: (cb) => {
+      const handler = (_: unknown, progress: Parameters<typeof cb>[0]) => cb(progress)
+      ipcRenderer.on("dictation-download-progress", handler)
+      return () => ipcRenderer.removeListener("dictation-download-progress", handler)
+    },
+    openPermissionSettings: () => ipcRenderer.invoke("dictation-open-permission-settings"),
+  },
+  harnessSync: {
+    status: () => settled("harness-sync-status"),
+    syncNow: () => settled("harness-sync-now"),
+    readToolInstructions: (tool) => settled("harness-sync-read-tool", tool),
+    createSyncFile: (seed) => settled("harness-sync-create", seed),
+    openSyncFile: () => settled("harness-sync-open"),
+    join: (seed) => settled("harness-sync-join", seed),
+    cancelJoin: () => settled("harness-sync-cancel-join"),
+    useThisComputer: (seed, revision) => settled("harness-sync-use-this-computer", seed, revision),
+    disconnect: () => settled("harness-sync-disconnect"),
+    save: (presets, revision) => settled("harness-sync-save", presets, revision),
+    setDeviceName: (name) => settled("harness-sync-set-device-name", name),
+    onChange: (cb) => {
+      const handler = (_: unknown, notice: Parameters<typeof cb>[0]) => cb(notice)
+      ipcRenderer.on("harness-sync-changed", handler)
+      return () => ipcRenderer.removeListener("harness-sync-changed", handler)
+    },
+  },
+  mail: {
+    available: () => ipcRenderer.invoke("mail-available"),
+    accounts: () => ipcRenderer.invoke("mail-accounts"),
+    connect: (provider) => ipcRenderer.invoke("mail-connect", provider),
+    addImap: (input) => ipcRenderer.invoke("mail-add-imap", input),
+    remove: (id) => ipcRenderer.invoke("mail-remove", id),
+  },
+}
+
+if (!("api" in window)) {
+  Object.defineProperty(window, "api", { value: Object.freeze(api), enumerable: false, configurable: false })
+  installDropPaths()
+  installWindowChrome()
+}

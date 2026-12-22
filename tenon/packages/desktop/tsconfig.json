@@ -15,7 +15,7 @@
     "noEmit": true,
     "emitDeclarationOnly": false,
     "outDir": "node_modules/.ts-dist",
-    "types": ["vite/client", "node", "electron"]
+    "types": ["vite/client", "node"]
   },
   "references": [{ "path": "../app" }],
   "include": ["src", "package.json"],

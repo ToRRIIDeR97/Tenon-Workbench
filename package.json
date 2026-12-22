@@ -16,14 +16,16 @@
     "check:generated": "bun run --cwd tenon/packages/client check:generated",
     "check": "bun run check:generated && bun tenon/packages/script/src/run-parallel.ts typecheck lint format:check test build",
     "test:packages": "bun run --cwd tenon turbo run test --continue --filter='!tenon' --filter='!@tenon/core'",
+    "build:native": "bun run --cwd tenon/packages/desktop build:native",
     "test": "bun tenon/packages/script/src/run-parallel.ts test:packages test:second-brain",
     "test:desktop": "bun run --cwd tenon/packages/desktop test",
+    "test:host": "bun run --cwd tenon/packages/desktop test:host",
     "test:app": "bun run --cwd tenon/packages/app test",
     "test:second-brain:knowledge": "bun run --cwd tenon/packages/tenon test test/knowledge",
     "test:second-brain:planner": "bun run --cwd tenon/packages/tenon test test/planner",
     "test:second-brain:brain": "bun run --cwd tenon/packages/tenon test brain",
-    "test:second-brain": "bun run --cwd tenon turbo run test:second-brain --filter=tenon",
+    "test:second-brain": "bun run build:native && bun run --cwd tenon turbo run test:second-brain --filter=tenon",
     "test:routes": "bun run --cwd tenon/packages/app test:e2e e2e/regression/brain-home-routing.spec.ts e2e/regression/project-picker-recent-search.spec.ts e2e/regression/session-list-path-loading.spec.ts --workers=1",
-    "test:engine": "bun run --cwd tenon turbo run test --continue --filter=@tenon/core --filter=tenon"
+    "test:engine": "bun run build:native && cargo test --manifest-path tenon/packages/engine/Cargo.toml && cargo test --manifest-path tenon/packages/agent/Cargo.toml && bun run --cwd tenon turbo run test --continue --filter=@tenon/core --filter=tenon"
   }
 }

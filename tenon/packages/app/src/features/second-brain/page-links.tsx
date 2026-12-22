@@ -1,10 +1,11 @@
 import { useDialog } from "@tenon/ui/context/dialog"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@tenon/ui/v2/dialog-v2"
-import { createResource, For, Show } from "solid-js"
+import type { Backlink } from "@tenon/ui-leptos"
+import { createMemo, createResource, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
-import { listRowClass } from "@/components/surface-classes"
+import { sameFields, useIsland } from "@/utils/island"
 import {
   moveVaultPage,
   readVaultBacklinks,
@@ -50,26 +51,29 @@ export function PageBacklinks(props: {
             </Show>
           }
         >
-          <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-            <For each={links.latest ?? []}>
-              {(link) => (
-                <li>
-                  <button
-                    type="button"
-                    class={`${listRowClass} flex-col !items-start !gap-0.5`}
-                    onClick={() => props.onOpen(link.path)}
-                  >
-                    <span class="truncate text-[13px] [font-weight:500]">{link.title}</span>
-                    <span class="line-clamp-2 type-meta text-v2-text-text-muted">{link.snippet}</span>
-                  </button>
-                </li>
-              )}
-            </For>
-          </ul>
+          <BacklinkList links={links.latest ?? []} onOpen={props.onOpen} />
         </Show>
       </Show>
     </section>
   )
+}
+
+const sameLinks = (a: ReadonlyArray<Backlink>, b: ReadonlyArray<Backlink>) =>
+  a.length === b.length && a.every((link, index) => sameFields(link, b[index]!))
+
+function BacklinkList(props: { links: ReadonlyArray<Backlink>; onOpen: (path: string) => void }) {
+  const links = createMemo(
+    () => props.links.map((link) => ({ path: link.path, title: link.title, snippet: link.snippet })),
+    [],
+    { equals: sameLinks },
+  )
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.BacklinkRows(list, links(), (path) => props.onOpen(path)),
+    links,
+    (island) => island.update(links()),
+  )
+  return <ul ref={list} class="m-0 flex list-none flex-col gap-0.5 p-0" />
 }
 
 export function DialogMovePage(props: {

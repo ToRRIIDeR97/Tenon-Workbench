@@ -13,6 +13,8 @@ import { createEffect, createMemo, createResource, createSignal, For, on, Show }
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { useBrainProjects } from "@/components/sidebar/sidebar-controller"
 import { settled } from "@/utils/resource"
+import { useIsland } from "@/utils/island"
+import type { CalendarAgendaDay } from "@tenon/ui-leptos"
 import { createCalendarResource } from "@/features/second-brain/calendar-cache"
 import { createStore } from "solid-js/store"
 import { RevealShow } from "@tenon/ui/v2/reveal"
@@ -52,7 +54,7 @@ import {
 } from "@/features/second-brain/calendar-event-form"
 import { CalendarGrid, type CalendarGridDay } from "@/features/second-brain/calendar-grid"
 import { CalendarMonth } from "@/features/second-brain/calendar-month"
-import { CalendarPeek, TaskCheck } from "@/features/second-brain/calendar-peek"
+import { CalendarPeek } from "@/features/second-brain/calendar-peek"
 import { CalendarTasks } from "@/features/second-brain/calendar-tasks"
 import { revealSidePanel, SidePanel, sidePanelGridClass } from "@/features/second-brain/side-panel"
 import { calendarSync, syncGoogleCalendar } from "@/features/second-brain/calendar-sync"
@@ -67,7 +69,6 @@ import {
   writeCalendar,
   type CalendarEvent,
   type PlannerTask,
-  type ProjectRecord,
 } from "@/features/second-brain/client"
 
 type ScheduleItem =
@@ -332,6 +333,39 @@ export default function CalendarPage() {
         weekday: weekday.format(new Date(`${day.date}T12:00:00`)),
       }))
   })
+  const scheduleKey = (item: ScheduleItem) => (item.kind === "event" ? item.event.id : `task:${item.task.id}`)
+  const scheduleItem = (key: string) => schedule().find((item) => scheduleKey(item) === key)
+  const agendaDays = createMemo((): CalendarAgendaDay[] =>
+    scheduleDays().map((day) => ({
+      key: day.date,
+      weekday: day.weekday,
+      day: String(day.day),
+      today: day.today,
+      items: day.items.map((item) => {
+        const event = item.kind === "event" ? item.event : undefined
+        const task = item.kind === "task" ? item.task : undefined
+        return {
+          key: scheduleKey(item),
+          task: !!task,
+          title: item.title,
+          time: event
+            ? event.start && event.end
+              ? `${event.start} – ${event.end}`
+              : language.t("secondBrain.calendar.allDay")
+            : task?.start && task.end
+              ? `${task.start} – ${task.end}`
+              : "",
+          project: item.projectId
+            ? ((brainProjects.list() ?? []).find((project) => project.id === item.projectId)?.name ?? item.projectId)
+            : "",
+          source: sourceLabel(event?.source ?? task?.source ?? "local"),
+          selected: state.peek === scheduleKey(item),
+          label: task ? language.t("secondBrain.tasks.toggle", { title: task.title }) : "",
+          checked: Boolean(task?.completedAt),
+        }
+      }),
+    })),
+  )
   const taskView = createMemo(() => taskFilter(state.view))
 
   const shiftCursor = (amount: number) => {
@@ -1048,52 +1082,27 @@ export default function CalendarPage() {
                           <Show
                             when={state.view === "today" || state.view === "week"}
                             fallback={
-                              <div class="mx-auto flex w-full max-w-[760px] flex-col">
-                                <Show
-                                  when={schedule().length > 0}
-                                  fallback={<PageEmpty>{language.t("secondBrain.calendar.empty")}</PageEmpty>}
-                                >
-                                  <For each={scheduleDays()}>
-                                    {(day) => (
-                                      <section class="flex gap-2 py-2 shadow-[inset_0_1px_0_var(--v2-border-border-muted)] first:shadow-none [content-visibility:auto] [contain-intrinsic-size:auto_96px]">
-                                        <div class="flex w-16 shrink-0 flex-col items-center pt-1.5">
-                                          <span class="type-caption text-v2-text-text-muted">{day.weekday}</span>
-                                          <span
-                                            classList={{
-                                              "mt-1 flex size-8 items-center justify-center rounded-full text-[15px]": true,
-                                              "bg-v2-background-bg-accent text-v2-text-text-contrast [font-weight:600]":
-                                                day.today,
-                                              "text-v2-text-text-base [font-weight:500]": !day.today,
-                                            }}
-                                          >
-                                            {day.day}
-                                          </span>
-                                        </div>
-                                        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                                          <For each={day.items}>
-                                            {(item) => (
-                                              <ScheduleRow
-                                                item={item}
-                                                projects={brainProjects.list() ?? []}
-                                                selected={
-                                                  state.peek ===
-                                                  (item.kind === "event" ? item.event.id : `task:${item.task.id}`)
-                                                }
-                                                onOpen={() =>
-                                                  item.kind === "event" ? peekEvent(item.event) : peekTask(item.task)
-                                                }
-                                                onToggle={toggleTask}
-                                                allDay={language.t("secondBrain.calendar.allDay")}
-                                                eventSource={sourceLabel}
-                                              />
-                                            )}
-                                          </For>
-                                        </div>
-                                      </section>
-                                    )}
-                                  </For>
-                                </Show>
-                              </div>
+                              <Show
+                                when={schedule().length > 0}
+                                fallback={
+                                  <div class="mx-auto flex w-full max-w-[760px] flex-col">
+                                    <PageEmpty>{language.t("secondBrain.calendar.empty")}</PageEmpty>
+                                  </div>
+                                }
+                              >
+                                <AgendaList
+                                  days={agendaDays()}
+                                  open={(key) => {
+                                    const item = scheduleItem(key)
+                                    if (item?.kind === "event") peekEvent(item.event)
+                                    if (item?.kind === "task") peekTask(item.task)
+                                  }}
+                                  toggle={(key) => {
+                                    const item = scheduleItem(key)
+                                    if (item?.kind === "task") void toggleTask(item.task)
+                                  }}
+                                />
+                              </Show>
                             }
                           >
                             <div
@@ -1414,63 +1423,22 @@ function scheduleTime(item: ScheduleItem) {
   return item.kind === "event" ? (item.event.start ?? "") : (item.task.start ?? "")
 }
 
-function ScheduleRow(props: {
-  item: ScheduleItem
-  projects: ReadonlyArray<ProjectRecord>
-  selected: boolean
-  onOpen: () => void
-  onToggle: (task: PlannerTask) => Promise<void>
-  allDay: string
-  eventSource: (source: CalendarEvent["source"]) => string
+function AgendaList(props: {
+  days: ReadonlyArray<CalendarAgendaDay>
+  open: (key: string) => void
+  toggle: (key: string) => void
 }) {
-  const event = props.item.kind === "event" ? props.item.event : undefined
-  const task = props.item.kind === "task" ? props.item.task : undefined
-  const time = () => {
-    if (event) return event.start && event.end ? `${event.start} – ${event.end}` : props.allDay
-    return task?.start && task.end ? `${task.start} – ${task.end}` : ""
-  }
-  return (
-    <div
-      classList={{
-        "flex min-h-11 items-center gap-1.5 rounded-[8px] pr-3 transition-colors duration-short ease-standard motion-reduce:transition-none": true,
-        "bg-v2-overlay-simple-overlay-pressed": props.selected,
-        "hover:bg-v2-overlay-simple-overlay-hover": !props.selected,
-      }}
-    >
-      <span class="flex w-9 shrink-0 justify-center">
-        <Show when={task} fallback={<span class="h-7 w-1 rounded-full bg-v2-icon-icon-accent" />}>
-          {(task) => <TaskCheck task={task()} onToggle={props.onToggle} />}
-        </Show>
-      </span>
-      <button
-        type="button"
-        class="flex min-w-0 flex-1 items-center gap-3.5 rounded-[8px] py-2 text-left focus-visible:outline-offset-[-2px]"
-        aria-pressed={props.selected}
-        onClick={props.onOpen}
-      >
-        <span class="w-28 shrink-0 type-meta tabular-nums text-v2-text-text-muted">{time()}</span>
-        <span class="min-w-0 flex-1">
-          <span
-            classList={{
-              "block truncate text-[13px] text-v2-text-text-base": true,
-              "[font-weight:600]": props.selected,
-              "[font-weight:450]": !props.selected,
-            }}
-          >
-            {props.item.title}
-          </span>
-          <Show when={props.item.projectId}>
-            {(id) => (
-              <span class="block truncate type-meta text-v2-text-text-muted">
-                {props.projects.find((project) => project.id === id())?.name ?? id()}
-              </span>
-            )}
-          </Show>
-        </span>
-        <span class="shrink-0 type-meta text-v2-text-text-muted">
-          {props.eventSource(event?.source ?? task?.source ?? "local")}
-        </span>
-      </button>
-    </div>
+  let list!: HTMLDivElement
+  useIsland(
+    (bindings) =>
+      new bindings.CalendarAgenda(
+        list,
+        props.days,
+        (key) => props.open(key),
+        (key) => props.toggle(key),
+      ),
+    () => props.days,
+    (island) => island.update(props.days),
   )
+  return <div ref={list} class="mx-auto flex w-full max-w-[760px] flex-col" />
 }

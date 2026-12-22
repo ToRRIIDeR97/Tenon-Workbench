@@ -52,6 +52,10 @@ export type Patch = {
   readonly truncated: boolean
 }
 
+export type PatchBytes = Patch & {
+  readonly stdout: Buffer
+}
+
 export interface PatchOptions {
   readonly context?: number
   readonly maxOutputBytes?: number
@@ -84,7 +88,7 @@ export interface Interface {
   readonly diff: (cwd: string, ref: string) => Effect.Effect<Item[]>
   readonly stats: (cwd: string, ref: string) => Effect.Effect<Stat[]>
   readonly patch: (cwd: string, ref: string, file: string, options?: PatchOptions) => Effect.Effect<Patch>
-  readonly patchAll: (cwd: string, ref: string, options?: PatchOptions) => Effect.Effect<Patch>
+  readonly patchAll: (cwd: string, ref: string, options?: PatchOptions) => Effect.Effect<PatchBytes>
   readonly patchUntracked: (cwd: string, file: string, options?: PatchOptions) => Effect.Effect<Patch>
   readonly statUntracked: (cwd: string, file: string) => Effect.Effect<Stat | undefined>
   readonly applyPatch: (cwd: string, patch: string) => Effect.Effect<Result>
@@ -273,7 +277,7 @@ const layer = Layer.effect(
         ["diff", "--patch", "--no-ext-diff", "--no-renames", `--unified=${options?.context ?? 3}`, ref, "--", "."],
         { cwd, maxOutputBytes: options?.maxOutputBytes },
       )
-      return { text: result.text(), truncated: result.truncated } satisfies Patch
+      return { text: result.text(), truncated: result.truncated, stdout: result.stdout } satisfies PatchBytes
     })
 
     const patchUntracked = Effect.fn("Git.patchUntracked")(function* (

@@ -1,0 +1,10 @@
+{
+  "items": [
+    "<li class=\"grid min-h-10 grid-cols-[100px_minmax(0,1fr)] items-center gap-3 rounded-[12px] px-3\"><span class=\"type-meta tabular-nums text-v2-text-text-muted\">Dec 24</span><span class=\"truncate type-row-title text-v2-text-text-base\">Kickoff</span></li>",
+    "<li class=\"grid min-h-10 grid-cols-[100px_minmax(0,1fr)] items-center gap-3 rounded-[12px] px-3\"><span class=\"type-meta tabular-nums text-v2-text-text-muted\">Unscheduled</span><span class=\"truncate type-row-title text-v2-text-text-base\">Unscheduled task</span></li>"
+  ],
+  "notes": [
+    "<li><button type=\"button\" class=\"flex w-full min-w-0 items-center gap-3 rounded-[8px] px-3 py-2 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover active:bg-v2-overlay-simple-overlay-pressed focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none\"><span class=\"min-w-0 flex-1 truncate type-row-title text-v2-text-text-base\">Linked to project 1</span></button></li>",
+    "<li><button type=\"button\" class=\"flex w-full min-w-0 items-center gap-3 rounded-[8px] px-3 py-2 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover active:bg-v2-overlay-simple-overlay-pressed focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none\"><span class=\"min-w-0 flex-1 truncate type-row-title text-v2-text-text-base\">Second for project 1</span></button></li>"
+  ]
+}

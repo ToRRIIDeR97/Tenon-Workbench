@@ -6,7 +6,7 @@ export type StdioMcpServer = Exclude<McpServer, { readonly type: "http" }>
 
 export interface BridgeRuntimeOptions {
   readonly execPath?: string
-  readonly isElectron?: boolean
+  readonly isEmbedded?: boolean
   readonly find?: (command: string) => string | null
 }
 
@@ -16,8 +16,8 @@ function isNativeBinary(candidate: string | null): candidate is string {
 
 export function resolveBridgeRuntime(options?: BridgeRuntimeOptions): string {
   const execPath = options?.execPath ?? process.execPath
-  const isElectron = options?.isElectron ?? Boolean(process.versions?.electron)
-  if (!isElectron) return execPath
+  const isEmbedded = options?.isEmbedded ?? process.env.TENON_DESKTOP_SIDECAR === "1"
+  if (!isEmbedded) return execPath
   const find = options?.find ?? which
   const candidates = [find("node"), find("bun")]
   return candidates.find(isNativeBinary) ?? candidates.find(Boolean) ?? "node"

@@ -7,6 +7,7 @@ import { Frontmatter } from "@tenon/core/frontmatter"
 import { Global } from "@tenon/core/global"
 import { Location } from "@tenon/core/location"
 import { LocationMutation } from "@tenon/core/location-mutation"
+import { Native } from "@tenon/core/native"
 import { SessionTable } from "@tenon/core/session/sql"
 import { WorkspaceInstructions } from "@tenon/core/workspace-instructions"
 import { and, count, inArray, isNull, max } from "drizzle-orm"
@@ -62,18 +63,6 @@ export type CoverInput = typeof CoverInput.Type
 export const Cover = Schema.Struct({ dataUrl: Schema.NullOr(Schema.String) })
 export type Cover = typeof Cover.Type
 
-const coverLimit = 6 * 1024 * 1024
-const coverTypes = {
-  png: { mime: "image/png", magic: (bytes: Uint8Array) => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47]) },
-  jpg: { mime: "image/jpeg", magic: (bytes: Uint8Array) => startsWith(bytes, [0xff, 0xd8, 0xff]) },
-  gif: { mime: "image/gif", magic: (bytes: Uint8Array) => startsWith(bytes, [0x47, 0x49, 0x46, 0x38]) },
-  webp: {
-    mime: "image/webp",
-    magic: (bytes: Uint8Array) =>
-      startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes.subarray(8), [0x57, 0x45, 0x42, 0x50]),
-  },
-} as const
-type CoverExtension = keyof typeof coverTypes
 const coverName = /^cover\.(png|jpg|gif|webp)$/
 const iconName = /^icon\.(png|jpg|gif|webp)$/
 type ImageKind = "cover" | "icon"
@@ -153,7 +142,7 @@ export class ConflictError extends Schema.TaggedError<ConflictError>()("BrainPro
   reason: Schema.String,
 }) {}
 
-type Card = { info: Info; data: Record<string, unknown>; body: string }
+type Card = { info: Info; body: string }
 
 export const list = Effect.fn("BrainProject.list")(function* () {
   return (yield* all()).slice(0, limit)
@@ -161,53 +150,17 @@ export const list = Effect.fn("BrainProject.list")(function* () {
 
 const all = Effect.fn("BrainProject.all")(function* () {
   const location = yield* Location.Service
-  const fs = yield* FSUtil.Service
-  const paths = yield* fs.glob(
-    `{${directory}/project_*/project.md,${legacyDirectory}/project_*.md,${legacyDirectory}/project_*/project.md}`,
-    {
-      cwd: location.directory,
-      absolute: false,
-      include: "file",
-      dot: true,
-    },
+  const listed = yield* listCards(location.directory)
+  yield* Effect.forEach(listed.skipped, (card) =>
+    card.error === null
+      ? Effect.logWarning("Skipping Project card whose id does not match its path", { path: card.path })
+      : Effect.logWarning("Skipping unreadable Project card", { path: card.path, error: card.error }),
   )
-  const cards = yield* Effect.forEach(
-    paths.map((path) => path.replaceAll("\\", "/")),
-    (path) =>
-      listedCard(path).pipe(
-        Effect.flatMap((info) =>
-          info.id === pathId(path)
-            ? Effect.succeed({ path, info })
-            : Effect.logWarning("Skipping Project card whose id does not match its path", { path }).pipe(
-                Effect.as(undefined),
-              ),
-        ),
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable Project card", { path, error: error._tag }).pipe(Effect.as(undefined)),
-        ),
-      ),
-    { concurrency: 8 },
-  )
-  const byId = new Map<string, Info>()
-  cards
-    .filter((card) => card !== undefined)
-    .sort((left, right) => cardRank(left.path) - cardRank(right.path))
-    .forEach((card) => byId.set(card.info.id, card.info))
-  return [...byId.values()].sort(
-    (left, right) =>
-      statusRank(left.status) - statusRank(right.status) ||
-      right.updatedAt.localeCompare(left.updatedAt) ||
-      left.name.localeCompare(right.name),
-  )
+  return listed.projects.map((info) => ({ ...infoTemplate, ...info }))
 })
 
 function pathId(path: string) {
   return path.match(/(?:^|\/)(project_[^/]+?)(?:\.md|\/project\.md)$/i)?.[1]
-}
-
-function cardRank(path: string) {
-  if (path.startsWith(`${directory}/`)) return 2
-  return path.endsWith("/project.md") ? 1 : 0
 }
 
 export const get = Effect.fn("BrainProject.get")(function* (id: string) {
@@ -219,43 +172,34 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
   const folder = input.location ? undefined : yield* newProjectFolder(input.name.trim(), existing)
   const now = new Date().toISOString()
   const id = `project_${ulid()}`
-  const info = yield* Effect.try({
-    try: () =>
-      validate({
-        id,
-        folder: managedFolder(id),
-        name: input.name.trim(),
-        outcome: input.outcome.trim(),
-        templateId: optional(input.templateId),
-        instructions: input.instructions?.trim() ?? "",
-        status: "active",
-        progressPercent: 0,
-        nextMilestone: undefined,
-        blocker: undefined,
-        tags: normalizeTags(input.tags ?? []),
-        location: folder ? { displayPath: folder, path: folder } : normalizeLocation(input.location),
-        createdAt: now,
-        updatedAt: now,
-      }),
-    catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
-  })
+  const info: Info = {
+    id,
+    folder: managedFolder(id),
+    name: input.name.trim(),
+    outcome: input.outcome.trim(),
+    templateId: optional(input.templateId),
+    instructions: input.instructions?.trim() ?? "",
+    status: "active",
+    progressPercent: 0,
+    nextMilestone: undefined,
+    blocker: undefined,
+    tags: normalizeTags(input.tags ?? []),
+    location: folder ? { displayPath: folder, path: folder } : normalizeLocation(input.location),
+    createdAt: now,
+    updatedAt: now,
+  }
+  const source = yield* encodeCard(info, undefined, `# ${info.name}\n\n${info.outcome}\n`)
   if (existing.some((project) => project.name.toLowerCase() === info.name.toLowerCase())) {
     return yield* new ConflictError({ reason: "duplicate_name" })
   }
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: managedProjectPath(info.id), kind: "file" })
-  yield* files
-    .create({ target, content: encode(info, {}, `# ${info.name}\n\n${info.outcome}\n`) })
-    .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "exists" }))))
+  const created = yield* cardFiles.create(managedProjectPath(info.id), source)
+  if (!created.done) return yield* new ConflictError({ reason: "exists" })
   yield* Effect.gen(function* () {
-    const notesTarget = yield* mutation.resolve({ path: `${info.folder}/notes/.gitkeep`, kind: "file" })
-    yield* files.write({ target: notesTarget, content: "" })
-    const timelineTarget = yield* mutation.resolve({ path: `${info.folder}/timeline/calendar.json`, kind: "file" })
-    yield* files.write({
-      target: timelineTarget,
-      content: timelineSource({ version: 2, revision: "", events: [], tasks: [] }),
-    })
+    yield* cardFiles.write(`${info.folder}/notes/.gitkeep`, "")
+    yield* cardFiles.write(
+      `${info.folder}/timeline/calendar.json`,
+      timelineSource({ version: 2, revision: "", events: [], tasks: [] }),
+    )
     if (folder) {
       const location = yield* Location.Service
       const fs = yield* FSUtil.Service
@@ -264,12 +208,9 @@ export const create = Effect.fn("BrainProject.create")(function* (input: CreateI
   }).pipe(
     Effect.onError(() =>
       Effect.gen(function* () {
-        const card = yield* mutation.resolve({ path: managedProjectPath(info.id), kind: "file" })
-        yield* files.remove({ target: card })
-        const notes = yield* mutation.resolve({ path: `${info.folder}/notes/.gitkeep`, kind: "file" })
-        yield* files.remove({ target: notes })
-        const timeline = yield* mutation.resolve({ path: `${info.folder}/timeline/calendar.json`, kind: "file" })
-        yield* files.remove({ target: timeline })
+        yield* cardFiles.remove(managedProjectPath(info.id))
+        yield* cardFiles.remove(`${info.folder}/notes/.gitkeep`)
+        yield* cardFiles.remove(`${info.folder}/timeline/calendar.json`)
       }).pipe(Effect.ignore),
     ),
   )
@@ -284,28 +225,25 @@ export const update = Effect.fn("BrainProject.update")(function* (
   if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== card.info.updatedAt) {
     return yield* new ConflictError({ reason: "stale" })
   }
-  const info = yield* Effect.try({
-    try: () =>
-      validate({
-        ...card.info,
-        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-        ...(input.outcome !== undefined ? { outcome: input.outcome.trim() } : {}),
-        ...(input.templateId !== undefined ? { templateId: optional(input.templateId) } : {}),
-        ...(input.instructions !== undefined ? { instructions: input.instructions.trim() } : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-        ...(input.progressPercent !== undefined ? { progressPercent: input.progressPercent } : {}),
-        ...(input.nextMilestone !== undefined ? { nextMilestone: optional(input.nextMilestone) } : {}),
-        ...(input.blocker !== undefined ? { blocker: optional(input.blocker) } : {}),
-        ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
-        ...(input.location !== undefined ? { location: normalizeLocation(input.location) } : {}),
-        ...(input.cover !== undefined ? { cover: optional(input.cover) } : {}),
-        ...(input.icon !== undefined ? { icon: optional(input.icon) } : {}),
-        ...(input.coverFrame !== undefined ? { coverFrame: input.coverFrame ?? undefined } : {}),
-        ...(input.iconFrame !== undefined ? { iconFrame: input.iconFrame ?? undefined } : {}),
-        updatedAt: new Date().toISOString(),
-      }),
-    catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
-  })
+  const info: Info = {
+    ...card.info,
+    ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+    ...(input.outcome !== undefined ? { outcome: input.outcome.trim() } : {}),
+    ...(input.templateId !== undefined ? { templateId: optional(input.templateId) } : {}),
+    ...(input.instructions !== undefined ? { instructions: input.instructions.trim() } : {}),
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    ...(input.progressPercent !== undefined ? { progressPercent: input.progressPercent } : {}),
+    ...(input.nextMilestone !== undefined ? { nextMilestone: optional(input.nextMilestone) } : {}),
+    ...(input.blocker !== undefined ? { blocker: optional(input.blocker) } : {}),
+    ...(input.tags !== undefined ? { tags: normalizeTags(input.tags) } : {}),
+    ...(input.location !== undefined ? { location: normalizeLocation(input.location) } : {}),
+    ...(input.cover !== undefined ? { cover: optional(input.cover) } : {}),
+    ...(input.icon !== undefined ? { icon: optional(input.icon) } : {}),
+    ...(input.coverFrame !== undefined ? { coverFrame: input.coverFrame ?? undefined } : {}),
+    ...(input.iconFrame !== undefined ? { iconFrame: input.iconFrame ?? undefined } : {}),
+    updatedAt: new Date().toISOString(),
+  }
+  const source = yield* encodeCard(info, card.source)
   if (
     input.name !== undefined &&
     (yield* all()).some(
@@ -314,19 +252,9 @@ export const update = Effect.fn("BrainProject.update")(function* (
   ) {
     return yield* new ConflictError({ reason: "duplicate_name" })
   }
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: card.path, kind: "file" })
-  yield* files
-    .writeIfUnchanged({
-      target,
-      content: encode(info, card.data, card.body),
-      expected: card.bytes,
-    })
-    .pipe(
-      Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-      Effect.ensuring(Effect.sync(() => cardCache.delete(target.canonical))),
-    )
+  const written = yield* cardFiles.writeIfUnchanged(card.path, source, card.bytes)
+  forgetCard(written.path)
+  if (!written.done) return yield* new ConflictError({ reason: "stale" })
   return info
 })
 
@@ -334,15 +262,11 @@ const readImage = Effect.fnUntraced(function* (id: string, kind: ImageKind) {
   const info = yield* get(id)
   const name = info[kind]
   if (!name || !imageNames[kind].test(name)) return { dataUrl: null } satisfies Cover
-  const mutation = yield* LocationMutation.Service
-  const fs = yield* FSUtil.Service
-  const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
-  const bytes = yield* fs
-    .readFile(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  const type = coverTypes[name.slice(name.indexOf(".") + 1) as CoverExtension]
-  if (!bytes || bytes.length > coverLimit || !type?.magic(bytes)) return { dataUrl: null } satisfies Cover
-  return { dataUrl: `data:${type.mime};base64,${Buffer.from(bytes).toString("base64")}` } satisfies Cover
+  const bytes = yield* cardFiles.read(`${info.folder}/${name}`, Number.MAX_SAFE_INTEGER)
+  if (!bytes) return { dataUrl: null } satisfies Cover
+  return {
+    dataUrl: Native.engine().projectImageDataUrl(name, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)),
+  } satisfies Cover
 })
 
 const writeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind, input: CoverInput) {
@@ -353,10 +277,7 @@ const writeImage = Effect.fnUntraced(function* (id: string, kind: ImageKind, inp
   if (input.frame !== undefined && !validFrame(input.frame)) return yield* new InvalidError({ reason: "invalid_frame" })
   const info = yield* get(id)
   const name = `${kind}.${image.extension}`
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: `${info.folder}/${name}`, kind: "file" })
-  yield* files.write({ target, content: image.bytes })
+  yield* cardFiles.write(`${info.folder}/${name}`, image.bytes)
   const previous = info[kind]
   if (previous && previous !== name) yield* removeImageFile(info.folder, previous)
   return yield* update(id, { [kind]: name, [frameKeys[kind]]: input.frame ?? null })
@@ -383,26 +304,14 @@ export const writeIcon = Effect.fn("BrainProject.writeIcon")((id: string, input:
 export const removeIcon = Effect.fn("BrainProject.removeIcon")((id: string) => removeImage(id, "icon"))
 
 const removeImageFile = Effect.fnUntraced(function* (folder: string, name: string) {
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const target = yield* mutation.resolve({ path: `${folder}/${name}`, kind: "file" })
-  yield* files.remove({ target }).pipe(Effect.ignore)
+  yield* cardFiles.remove(`${folder}/${name}`).pipe(Effect.ignore)
 })
 
 export function parseCover(dataUrl: string) {
-  const match = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
-  if (!match) throw new InvalidError({ reason: "invalid_cover" })
-  const extension: CoverExtension = match[1] === "jpeg" ? "jpg" : (match[1] as CoverExtension)
-  const encoded = match[2]!
-  if (encoded.length > Math.ceil((coverLimit * 4) / 3) + 4) throw new InvalidError({ reason: "cover_too_large" })
-  const bytes = new Uint8Array(Buffer.from(encoded, "base64"))
-  if (bytes.length === 0 || bytes.length > coverLimit) throw new InvalidError({ reason: "cover_too_large" })
-  if (!coverTypes[extension].magic(bytes)) throw new InvalidError({ reason: "invalid_cover" })
-  return { extension, bytes }
-}
-
-function startsWith(bytes: Uint8Array, prefix: ReadonlyArray<number>) {
-  return prefix.every((value, index) => bytes[index] === value)
+  const image = Native.engine().projectImageDecode(dataUrl)
+  if (image.reason !== undefined || image.extension === undefined || image.bytes === undefined)
+    throw new InvalidError({ reason: image.reason ?? "invalid_cover" })
+  return { extension: image.extension, bytes: new Uint8Array(image.bytes) }
 }
 
 export const ensureForWorkspace = Effect.fn("BrainProject.ensureForWorkspace")(function* (
@@ -578,23 +487,22 @@ export type InstructionsInput = typeof InstructionsInput.Type
 
 const instructionsFile = "AGENTS.md"
 const instructionsLimit = 64 * 1024
-const instructionsReadLimit = 256 * 1024
 
 export const readInstructions = Effect.fn("BrainProject.readInstructions")(function* () {
   const location = yield* Location.Service
-  const fs = yield* FSUtil.Service
   const file = path.join(location.directory, instructionsFile)
-  const real = yield* fs.realPath(file).pipe(
-    Effect.map((value): string | undefined => value),
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
+  const read = yield* Effect.tryPromise({
+    try: () => Native.engine().workspaceInstructionsRead(location.directory),
+    catch: (error) => error,
+  }).pipe(
+    Effect.catch((error) => {
+      const code = Native.engineReason(error)
+      return code === undefined ? Effect.die(error) : Effect.fail(Native.engineSystemError(code))
+    }),
   )
-  if (real === undefined) return { path: file, content: null }
-  const root = yield* fs.realPath(location.directory)
-  if (!FSUtil.contains(root, real)) return yield* new InvalidError({ reason: "outside_workspace" })
-  const stat = yield* fs.stat(real)
-  if (Number(stat.size) > instructionsReadLimit) return yield* new InvalidError({ reason: "too_large" })
-  const content = yield* fs.readFileStringSafe(real)
-  return { path: file, content: content ?? null }
+  const result = JSON.parse(read) as { content: string | null } | { reason: string }
+  if ("reason" in result) return yield* new InvalidError({ reason: result.reason })
+  return { path: file, content: result.content }
 })
 
 export const writeInstructions = Effect.fn("BrainProject.writeInstructions")(function* (input: InstructionsInput) {
@@ -617,25 +525,10 @@ export const removeInstructions = Effect.fn("BrainProject.removeInstructions")(f
 
 const readManifest = Effect.fn("BrainProject.readManifest")(function* () {
   const location = yield* Location.Service
-  const fs = yield* FSUtil.Service
-  const file = path.join(location.directory, WorkspaceInstructions.manifestPath)
-  const unreadable = () => new InvalidError({ reason: "manifest_unreadable" })
-  const stat = yield* fs.stat(file).pipe(
-    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
-    Effect.mapError(unreadable),
-  )
-  if (stat !== undefined && (stat.type !== "File" || Number(stat.size) > cardLimit)) return yield* unreadable()
-  const source =
-    stat === undefined
-      ? undefined
-      : yield* fs.readFileString(file).pipe(
-          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)),
-          Effect.mapError(unreadable),
-        )
-  if (source === undefined) return { exists: false, value: { version: 1 as const, linkedFolders: [] } }
-  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Manifest))(source)
-  if (Option.isNone(decoded)) return yield* new InvalidError({ reason: "invalid_manifest" })
-  return { exists: true, value: decoded.value }
+  const read = yield* Effect.promise(() => Native.engine().workspaceManifestRead(location.directory))
+  const manifest = JSON.parse(read) as { exists: boolean; value: Manifest } | { reason: string }
+  if ("reason" in manifest) return yield* new InvalidError({ reason: manifest.reason })
+  return manifest
 })
 
 const writeManifest = Effect.fn("BrainProject.writeManifest")(function* (manifest: Manifest) {
@@ -646,32 +539,7 @@ const writeManifest = Effect.fn("BrainProject.writeManifest")(function* (manifes
 })
 
 const projectFolders = Effect.fn("BrainProject.projectFolders")(function* (root: string) {
-  const fs = yield* FSUtil.Service
-  const entries = yield* fs.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []))
-  const parents = entries.filter((entry) => entry.type === "directory" && entry.name.toLowerCase() === "projects")
-  const list = (folder: string) => fs.readDirectoryEntries(folder).pipe(Effect.orElseSucceed(() => []))
-  const isWorktree = (items: ReadonlyArray<FSUtil.DirEntry>) =>
-    items.some((item) => item.name === ".git" && item.type === "file")
-  const isWorkingCopy = Effect.fnUntraced(function* (folder: string) {
-    const items = yield* list(folder)
-    if (isWorktree(items)) return true
-    const folders = items.filter((item) => item.type === "directory" && !item.name.startsWith("."))
-    if (folders.length === 0) return false
-    const nested = yield* Effect.forEach(folders, (item) =>
-      list(path.join(folder, item.name)).pipe(Effect.map(isWorktree)),
-    )
-    return nested.every(Boolean)
-  })
-  const children = yield* Effect.forEach(parents, (parent) =>
-    Effect.gen(function* () {
-      const items = (yield* list(path.join(root, parent.name))).filter(
-        (item) => item.type === "directory" && !item.name.startsWith(".") && !idPattern.test(item.name),
-      )
-      const copies = yield* Effect.forEach(items, (item) => isWorkingCopy(path.join(root, parent.name, item.name)))
-      return items.filter((_, index) => !copies[index]).map((item) => `${parent.name}/${item.name}`)
-    }),
-  )
-  return children.flat().sort((a, b) => a.localeCompare(b))
+  return yield* Effect.promise(() => Native.engine().workspaceProjectFolders(root))
 })
 
 const newProjectFolder = Effect.fn("BrainProject.newProjectFolder")(function* (
@@ -785,10 +653,7 @@ export const threadDirectory = Effect.fn("BrainProject.threadDirectory")(functio
   const fs = yield* FSUtil.Service
   const directory = path.join(location.directory, project.folder)
   if (!(yield* fs.existsSafe(directory))) {
-    const mutation = yield* LocationMutation.Service
-    const files = yield* FileMutation.Service
-    const target = yield* mutation.resolve({ path: `${project.folder}/notes/.gitkeep`, kind: "file" })
-    yield* files.write({ target, content: "" })
+    yield* cardFiles.write(`${project.folder}/notes/.gitkeep`, "")
   }
   return { kind: "folder" as const, directory, workspace: undefined }
 })
@@ -887,217 +752,111 @@ export function managedProjectPath(id: string) {
   return `${managedFolder(id)}/project.md`
 }
 
-export function projectTimeline(snapshot: PlannerCalendar.Snapshot, id: string): PlannerCalendar.Snapshot {
-  return {
-    ...snapshot,
-    events: snapshot.events.filter((event) => event.projectId === id),
-    tasks: snapshot.tasks.filter((task) => task.projectId === id),
-  }
+function fileError(path: string, code: string) {
+  const [kind = "", reason = ""] = code.split(":")
+  if (kind === "invalid") return new InvalidError({ reason })
+  if (kind === "path")
+    return new LocationMutation.PathError({ path, reason: reason as LocationMutation.PathError["reason"] })
+  return Native.engineSystemError(code)
 }
 
-export const syncTimelines = Effect.fn("BrainProject.syncTimelines")(function* (
-  snapshot: PlannerCalendar.Snapshot,
-  previous?: PlannerCalendar.Snapshot,
-) {
-  const touched =
-    previous === undefined
-      ? undefined
-      : new Set(
-          [...previous.events, ...previous.tasks, ...snapshot.events, ...snapshot.tasks].flatMap((item) =>
-            item.projectId ? [item.projectId] : [],
-          ),
-        )
-  if (touched !== undefined && touched.size === 0) return
-  const projects = (yield* all()).filter((project) => touched === undefined || touched.has(project.id))
-  const mutation = yield* LocationMutation.Service
-  const files = yield* FileMutation.Service
-  const fs = yield* FSUtil.Service
-  yield* Effect.forEach(
-    projects,
-    (project) =>
-      Effect.gen(function* () {
-        const target = yield* mutation.resolve({
-          path: `${project.folder}/timeline/calendar.json`,
-          kind: "file",
-        })
-        const next = projectTimeline(snapshot, project.id)
-        const current = yield* fs.readFileString(target.canonical).pipe(Effect.option)
-        if (Option.isSome(current) && sameTimeline(current.value, next)) return
-        yield* files.write({ target, content: timelineSource(next) })
+const locationCall = <A>(path: string, run: (engine: Native.NativeEngine, directory: string) => Promise<A>) =>
+  Effect.gen(function* () {
+    const location = yield* Location.Service
+    return yield* Effect.tryPromise({
+      try: () => run(Native.engine(), location.directory),
+      catch: (error) => error,
+    }).pipe(
+      Effect.catch((error) => {
+        const code = Native.engineReason(error)
+        return code === undefined ? Effect.die(error) : Effect.fail(fileError(path, code))
       }),
-    { concurrency: 8, discard: true },
-  )
-})
+    )
+  })
 
-const cardCache = new Map<string, { path: string; mtime: number; size: number; info: Info }>()
-const cardCacheLimit = 2_000
+function bufferOf(content: string | Uint8Array) {
+  return typeof content === "string"
+    ? Buffer.from(content, "utf8")
+    : Buffer.from(content.buffer, content.byteOffset, content.byteLength)
+}
 
-const listedCard = Effect.fnUntraced(function* (path: string) {
-  const { target, stat } = yield* statCard(path)
-  const mtime = Option.match(stat.mtime, { onNone: () => 0, onSome: (date) => date.getTime() })
-  const size = Number(stat.size)
-  const cached = cardCache.get(target.canonical)
-  cardCache.delete(target.canonical)
-  if (
-    cached &&
-    stat.type === "File" &&
-    mtime > 0 &&
-    cached.path === path &&
-    cached.mtime === mtime &&
-    cached.size === size
-  ) {
-    cardCache.set(target.canonical, cached)
-    return cached.info
+const cardFiles = {
+  read: (path: string, limit: number) =>
+    locationCall(path, (engine, directory) => engine.locationFileRead(directory, path, limit)).pipe(
+      Effect.map((bytes): Uint8Array | undefined => bytes ?? undefined),
+    ),
+  write: (path: string, content: string | Uint8Array) =>
+    locationCall(path, (engine, directory) => engine.locationFileWrite(directory, path, bufferOf(content))),
+  create: (path: string, content: string) =>
+    locationCall(path, (engine, directory) => engine.locationFileCreate(directory, path, bufferOf(content))),
+  writeIfUnchanged: (path: string, content: string, expected: Uint8Array) =>
+    locationCall(path, (engine, directory) =>
+      engine.locationFileWriteIfUnchanged(directory, path, bufferOf(content), bufferOf(expected)),
+    ),
+  remove: (path: string) => locationCall(path, (engine, directory) => engine.locationFileRemove(directory, path)),
+}
+
+const cardScanners = new Map<string, Native.NativeProjectCards>()
+const cardScannerLimit = 16
+
+function forgetCard(canonical: string) {
+  for (const scanner of cardScanners.values()) scanner.forget(canonical)
+}
+
+const emptyListing = '{"projects":[],"skipped":[]}'
+
+const listCards = Effect.fnUntraced(function* (location: string) {
+  const scanner = cardScanners.get(location) ?? new (Native.engine().ProjectCards)(location)
+  cardScanners.delete(location)
+  cardScanners.set(location, scanner)
+  for (const key of cardScanners.keys()) {
+    if (cardScanners.size <= cardScannerLimit) break
+    cardScanners.delete(key)
   }
-  const card = yield* readStatted(path, target, stat)
-  if (mtime > 0) {
-    cardCache.set(target.canonical, { path, mtime, size, info: card.info })
-    for (const key of cardCache.keys()) {
-      if (cardCache.size <= cardCacheLimit) break
-      cardCache.delete(key)
-    }
-  }
-  return card.info
-})
-
-const statCard = Effect.fnUntraced(function* (path: string) {
-  const mutation = yield* LocationMutation.Service
-  const fs = yield* FSUtil.Service
-  const target = yield* mutation.resolve({ path, kind: "file" })
-  const stat = yield* fs
-    .stat(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  if (stat === undefined) return yield* new NotFoundError({ id: pathId(path) ?? path })
-  return { target, stat }
+  const listed = yield* Effect.promise(() => scanner.list().catch(() => emptyListing))
+  return JSON.parse(listed) as { projects: Info[]; skipped: { path: string; error: string | null }[] }
 })
 
 const readCard = Effect.fn("BrainProject.readCard")(function* (path: string) {
-  const { target, stat } = yield* statCard(path)
-  return yield* readStatted(path, target, stat)
-})
-
-const readStatted = Effect.fnUntraced(function* (
-  path: string,
-  target: { canonical: string },
-  stat: { size: number | bigint },
-) {
-  const fs = yield* FSUtil.Service
-  if (Number(stat.size) > cardLimit) return yield* new InvalidError({ reason: "too_large" })
-  const bytes = yield* fs
-    .readFile(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
+  const bytes = yield* cardFiles.read(path, cardLimit)
   if (bytes === undefined) return yield* new NotFoundError({ id: pathId(path) ?? path })
+  const source = utf8.decode(bytes)
   const card = yield* Effect.try({
-    try: () => decode(utf8.decode(bytes), path),
+    try: () => decode(source, path),
     catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
   })
-  return { ...card, bytes }
+  return { ...card, source, bytes }
 })
 
 export function decode(source: string, path?: string): Card {
-  const parsed = Frontmatter.parse(source)
-  const data = { ...(parsed.data as Record<string, unknown>) }
-  const version = typeof data.version === "number" ? data.version : 1
-  if (version > 2) throw new InvalidError({ reason: "unsupported_version" })
-  const location =
-    version === 1 && typeof data.workspace_id === "string" && typeof data.workspace_path === "string"
-      ? { workspaceId: data.workspace_id, displayPath: data.workspace_path }
-      : data.location
-  const raw = {
-    id: data.id,
-    folder:
-      typeof data.id !== "string"
-        ? ""
-        : path && !path.startsWith(`${directory}/`)
-          ? `${legacyDirectory}/${data.id}`
-          : managedFolder(data.id),
-    name: data.title,
-    outcome: typeof data.outcome === "string" ? data.outcome : firstParagraph(parsed.content),
-    templateId: data.template_id,
-    instructions: typeof data.instructions === "string" ? data.instructions : "",
-    status: data.status,
-    progressPercent: typeof data.progress_percent === "number" ? data.progress_percent : 0,
-    nextMilestone: data.next_milestone,
-    blocker: data.blocker,
-    tags: Array.isArray(data.tags) ? data.tags : [],
-    location,
-    cover: typeof data.cover === "string" && coverName.test(data.cover) ? data.cover : undefined,
-    icon: typeof data.icon === "string" && iconName.test(data.icon) ? data.icon : undefined,
-    coverFrame: validFrame(data.cover_frame) ? pickFrame(data.cover_frame) : undefined,
-    iconFrame: validFrame(data.icon_frame) ? pickFrame(data.icon_frame) : undefined,
-    createdAt: dateString(data.created_at ?? data.updated),
-    updatedAt: dateString(data.updated_at ?? data.updated),
+  const decoded = JSON.parse(Native.engine().projectCardDecode(source, path ?? "")) as {
+    info?: Info
+    body: string
+    reason?: string
   }
-  const decoded = Schema.decodeUnknownOption(Info)(raw)
-  if (Option.isNone(decoded)) throw new InvalidError({ reason: "invalid_card" })
-  const info = validate(decoded.value)
-  return { info, data, body: parsed.content }
+  if (decoded.info === undefined) throw new InvalidError({ reason: decoded.reason ?? "invalid_card" })
+  return { info: { ...infoTemplate, ...decoded.info }, body: decoded.body }
 }
 
-export function encode(info: Info, previous: Record<string, unknown>, body: string) {
-  const data = { ...previous }
-  delete data.workspace_id
-  delete data.workspace_path
-  delete data.updated
-  Object.assign(data, {
-    contract: "project_card",
-    version: 2,
-    id: info.id,
-    type: "project",
-    title: info.name,
-    outcome: info.outcome,
-    instructions: info.instructions,
-    status: info.status,
-    progress_percent: info.progressPercent,
-    tags: [...info.tags],
-    created_at: info.createdAt,
-    updated_at: info.updatedAt,
+const infoTemplate = Object.fromEntries(Object.keys(Info.fields).map((key) => [key, undefined])) as unknown as Info
+
+export function encode(info: Info, previous?: string, body?: string) {
+  const encoded = JSON.parse(Native.engine().projectCardEncode(Frontmatter.encode(info), previous, body)) as {
+    source?: string
+    reason?: string
+  }
+  if (encoded.source === undefined) throw new InvalidError({ reason: encoded.reason ?? "invalid_card" })
+  return encoded.source
+}
+
+const encodeCard = (info: Info, previous?: string, body?: string) =>
+  Effect.try({
+    try: () => encode(info, previous, body),
+    catch: (error) => (error instanceof InvalidError ? error : new InvalidError({ reason: "invalid_card" })),
   })
-  setOptional(data, "template_id", info.templateId)
-  setOptional(data, "next_milestone", info.nextMilestone)
-  setOptional(data, "blocker", info.blocker)
-  setOptional(data, "location", info.location)
-  setOptional(data, "cover", info.cover)
-  setOptional(data, "icon", info.icon)
-  setOptional(data, "cover_frame", info.coverFrame && pickFrame(info.coverFrame))
-  setOptional(data, "icon_frame", info.iconFrame && pickFrame(info.iconFrame))
-  return Frontmatter.stringify(body, data)
-}
-
-function validate(info: Info) {
-  if (!idPattern.test(info.id) || ![managedFolder(info.id), `${legacyDirectory}/${info.id}`].includes(info.folder)) {
-    throw new InvalidError({ reason: "invalid_id" })
-  }
-  if (info.name.length === 0 || [...info.name].length > 200) throw new InvalidError({ reason: "invalid_name" })
-  if (info.outcome.length === 0 || [...info.outcome].length > 4_000)
-    throw new InvalidError({ reason: "invalid_outcome" })
-  if ([...info.instructions].length > 16_000) throw new InvalidError({ reason: "invalid_instructions" })
-  if (!Number.isInteger(info.progressPercent) || info.progressPercent < 0 || info.progressPercent > 100)
-    throw new InvalidError({ reason: "invalid_progress" })
-  if ([info.nextMilestone, info.blocker].some((value) => value && [...value].length > 1_000))
-    throw new InvalidError({ reason: "invalid_summary" })
-  const tags = info.tags.map((tag) => tag.toLowerCase())
-  if (info.tags.some((tag) => !tag || [...tag].length > 80) || new Set(tags).size !== tags.length)
-    throw new InvalidError({ reason: "invalid_tags" })
-  if (
-    info.location &&
-    (!info.location.displayPath.trim() || !(info.location.workspaceId?.trim() || info.location.path?.trim()))
-  )
-    throw new InvalidError({ reason: "invalid_location" })
-  if (info.cover && !coverName.test(info.cover)) throw new InvalidError({ reason: "invalid_cover" })
-  if (info.icon && !iconName.test(info.icon)) throw new InvalidError({ reason: "invalid_icon" })
-  if ([info.coverFrame, info.iconFrame].some((frame) => frame && !validFrame(frame)))
-    throw new InvalidError({ reason: "invalid_frame" })
-  return info
-}
 
 function timelineSource(snapshot: PlannerCalendar.Snapshot) {
   return JSON.stringify(snapshot, null, 2) + "\n"
-}
-
-function sameTimeline(source: string, next: PlannerCalendar.Snapshot) {
-  const current = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ revision: Schema.String })))(source)
-  return Option.isSome(current) && source === timelineSource({ ...next, revision: current.value.revision })
 }
 
 function normalizeTags(tags: ReadonlyArray<string>) {
@@ -1116,37 +875,4 @@ function normalizeLocation(location: ProjectLocation | null | undefined) {
 function optional(value: string | null | undefined) {
   const trimmed = value?.trim()
   return trimmed || undefined
-}
-
-function pickFrame(frame: Frame): Frame {
-  return { x: frame.x, y: frame.y, zoom: frame.zoom }
-}
-
-function setOptional(data: Record<string, unknown>, key: string, value: unknown) {
-  if (value === undefined || value === null) {
-    delete data[key]
-    return
-  }
-  data[key] = value
-}
-
-function firstParagraph(body: string) {
-  const lines = body.split(/\r?\n/).map((line) => line.trim())
-  const start = lines.findIndex((line) => line && !line.startsWith("#"))
-  if (start < 0) return ""
-  const paragraph = lines.slice(start)
-  const end = paragraph.findIndex((line) => !line || line.startsWith("#"))
-  return paragraph.slice(0, end < 0 ? undefined : end).join(" ")
-}
-
-function dateString(value: unknown) {
-  if (typeof value === "string") return value
-  if (value instanceof Date) return value.toISOString()
-  return ""
-}
-
-function statusRank(status: Status) {
-  if (status === "active") return 0
-  if (status === "paused") return 1
-  return 2
 }

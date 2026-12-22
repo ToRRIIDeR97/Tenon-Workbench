@@ -1,0 +1,19 @@
+[package]
+name = "tenon-agent"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tenon Workbench agent runtime for the desktop host."
+publish = false
+
+[dependencies]
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream", "gzip"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tenon-engine = { path = "../engine" }
+tokio = { version = "1", features = ["sync", "time"] }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }

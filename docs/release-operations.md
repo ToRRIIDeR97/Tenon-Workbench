@@ -1,20 +1,29 @@
-# Electron release operations
+# Desktop release operations
 
 The active application lives in `tenon/`. Required checks run locally (see
 `AGENTS.md`); the GitHub Actions workflows in `.github/workflows/` are disabled
 in the repository settings to avoid Actions charges, and `ci.yml` runs only on
-manual dispatch. Root Tauri/Cargo/pnpm commands are retired; the former
-procedure is kept in [the archive](archive/tauri/release-operations.md).
+manual dispatch. The desktop app is a Rust (Tauri 2) host with the system
+webview ([ADR-014](adr/ADR-014-rust-desktop-host.md)); the retired React/Tauri
+app's procedure is kept in [the archive](archive/tauri/release-operations.md).
 
-Supported systems (Electron 45): macOS 13 (Ventura) or later and Windows 10 or
-later, 64-bit (x64/arm64) only; Electron 44 dropped macOS 12 and 32-bit Windows.
+Supported systems: macOS 13 (Ventura) or later, Windows 10 or later with the
+WebView2 runtime (preinstalled on Windows 11; the installer bootstraps it on
+Windows 10), and Linux with WebKitGTK 4.1, 64-bit (x64/arm64) only.
 
-![Deployment view: Electron main, renderer and utility-process server on the user machine, optional harness processes and CLI daemon, profile and workspace stores, external services and the build host](diagrams/deployment.svg)
+![Deployment view: Rust host, renderer webview and server sidecar on the user machine, optional harness processes and CLI daemon, profile and workspace stores, external services and the build host](diagrams/deployment.svg)
 
 ## Local checks
 
-Use Bun 1.4.4 and Node.js 24. Install with `bun install --frozen-lockfile`
-inside `tenon/`, then run these commands from the repository root:
+Use Bun 1.4.4, Node.js 24 and stable Rust with the `wasm32-unknown-unknown`
+target and `wasm-bindgen-cli` 0.2.130 (`cargo install wasm-bindgen-cli --version
+0.2.130 --locked`); the app build compiles the Leptos components in
+`tenon/packages/ui-leptos` to WebAssembly ([ADR-017](adr/ADR-017-leptos-islands.md)).
+Linux also needs the WebKitGTK 4.1,
+AppIndicator, librsvg and D-Bus development packages (on Debian and Ubuntu:
+`libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+libdbus-1-dev`). Install with `bun install --frozen-lockfile` inside `tenon/`,
+then run these commands from the repository root:
 
 ```sh
 bun run typecheck
@@ -24,7 +33,10 @@ bun run check:generated
 bun run test
 bun run test:engine
 bun run build
+bun run --cwd tenon/packages/desktop test:host
 ```
+
+`test:host` runs the Rust host's `cargo test` suite.
 
 The engine suites include operating-system and subprocess tests. Report their
 actual result for each platform; a successful renderer build is not equivalent
@@ -32,7 +44,7 @@ to passing those tests. The inherited linter currently allows warnings.
 
 ## Unsigned Windows candidate
 
-The **Unsigned Electron release candidate** workflow is disabled. Re-enable it
+The **Unsigned desktop release candidate** workflow is disabled. Re-enable it
 in the repository's Actions settings before running it manually. It builds
 the development channel, packages the Windows app, writes SHA-256 checksums,
 and retains the installer and checksum file as workflow artifacts for 14 days.
@@ -49,15 +61,20 @@ Two builds install side by side, each with its own identity
 | Name, app ID | Tenon Workbench Dev, `io.github.torriider97.tenonworkbench.dev` | Tenon Workbench, `io.github.torriider97.tenonworkbench` |
 | Settings and threads | `%APPDATA%/…tenonworkbench.dev`, `tenon-dev.db` | `%APPDATA%/…tenonworkbench`, `tenon.db` |
 | Deep links | `tenon-dev://` | `tenon://` |
-| Installer | `dist/dev/tenon-workbench-dev-<os>-<arch>.<ext>` | `dist/prod/tenon-workbench-<os>-<arch>.<ext>` |
+| Installer | `dist/dev/<format>/Tenon Workbench Dev_<version>_<arch>.<ext>` | `dist/prod/<format>/Tenon Workbench_<version>_<arch>.<ext>` |
 | Icon | `icons/dev`: dark tile (`#1c1d22`) with the blue mark | `icons/prod`: blue tile (`#3b5cf6`) with the white mark |
 
 Rebuild the dev build as often as you like; it never touches the daily build's
 settings, threads or installer. Build the daily one when a set of changes is
 ready to live with. Both commands run `scripts/package.ts`, which sets
-`TENON_CHANNEL`, builds and packages for the current system with publishing
-off (`--win` on Windows, `--mac` on macOS, `--linux` otherwise). On macOS the
-output goes to `~/Library/Caches/tenon-workbench/dist/<channel>/` (see below).
+`TENON_CHANNEL`, builds the renderer (`bun run build`) and then runs
+`scripts/bundle.ts`. That compiles the server sidecar
+(`tenon/packages/tenon/script/desktop-sidecar.ts`, `bun build --compile`) into
+`src-tauri/binaries/tenon-server-<target triple>`, writes the channel's Tauri
+config to `src-tauri/gen/tauri.<channel>.json` (`tauriConfig` in
+`scripts/channel.ts`) and runs `tauri build` for the current system: NSIS on
+Windows, `.app` and `.dmg` on macOS, `.deb` and AppImage on Linux. The bundles
+are copied to `dist/<channel>/<format>/`. On macOS the output goes to `~/Library/Caches/tenon-workbench/dist/<channel>/` (see below).
 Set `CARGO_TARGET_DIR` to the dictation engine's build folder first when it
 isn't the default `tenon/packages/dictation/target`, or the installer has no
 dictation (see [Dictation engine](#dictation-engine-rust)).
@@ -74,44 +91,38 @@ the build runs with `TENON_BUNDLE_CLI=1` on the development channel; a matching
 `resources/opencode-cli.version` skips copying it again. `bun run dev` also
 fetches it when `TENON_SIDECAR_V2=1` is set. When v2 is requested and the binary
 is missing, the app logs a warning and starts the normal v1 server.
-The server build writes a models.dev snapshot to
-`dist/node/models-snapshot.json`, read lazily at runtime when no
-`models.json` cache exists; the desktop build copies it next to the server
-chunk. `MODELS_DEV_API_JSON` names a
+The sidecar build embeds a models.dev snapshot, read lazily at runtime when
+no `models.json` cache exists. `MODELS_DEV_API_JSON` names a
 file to use instead; otherwise the build downloads the catalog, saves it to
 `tenon/packages/tenon/dist/models-dev-snapshot.json` and, when the download
 fails, falls back to that copy with a warning. Only a first build with neither
 stops.
-Packaged builds leave out `.map` files from `node_modules`, `effect/src`, and
-the Chromium language packs that no app locale can detect, which leaves only
-English (`electronLanguages` in `electron-builder.config.ts`, checked against
-`DESKTOP_NATIVE_LOCALE_TAGS`).
-Do not trim drizzle's dialect folders: `_relations.js` imports `pg-core` at
-runtime under the SQLite driver too.
+The sidecar is minified and has no source maps. Native menus and dialogs use
+the host's own strings (`src-tauri/src/translations.rs`, generated from the
+desktop i18n keys by `scripts/native-strings.ts`).
 The renderer is minified with `keepNames`. The candidate workflow uploads no
 source maps, so logged renderer stacks keep function names but not file lines.
-The local server comes from `tenon/packages/tenon/script/build-node.ts`
-(entry `src/node.ts`). The fork doesn't build or ship its own `opencode` CLI
+The local server comes from `tenon/packages/tenon/script/desktop-sidecar.ts`
+(entry `src/desktop-sidecar.ts`). The fork doesn't build or ship its own `opencode` CLI
 binary, and the desktop app has no "Install CLI" action.
 
 Locally on macOS, run `bun run desktop:build:dev` or `desktop:build:prod`
-(or `bun run build` and then
-`bun run --cwd tenon/packages/desktop package:mac --publish never`; add
-`--dir` for just the `.app`). Local macOS output goes to
-`~/Library/Caches/tenon-workbench/dist/<channel>/`, not `dist/`: iCloud and other File
+(or `bun run build` and then `bun run --cwd tenon/packages/desktop bundle`).
+Local macOS output goes to `~/Library/Caches/tenon-workbench/dist/<channel>/`,
+and the Cargo build to `~/Library/Caches/tenon-workbench/target` unless
+`CARGO_TARGET_DIR` is set, not under the repository: iCloud and other File
 Provider syncs keep adding Finder metadata to bundle folders under
 `~/Documents`, and `codesign` rejects it. When no Developer ID Application
-identity is in the keychain and neither `CSC_LINK` nor `CSC_NAME` is set, the
-config signs the app ad-hoc and skips notarization. Ad-hoc builds use
-`resources/entitlements.adhoc.plist`, which adds
-`com.apple.security.cs.disable-library-validation`: under the hardened runtime
-macOS otherwise refuses to load the separately ad-hoc-signed Electron
-Framework ("mapping process and mapped file have different Team IDs").
-Developer ID builds keep `resources/entitlements.plist` without it. Without a valid
-signature, Apple Silicon kills the app at launch with
-`SIGKILL (Code Signature Invalid)`, because the fuse step changes the Electron
-binary. An ad-hoc build runs only on the machine that built it, or after the
-user opens it through Gatekeeper on another Mac.
+identity is in the keychain and `APPLE_SIGNING_IDENTITY` is not set, the
+config signs the app ad-hoc (`signingIdentity: "-"`) and skips notarization.
+Ad-hoc builds use `resources/entitlements.adhoc.plist`, which adds
+`com.apple.security.cs.disable-library-validation`, so the separately signed
+sidecar, dictation engine and native addon still load under the hardened
+runtime. Developer ID builds keep `resources/entitlements.plist` without it;
+Tauri reads `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and
+`APPLE_TEAM_ID` for signing and notarization. An ad-hoc build runs only on the
+machine that built it, or after the user opens it through Gatekeeper on another
+Mac. The macOS signed build has not been run yet.
 
 The product display name is Tenon Workbench (renamed from Second Brain OS on
 2026-10-15). The application IDs are
@@ -126,9 +137,9 @@ Core data paths moved to `tenon-workbench` folders; see
 The composer's mic runs `tenon-dictation`, a Rust binary in
 `tenon/packages/dictation` built on Handy's stack (`transcribe-cpp`,
 `handy-recorder`, `earshot`; credits in `THIRD_PARTY_NOTICES.md`). Build it
-before packaging; `electron-builder.config.ts` copies
+before packaging; `scripts/bundle.ts` adds
 `target/release/tenon-dictation[.exe]` (or `$CARGO_TARGET_DIR/release/...`)
-into the app's `resources/dictation/` folder and warns when it is missing, in
+to the app's `dictation/` resources and warns when it is missing, in
 which case the packaged app's mic reports that the engine is unavailable.
 In development the app runs the same release build from
 `tenon/packages/dictation/target/release/`; `TENON_DICTATION_ENGINE` points it
@@ -153,14 +164,15 @@ whisper/ggml from source). Run `bun run --cwd tenon/packages/desktop build:dicta
 - **macOS:** install the Xcode command-line tools and CMake (`brew install cmake`).
   Apple Silicon builds with Metal; Intel Macs build the CPU backend. The binary
   is signed with the app (hardened runtime, `entitlements.plist` grants
-  `com.apple.security.device.audio-input`), and `Info.plist` carries
+  `com.apple.security.device.audio-input`), and `src-tauri/Info.plist` carries
   `NSMicrophoneUsageDescription` for the first microphone prompt.
 
 Speech models are not bundled. Settings › Dictation downloads Whisper Small,
 Whisper Turbo, Parakeet V3, Parakeet Ultra or Cohere Transcribe (the GGUF files
 Handy uses, from Hugging Face, checked against their SHA-256) into
-`<userData>/dictation/models/`. Downloads use
-Electron's `net.fetch`, so they follow the system proxy. An interrupted download
+`<userData>/dictation/models/`. Downloads use the host's HTTP client (`reqwest`), which follows the
+`HTTPS_PROXY` and `NO_PROXY` environment variables but not the system proxy
+settings. An interrupted download
 leaves `<model>.part` there and the next attempt resumes it.
 
 ## Native addon (Rust)
@@ -169,42 +181,68 @@ leaves `<model>.part` there and the next attempt resumes it.
 the server: unified diffs for the write, edit and apply-patch tools
 (`imara-diff`), the parallel, `.gitignore`-aware workspace walk behind file
 search (`ignore`, async on a worker thread), fuzzy filtering (`nucleo-matcher`),
-and `runProcess`, which runs snapshot `git` commands from a Rust thread so the
-Node sidecar's main thread no longer blocks while a large process forks.
-`runProcess` is used only under Node; under Bun (development) snapshots keep
-`Bun.spawn`, which is already cheap there.
+and `runProcess`, which runs snapshot `git` commands from a Rust thread so
+Node's main thread no longer blocks while a large process forks.
+`runProcess` is used only under Node; under Bun, which includes the compiled
+desktop sidecar, snapshots keep `Bun.spawn`, which is already cheap there.
 
-Run `bun run --cwd tenon/packages/desktop build:native` before packaging. It
-runs `cargo build --release` for the host (or `$CARGO_TARGET_DIR`) and copies
-the library to `tenon/packages/native/tenon_native.node`. `electron-builder.config.ts`
-copies that file into the app's `resources/native/` folder and warns when it is
-missing. Packaged builds set `TENON_NATIVE_ADDON` to it; development loads the
-copy in `packages/native`. Run `cargo test` inside `tenon/packages/native` for
-the Rust tests.
+The addon also exposes the Rust domain engine, `tenon/packages/engine` (crate
+`tenon-engine`, see [ADR-015](adr/ADR-015-rust-domain-engine.md)). It holds
+server domain rules that have moved out of TypeScript; today that is the
+planner calendar codec (`plannerCalendarDecode`, `plannerCalendarEncode`,
+`plannerCalendarRealDate`) and its store (`plannerCalendarRead`,
+`plannerCalendarSave`: file I/O, the cross-process lock in
+`<temp>/tenon-locks/`, compare-and-swap writes) and the wiki links
+(`wikiLinks`, `wikiBacklinks`, `wikiLinksTo`, `wikiRewriteLinks`,
+`wikiSnippet`, `wikiPageKeys`, `wikiTargetKey`, `wikiNormalize`) and front
+matter parsing and writing (`frontmatterParse`, `frontmatterStringify`),
+which work on strings only and touch no files, and the `VaultIndex` class,
+which reads vault pages itself (walk, `stat`, `realpath` containment, 5 MiB
+cap) on the libuv worker threads and answers listing, search and backlinks,
+and the vault file functions (`vaultFileRead`, `vaultFileCreate`,
+`vaultFileWriteIfUnchanged`, `vaultFileRemove`, `vaultFileAppend`,
+`vaultFileEntries`), which read and write page, history, timeline and log
+files on the same threads, and the `ProjectCards` class, which finds, caches
+and parses Project cards for `BrainProject.list`, the location file
+functions (`locationFileRead`, `locationFileWrite`, `locationFileCreate`,
+`locationFileWriteIfUnchanged`, `locationFileRemove`) used for card, image
+and Project timeline files, the vault scans (`vaultScanFolders`,
+`vaultConflicts`), and the file mutation functions (`fileMutationCreate`,
+`fileMutationWrite`, `fileMutationWritePreservingBom`,
+`fileMutationWriteIfUnchanged`, `fileMutationRemove`) behind `FileMutation`,
+which agent tools and the file HTTP handler use, and the Project timeline and
+log functions (`vaultTimelineItems`, `vaultTimelineRead`, `vaultTimelineWrite`,
+`vaultLogRead`, `vaultLogRemove`), and the page functions (`vaultPageRead`,
+`vaultPageWrite`, `vaultPageRemove`, `vaultPageMove`, `vaultPageHistory`,
+`vaultPageVersion`, `vaultFolderPages`).
 
-Every caller has a JavaScript fallback (`diff`, the ripgrep walk, the fuzzy
-scorer, `AppProcess`), so a missing or broken addon only costs speed.
-`TENON_DISABLE_NATIVE=true` forces the fallbacks. The addon is built for the
+`bun run build:native` (from the repository root) runs `cargo build --release`
+for the host (or `$CARGO_TARGET_DIR`) and copies the library to
+`tenon/packages/native/tenon_native.node`. `test:second-brain`, `test:engine`,
+`bun run dev` (`predev`) and `scripts/bundle.ts` run it themselves; the first
+build takes about half a minute. `scripts/bundle.ts` adds the file to the app's
+`native/` resources. Packaged builds set `TENON_NATIVE_ADDON` to it; debug
+desktop builds point it at the copy in `packages/native`, and the server tests
+load that copy too. Run `cargo test` inside `tenon/packages/engine` and
+`tenon/packages/native` for the Rust tests (`test:engine` runs the engine's and `tenon/packages/agent`'s).
+
+The engine is required: without it the calendar routes and planner tools fail
+with `EngineUnavailableError` ("The Tenon native engine is not built") and
+leave the calendar file alone. The older helpers keep their JavaScript
+fallbacks (`diff`, the ripgrep walk, the fuzzy scorer, `AppProcess`), so for
+them a missing addon only costs speed, and `TENON_DISABLE_NATIVE=true` forces
+those fallbacks; it does not turn off the engine. The addon is built for the
 build machine's architecture; a macOS universal build needs both slices built
 and joined with `lipo` (not yet scripted). On macOS it is signed with the app.
 
-## Bundled ripgrep
+## File and text search
 
-`desktop/scripts/prebuild.ts` downloads the pinned ripgrep release for the build
-target (`RUST_TARGET`, or the host) into `desktop/resources/ripgrep/`, checks it
-against the SHA-256 in `core/src/ripgrep/release.ts`, and skips the download when
-`.version` there already matches. It runs before `bun run build`, so the first
-build needs GitHub, and a failed download or mismatch stops it. `electron-builder.config.ts`
-copies `rg[.exe]` into the app's `resources/ripgrep/` folder; on macOS it is signed
-with the app, like the dictation engine. Not yet proved on a signed and notarized
-macOS candidate: check `resources/ripgrep/rg` runs and passes notarization on the
-next one. To move to a new ripgrep, change `VERSION` and all the `sha256` values
-together.
-
-At runtime `preferAppEnv` sets `TENON_RIPGREP_PATH` in packaged builds. The sidecar
-looks for `rg` on `PATH`, then at that path, then in its `bin` folder, and only then
-downloads the same verified archive. A failed download is retried on the next
-search. LSP server auto-install still fetches unpinned releases.
+Glob, find and grep run inside the native addon (`native/src/files.rs`,
+`native/src/grep.rs`), built from ripgrep's own crates (`ignore`,
+`grep-regex`, `grep-searcher`, `grep-printer`). The app no longer bundles,
+downloads or spawns an `rg` binary, so there is no ripgrep resource to sign or
+notarize, and search needs the addon like the engine does. LSP server
+auto-install still fetches unpinned releases.
 
 ## Bundled Cua Driver
 
@@ -213,21 +251,21 @@ downloads the pinned Cua Driver release for the build target from
 `github.com/trycua/cua` into `desktop/resources/cua-driver/`, checks it against
 the SHA-256 in `desktop/scripts/cua-driver-release.ts`, and skips the download
 when `.version` there already matches. A failed download or mismatch stops the
-build. `electron-builder.config.ts` copies the folder into the app's
-`resources/cua-driver/`:
+build. `scripts/bundle.ts` adds the folder to the app's
+`cua-driver/` resources:
 
 - Windows: `cua-driver.exe` with the `cua-driver-uia.exe` and
   `cua-cursor-theme.exe` helpers it starts, already Authenticode-signed by Cua
   AI, Inc.; Tenon does not re-sign them.
-- macOS: trycua's signed `CuaDriver.app`, left out of Tenon's signing with
-  `mac.signIgnore` so its identity (`com.trycua.driver`) and grants stay its own.
+- macOS: trycua's signed `CuaDriver.app`, copied as a resource so its identity
+  (`com.trycua.driver`) and grants stay its own.
   Not yet proved on a signed and notarized macOS candidate: check the app
   notarizes, then that `CuaDriver.app/Contents/MacOS/cua-driver permissions
   status` runs from the installed app.
 - Linux: not bundled; the Project card shows the install command.
 
 Each copy carries trycua's `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md`. At
-runtime `preferAppEnv` sets `TENON_CUA_DRIVER_PATH`; a `cua-driver` on `PATH`
+runtime the host sets `TENON_CUA_DRIVER_PATH`; a `cua-driver` on `PATH`
 still wins. trycua publishes driver releases several times a day as
 pre-releases, so move deliberately: change `CUA_DRIVER_VERSION` and every
 `sha256` together from that release's `SHA256SUMS`, then check
@@ -241,15 +279,15 @@ their own:
 | Item | Before | Now |
 | --- | --- | --- |
 | App ID (prod, beta, dev) | `ai.opencode.desktop`, `.beta`, `.dev` | `io.github.torriider97.tenonworkbench`, `.beta`, `.dev` |
-| Package name (deb, rpm, `extraMetadata.name`) | `opencode*` (rpm), `@tenon/desktop` | `tenon-workbench`, `tenon-workbench-beta`, `tenon-workbench-dev` |
+| Package name (deb, rpm) | `opencode*` (rpm), `@tenon/desktop` | `tenon-workbench`, `tenon-workbench-beta`, `tenon-workbench-dev` |
 | Windows install folder | `%LOCALAPPDATA%/Programs/@opencode-aidesktop` | derived from `tenon-workbench*` |
 | Deep-link scheme | `opencode://` | `tenon://`, `tenon-dev://` on dev, `tenon-beta://` on beta (same `open-project` and `new-session` hosts) |
 
-The app ID sets Electron `userData` (`%APPDATA%/<appId>` on Windows,
+The app ID sets the `userData` folder (`%APPDATA%/<appId>` on Windows,
 `~/Library/Application Support/<appId>` on macOS, `~/.config/<appId>` on
-Linux), the Windows AppUserModelId, the NSIS install GUID, and the Linux
+Linux), the Windows AppUserModelId and installer identity, and the Linux
 executable, desktop file, `StartupWMClass` and metainfo ID. The upstream
-Tauri `.dat` import (`desktop/src/main/migrate.ts`) and the hidden
+Tauri `.dat` import and the hidden
 `opencode-desktop.desktop` Linux launcher were removed.
 
 Upgrade consequences:
@@ -259,11 +297,11 @@ Upgrade consequences:
   Apps.
 - Taskbar and Start pins must be created again.
 - `opencode://` links no longer open Tenon Workbench.
-- Automatic updates stay disabled (`UPDATER_ENABLED=false`, `publish: null`),
-  so there is no update-feed continuity to keep.
+- Automatic updates stay disabled (the Rust host has no updater), so there is
+  no update-feed continuity to keep.
 
-`userData` copy (`desktop/src/main/user-data-migration.ts`), run once after
-`app.setPath("userData")` and the single-instance lock, before logging and the
+`userData` copy (`desktop/src-tauri/src/app.rs`), run once after
+the profile path is chosen and the single-instance lock, before logging and the
 stores open:
 
 - Only packaged dev builds copy from `%APPDATA%/ai.opencode.desktop.dev`. The
@@ -311,13 +349,13 @@ Builds that include `core/src/legacy-storage.ts` store core data under
 | ------ | ---------------------------------------------------------------------------------------------- |
 | Data   | `$XDG_DATA_HOME/tenon-workbench` (default `~/.local/share/tenon-workbench`)                          |
 | Config | `$XDG_CONFIG_HOME/tenon-workbench` (default `~/.config/tenon-workbench`)                             |
-| State  | `$XDG_STATE_HOME/tenon-workbench` (the desktop app sets `XDG_STATE_HOME` to Electron `userData`)  |
+| State  | `$XDG_STATE_HOME/tenon-workbench` (the desktop app sets `XDG_STATE_HOME` to its `userData` folder)  |
 | Cache  | `$XDG_CACHE_HOME/tenon-workbench`                                                                 |
 
 Upstream OpenCode keeps using its `opencode` folders.
 
 The thread database lives in the data folder. Installed builds pin its name
-by desktop channel (`desktop/src/main/database-name.ts`): `tenon-dev.db`
+by desktop channel (`desktop/src-tauri/src/identity.rs`): `tenon-dev.db`
 for dev, `tenon-beta.db` for beta and `tenon.db` for prod (builds before the
 Tenon rename used `opencode-*.db`; see below). Without the
 pin, the server names it after the channel it was built with, which falls back
@@ -346,13 +384,13 @@ normally:
 - Not copied: `snapshot` (undo and diff for past turns), `bin`, `log`,
   `repos`, `tool-output` and `worktree` from data; `node_modules` from config;
   `locks` from state; any `*.tmp`. Existing worktrees keep working at their
-  legacy paths; new ones go under `tenon-workbench/worktree`. ripgrep, LSP
-  binaries and the models cache are downloaded again when needed.
+  legacy paths; new ones go under `tenon-workbench/worktree`. LSP binaries
+  and the models cache are downloaded again when needed.
 - Legacy folders are never modified.
 - On the development machine the copy took about 13 s for about 92 MB, mostly
   small files under `config/skill-libraries`. Later starts are unaffected.
   The desktop sidecar stall timeout is 60 s
-  (`SIDECAR_START_STALL_TIMEOUT` in `desktop/src/main/server.ts`).
+  (`START_STALL_TIMEOUT` in `desktop/src-tauri/src/sidecar.rs`).
 - If the copy fails, startup stops with "Could not copy Tenon Workbench data from
   X to Y. The original folder is unchanged."
 
@@ -386,7 +424,7 @@ the old ones once, keeping any file that already has the new name:
 
 - The desktop main process renames `opencode.settings`, `opencode.updater` and
   `opencode.<scope>.dat` in `userData` to `tenon.*` before any store opens
-  (`desktop/src/main/store-rename.ts`).
+  (`desktop/src-tauri/src/store.rs`).
 - The server renames `opencode*.db` (with `-wal` and `-shm`) to the matching
   `tenon*.db` before opening it (`Database.adoptLegacyFile`). Pre-migration
   backups keep their `opencode.db.pre-*.bak` names.
@@ -408,13 +446,14 @@ up again.
 
 ## Desktop startup and quit
 
-`desktop/src/main/index.ts`, `server.ts` and `sidecar-supervisor.ts`:
+`desktop/src-tauri/src/main.rs`, `app.rs`, `sidecar.rs` and `gateway.rs`:
 
-- A second launch takes the single-instance lock right after setting
-  `userData`, hands its channel's deep links (`tenon://`, `tenon-dev://`) to the running app, and quits before
-  the `userData` copy, logging and the crash reporter.
-- Windows open as soon as Electron is ready and show a splash until the local
-  server passes its health check, or the 30 s health wait ends. The server
+- A second launch hands its channel's deep links (`tenon://`, `tenon-dev://`)
+  to the running app through the single-instance plugin and quits. It runs the
+  one-time `userData` copy check first, which does nothing once the marker
+  exists.
+- Windows open as soon as the host is ready and show a splash until the
+  sidecar reports `ready`. The server
   start itself can take up to the 60 s stall timeout, for example during the
   first-start storage copy.
 - The login-shell environment probe runs in the background with a 5 s timeout.
@@ -424,26 +463,33 @@ up again.
   `/usr/local/bin`, `~/.local/bin`, `~/.bun/bin` and `~/.opencode/bin` appended
   (`fallbackPath`), so harness CLIs and npm are still found. The server is
   spawned after the probe finishes.
+- Once the sidecar is ready, the host starts the renderer gateway
+  (`gateway.rs`, [ADR-016](adr/ADR-016-desktop-gateway.md)) on `127.0.0.1:0`
+  and hands its URL to the renderer. The main log records
+  `gateway listening` with the URL. If it cannot bind, the log says
+  `gateway unavailable, using the sidecar directly` and the renderer talks to
+  the sidecar as before. Calendar reads and saves the gateway serves itself
+  log under `gateway`; every other request appears only in the server log.
+  Remote access and WSL still target the sidecar port.
 - If the server exits after it was ready, it is restarted on the same port and
   password after 1, 2, 4, 8 and 16 s, at most 5 times in 10 minutes. Restarts
   are logged in the `utility` log; no IPC event tells the renderer, which
   reconnects through its own health checks. After the limit, restart the app.
 - On quit, relaunch or update install, a window reporting unsaved edits first
-  gets a native Leave or Stay prompt (`unload-guard.ts`). Stay cancels before
-  anything stops, so the server stays up to save. Closing one window asks the
-  same through `will-prevent-unload`. SIGINT, SIGTERM and Windows session end
+  gets a native Leave or Stay prompt (`confirm_quit` in `windows.rs`). Stay
+  cancels before anything stops, so the server stays up to save. Closing one
+  window asks the same (`confirm_leave`). SIGINT, SIGTERM and Windows session end
   never prompt, because nobody can answer; those edits are lost.
 - Closing the last visible window hides it instead of quitting
-  (`hidesOnClose` in `window-registry.ts`), so threads keep running in the
-  background. On Windows a tray icon (`tray.ts`) reopens the window (click, or
+  (`windows.rs`), so threads keep running in the
+  background. On Windows a tray icon (`create_tray` in `ui.rs`) reopens the window (click, or
   Open Tenon Workbench) and quits it (Quit Tenon Workbench); the first hide in a
-  run shows a balloon saying so. On macOS the Dock icon reopens hidden windows
+  run shows a notification saying so. On macOS the Dock icon reopens hidden windows
   (`activate`). Quit (tray, menu, Cmd+Q), relaunch, update install and session
   end set the quitting flag first, so they still close every window.
 - On quit, the app waits up to 8 s for the server to stop (it is killed after
   6 s), then exits.
-- Uncaught exceptions and unhandled rejections in the main process are written
-  to the main log.
+- Panics in the host are written to the main log.
 
 ## Database migrations and backups
 
@@ -519,7 +565,7 @@ Never bundle workspace data, local databases, credentials, `.env` files, logs,
 or recovery archives. The one exception is the Google Desktop OAuth client: when
 `tenon/packages/desktop/.env.local` sets `MAIN_VITE_GOOGLE_CLIENT_ID` and
 `MAIN_VITE_GOOGLE_CLIENT_SECRET` (see `.env.example`), the build compiles both
-values into the main process so the Calendar page offers one-click Google
+values into the Rust host so the Calendar page offers one-click Google
 sign-in. Without them the page asks for the user's own client. The same
 Google client signs in Gmail accounts (Settings › Accounts) and Google's MCP
 servers (Drive, Docs; its Cloud project needs those APIs turned on); without
@@ -527,10 +573,9 @@ it, those MCP servers use the client of a connected Google Calendar account. For
 `MAIN_VITE_MICROSOFT_CLIENT_ID` names a public Microsoft identity client
 (no secret; platform "Mobile and desktop applications" with the redirect
 `http://localhost`); without it the Outlook button is disabled and IMAP
-still works. The desktop main bundle now includes `imapflow` and its
-dependencies for IMAP. Build from
-`tenon/packages/desktop` (as the scripts do): electron-vite reads the env
-file from the working directory.
+still works. IMAP uses `async-imap` in the host. `src-tauri/build.rs` reads
+`.env`, `.env.local`, `.env.production` and `.env.production.local` from
+`tenon/packages/desktop`; a variable already set in the environment wins.
 
 Preserve canonical files and existing application data when upgrading. Donor Tauri databases have no automatic import path; see
 [the donor record](archive/tauri/README.md).

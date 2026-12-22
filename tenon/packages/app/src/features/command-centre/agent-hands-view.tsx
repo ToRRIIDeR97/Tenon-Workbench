@@ -1,5 +1,4 @@
 import type { PermissionRequest, QuestionRequest } from "@opencode-ai/sdk/v2"
-import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { createEffect, createMemo, createResource, For, on, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { PermissionModeControl } from "@/components/prompt-input/permission-mode-pill"
@@ -16,6 +15,8 @@ import type { MissionThread } from "@/features/command-centre/mission-board-view
 import { rootThread } from "@/features/command-centre/thread-owner"
 import { listCommandActions, type CommandAction } from "@/features/second-brain/client"
 import { permissionSummary } from "@/pages/session/composer/permission-summary"
+import { useIsland } from "@/utils/island"
+import type { ApprovalQueueView } from "@tenon/ui-leptos"
 import { getRelativeTime } from "@/utils/time"
 
 export type WaitingRequest = {
@@ -111,124 +112,43 @@ export function AgentHands(props: { ctrl: SidebarController; queue: WaitingReque
       )
   }
 
-  const Card = (card: { entry: WaitingRequest }) => {
-    const entry = () => card.entry
-    const summary = () => (entry().permission ? permissionSummary(entry().permission!) : undefined)
-    const patterns = () => entry().permission?.patterns ?? []
-    const shown = () => (state.all[entry().item.requestID] ? patterns() : patterns().slice(0, VISIBLE))
-    const asked = () => (entry().item.asked > 0 ? entry().item.asked : entry().root.updated)
-    return (
-      <li
-        data-request={entry().item.requestID}
-        data-kind={entry().item.kind}
-        data-risky={summary()?.risky ? "" : undefined}
-        class="flex flex-col gap-3 rounded-[16px] px-4 py-3"
-        classList={{
-          "bg-v2-state-bg-warning": !!summary()?.risky,
-          "bg-v2-background-bg-base shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]": !summary()?.risky,
-        }}
-      >
-        <div class="flex min-w-0 flex-col gap-0.5">
-          <h3
-            class="min-w-0 truncate type-row-title"
-            classList={{
-              "text-v2-state-fg-warning": !!summary()?.risky,
-              "text-v2-text-text-base": !summary()?.risky,
-            }}
-          >
-            {language.t(
-              entry().item.kind === "permission"
-                ? "secondBrain.commandCentre.hands.permissionTitle"
-                : "secondBrain.commandCentre.hands.questionTitle",
-              { title: entry().item.title },
-            )}
-          </h3>
-          <p class="flex min-w-0 items-center gap-2 type-meta text-v2-text-text-muted">
-            <span class="min-w-0 truncate">{entry().item.project}</span>
-            <span class="shrink-0">{ago(asked())}</span>
-          </p>
-        </div>
-        <Show when={summary()}>
-          {(value) => (
-            <p class="type-body-compact text-v2-text-text-base">
-              {language.plural(value().key, value().count, { count: value().count, tool: value().tool })}
-            </p>
-          )}
-        </Show>
-        <Show when={patterns().length > 0}>
-          <div class="flex max-h-40 flex-col gap-0.5 overflow-y-auto rounded-[12px] bg-v2-background-bg-layer-01 px-3 py-2">
-            <For each={shown()}>
-              {(pattern) => (
-                <code class="font-mono text-[12px] leading-5 text-v2-text-text-base break-all">{pattern}</code>
-              )}
-            </For>
-            <Show when={!state.all[entry().item.requestID] && patterns().length > VISIBLE}>
-              <button
-                type="button"
-                class="self-start text-[12px] leading-5 text-v2-text-text-muted hover:text-v2-text-text-base"
-                onClick={() => setState("all", entry().item.requestID, true)}
-              >
-                {language.t("secondBrain.permission.showMore", { count: patterns().length - VISIBLE })}
-              </button>
-            </Show>
-          </div>
-        </Show>
-        <Show when={entry().question}>
-          {(question) => (
-            <p class="line-clamp-3 whitespace-pre-wrap type-body-compact text-v2-text-text-base">
-              {question().questions[0]?.question}
-            </p>
-          )}
-        </Show>
-        <div class="flex flex-wrap items-center gap-2">
-          <Show when={entry().item.kind === "permission"}>
-            <ButtonV2
-              size="small"
-              variant="contrast"
-              data-action="queue-allow-once"
-              disabled={state.busy === entry().item.requestID}
-              onClick={() => answer(entry(), "once")}
-            >
-              {language.t("ui.permission.allowOnce")}
-            </ButtonV2>
-            <Show when={!summary()?.risky}>
-              <ButtonV2
-                size="small"
-                variant="outline"
-                data-action="queue-allow-always"
-                disabled={state.busy === entry().item.requestID}
-                onClick={() => answer(entry(), "always")}
-              >
-                {language.t("secondBrain.permission.always")}
-              </ButtonV2>
-            </Show>
-            <ButtonV2
-              size="small"
-              variant="outline"
-              data-action="queue-deny"
-              disabled={state.busy === entry().item.requestID}
-              onClick={() => answer(entry(), "reject")}
-            >
-              {language.t("ui.permission.deny")}
-            </ButtonV2>
-          </Show>
-          <ButtonV2
-            size="small"
-            variant={entry().item.kind === "permission" ? "ghost" : "contrast"}
-            data-action="queue-open"
-            onClick={() => props.open(entry().root.id)}
-          >
-            {language.t("secondBrain.commandCentre.agent.openThread")}
-          </ButtonV2>
-        </div>
-        <Show when={state.failed === entry().item.requestID}>
-          <p role="alert" class="type-meta text-v2-text-text-critical">
-            {language.t("common.requestFailed")}
-          </p>
-        </Show>
-      </li>
-    )
-  }
+  const queueView = createMemo(() => ({
+    rows: waiting().map((entry) => {
+      const summary = entry.permission ? permissionSummary(entry.permission) : undefined
+      const patterns = entry.permission?.patterns ?? []
+      const all = state.all[entry.item.requestID]
+      return {
+        id: entry.item.requestID,
+        kind: entry.item.kind,
+        risky: !!summary?.risky,
+        title: language.t(
+          entry.item.kind === "permission"
+            ? "secondBrain.commandCentre.hands.permissionTitle"
+            : "secondBrain.commandCentre.hands.questionTitle",
+          { title: entry.item.title },
+        ),
+        project: entry.item.project,
+        ago: ago(entry.item.asked > 0 ? entry.item.asked : entry.root.updated),
+        summary: summary ? language.plural(summary.key, summary.count, { count: summary.count, tool: summary.tool }) : "",
+        patterns: all ? patterns : patterns.slice(0, VISIBLE),
+        more:
+          !all && patterns.length > VISIBLE
+            ? language.t("secondBrain.permission.showMore", { count: patterns.length - VISIBLE })
+            : "",
+        question: entry.question ? (entry.question.questions[0]?.question ?? "") : undefined,
+        busy: state.busy === entry.item.requestID,
+        failed: state.failed === entry.item.requestID,
+      }
+    }),
+    labels: {
+      once: language.t("ui.permission.allowOnce"),
+      always: language.t("secondBrain.permission.always"),
+      deny: language.t("ui.permission.deny"),
+      open: language.t("secondBrain.commandCentre.agent.openThread"),
+      failed: language.t("common.requestFailed"),
+    },
+  }))
+  const entryOf = (id: string) => waiting().find((entry) => entry.item.requestID === id)
 
   const verb = (action: CommandAction) =>
     language.t(
@@ -263,15 +183,18 @@ export function AgentHands(props: { ctrl: SidebarController; queue: WaitingReque
               </p>
             }
           >
-            <ul class="flex flex-col gap-3">
-              <For each={waiting().map((entry) => entry.item.requestID)}>
-                {(id) => (
-                  <Show when={waiting().find((entry) => entry.item.requestID === id)}>
-                    {(entry) => <Card entry={entry()} />}
-                  </Show>
-                )}
-              </For>
-            </ul>
+            <QueueRows
+              view={queueView()}
+              answer={(id, reply) => {
+                const entry = entryOf(id)
+                if (entry) answer(entry, reply)
+              }}
+              open={(id) => {
+                const entry = entryOf(id)
+                if (entry) props.open(entry.root.id)
+              }}
+              more={(id) => setState("all", id, true)}
+            />
           </Show>
         </section>
         <Show when={props.ctrl.projects().length > 0}>
@@ -322,35 +245,58 @@ export function AgentHands(props: { ctrl: SidebarController; queue: WaitingReque
             </Show>
           }
         >
-          <ul class="flex flex-col">
-            <For each={done.latest?.items ?? []}>
-              {(action) => (
-                <li data-action-entry={action.id} class="flex min-w-0 items-start gap-3 rounded-[8px] px-3 py-2">
-                  <span class="w-16 shrink-0 pt-px type-meta tabular-nums text-v2-text-text-muted">
-                    {time().format(new Date(action.at))}
-                  </span>
-                  <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <p class="min-w-0 truncate type-row-title text-v2-text-text-base">
-                      <span class="[font-weight:600]">{verb(action)}</span> {action.title}
-                    </p>
-                    <Show when={action.text}>
-                      <p class="line-clamp-2 whitespace-pre-wrap type-meta text-v2-text-text-muted">{action.text}</p>
-                    </Show>
-                  </div>
-                  <ButtonV2
-                    size="small"
-                    variant="ghost"
-                    data-action="command-action-open"
-                    onClick={() => props.open(action.sessionID)}
-                  >
-                    {language.t("common.open")}
-                  </ButtonV2>
-                </li>
-              )}
-            </For>
-          </ul>
+          <ActionRows actions={done.latest?.items ?? []} time={time()} verb={verb} open={props.open} />
         </Show>
       </section>
     </div>
   )
+}
+
+function QueueRows(props: {
+  view: ApprovalQueueView
+  answer: (id: string, reply: "once" | "always" | "reject") => void
+  open: (id: string) => void
+  more: (id: string) => void
+}) {
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) =>
+      new bindings.ApprovalQueueRows(
+        list,
+        props.view,
+        (id, reply) => props.answer(id, reply),
+        (id) => props.open(id),
+        (id) => props.more(id),
+      ),
+    () => props.view,
+    (island) => island.update(props.view),
+  )
+  return <ul ref={list} class="flex flex-col gap-3" />
+}
+
+function ActionRows(props: {
+  actions: ReadonlyArray<CommandAction>
+  time: Intl.DateTimeFormat
+  verb: (action: CommandAction) => string
+  open: (sessionID: string) => void
+}) {
+  const language = useLanguage()
+  const view = createMemo(() => ({
+    rows: props.actions.map((action) => ({
+      id: action.id,
+      time: props.time.format(new Date(action.at)),
+      verb: props.verb(action),
+      title: action.title,
+      text: action.text ?? "",
+      session: action.sessionID,
+    })),
+    open: language.t("common.open"),
+  }))
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.CommandActionRows(list, view(), (session) => props.open(session)),
+    view,
+    (island) => island.update(view()),
+  )
+  return <ul ref={list} class="flex flex-col" />
 }

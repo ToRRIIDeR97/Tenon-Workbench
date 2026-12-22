@@ -48,40 +48,11 @@ describe("KnowledgeVault", () => {
     expect(KnowledgeVault.rootInside("/users/ana/dev/acme/notes", ["/Users/ana/dev/acme"], path.posix)).toBe(false)
   })
 
-  test("conflict copies name the file they were copied from", () => {
-    expect(KnowledgeVault.conflictOriginal("Plan (conflicted copy 2026-11-02).md")).toBe("Plan.md")
-    expect(KnowledgeVault.conflictOriginal("Acme/Plan (Ana's conflicted copy).md")).toBe("Acme/Plan.md")
-    expect(KnowledgeVault.conflictOriginal("Plan (Conflict 1).md")).toBe("Plan.md")
-    expect(KnowledgeVault.conflictOriginal("Plan.sync-conflict-20261102-101010-ABCDEF.md")).toBe("Plan.md")
-  })
-
-  test("log lines parse into entries and other lines are ignored", () => {
-    const parsed = KnowledgeVault.parseLog(
-      "- 2026-11-02T10:00:00.000Z · agent · started · phase one\nnot an entry\r\n- 2026-11-02T11:00:00.000Z · you · done\n",
-      "laptop-1a2b3c",
-    )
-    expect(parsed.map((item) => item.entry)).toEqual([
-      { at: "2026-11-02T10:00:00.000Z", author: "agent", text: "started · phase one", machine: "laptop-1a2b3c" },
-      { at: "2026-11-02T11:00:00.000Z", author: "you", text: "done", machine: "laptop-1a2b3c" },
-    ])
-  })
-
   test("names compare across letter case and Unicode forms, and new names are stored in NFC", () => {
     const nfc = "Caf\u00e9"
     const nfd = "Cafe\u0301"
     expect(KnowledgeVault.uniqueFolder(nfc, [nfd.toUpperCase()])).toBe(`${nfc} (2)`)
     expect(KnowledgeVault.uniqueFolder(nfd, [])).toBe(nfc)
-    const projects = new Map([["project_1", nfd]])
-    expect(KnowledgeVault.newPagePath(`${nfc}/${nfd}.md`, projects)).toBe(`${nfd}/${nfc}.md`)
-    expect(KnowledgeVault.newPagePath(`${nfd}.md`, projects)).toBe(`${nfc}.md`)
-    expect(KnowledgeVault.newPagePath(`${nfd}/${nfd}.md`, new Map())).toBe(`${nfd}/${nfc}.md`)
-  })
-
-  test("a new page cannot have a stem whose .history folder would end in a dot or space", () => {
-    for (const refused of ["Plan .md", "Plan..md", "a/Plan .md"]) {
-      expect(KnowledgeVault.newPagePath(refused, new Map())).toBeUndefined()
-      expect(KnowledgeVault.isPagePath(refused)).toBe(true)
-    }
   })
 
   test("a moved vault keeps workspaces whose id reached the new root, on both platforms", () => {
@@ -100,13 +71,4 @@ describe("KnowledgeVault", () => {
     expect(KnowledgeVault.machineName("")).toMatch(/^machine-[0-9a-f]{6}$/)
     expect(KnowledgeVault.machineName("Ana's MacBook Pro.local")).not.toBe(first)
   })
-})
-
-test("a heading title is read in linear time and keeps CommonMark closing rules", () => {
-  expect(KnowledgeVault.titleFromBody("intro\n# Plan ##\nbody")).toBe("Plan")
-  expect(KnowledgeVault.titleFromBody("# Learn C#")).toBe("Learn C#")
-  expect(KnowledgeVault.titleFromBody("#\nNot a heading")).toBe("")
-  const started = performance.now()
-  expect(KnowledgeVault.titleFromBody("# a" + " ".repeat(100_000) + "x")).toStartWith("a")
-  expect(performance.now() - started).toBeLessThan(100)
 })

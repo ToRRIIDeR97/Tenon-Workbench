@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { channelIdentity, packageSteps } from "./channel"
+import { channelIdentity, packageSteps, tauriConfig } from "./channel"
 
 describe("AC-16 channel identity", () => {
   test("dev and prod differ in every field that would collide", () => {
@@ -28,23 +28,42 @@ describe("AC-16 channel identity", () => {
 })
 
 describe("AC-17 package steps", () => {
-  test("build with the channel, then package for the platform without publishing", () => {
+  test("build with the channel, then bundle the Tauri host", () => {
     const steps = packageSteps("prod", "win32")
     expect(steps.env).toMatchObject({ TENON_CHANNEL: "prod" })
     expect(steps.commands).toEqual([
       ["bun", "run", "build"],
-      ["bun", "run", "package", "--", "--win", "--publish", "never"],
+      ["bun", "./scripts/bundle.ts"],
     ])
-    expect(packageSteps("dev", "darwin").commands[1]).toEqual([
-      "bun",
-      "run",
-      "package",
-      "--",
-      "--mac",
-      "--publish",
-      "never",
-    ])
-    expect(packageSteps("dev", "linux").commands[1]).toContain("--linux")
+  })
+
+  test("the bundle config carries the channel identity and only the resources that exist", () => {
+    const config = tauriConfig(
+      "beta",
+      "1.2.3",
+      { dictation: "/t/release/tenon-dictation" },
+      { macIdentity: false },
+    )
+    expect(config).toMatchObject({
+      productName: "Tenon Workbench Beta",
+      mainBinaryName: "tenon-workbench-beta",
+      identifier: "io.github.torriider97.tenonworkbench.beta",
+      version: "1.2.3",
+      plugins: { "deep-link": { desktop: { schemes: ["tenon-beta"] } } },
+    })
+    const bundle = config.bundle as {
+      resources: Record<string, string>
+      macOS: Record<string, unknown>
+      windows: Record<string, unknown>
+    }
+    expect(bundle.resources["../resources/ripgrep/"]).toBeUndefined()
+    expect(bundle.resources["/t/release/tenon-dictation"]).toBe("dictation/tenon-dictation")
+    expect(bundle.resources["../resources/cua-driver/"]).toBeUndefined()
+    expect(bundle.macOS).toMatchObject({ signingIdentity: "-", entitlements: "../resources/entitlements.adhoc.plist" })
+    expect(bundle.windows.signCommand).toBeUndefined()
+    const signed = tauriConfig("prod", "1.2.3", {}, { macIdentity: true, windowsSignScript: "C:/sign.ps1" })
+    expect((signed.bundle as { macOS: Record<string, unknown> }).macOS.signingIdentity).toBeUndefined()
+    expect((signed.bundle as { windows: Record<string, unknown> }).windows.signCommand).toContain("C:/sign.ps1 %1")
   })
 
   test("the root scripts run both builds and desktop:build stays the dev build", () => {

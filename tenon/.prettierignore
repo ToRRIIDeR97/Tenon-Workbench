@@ -5,3 +5,4 @@ packages/client/src/generated-effect/
 packages/mobile/dist/
 packages/mobile/android/
 packages/mobile/ios/
+packages/ui-leptos/pkg/

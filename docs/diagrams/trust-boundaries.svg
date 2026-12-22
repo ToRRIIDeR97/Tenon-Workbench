@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 842" width="1000" height="842" role="img" aria-labelledby="title desc">
 <title id="title">Trust boundaries and sensitive-data flow</title>
-<desc id="desc">Trust zones of the desktop app: sandboxed renderer, privileged Electron main, loopback server, workspace files, harness child processes and external services, with the control at each crossing and known gaps in red.</desc>
+<desc id="desc">Trust zones of the desktop app: renderer webview, privileged Rust host, loopback server, workspace files, harness child processes and external services, with the control at each crossing and known gaps in red.</desc>
 
 <style>
   .bg{fill:#ffffff}
@@ -61,11 +61,11 @@
 <text x="20" y="28" text-anchor="start" class="h">Trust boundaries and sensitive data</text>
 <text x="20" y="46" text-anchor="start" class="s">dashed = trust zone · orange = sensitive data · red = known gap (see threat model)</text>
 <rect class="zone" x="20" y="70" width="230" height="230" rx="10"/>
-<text x="30" y="86" text-anchor="start" class="zonet">Renderer sandbox (untrusted input)</text>
+<text x="30" y="86" text-anchor="start" class="zonet">Renderer webview (untrusted input)</text>
 <rect class="sub" x="40" y="100" width="190" height="86" rx="6"/>
 <text x="50" y="118" text-anchor="start" class="t">Solid renderer</text>
-<text x="50" y="134" text-anchor="start" class="s">contextIsolation, sandbox,</text>
-<text x="50" y="150" text-anchor="start" class="s">no nodeIntegration</text>
+<text x="50" y="134" text-anchor="start" class="s">system webview, no Node,</text>
+<text x="50" y="150" text-anchor="start" class="s">IPC: own webview + URL only</text>
 <text x="50" y="166" text-anchor="start" class="s">svg, html: sandboxed iframes</text>
 <rect class="sub" x="40" y="198" width="190" height="90" rx="6"/>
 <text x="50" y="216" text-anchor="start" class="t">Untrusted inputs</text>
@@ -73,7 +73,7 @@
 <text x="50" y="248" text-anchor="start" class="s">provider + agent output,</text>
 <text x="50" y="264" text-anchor="start" class="s">workspace content</text>
 <rect class="zone" x="20" y="330" width="230" height="290" rx="10"/>
-<text x="30" y="346" text-anchor="start" class="zonet">Electron main (privileged)</text>
+<text x="30" y="346" text-anchor="start" class="zonet">Rust host (privileged)</text>
 <rect class="sub" x="40" y="360" width="190" height="84" rx="6"/>
 <text x="50" y="378" text-anchor="start" class="t">IPC handlers</text>
 <text x="50" y="394" text-anchor="start" class="s">allowlisted channels</text>
@@ -82,11 +82,11 @@
 <rect class="sub" x="40" y="456" width="190" height="66" rx="6"/>
 <text x="50" y="474" text-anchor="start" class="t">Google + mail accounts</text>
 <text x="50" y="490" text-anchor="start" class="s">PKCE loopback OAuth, IMAP app pw</text>
-<text x="50" y="506" text-anchor="start" class="s">state-checked, safeStorage</text>
+<text x="50" y="506" text-anchor="start" class="s">state-checked, OS keyring</text>
 <rect class="store" x="40" y="534" width="190" height="70" rx="6"/>
 <text x="50" y="552" text-anchor="start" class="t">Profile data</text>
 <text x="50" y="568" text-anchor="start" class="s">drafts.sqlite (plaintext)</text>
-<text x="50" y="584" text-anchor="start" class="s">electron-store files</text>
+<text x="50" y="584" text-anchor="start" class="s">JSON store files</text>
 <rect class="zone" x="300" y="70" width="330" height="380" rx="10"/>
 <text x="310" y="86" text-anchor="start" class="zonet">Loopback server process</text>
 <rect class="sub" x="320" y="100" width="290" height="74" rx="6"/>
@@ -127,7 +127,7 @@
 <rect class="ext" x="315" y="512" width="155" height="84" rx="6"/>
 <text x="325" y="530" text-anchor="start" class="t">Google APIs</text>
 <text x="325" y="546" text-anchor="start" class="s">oauth2, Calendar, Tasks</text>
-<text x="325" y="562" text-anchor="start" class="s">via net.fetch</text>
+<text x="325" y="562" text-anchor="start" class="s">via reqwest</text>
 <rect class="ext" x="485" y="512" width="155" height="84" rx="6"/>
 <text x="495" y="530" text-anchor="start" class="t">LLM providers</text>
 <text x="495" y="546" text-anchor="start" class="s">prompts include</text>
@@ -140,7 +140,7 @@
 <rect class="ext" x="825" y="512" width="145" height="84" rx="6"/>
 <text x="835" y="530" text-anchor="start" class="t">System browser</text>
 <text x="835" y="546" text-anchor="start" class="s">http/https/mailto</text>
-<text x="835" y="562" text-anchor="start" class="s">via openExternal</text>
+<text x="835" y="562" text-anchor="start" class="s">via the opener</text>
 <path class="e " d="M230,137 L260,137 L260,400 L230,400" marker-end="url(#a)"/>
 <path class="e sens" d="M230,120 L320,120" marker-end="url(#as)"/>
 <path class="e sens" d="M610,221 L700,160" marker-end="url(#as)"/>
@@ -152,11 +152,11 @@
 <path class="e " d="M600,450 L600,470 L732,470 L732,512" marker-end="url(#a)"/>
 <path class="e " d="M230,425 L282,425 L282,608 L897,608 L897,596" marker-end="url(#a)"/>
 <rect class="zone" x="20" y="636" width="960" height="108" rx="10"/>
-<text x="30" y="652" text-anchor="start" class="zonet">Workbench panel tools (Electron main)</text>
+<text x="30" y="652" text-anchor="start" class="zonet">Workbench panel tools (Rust host)</text>
 <rect class="sub" x="40" y="664" width="220" height="66" rx="6"/>
 <text x="50" y="682" text-anchor="start" class="t">Workbench browser</text>
-<text x="50" y="698" text-anchor="start" class="s">WebContentsView, persist:tenon-browser</text>
-<text x="50" y="714" text-anchor="start" class="s">permissions denied, app server blocked</text>
+<text x="50" y="698" text-anchor="start" class="s">child webview, own data store</text>
+<text x="50" y="714" text-anchor="start" class="s">app server blocked; no perm. handler</text>
 <rect class="sub" x="275" y="664" width="220" height="66" rx="6"/>
 <text x="285" y="682" text-anchor="start" class="t">Agent + mail bridges</text>
 <text x="285" y="698" text-anchor="start" class="s">127.0.0.1:0, bearer token in server env</text>
@@ -172,13 +172,15 @@
 <rect class="gapz" x="20" y="756" width="960" height="72" rx="6"/>
 <text x="30" y="774" text-anchor="start" class="t">Known gaps (threat model)</text>
 <text x="30" y="790" text-anchor="start" class="s">auth_token accepted in URLs · open-path/reveal-path take absolute paths until the workspace-ID contract · drafts unencrypted</text>
-<text x="30" y="806" text-anchor="start" class="s">per-harness env visible to that harness · html design frames: WebRTC TURN over TCP from nested frames</text>
-<rect class="lblbg" x="256.4" y="250.0" width="47.3" height="13" rx="2"/>
-<text class="lbl" x="280" y="260" text-anchor="middle">preload</text>
+<text x="30" y="806" text-anchor="start" class="s">per-harness env visible to that harness · design frames: WebRTC from nested frames · macOS/Linux: frame navigations not told apart</text>
+<rect class="lblbg" x="259.3" y="250.0" width="41.4" height="13" rx="2"/>
+<text class="lbl" x="280" y="260" text-anchor="middle">bridge</text>
 <rect class="lblbg" x="268.1" y="263.0" width="23.7" height="13" rx="2"/>
 <text class="lbl" x="280" y="273" text-anchor="middle">IPC</text>
-<rect class="lblbg" x="230.7" y="103.0" width="88.6" height="13" rx="2"/>
-<text class="lbl" x="275" y="113" text-anchor="middle">HTTP 127.0.0.1</text>
+<rect class="lblbg" x="233.7" y="96.0" width="82.7" height="13" rx="2"/>
+<text class="lbl" x="275" y="106" text-anchor="middle">HTTP via host</text>
+<rect class="lblbg" x="251.3" y="109.0" width="47.3" height="13" rx="2"/>
+<text class="lbl" x="275" y="119" text-anchor="middle">gateway</text>
 <rect class="lblbg" x="625.5" y="172.0" width="59.1" height="13" rx="2"/>
 <text class="lbl" x="655" y="182" text-anchor="middle">validated</text>
 <rect class="lblbg" x="610.7" y="185.0" width="88.6" height="13" rx="2"/>

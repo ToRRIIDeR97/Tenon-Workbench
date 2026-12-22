@@ -2,6 +2,7 @@ import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
 import { Markdown } from "@tenon/session-ui/markdown"
+import type { WidgetStatus } from "@tenon/ui-leptos"
 import { For, Match, Show, Switch, createEffect, createMemo, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
 import { ComposerBox } from "@/components/prompt-input/composer-box"
@@ -16,6 +17,7 @@ import { readVaultPage, writeVaultPage, SecondBrainRequestError } from "@/featur
 import { agentRunStatus, needsYou } from "@/pages/activity-runs"
 import { createHomeController } from "@/pages/home/home-controller"
 import { createHomeSessionsController } from "@/pages/home/home-sessions-controller"
+import { useIsland } from "@/utils/island"
 import { sessionHref } from "@/utils/session-route"
 import { sessionTitle } from "@/utils/session-title"
 import { INBOX_PATH, appendToInbox } from "./inbox"
@@ -335,71 +337,27 @@ function StatusFace(props: {
   open: (sessionID: string) => void
 }) {
   const language = useLanguage()
-  const row = "flex min-w-0 items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-[12.5px] leading-5"
-  return (
-    <div class="flex flex-col gap-1.5">
-      <Show
-        when={props.runs.length > 0 || props.done.length > 0}
-        fallback={
-          <p class="m-0 px-1 py-1 text-[12.5px] text-v2-text-text-muted">
-            {language.t("secondBrain.widget.nothingRunning")}
-          </p>
-        }
-      >
-        <For each={props.runs}>
-          {(run) => (
-            <Show
-              when={run.status === "approval"}
-              fallback={
-                <button
-                  type="button"
-                  class={`${row} bg-v2-background-bg-layer-01 text-left hover:bg-v2-overlay-simple-overlay-hover`}
-                  onClick={() => props.open(run.record.session.id)}
-                >
-                  <span
-                    class="size-1.5 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse"
-                    aria-hidden="true"
-                  />
-                  <span class="min-w-0 flex-1 truncate">
-                    {sessionTitle(run.record.session.title) || run.record.session.id}
-                  </span>
-                  <span class="max-w-24 shrink-0 truncate text-[12px] text-v2-text-text-muted">
-                    {run.record.projectName}
-                  </span>
-                </button>
-              }
-            >
-              <div class={`${row} bg-v2-background-bg-accent-container text-v2-text-text-on-accent-container`}>
-                <span class="min-w-0 flex-1 truncate">
-                  {sessionTitle(run.record.session.title) || run.record.session.id}
-                </span>
-                <button
-                  type="button"
-                  class="h-6 shrink-0 rounded-full bg-v2-background-bg-base px-2.5 text-[12px] [font-weight:530] text-v2-text-text-base"
-                  onClick={() => props.open(run.record.session.id)}
-                >
-                  {language.t("secondBrain.widget.review")}
-                </button>
-              </div>
-            </Show>
-          )}
-        </For>
-        <For each={props.done}>
-          {(item) => (
-            <button
-              type="button"
-              class={`${row} bg-v2-background-bg-layer-01 text-left hover:bg-v2-overlay-simple-overlay-hover`}
-              onClick={() => props.open(item.id)}
-            >
-              <Icon name="check" size="small" class="shrink-0 text-v2-icon-icon-muted" />
-              <span class="min-w-0 flex-1 truncate">{item.title}</span>
-              <span class="shrink-0 text-[12px] text-v2-text-text-muted">{language.t("secondBrain.widget.done")}</span>
-            </button>
-          )}
-        </For>
-      </Show>
-    </div>
+  const view = createMemo(
+    (): WidgetStatus => ({
+      runs: props.runs.map((run) => ({
+        id: run.record.session.id,
+        title: sessionTitle(run.record.session.title) || run.record.session.id,
+        project: run.record.projectName,
+        approval: run.status === "approval",
+      })),
+      done: props.done.map((item) => ({ id: item.id, title: item.title })),
+      empty: language.t("secondBrain.widget.nothingRunning"),
+      review: language.t("secondBrain.widget.review"),
+      finished: language.t("secondBrain.widget.done"),
+    }),
   )
+  let list!: HTMLDivElement
+  useIsland(
+    (bindings) => new bindings.WidgetStatusRows(list, view(), (id) => props.open(id)),
+    view,
+    (island) => island.update(view()),
+  )
+  return <div ref={list} class="flex flex-col gap-1.5" />
 }
 
 function CommandFace(props: { open: (path: string) => void; onTyping: (typing: boolean) => void }) {

@@ -2,6 +2,7 @@ import { LayerNode } from "@tenon/core/effect/layer-node"
 import { ConfigPermissionV1 } from "@tenon/core/v1/config/permission"
 import { InstanceState } from "@/effect/instance-state"
 import { Wildcard } from "@tenon/core/util/wildcard"
+import { Native } from "@tenon/core/native"
 import { Deferred, Effect, Layer, Context } from "effect"
 import os from "os"
 import { PermissionV1 } from "@tenon/core/v1/permission"
@@ -26,15 +27,14 @@ interface State {
 }
 
 export function evaluate(permission: string, pattern: string, ...rulesets: PermissionV1.Ruleset[]): PermissionV1.Rule {
-  return (
-    rulesets
-      .flat()
-      .findLast((rule) => Wildcard.match(permission, rule.permission) && Wildcard.match(pattern, rule.pattern)) ?? {
-      action: "ask",
-      permission,
-      pattern: "*",
-    }
+  const rules = rulesets.flat()
+  const index = Native.engine().permissionLastRule(
+    permission,
+    pattern,
+    rules.map((rule) => rule.permission),
+    rules.map((rule) => rule.pattern),
   )
+  return rules[index] ?? { action: "ask", permission, pattern: "*" }
 }
 
 export class Service extends Context.Service<Service, Interface>()("@tenon/Permission") {}
@@ -186,7 +186,7 @@ export function fromConfig(permission: ConfigPermissionV1.Info) {
   const ruleset: PermissionV1.Rule[] = []
   for (const [key, value] of Object.entries(permission)) {
     if (typeof value === "string") {
-      ruleset.push({ permission: key, action: value, pattern: "*" })
+      ruleset.push({ permission: key, pattern: "*", action: value })
       continue
     }
     ruleset.push(

@@ -1,4 +1,5 @@
 import { useNavigate } from "@solidjs/router"
+import type { ProjectRow, SessionRow, TodayRow } from "@tenon/ui-leptos"
 import { Meter } from "@/components/meter"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { KeybindV2 } from "@tenon/ui/v2/keybind-v2"
@@ -8,6 +9,7 @@ import { makeEventListener } from "@solid-primitives/event-listener"
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import { useLanguage } from "@/context/language"
 import { createFreshItems } from "@/utils/fresh-items"
+import { sameFields, useIsland } from "@/utils/island"
 import { createCachedResource } from "@/utils/page-cache"
 import { createVisibleInterval } from "@/utils/visible-interval"
 import { useLayout } from "@/context/layout"
@@ -18,7 +20,6 @@ import { useDialog } from "@tenon/ui/context/dialog"
 import { PageEmpty, PageFrame, PageSection, pageRowClass } from "@/components/page"
 import { eventCoversDay, localDateKey } from "@/features/second-brain/calendar-domain"
 import { createCalendarResource } from "@/features/second-brain/calendar-cache"
-import { TaskCheck } from "@/features/second-brain/calendar-peek"
 import { createTaskActions } from "@/features/second-brain/task-actions"
 import { type CalendarEvent, type PlannerTask } from "@/features/second-brain/client"
 import { useBrainProjects } from "@/components/sidebar/sidebar-controller"
@@ -227,37 +228,20 @@ export default function BrainHomePage() {
                 title={language.t("secondBrain.home.running")}
                 onTitle={() => navigate("/command")}
               >
-                <ul class="flex flex-col">
-                  <For each={runningSessions()}>
-                    {(record) => {
-                      const approvals = () =>
-                        tenonHome.server.focusedSync().session.data.permission[record.session.id]?.length ?? 0
-                      const enter = freshRun(record.session.id)
-                      return (
-                        <li class={enter ? "animate-enter" : undefined}>
-                          <button
-                            type="button"
-                            class={pageRowClass}
-                            onClick={() => tenonSessions.session.open(record.session)}
-                          >
-                            <span class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
-                            <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                              {sessionTitle(record.session.title) || record.session.id}
-                            </span>
-                            <Show when={approvals() > 0}>
-                              <span class="shrink-0 rounded-full bg-v2-state-bg-warning px-2 py-0.5 type-caption text-v2-state-fg-warning">
-                                {language.t("secondBrain.activity.approvals", { count: approvals() })}
-                              </span>
-                            </Show>
-                            <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
-                              {record.projectName}
-                            </span>
-                          </button>
-                        </li>
-                      )
-                    }}
-                  </For>
-                </ul>
+                <SessionList
+                  resume={false}
+                  rows={runningSessions().map((record) => ({
+                    id: record.session.id,
+                    title: sessionTitle(record.session.title) || record.session.id,
+                    project: record.projectName,
+                    approvals: tenonHome.server.focusedSync().session.data.permission[record.session.id]?.length ?? 0,
+                    enter: freshRun(record.session.id),
+                  }))}
+                  onOpen={(id) => {
+                    const record = runningSessions().find((item) => item.session.id === id)
+                    if (record) tenonSessions.session.open(record.session)
+                  }}
+                />
               </PageSection>
             </Reveal>
 
@@ -267,82 +251,28 @@ export default function BrainHomePage() {
                 title={language.t("secondBrain.home.today")}
                 onTitle={() => navigate("/calendar")}
               >
-                <ul class="flex flex-col">
-                  <For
-                    each={todayItems()}
-                    fallback={
-                      <li>
-                        <button
-                          type="button"
-                          class={`${pageRowClass} type-control text-v2-text-text-muted`}
-                          onClick={() => navigate("/calendar")}
-                        >
-                          {language.t("secondBrain.home.nothingToday")}
-                        </button>
-                      </li>
-                    }
-                  >
-                    {(item) => {
-                      const value = item.value
-                      const overdue = item.kind === "task" && item.overdue
-                      const project = () => (value.projectId ? projectNames().get(value.projectId) : undefined)
-                      return (
-                        <li class="relative">
-                          <button
-                            type="button"
-                            class={pageRowClass}
-                            onClick={() =>
-                              navigate(
-                                `/calendar?${item.kind === "task" ? "view=tasks&task" : "event"}=${encodeURIComponent(item.value.id)}`,
-                              )
-                            }
-                          >
-                            <span class="flex w-12 shrink-0">
-                              <Show when={item.kind === "event"}>
-                                <span class="type-meta tabular-nums text-v2-text-text-muted">
-                                  {value.start || language.t("secondBrain.home.allDay")}
-                                </span>
-                              </Show>
-                            </span>
-                            <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                              {value.title}
-                            </span>
-                            <Show when={overdue}>
-                              <span class="shrink-0 type-meta text-v2-state-fg-danger">
-                                {language.t("secondBrain.tasks.overdue")}
-                              </span>
-                            </Show>
-                            <Show when={project()}>
-                              {(name) => (
-                                <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
-                                  {name()}
-                                </span>
-                              )}
-                            </Show>
-                          </button>
-                          <Show when={item.kind === "task" && item.value}>
-                            {(task) => (
-                              <span class="absolute inset-y-0 left-3 flex w-12 items-center">
-                                <TaskCheck small task={task()} onToggle={tasks.toggle} />
-                              </span>
-                            )}
-                          </Show>
-                        </li>
-                      )
-                    }}
-                  </For>
-                  <Show when={allToday().length > TODAY_LIMIT}>
-                    <li>
-                      <button
-                        type="button"
-                        class={`${pageRowClass} type-control text-v2-text-text-muted`}
-                        onClick={() => navigate("/calendar")}
-                      >
-                        {language.t("secondBrain.home.more", { count: allToday().length - TODAY_LIMIT })}
-                      </button>
-                    </li>
-                  </Show>
-                </ul>
+                <TodayList
+                  rows={todayItems().map((item) => ({
+                    kind: item.kind,
+                    id: item.value.id,
+                    title: item.value.title,
+                    start: item.kind === "event" ? item.value.start : undefined,
+                    overdue: item.kind === "task" && item.overdue,
+                    project: item.value.projectId ? projectNames().get(item.value.projectId) : undefined,
+                  }))}
+                  more={Math.max(0, allToday().length - TODAY_LIMIT)}
+                  onOpen={(kind, id) =>
+                    navigate(
+                      kind === ""
+                        ? "/calendar"
+                        : `/calendar?${kind === "task" ? "view=tasks&task" : "event"}=${encodeURIComponent(id)}`,
+                    )
+                  }
+                  onToggle={(id) => {
+                    const task = calendar.snapshot()?.tasks.find((item) => item.id === id)
+                    if (task) void tasks.toggle(task)
+                  }}
+                />
               </PageSection>
             </Show>
 
@@ -385,29 +315,19 @@ export default function BrainHomePage() {
 
             <Show when={resumeSessions().length > 0}>
               <PageSection id="brain-home-resume" title={language.t("secondBrain.home.resume")}>
-                <ul class="flex flex-col">
-                  <For each={resumeSessions()}>
-                    {(record) => (
-                      <li>
-                        <button
-                          type="button"
-                          class={pageRowClass}
-                          onClick={() => tenonSessions.session.open(record.session)}
-                        >
-                          <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                            {sessionTitle(record.session.title) || record.session.id}
-                          </span>
-                          <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
-                            {record.projectName}
-                          </span>
-                          <span class="shrink-0 type-meta text-v2-text-text-muted">
-                            {getRelativeTime(new Date(record.session.time.updated).toISOString(), language.t)}
-                          </span>
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
+                <SessionList
+                  resume
+                  rows={resumeSessions().map((record) => ({
+                    id: record.session.id,
+                    title: sessionTitle(record.session.title) || record.session.id,
+                    project: record.projectName,
+                    when: getRelativeTime(new Date(record.session.time.updated).toISOString(), language.t),
+                  }))}
+                  onOpen={(id) => {
+                    const record = resumeSessions().find((item) => item.session.id === id)
+                    if (record) tenonSessions.session.open(record.session)
+                  }}
+                />
               </PageSection>
             </Show>
 
@@ -417,27 +337,14 @@ export default function BrainHomePage() {
                 title={language.t("secondBrain.home.projects")}
                 onTitle={() => navigate("/projects")}
               >
-                <ul class="flex flex-col">
-                  <For each={activeProjects()}>
-                    {(project) => (
-                      <li>
-                        <button
-                          type="button"
-                          class={pageRowClass}
-                          onClick={() => navigate(`/projects?project=${encodeURIComponent(project.id)}`)}
-                        >
-                          <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                            {project.name}
-                          </span>
-                          <Meter class="w-16 shrink-0" value={project.progressPercent} />
-                          <span class="w-9 shrink-0 text-right type-meta tabular-nums text-v2-text-text-muted">
-                            {project.progressPercent}%
-                          </span>
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
+                <ProjectList
+                  rows={activeProjects().map((project) => ({
+                    id: project.id,
+                    name: project.name,
+                    progressPercent: project.progressPercent,
+                  }))}
+                  onOpen={(id) => navigate(`/projects?project=${encodeURIComponent(id)}`)}
+                />
               </PageSection>
             </Show>
           </div>
@@ -445,4 +352,59 @@ export default function BrainHomePage() {
       </Show>
     </PageFrame>
   )
+}
+
+const sameSessions = (a: ReadonlyArray<SessionRow>, b: ReadonlyArray<SessionRow>) =>
+  a.length === b.length && a.every((row, index) => sameFields(row, b[index]!))
+
+function SessionList(props: { resume: boolean; rows: ReadonlyArray<SessionRow>; onOpen: (id: string) => void }) {
+  const rows = createMemo(() => props.rows, [], { equals: sameSessions })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings, translate) => new bindings.SessionRows(list, props.resume, rows(), translate, (id) => props.onOpen(id)),
+    rows,
+    (island, translate) => island.update(rows(), translate),
+  )
+  return <ul ref={list} class="flex flex-col" />
+}
+
+const sameProjects = (a: ReadonlyArray<ProjectRow>, b: ReadonlyArray<ProjectRow>) =>
+  a.length === b.length && a.every((row, index) => sameFields(row, b[index]!))
+
+function ProjectList(props: { rows: ReadonlyArray<ProjectRow>; onOpen: (id: string) => void }) {
+  const rows = createMemo(() => props.rows, [], { equals: sameProjects })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.ProjectRows(list, rows(), (id) => props.onOpen(id)),
+    rows,
+    (island) => island.update(rows()),
+  )
+  return <ul ref={list} class="flex flex-col" />
+}
+
+const sameToday = (a: ReadonlyArray<TodayRow>, b: ReadonlyArray<TodayRow>) =>
+  a.length === b.length && a.every((row, index) => sameFields(row, b[index]!))
+
+function TodayList(props: {
+  rows: ReadonlyArray<TodayRow>
+  more: number
+  onOpen: (kind: TodayRow["kind"] | "", id: string) => void
+  onToggle: (id: string) => void
+}) {
+  const rows = createMemo(() => props.rows, [], { equals: sameToday })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings, translate) =>
+      new bindings.TodayRows(
+        list,
+        rows(),
+        props.more,
+        translate,
+        (kind, id) => props.onOpen(kind, id),
+        (_, id) => props.onToggle(id),
+      ),
+    () => [rows(), props.more],
+    (island, translate) => island.update(rows(), props.more, translate),
+  )
+  return <ul ref={list} class="flex flex-col" />
 }

@@ -6,32 +6,21 @@ import { FSUtil } from "@tenon/core/fs-util"
 import { Frontmatter } from "@tenon/core/frontmatter"
 import { Global } from "@tenon/core/global"
 import { Location } from "@tenon/core/location"
-import { LocationMutation } from "@tenon/core/location-mutation"
+import { Native } from "@tenon/core/native"
 import { ProjectV2 } from "@tenon/core/project"
 import { Effect, Option, Schema } from "effect"
-import { createHash, randomBytes } from "node:crypto"
+import { randomBytes } from "node:crypto"
 import { readFileSync, watch, type FSWatcher } from "node:fs"
-import { lstat, readdir, readFile, rmdir } from "node:fs/promises"
+import { readdir, readFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { ulid } from "ulid"
 import { BrainProject } from "../project/brain"
 import { WikiLinks } from "./wiki-links"
 
-const maxBytes = 5 * 1024 * 1024
-const smallFileLimit = 64 * 1024
-const pageLimit = 1_000
-const historyLimit = 20
-const logLimit = 1_000
-const titleLimit = 200
 const segmentLimit = 120
 const pathLimit = 400
 const projectPattern = /^project_[0-9A-Z]+$/i
-const revisionPattern = /^\d{13}-[0-9a-f]{16}$/
-const reservedKeys = new Set(["id", "title", "updated_at"])
-const conflictPattern = /conflicted copy|\(conflict|\.sync-conflict-/i
-const oneDriveConflict = /-(?:DESKTOP|LAPTOP)-[A-Z0-9]{4,}(?:-\d+)?(?=\.[^.]+$|$)/
-const isConflictCopy = (name: string) => conflictPattern.test(name) || oneDriveConflict.test(name)
 const sameName = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true })
 const locks = KeyedMutex.makeUnsafe<string>()
@@ -191,31 +180,39 @@ export const open = Effect.fn("KnowledgeVault.open")(function* (workspace: Works
     return yield* new InvalidError({ reason: "vault_inside_workspace" })
   return yield* locks.withLock(`root:${root}`)(
     Effect.gen(function* () {
-      yield* fs.ensureDir(root)
-      const machine = yield* readMachine()
-      const mapped = machine.roots[root]?.[workspace.directory]
-      const scan = yield* workspaceFolders(root)
-      const folders = scan.found
-      const known =
-        mapped ??
-        Object.values(machine.roots)
-          .map((directories) => directories[workspace.directory])
-          .find((id) => id !== undefined && folders.some((item) => item.id === id))
-      const found =
-        folders.find((item) => known !== undefined && item.id === known) ??
-        (workspace.repository ? folders.find((item) => item.repository === workspace.repository) : undefined)
-      const expected =
-        workspace.repository !== undefined ||
-        Object.values(machine.roots).some((directories) => directories[workspace.directory] !== undefined)
-      if (found === undefined && expected && scan.unreadable.length > 0) return yield* unavailable(scan.unreadable[0])
-      const entry = found ?? (yield* createWorkspaceFolder(root, workspace, known, folders))
-      if (mapped !== entry.id)
-        yield* writeMachine({
-          ...machine,
-          roots: { ...machine.roots, [root]: { ...machine.roots[root], [workspace.directory]: entry.id } },
-        })
-      const directory = yield* fs.realPath(path.join(root, entry.folder))
-      return { root, folder: entry.folder, directory, id: entry.id, name: entry.name, machine: machine.machine }
+      const opened = yield* Effect.tryPromise({
+        try: () =>
+          Native.engine().vaultOpen({
+            root,
+            data: global.data,
+            directory: workspace.directory,
+            name: workspace.name,
+            repository: workspace.repository,
+            machine: machineName(os.hostname()),
+            id: `workspace_${ulid()}`,
+          }),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catch((error) => {
+          const code = Native.engineReason(error)
+          return code === undefined ? Effect.die(error) : Effect.fail(Native.engineSystemError(code))
+        }),
+      )
+      const result = JSON.parse(opened) as
+        | { folder: string; directory: string; id: string; name: string; machine: string; damaged: boolean }
+        | { unavailable: string }
+        | { exists: string }
+      if ("unavailable" in result) return yield* unavailable(result.unavailable)
+      if ("exists" in result) return yield* new FileMutation.TargetExistsError({ path: result.exists })
+      if (result.damaged) yield* Effect.logWarning("Keeping a damaged vault machine map aside")
+      return {
+        root,
+        folder: result.folder,
+        directory: result.directory,
+        id: result.id,
+        name: result.name,
+        machine: result.machine,
+      }
     }),
   )
 })
@@ -277,45 +274,16 @@ export const listPages = Effect.fn("KnowledgeVault.listPages")(function* (
   vault: Vault,
   filter: { project?: string; search?: string } = {},
 ) {
-  const index = yield* getVaultIndex(vault)
   const query = filter.search?.trim().toLowerCase() ?? ""
-  const result: PageInfo[] = []
-  for (const page of index.pages) {
-    if (filter.project !== undefined && page.info.projectId !== filter.project) continue
-    if (query && !page.titleLower.includes(query) && !page.pathLower.includes(query) && !page.lower.includes(query))
-      continue
-    result.push(page.info)
-    if (result.length >= pageLimit) break
-  }
-  return result
+  const index = yield* getVaultIndex(vault)
+  return index.native.list(filter.project, query).map((stamp) => index.pages.get(stamp)!)
 })
 
 export const folderPages = Effect.fn("KnowledgeVault.folderPages")(function* (vault: Vault, name: string) {
-  const fs = yield* FSUtil.Service
-  const entries = yield* fs.readDirectoryEntries(vault.directory).pipe(Effect.orElseSucceed(() => []))
-  const folders = entries.filter((entry) => entry.type === "directory" && sameName(entry.name, name))
-  if (folders.length === 0) return [] as Page[]
-  const projects = yield* projectFolders(vault)
-  const byFolder = projectFolderIndex(projects)
-  const files = yield* Effect.forEach(folders, (folder) =>
-    fs
-      .glob("**/*.md", { cwd: path.join(vault.directory, folder.name), absolute: false, include: "file", dot: false })
-      .pipe(Effect.map((found) => found.map((file) => `${folder.name}/${file.replaceAll("\\", "/")}`))),
+  const result = yield* enginePages<{ pages: Page[] } & PageEffects>("", (engine) =>
+    engine.vaultFolderPages(vault.directory, name),
   )
-  const pages = yield* Effect.forEach(
-    files.flat().filter((file) => isListedPage(file, byFolder)),
-    (file) =>
-      readPageFile(vault, file, projects, byFolder).pipe(
-        Effect.map((page): Page => ({ info: page.info, body: page.body, revision: page.revision })),
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
-            Effect.as(undefined),
-          ),
-        ),
-      ),
-    { concurrency: 8 },
-  )
-  return pages.filter((page): page is Page => page !== undefined)
+  return result.pages
 })
 
 export async function workspacesWithFolder(root: string, name: string) {
@@ -338,8 +306,8 @@ export async function workspacesWithFolder(root: string, name: string) {
 }
 
 export const readPage = Effect.fn("KnowledgeVault.readPage")(function* (vault: Vault, input: string) {
-  const page = yield* readPageFile(vault, yield* pagePath(input), yield* projectFolders(vault))
-  return { info: page.info, body: page.body, revision: page.revision }
+  const relative = yield* pagePath(input)
+  return (yield* enginePage(relative, (engine) => engine.vaultPageRead(vault.directory, relative, true))).page
 })
 
 export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
@@ -347,63 +315,21 @@ export const writePage = Effect.fn("KnowledgeVault.writePage")(function* (
   input: string,
   write: PageWriteInput,
 ) {
-  const files = yield* FileMutation.Service
   const relative = yield* pagePath(input)
   const project = write.projectId === undefined ? undefined : yield* ensureProjectFolder(vault, write.projectId)
-  const inside = project === undefined ? relative : yield* pagePath(insideFolder(relative, project))
-  const projects = yield* projectFolders(vault)
-  const byFolder = projectFolderIndex(projects)
-  const full = write.create ? newPagePath(inside, projects) : inside
-  if (full === undefined) return yield* new InvalidError({ reason: "invalid_path" })
-  if (!isWritablePageFolder(full, byFolder)) return yield* new InvalidError({ reason: "reserved_path" })
-  if (Buffer.byteLength(write.body, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-  const properties = write.properties === undefined ? undefined : validProperties(write.properties)
-  if (properties === null) return yield* new InvalidError({ reason: "invalid_properties" })
-  const title = write.title?.trim()
-  if (title !== undefined && [...title].length > titleLimit) return yield* new InvalidError({ reason: "invalid_title" })
-  const target = yield* resolveInside(vault, full)
-  const now = new Date().toISOString()
-
-  if (write.create) {
-    const source = encode(
-      {
-        id: `page_${ulid()}`,
-        title: title || titleFromBody(write.body) || path.posix.basename(full, ".md"),
-        updatedAt: now,
-      },
-      properties ?? {},
-      write.body,
-      false,
-    )
-    if (Buffer.byteLength(source, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-    yield* files
-      .create({ target, content: source })
-      .pipe(
-        Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "exists" }))),
-      )
-    forgetPage(target.canonical)
-    return decode(full, source, byFolder)
-  }
-
-  const current = yield* readPageFile(vault, full, projects, byFolder)
-  if (write.expectedRevision !== undefined && write.expectedRevision !== current.revision)
-    return yield* new ConflictError({ reason: "stale" })
-  const previous = Date.parse(current.info.updatedAt)
-  const updatedAt =
-    Number.isFinite(previous) && previous >= Date.parse(now) ? new Date(previous + 1).toISOString() : now
-  const source = encode(
-    { id: current.info.id, title: title || current.info.title, updatedAt },
-    properties ?? current.data,
-    write.body,
-    current.bom,
+  const full = project === undefined ? relative : insideFolder(relative, project)
+  const result = yield* enginePage(full, (engine) =>
+    engine.vaultPageWrite(vault.directory, relative, {
+      body: write.body,
+      title: write.title,
+      properties: write.properties === undefined ? undefined : Frontmatter.encode(write.properties),
+      expected: write.expectedRevision,
+      create: write.create === true,
+      folder: project,
+      id: write.create ? ulid() : "",
+    }),
   )
-  if (Buffer.byteLength(source, "utf8") > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-  yield* keepVersion(vault, full, current)
-  yield* files
-    .writeIfUnchanged({ target, content: source, expected: current.bytes })
-    .pipe(Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))))
-  forgetPage(target.canonical)
-  return decode(full, source, byFolder)
+  return result.page
 })
 
 export const projectPagePath = Effect.fn("KnowledgeVault.projectPagePath")(function* (
@@ -422,76 +348,21 @@ export const removePage = Effect.fn("KnowledgeVault.removePage")(function* (
   input: string,
   expectedRevision: string,
 ) {
-  const files = yield* FileMutation.Service
   const relative = yield* pagePath(input)
-  const projects = yield* projectFolders(vault)
-  if (!isWritablePage(relative, projects)) return yield* new InvalidError({ reason: "reserved_path" })
-  const current = yield* readPageFile(vault, relative, projects)
-  if (current.revision !== expectedRevision) return yield* new ConflictError({ reason: "stale" })
-  yield* keepVersion(vault, relative, current)
-  const target = yield* resolveInside(vault, relative)
-  yield* files.remove({ target })
-  forgetPage(target.canonical)
-})
-
-const everyPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyMap<string, string>) {
-  const fs = yield* FSUtil.Service
-  const byFolder = projectFolderIndex(projects)
-  const files = yield* fs.glob("**/*.md", { cwd: vault.directory, absolute: false, include: "file", dot: false })
-  const pages = yield* Effect.forEach(
-    files.map((file) => file.replaceAll("\\", "/")).filter((file) => isListedPage(file, byFolder)),
-    (file) =>
-      readPageFile(vault, file, projects, byFolder).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
-            Effect.as(undefined),
-          ),
-        ),
-      ),
-    { concurrency: 8 },
+  yield* enginePages<PageEffects>(relative, (engine) =>
+    engine.vaultPageRemove(vault.directory, relative, expectedRevision),
   )
-  return pages.filter((page) => page !== undefined)
-})
-
-const everyCachedPage = Effect.fnUntraced(function* (vault: Vault, projects: ReadonlyMap<string, string>) {
-  const fs = yield* FSUtil.Service
-  const byFolder = projectFolderIndex(projects)
-  const files = yield* fs.glob("**/*.md", { cwd: vault.directory, absolute: false, include: "file", dot: false })
-  const pages = yield* Effect.forEach(
-    files.map((file) => file.replaceAll("\\", "/")).filter((file) => isListedPage(file, byFolder)),
-    (file) =>
-      listedPage(vault, file, byFolder, true).pipe(
-        Effect.map((page) => ({ info: page.info, body: page.body ?? "", lower: page.lower ?? "" })),
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault page", { path: file, error: error._tag }).pipe(
-            Effect.as(undefined),
-          ),
-        ),
-      ),
-    { concurrency: 8 },
-  )
-  return pages.filter((page) => page !== undefined)
 })
 
 export const backlinks = Effect.fn("KnowledgeVault.backlinks")(function* (vault: Vault, input: string) {
   const relative = yield* pagePath(input)
+  const target = (yield* enginePage(relative, (engine) => engine.vaultPageRead(vault.directory, relative, false))).page
+  const keys = [...WikiLinks.pageKeys(target.info)]
   const index = yield* getVaultIndex(vault)
-  const target = yield* readPageFile(vault, relative, index.projects, index.byFolder)
-  const keys = WikiLinks.pageKeys(target.info)
-  const seen = new Set<string>()
-  const hits: Backlink[] = []
-  for (const key of keys) {
-    const list = index.backlinks.get(key)
-    if (!list) continue
-    for (const item of list) {
-      if (item.path === relative || seen.has(item.path)) continue
-      seen.add(item.path)
-      hits.push(item)
-    }
-  }
-  return hits
-    .sort((left, right) => left.title.localeCompare(right.title) || left.path.localeCompare(right.path))
-    .slice(0, pageLimit)
+  return index.native.backlinks(keys, relative).map((hit): Backlink => {
+    const info = index.pages.get(hit.stamp)!
+    return { path: info.path, title: info.title, projectId: info.projectId, snippet: hit.snippet }
+  })
 })
 
 export const searchPages = Effect.fn("KnowledgeVault.searchPages")(function* (
@@ -502,146 +373,34 @@ export const searchPages = Effect.fn("KnowledgeVault.searchPages")(function* (
   const needle = query.trim().toLowerCase()
   if (!needle) return [] as PageSearchHit[]
   const index = yield* getVaultIndex(vault)
-  const titleHits: PageSearchHit[] = []
-  const bodyHits: PageSearchHit[] = []
-  for (const page of index.pages) {
-    const inTitle = page.titleLower.indexOf(needle)
-    const inBody = page.lower.indexOf(needle)
-    if (inTitle < 0 && inBody < 0) continue
-    const hit: PageSearchHit = {
-      path: page.info.path,
-      title: page.info.title,
-      projectId: page.info.projectId,
-      snippet:
-        inBody < 0 ? WikiLinks.snippet(page.body, 0, 0, 80) : WikiLinks.snippet(page.body, inBody, needle.length),
-    }
-    if (inTitle >= 0) {
-      titleHits.push(hit)
-      if (titleHits.length >= limit) break
-    } else if (bodyHits.length < limit) {
-      bodyHits.push(hit)
-    }
-  }
-  return [...titleHits, ...bodyHits].slice(0, limit)
-})
-
-const fileNameFor = (title: string) => {
-  const name = title
-    .normalize("NFC")
-    .replace(/[\\/:*?"<>|#^[\]]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[. ]+$/, "")
-  return name ? `${[...name].slice(0, segmentLimit - 3).join("")}.md` : undefined
-}
-
-const moveHistory = Effect.fnUntraced(function* (vault: Vault, from: string, to: string) {
-  const files = yield* FileMutation.Service
-  const fs = yield* FSUtil.Service
-  for (const version of yield* versions(vault, from)) {
-    const source = yield* resolveInside(vault, `${historyFolder(from)}/${version}.md`)
-    const bytes = yield* fs.readFile(source.canonical).pipe(Effect.option)
-    if (Option.isNone(bytes)) continue
-    const target = yield* resolveInside(vault, `${historyFolder(to)}/${version}.md`)
-    yield* files
-      .create({ target, content: bytes.value })
-      .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.void))
-    yield* files.remove({ target: source })
-  }
+  return index.native.search(needle, limit).map((hit): PageSearchHit => {
+    const info = index.pages.get(hit.stamp)!
+    return { path: info.path, title: info.title, projectId: info.projectId, snippet: hit.snippet }
+  })
 })
 
 export const movePage = Effect.fn("KnowledgeVault.movePage")(function* (vault: Vault, input: PageMoveInput) {
-  const files = yield* FileMutation.Service
   const relative = yield* pagePath(input.path)
-  const projects = yield* projectFolders(vault)
-  if (!isWritablePage(relative, projects)) return yield* new InvalidError({ reason: "reserved_path" })
-  const current = yield* readPageFile(vault, relative, projects)
-  if (current.revision !== input.expectedRevision) return yield* new ConflictError({ reason: "stale" })
-  const title = input.title === undefined ? current.info.title : input.title.trim()
-  if (!title || [...title].length > titleLimit) return yield* new InvalidError({ reason: "invalid_title" })
-  const name = input.title === undefined ? path.posix.basename(relative) : fileNameFor(title)
-  if (name === undefined) return yield* new InvalidError({ reason: "invalid_title" })
-  const here = path.posix.dirname(relative)
   const folder =
-    input.projectId === undefined
-      ? here === "."
-        ? ""
-        : here
-      : input.projectId === null
-        ? ""
-        : yield* ensureProjectFolder(vault, input.projectId)
-  const next = folder ? `${folder}/${name}` : name
-  const after = yield* projectFolders(vault)
-  const byFolder = projectFolderIndex(after)
-  if (!isPagePath(next) || !isWritablePageFolder(next, byFolder))
-    return yield* new InvalidError({ reason: "invalid_path" })
-  const samePlace = foldName(next) === foldName(relative)
-  if (samePlace && title === current.info.title) return yield* new InvalidError({ reason: "unchanged" })
-  const source = encode(
-    { id: current.info.id, title, updatedAt: new Date().toISOString() },
-    current.data,
-    current.body,
-    current.bom,
+    input.projectId === undefined || input.projectId === null
+      ? undefined
+      : yield* ensureProjectFolder(vault, input.projectId)
+  const result = yield* enginePages<{ page: Page; updated: number } & PageEffects>(relative, (engine) =>
+    engine.vaultPageMove(
+      vault.directory,
+      relative,
+      input.expectedRevision,
+      input.title,
+      folder,
+      input.projectId === null,
+    ),
   )
-  const from = yield* resolveInside(vault, relative)
-  if (samePlace) {
-    yield* files
-      .writeIfUnchanged({ target: from, content: source, expected: current.bytes })
-      .pipe(
-        Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-      )
-    forgetPage(from.canonical)
-  } else {
-    const target = yield* resolveInside(vault, next)
-    yield* files
-      .create({ target, content: source })
-      .pipe(
-        Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "exists" }))),
-      )
-    yield* files.remove({ target: from })
-    forgetPage(from.canonical)
-    forgetPage(target.canonical)
-    yield* moveHistory(vault, relative, next).pipe(
-      Effect.catch((error) => Effect.logWarning("Could not move page history", { path: relative, error: error._tag })),
-    )
-  }
-  const page = decode(next, source, byFolder)
-  const oldKeys = WikiLinks.pageKeys(current.info)
-  const newKeys = WikiLinks.pageKeys(page.info)
-  const others = (yield* everyPage(vault, after)).filter((item) => item.info.path !== next)
-  const otherKeys = new Set(others.flatMap((item) => [...WikiLinks.pageKeys(item.info)]))
-  const stale = (key: string) => oldKeys.has(key) && !newKeys.has(key) && !otherKeys.has(key)
-  let updatedLinks = 0
-  for (const other of others) {
-    const rewritten = WikiLinks.rewriteLinks(other.body, stale, title)
-    if (rewritten.count === 0) continue
-    const target = yield* resolveInside(vault, other.info.path)
-    const content = encode(
-      { id: other.info.id, title: other.info.title, updatedAt: new Date().toISOString() },
-      other.data,
-      rewritten.body,
-      other.bom,
-    )
-    const saved = yield* keepVersion(vault, other.info.path, other).pipe(
-      Effect.andThen(files.writeIfUnchanged({ target, content, expected: other.bytes })),
-      Effect.as(true),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not update a link to a moved page", { path: other.info.path, error: error._tag }).pipe(
-          Effect.as(false),
-        ),
-      ),
-    )
-    forgetPage(target.canonical)
-    if (saved) updatedLinks += rewritten.count
-  }
-  return { page: { info: page.info, body: page.body, revision: page.revision }, updatedLinks }
+  return { page: result.page, updatedLinks: result.updated }
 })
 
 export const pageHistory = Effect.fn("KnowledgeVault.pageHistory")(function* (vault: Vault, input: string) {
-  return (yield* versions(vault, yield* pagePath(input))).slice(0, historyLimit).map((name) => ({
-    revision: name,
-    updatedAt: new Date(Number(name.slice(0, 13))).toISOString(),
-  }))
+  const relative = yield* pagePath(input)
+  return yield* engineJson<(typeof PageVersion.Type)[]>((engine) => engine.vaultPageHistory(vault.directory, relative))
 })
 
 export const pageVersion = Effect.fn("KnowledgeVault.pageVersion")(function* (
@@ -650,11 +409,9 @@ export const pageVersion = Effect.fn("KnowledgeVault.pageVersion")(function* (
   revision: string,
 ) {
   const relative = yield* pagePath(input)
-  if (!revisionPattern.test(revision)) return yield* new InvalidError({ reason: "invalid_revision" })
-  const target = yield* resolveInside(vault, `${historyFolder(relative)}/${revision}.md`)
-  const bytes = yield* readSmall(target.canonical, maxBytes)
-  if (bytes === undefined) return yield* new NotFoundError({ path: relative })
-  return { revision, body: decode(relative, utf8.decode(bytes), new Map()).body }
+  return yield* enginePages<typeof PageVersionBody.Type>(relative, (engine) =>
+    engine.vaultPageVersion(vault.directory, relative, revision),
+  )
 })
 
 export const history = Effect.fn("KnowledgeVault.history")(function* (vault: Vault, input: string, revision?: string) {
@@ -665,7 +422,10 @@ export const history = Effect.fn("KnowledgeVault.history")(function* (vault: Vau
 export const readTimeline = Effect.fn("KnowledgeVault.readTimeline")(function* (vault: Vault, projectId: string) {
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return timeline(projectId, "new", [])
-  const file = yield* timelineFile(vault, folder)
+  const file = yield* engineJson<{ revision: string; damaged: boolean; items: TimelineItem[] }>((engine) =>
+    engine.vaultTimelineRead(vault.directory, folder),
+  )
+  if (file.damaged) yield* Effect.logWarning("Unreadable vault timeline", { folder })
   return timeline(projectId, file.revision, file.items)
 })
 
@@ -674,68 +434,33 @@ export const writeTimeline = Effect.fn("KnowledgeVault.writeTimeline")(function*
   projectId: string,
   input: TimelineWriteInput,
 ) {
-  const files = yield* FileMutation.Service
-  const items = validItems(input.items)
-  if (items === undefined) return yield* new InvalidError({ reason: "invalid_timeline" })
+  const cleaned = Native.engine().vaultTimelineItems(JSON.stringify(input.items))
+  if (cleaned === null) return yield* new InvalidError({ reason: "invalid_timeline" })
   const folder = yield* ensureProjectFolder(vault, projectId)
-  const file = yield* timelineFile(vault, folder)
-  if (input.expectedRevision !== undefined && input.expectedRevision !== file.revision)
-    return yield* new ConflictError({ reason: "stale" })
-  const source = JSON.stringify({ version: 1, items }, null, 2) + "\n"
-  if (file.damaged && file.bytes !== undefined) {
-    const copy = yield* resolveInside(vault, `${folder}/timeline.json.corrupt-${Date.now()}`)
-    yield* files
-      .create({ target: copy, content: file.bytes })
-      .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.void))
-    yield* Effect.logWarning("Kept a damaged vault timeline aside", { folder })
-  }
-  yield* file.bytes === undefined
-    ? files
-        .create({ target: file.target, content: source })
-        .pipe(
-          Effect.catchTag("FileMutation.TargetExistsError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
-    : files
-        .writeIfUnchanged({ target: file.target, content: source, expected: file.bytes })
-        .pipe(
-          Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
-  return timeline(projectId, hash(source), items)
+  const written = yield* engineJson<{ revision: string; damaged: boolean; keptAside: boolean }>((engine) =>
+    engine.vaultTimelineWrite(vault.directory, folder, cleaned, input.expectedRevision),
+  )
+  if (written.damaged) yield* Effect.logWarning("Unreadable vault timeline", { folder })
+  if (written.keptAside) yield* Effect.logWarning("Kept a damaged vault timeline aside", { folder })
+  return timeline(projectId, written.revision, JSON.parse(cleaned) as TimelineItem[])
 })
 
 export const readLog = Effect.fn("KnowledgeVault.readLog")(function* (vault: Vault, projectId: string) {
-  const fs = yield* FSUtil.Service
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return []
-  const logs = yield* resolveInside(vault, `${folder}/log`)
-  const entries = yield* fs.readDirectoryEntries(logs.canonical).pipe(Effect.orElseSucceed(() => []))
-  const parsed = yield* Effect.forEach(
-    entries.filter((entry) => entry.type === "file" && entry.name.toLowerCase().endsWith(".md")),
-    (entry) =>
-      Effect.gen(function* () {
-        const target = yield* resolveInside(vault, `${folder}/log/${entry.name}`)
-        const bytes = yield* readSmall(target.canonical, maxBytes)
-        return bytes === undefined ? [] : parseLog(utf8.decode(bytes), entry.name.slice(0, -3))
-      }).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Skipping unreadable vault log", {
-            file: entry.name,
-            error: error._tag === "KnowledgeVault.InvalidError" ? error.reason : error._tag,
-          }).pipe(Effect.as([])),
-        ),
-      ),
-    { concurrency: 8 },
+  const log = yield* engineJson<{ lines: [string, number, string, string, string][]; skipped: [string, string][] }>(
+    (engine) => engine.vaultLogRead(vault.directory, folder),
   )
-  return parsed
-    .flat()
-    .sort(
-      (left, right) =>
-        right.entry.at.localeCompare(left.entry.at) ||
-        right.entry.machine.localeCompare(left.entry.machine) ||
-        right.line - left.line,
-    )
-    .slice(0, logLimit)
-    .map((item) => item.entry)
+  yield* Effect.forEach(
+    log.skipped,
+    ([file, code]) =>
+      Effect.logWarning("Skipping unreadable vault log", {
+        file,
+        error: code.startsWith("invalid:") ? code.slice("invalid:".length) : "PlatformError",
+      }),
+    { discard: true },
+  )
+  return log.lines.map(([machine, , at, author, text]) => ({ at, author, text, machine }))
 })
 
 export const appendLog = Effect.fn("KnowledgeVault.appendLog")(function* (
@@ -743,23 +468,15 @@ export const appendLog = Effect.fn("KnowledgeVault.appendLog")(function* (
   projectId: string,
   input: LogInput,
 ) {
-  const fs = yield* FSUtil.Service
   const author = oneLine(input.author).replaceAll("·", "-")
   const text = oneLine(input.text)
   if (!author || [...author].length > 80) return yield* new InvalidError({ reason: "invalid_author" })
   if (!text || [...text].length > 4_000) return yield* new InvalidError({ reason: "invalid_text" })
   const folder = yield* ensureProjectFolder(vault, projectId)
-  const target = yield* resolveInside(vault, `${folder}/log/${vault.machine}.md`)
+  const target = `${folder}/log/${vault.machine}.md`
   const entry = { at: new Date().toISOString(), author, text, machine: vault.machine }
-  yield* fs.ensureDir(path.dirname(target.canonical))
-  yield* locks.withLock(`file:${target.canonical}`)(
-    Effect.gen(function* () {
-      const kind = yield* entryKind(target.canonical)
-      if (kind !== "missing" && kind !== "file") return yield* new InvalidError({ reason: "not_a_file" })
-      yield* fs.writeFileString(target.canonical, `- ${entry.at} · ${entry.author} · ${entry.text}\n`, {
-        flag: "a",
-      })
-    }),
+  yield* engineFiles((engine) =>
+    engine.vaultFileAppend(vault.directory, target, `- ${entry.at} · ${entry.author} · ${entry.text}\n`),
   )
   return entry
 })
@@ -769,103 +486,46 @@ export const removeLogEntry = Effect.fn("KnowledgeVault.removeLogEntry")(functio
   projectId: string,
   entry: LogEntry,
 ) {
-  const files = yield* FileMutation.Service
   if (entry.machine !== vault.machine) return yield* new ConflictError({ reason: "stale" })
   const folder = yield* existingProjectFolder(vault, projectId)
   if (folder === undefined) return yield* new ConflictError({ reason: "stale" })
-  const target = yield* resolveInside(vault, `${folder}/log/${vault.machine}.md`)
-  yield* locks.withLock(`file:${target.canonical}`)(
-    Effect.gen(function* () {
-      const bytes = yield* readSmall(target.canonical, maxBytes)
-      const lines = bytes === undefined ? [] : utf8.decode(bytes).split("\n")
-      const index = lines.lastIndexOf(`- ${entry.at} · ${entry.author} · ${entry.text}`)
-      if (bytes === undefined || index < 0) return yield* new ConflictError({ reason: "stale" })
-      yield* files
-        .writeIfUnchanged({ target, content: lines.filter((_, line) => line !== index).join("\n"), expected: bytes })
-        .pipe(
-          Effect.catchTag("FileMutation.StaleContentError", () => Effect.fail(new ConflictError({ reason: "stale" }))),
-        )
-    }),
+  const target = `${folder}/log/${vault.machine}.md`
+  const removed = yield* engineFiles((engine) =>
+    engine.vaultLogRemove(vault.directory, target, `- ${entry.at} · ${entry.author} · ${entry.text}`),
   )
+  if (!removed.done) return yield* new ConflictError({ reason: "stale" })
 })
 
 export const conflicts = Effect.fn("KnowledgeVault.conflicts")(function* (vault: Vault) {
-  const fs = yield* FSUtil.Service
-  const files = yield* fs.glob("**/*", { cwd: vault.directory, absolute: false, include: "file", dot: false })
-  return files
-    .map((file) => file.replaceAll("\\", "/"))
-    .filter((file) => isConflictCopy(path.posix.basename(file)))
-    .sort()
-    .map((file) => ({ path: file, original: conflictOriginal(file) }))
+  const found = yield* Effect.promise(() => Native.engine().vaultConflicts(vault.directory))
+  return JSON.parse(found) as Conflict[]
 })
-
-export function conflictOriginal(file: string) {
-  const name = path.posix.basename(file)
-  const original = name
-    .replace(/\s*\([^()]*conflict[^()]*\)/i, "")
-    .replace(/\.sync-conflict-[^.]*/i, "")
-    .replace(oneDriveConflict, "")
-    .trim()
-  const directory = path.posix.dirname(file)
-  return directory === "." ? original : `${directory}/${original}`
-}
 
 export const migrate = Effect.fn("KnowledgeVault.migrate")(function* (vault: Vault) {
   return yield* locks.withLock(`migrate:${vault.directory}`)(migrateNotes(vault))
 })
 
 const migrateNotes = Effect.fnUntraced(function* (vault: Vault) {
-  const fs = yield* FSUtil.Service
-  const files = yield* FileMutation.Service
   const location = yield* Location.Service
-  const mutation = yield* LocationMutation.Service
-  const sources = (yield* fs.glob(
-    "{notes/**/*.md,.tenon/projects/project_*/notes/**/*.md,projects/project_*/notes/**/*.md}",
-    { cwd: location.directory, absolute: false, include: "file", dot: false },
-  )).map((file) => file.replaceAll("\\", "/"))
-  const read = yield* Effect.forEach(sources, (source) =>
-    Effect.gen(function* () {
-      const target = yield* mutation.resolve({ path: source, kind: "file" })
-      const bytes = yield* readSmall(target.canonical, maxBytes)
-      if (bytes === undefined) return undefined
-      const projectId = yield* migratedProject(source, bytes)
-      const project = projectId === undefined ? undefined : yield* ensureProjectFolder(vault, projectId)
-      const relative = source.startsWith("notes/") ? source.slice("notes/".length) : source.split("/notes/")[1]
-      const destination = yield* pagePath(project ? `${project}/${relative}` : relative)
-      return { source, target, bytes, destination }
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Leaving a note that cannot be moved into the vault", {
-          path: source,
-          error: error._tag,
-        }).pipe(Effect.as(undefined)),
-      ),
-    ),
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-")
+  const migrated = yield* engineFiles((engine) =>
+    engine.vaultMigrate(location.directory, vault.root, vault.folder, vault.directory, stamp),
   )
-  const notes = read.filter((note) => note !== undefined)
-  if (notes.length === 0) return { moved: 0, backup: null as string | null }
-
-  yield* Effect.forEach(notes, (note) => copyInto(vault, note.destination, note.bytes), { discard: true })
-  const backup = `.backups/${new Date().toISOString().replace(/[:.]/g, "-")}`
-  const root = yield* fs.realPath(vault.root)
+  const result = JSON.parse(migrated) as
+    | { moved: number; backup: string | null; warnings: [string, string][]; createdProject: boolean }
+    | { exists: string }
+    | { outside: true }
+  if ("exists" in result) return yield* new FileMutation.TargetExistsError({ path: result.exists })
+  if ("outside" in result) return yield* new InvalidError({ reason: "outside_vault" })
   yield* Effect.forEach(
-    notes,
-    (note) =>
-      resolveUnder(root, `${backup}/${vault.folder}/${note.source}`).pipe(
-        Effect.flatMap((target) => files.create({ target, content: note.bytes })),
-      ),
+    result.warnings,
+    ([path, error]) => Effect.logWarning("Leaving a note that cannot be moved into the vault", { path, error }),
     { discard: true },
   )
-  yield* Effect.forEach(notes, (note) => files.remove({ target: note.target }), { discard: true })
-  const folders = [...new Set(notes.flatMap((note) => parents(note.source)))].sort((a, b) => b.length - a.length)
-  yield* Effect.forEach(
-    folders,
-    (folder) => Effect.tryPromise(() => rmdir(path.join(location.directory, ...folder.split("/")))).pipe(Effect.ignore),
-    { discard: true },
-  )
-  yield* Effect.logInfo("Moved notes into the Tenon vault", { count: notes.length })
-  invalidateVaultIndex(vault.directory)
-  return { moved: notes.length, backup }
+  if (result.createdProject || result.moved > 0) invalidateVaultIndex(vault.directory)
+  if (result.moved === 0) return { moved: 0, backup: null as string | null }
+  yield* Effect.logInfo("Moved notes into the Tenon vault", { count: result.moved })
+  return { moved: result.moved, backup: result.backup }
 })
 
 const Machine = Schema.Struct({
@@ -882,8 +542,6 @@ const WorkspaceFile = Schema.Struct({
   repository: Schema.optional(Schema.String),
 })
 
-const ProjectFile = Schema.Struct({ version: Schema.Literal(1), id: Schema.String, name: Schema.String })
-
 const loadMachine = Effect.fnUntraced(function* () {
   const fs = yield* FSUtil.Service
   const global = yield* Global.Service
@@ -897,28 +555,6 @@ const loadMachine = Effect.fnUntraced(function* () {
   return { file, damaged: source !== undefined && machine === undefined, machine }
 })
 
-const readMachine = Effect.fnUntraced(function* () {
-  const fs = yield* FSUtil.Service
-  const stored = yield* loadMachine()
-  if (stored.machine !== undefined) return stored.machine
-  if (stored.damaged) {
-    yield* Effect.logWarning("Keeping a damaged vault machine map aside")
-    yield* fs
-      .rename(stored.file, `${stored.file}.corrupt-${Date.now()}`)
-      .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.void))
-  }
-  const machine: Machine = { version: 1, machine: machineName(os.hostname()), roots: {} }
-  yield* writeMachine(machine)
-  return machine
-})
-
-const writeMachine = Effect.fnUntraced(function* (machine: Machine) {
-  const files = yield* FileMutation.Service
-  const global = yield* Global.Service
-  const canonical = path.join(global.data, "vault-machine.json")
-  yield* files.write({ target: { canonical, resource: canonical }, content: JSON.stringify(machine, null, 2) + "\n" })
-})
-
 const machinePattern = /^[A-Za-z0-9-]{1,60}$/
 
 export function machineName(host: string) {
@@ -930,68 +566,10 @@ export function machineName(host: string) {
   return `${base}-${randomBytes(3).toString("hex")}`
 }
 
-const scanFolders = Effect.fnUntraced(function* <A>(
-  directory: string,
-  name: string,
-  decode: (source: string, folder: string) => A | undefined,
-) {
-  const fs = yield* FSUtil.Service
-  const entries = yield* fs.readDirectoryEntries(directory).pipe(Effect.orElseSucceed(() => undefined))
-  if (entries === undefined) return { found: [] as A[], unreadable: [path.basename(directory)] }
-  const results = yield* Effect.forEach(
-    entries.filter((entry) => entry.type === "directory" && !entry.name.startsWith(".")),
-    (entry) => {
-      const unreadable = `${entry.name}/${name}`
-      return readIdFile(path.join(directory, entry.name, name)).pipe(
-        Effect.map((source): { value?: A; unreadable?: string } => {
-          if (source === undefined) return {}
-          const value = decode(source, entry.name)
-          return value === undefined ? { unreadable } : { value }
-        }),
-        Effect.orElseSucceed((): { value?: A; unreadable?: string } => ({ unreadable })),
-      )
-    },
-    { concurrency: 8 },
-  )
-  return {
-    found: results.flatMap((result) => (result.value === undefined ? [] : [result.value])),
-    unreadable: results.flatMap((result) => (result.unreadable === undefined ? [] : [result.unreadable])),
-  }
-})
+const scanFolders = <A>(scan: () => Promise<string>) =>
+  Effect.promise(scan).pipe(Effect.map((json) => JSON.parse(json) as { found: A[]; unreadable: string[] }))
 
 const unavailable = (file: string) => new InvalidError({ reason: `vault_unavailable: ${file}` })
-
-const workspaceFolders = (root: string) =>
-  scanFolders(root, "workspace.json", (source, folder) => {
-    const file = Schema.decodeUnknownOption(Schema.fromJsonString(WorkspaceFile))(source)
-    return Option.isSome(file) ? { folder, ...file.value } : undefined
-  })
-
-const createWorkspaceFolder = Effect.fnUntraced(function* (
-  root: string,
-  workspace: Workspace,
-  known: string | undefined,
-  existing: ReadonlyArray<{ folder: string }>,
-) {
-  const fs = yield* FSUtil.Service
-  const files = yield* FileMutation.Service
-  const entries = yield* fs.readDirectoryEntries(root).pipe(Effect.orElseSucceed(() => []))
-  const name = [...(workspace.name.trim() || "Workspace")].slice(0, titleLimit).join("")
-  const folder = uniqueFolder(BrainProject.folderName(name), [
-    ...entries.map((entry) => entry.name),
-    ...existing.map((item) => item.folder),
-  ])
-  const id = known ?? `workspace_${ulid()}`
-  const content = {
-    version: 1 as const,
-    id,
-    name,
-    ...(workspace.repository ? { repository: workspace.repository } : {}),
-  }
-  const canonical = path.join(root, folder, "workspace.json")
-  yield* files.create({ target: { canonical, resource: canonical }, content: JSON.stringify(content, null, 2) + "\n" })
-  return { folder, ...content }
-})
 
 export function uniqueFolder(base: string, taken: ReadonlyArray<string>) {
   const folded = new Set(taken.map(foldName))
@@ -1003,10 +581,7 @@ export function uniqueFolder(base: string, taken: ReadonlyArray<string>) {
 }
 
 const scanProjects = (vault: Vault) =>
-  scanFolders(vault.directory, "project.json", (source, folder) => {
-    const file = Schema.decodeUnknownOption(Schema.fromJsonString(ProjectFile))(source)
-    return Option.isSome(file) && projectPattern.test(file.value.id) ? ([file.value.id, folder] as const) : undefined
-  })
+  scanFolders<readonly [string, string]>(() => Native.engine().vaultProjectFolders(vault.directory))
 
 const projectFolders = (vault: Vault) => scanProjects(vault).pipe(Effect.map((scan) => new Map(scan.found)))
 
@@ -1069,15 +644,6 @@ function insideFolder(relative: string, folder: string) {
   return rest.length > 0 && foldName(top) === foldName(folder) ? [folder, ...rest].join("/") : `${folder}/${relative}`
 }
 
-export function newPagePath(value: string, projects: ReadonlyMap<string, string>) {
-  const folders = value.split("/")
-  const name = folders.pop()!.normalize("NFC")
-  const normal = [...folders, name].join("/")
-  if (!isPagePath(normal) || /[. ]$/.test(name.slice(0, -3))) return undefined
-  const folder = [...projects.values()].find((item) => foldName(item) === foldName(folders[0] ?? ""))
-  return folder === undefined ? normal : insideFolder(normal, folder)
-}
-
 function projectFolderIndex(projects: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
   const index = new Map<string, string>()
   for (const [id, folder] of projects) {
@@ -1087,76 +653,34 @@ function projectFolderIndex(projects: ReadonlyMap<string, string>): ReadonlyMap<
   return index
 }
 
-function isListedPage(file: string, byFolder: ReadonlyMap<string, string>) {
-  return isPagePath(file) && isWritablePageFolder(file, byFolder) && !isConflictCopy(path.posix.basename(file))
-}
-
-function isWritablePageFolder(file: string, byFolder: ReadonlyMap<string, string>) {
-  const segments = file.split("/")
-  return !(segments.length > 2 && byFolder.has(foldName(segments[0])) && segments[1].toLowerCase() === "log")
-}
-
-function isWritablePage(file: string, projects: ReadonlyMap<string, string>) {
-  return isWritablePageFolder(file, projectFolderIndex(projects))
-}
-
 function projectOfFolder(relative: string, byFolder: ReadonlyMap<string, string>) {
   const slash = relative.indexOf("/")
   if (slash === -1) return null
   return byFolder.get(foldName(relative.slice(0, slash))) ?? null
 }
 
-type PageFile = Page & { data: Record<string, unknown>; bom: boolean }
-
-const readPageFile = Effect.fnUntraced(function* (
-  vault: Vault,
-  relative: string,
-  projects: ReadonlyMap<string, string>,
-  byFolder: ReadonlyMap<string, string> = projectFolderIndex(projects),
-) {
-  const target = yield* resolveInside(vault, relative)
-  const bytes = yield* readSmall(target.canonical, maxBytes)
-  if (bytes === undefined) return yield* new NotFoundError({ path: relative })
-  const page = yield* Effect.try({
-    try: () => decode(relative, utf8.decode(bytes), byFolder),
-    catch: () => new InvalidError({ reason: "invalid_page" }),
-  })
-  return { ...page, bytes }
-})
-
-const pageCache = new Map<
-  string,
-  { relative: string; mtime: number; size: number; info: PageInfo; body?: string; lower?: string }
->()
-const pageCacheLimit = 5_000
-const pageTextLimit = 32 * 1024 * 1024
-let pageTextSize = 0
-
 function forgetPage(canonical: string) {
-  pageTextSize -= cachedTextSize(pageCache.get(canonical))
-  pageCache.delete(canonical)
   for (const [directory, entry] of vaultIndexes) {
-    if (canonical === directory || canonical.startsWith(directory + path.sep)) entry.dirty = true
+    if (canonical !== directory && !canonical.startsWith(directory + path.sep)) continue
+    entry.dirty = true
+    entry.forgotten.add(path.relative(directory, canonical).split(path.sep).join("/"))
   }
 }
 
-type IndexedPage = {
-  info: PageInfo
-  titleLower: string
-  pathLower: string
-  body: string
-  lower: string
-}
+type PageBase = Omit<PageInfo, "projectId">
 
 type VaultIndex = {
   projects: ReadonlyMap<string, string>
   byFolder: ReadonlyMap<string, string>
-  pages: IndexedPage[]
-  backlinks: Map<string, Backlink[]>
+  native: Native.NativeVaultIndex
+  pages: ReadonlyMap<number, PageInfo>
 }
 
 type VaultIndexEntry = {
   dirty: boolean
+  forgotten: Set<string>
+  bases: Map<number, PageBase>
+  native?: Native.NativeVaultIndex
   index?: VaultIndex
   watcher?: FSWatcher
   idleTimer?: ReturnType<typeof setTimeout>
@@ -1212,245 +736,60 @@ function attachVaultWatcher(directory: string, entry: VaultIndexEntry) {
 }
 
 const getVaultIndex = Effect.fnUntraced(function* (vault: Vault) {
-  let entry = vaultIndexes.get(vault.directory)
-  if (entry) {
-    vaultIndexes.delete(vault.directory)
-    vaultIndexes.set(vault.directory, entry)
-    if (!entry.dirty && entry.index && entry.watcher) {
-      touchVaultWatcher(entry)
-      return entry.index
-    }
-  } else {
-    entry = { dirty: true }
-    vaultIndexes.set(vault.directory, entry)
-    while (vaultIndexes.size > vaultIndexLimit) {
-      const oldestKey = vaultIndexes.keys().next().value!
-      const oldest = vaultIndexes.get(oldestKey)
-      if (oldest) closeVaultWatcher(oldest)
-      vaultIndexes.delete(oldestKey)
-    }
+  const existing = vaultIndexes.get(vault.directory)
+  const entry: VaultIndexEntry = existing ?? { dirty: true, forgotten: new Set(), bases: new Map() }
+  vaultIndexes.delete(vault.directory)
+  vaultIndexes.set(vault.directory, entry)
+  while (vaultIndexes.size > vaultIndexLimit) {
+    const oldestKey = vaultIndexes.keys().next().value!
+    const oldest = vaultIndexes.get(oldestKey)
+    if (oldest) closeVaultWatcher(oldest)
+    vaultIndexes.delete(oldestKey)
+  }
+  return yield* locks.withLock(`index:${vault.directory}`)(buildVaultIndex(vault, entry))
+})
+
+const buildVaultIndex = Effect.fnUntraced(function* (vault: Vault, entry: VaultIndexEntry) {
+  if (!entry.dirty && entry.index && entry.watcher) {
+    touchVaultWatcher(entry)
+    return entry.index
   }
   const watching = attachVaultWatcher(vault.directory, entry)
+  entry.dirty = false
   const projects = yield* projectFolders(vault)
   const byFolder = projectFolderIndex(projects)
-  const raw = yield* everyCachedPage(vault, projects)
-  const pages: IndexedPage[] = raw
-    .map((page) => ({
-      info: page.info,
-      titleLower: page.info.title.toLowerCase(),
-      pathLower: page.info.path.toLowerCase(),
-      body: page.body,
-      lower: page.lower,
-    }))
-    .sort(
-      (left, right) =>
-        right.info.updatedAt.localeCompare(left.info.updatedAt) || left.info.path.localeCompare(right.info.path),
-    )
-  const backlinkMap = new Map<string, Backlink[]>()
-  for (const page of pages) {
-    const seenKeys = new Set<string>()
-    for (const link of WikiLinks.links(page.body)) {
-      if (seenKeys.has(link.key)) continue
-      seenKeys.add(link.key)
-      const bucket = backlinkMap.get(link.key) ?? []
-      bucket.push({
-        path: page.info.path,
-        title: page.info.title,
-        projectId: page.info.projectId,
-        snippet: WikiLinks.snippet(page.body, link.index, link.length),
-      })
-      backlinkMap.set(link.key, bucket)
-    }
+  const native = (entry.native ??= new (Native.engine().VaultIndex)(vault.directory))
+  for (const relative of entry.forgotten) native.forget(relative)
+  entry.forgotten.clear()
+  const owners = native.folders().flatMap((name) => {
+    const id = byFolder.get(foldName(name))
+    return id === undefined ? [] : [name, id]
+  })
+  const scan = yield* Effect.promise(() => native.refresh(owners))
+  yield* Effect.forEach(
+    scan.skipped,
+    (page) => Effect.logWarning("Skipping unreadable vault page", { path: page.path, error: page.error }),
+    { discard: true },
+  )
+  for (const page of scan.fresh) entry.bases.set(page.stamp, JSON.parse(page.info) as PageBase)
+  if (scan.changed) {
+    const live = new Set(scan.live)
+    for (const stamp of entry.bases.keys()) if (!live.has(stamp)) entry.bases.delete(stamp)
   }
-  const built: VaultIndex = { projects, byFolder, pages, backlinks: backlinkMap }
-  if (watching) {
-    entry.index = built
-    entry.dirty = false
-  }
+  const pages = new Map<number, PageInfo>()
+  for (const [stamp, base] of entry.bases)
+    pages.set(stamp, {
+      id: base.id,
+      path: base.path,
+      title: base.title,
+      projectId: projectOfFolder(base.path, byFolder),
+      properties: base.properties,
+      updatedAt: base.updatedAt,
+    })
+  const built: VaultIndex = { projects, byFolder, native, pages }
+  if (watching) entry.index = built
+  else entry.dirty = true
   return built
-})
-
-function cachedTextSize(entry: { body?: string; lower?: string } | undefined) {
-  return (entry?.body?.length ?? 0) + (entry?.lower?.length ?? 0)
-}
-
-const listedPage = Effect.fnUntraced(function* (
-  vault: Vault,
-  relative: string,
-  byFolder: ReadonlyMap<string, string>,
-  withBody: boolean,
-) {
-  const fs = yield* FSUtil.Service
-  const target = yield* resolveInside(vault, relative)
-  const stat = yield* fs
-    .stat(target.canonical)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  const mtime = stat === undefined ? 0 : Option.match(stat.mtime, { onNone: () => 0, onSome: (date) => date.getTime() })
-  const size = Number(stat?.size ?? 0)
-  const cached = pageCache.get(target.canonical)
-  const entry =
-    cached &&
-    stat?.type === "File" &&
-    mtime > 0 &&
-    cached.relative === relative &&
-    cached.mtime === mtime &&
-    cached.size === size &&
-    (!withBody || cached.body !== undefined)
-      ? cached
-      : yield* Effect.gen(function* () {
-          if (stat === undefined) return yield* new NotFoundError({ path: relative })
-          if (stat.type !== "File") return yield* new InvalidError({ reason: "not_a_file" })
-          if (size > maxBytes) return yield* new InvalidError({ reason: "too_large" })
-          const bytes = yield* fs
-            .readFile(target.canonical)
-            .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-          if (bytes === undefined) return yield* new NotFoundError({ path: relative })
-          const page = yield* Effect.try({
-            try: () => decode(relative, utf8.decode(bytes), byFolder),
-            catch: () => new InvalidError({ reason: "invalid_page" }),
-          })
-          return {
-            relative,
-            mtime,
-            size,
-            info: page.info,
-            ...(withBody ? { body: page.body, lower: page.body.toLowerCase() } : {}),
-          }
-        })
-  forgetPage(target.canonical)
-  pageCache.set(target.canonical, entry)
-  pageTextSize += cachedTextSize(entry)
-  for (const key of pageCache.keys()) {
-    if (key === target.canonical || (pageCache.size <= pageCacheLimit && pageTextSize <= pageTextLimit)) break
-    forgetPage(key)
-  }
-  return {
-    info: { ...entry.info, projectId: projectOfFolder(relative, byFolder) },
-    body: entry.body,
-    lower: entry.lower,
-  }
-})
-
-function decode(relative: string, raw: string, byFolder: ReadonlyMap<string, string>): PageFile {
-  const bom = raw.startsWith("﻿")
-  const parsed = Frontmatter.parse(bom ? raw.slice(1) : raw)
-  const data = { ...(parsed.data as Record<string, unknown>) }
-  const title = typeof data.title === "string" ? data.title.trim() : ""
-  return {
-    info: {
-      id:
-        typeof data.id === "string" && /^[\w-]{1,64}$/.test(data.id) ? data.id : `page_${hash(relative).slice(0, 26)}`,
-      path: relative,
-      title: [...(title || titleFromBody(parsed.content) || path.posix.basename(relative, ".md"))]
-        .slice(0, titleLimit)
-        .join(""),
-      projectId: projectOfFolder(relative, byFolder),
-      properties: Object.fromEntries(
-        Object.entries(data)
-          .filter(([key]) => !reservedKeys.has(key))
-          .map(([key, value]) => [key, value instanceof Date ? value.toISOString() : value]),
-      ),
-      updatedAt:
-        typeof data.updated_at === "string" && Number.isFinite(Date.parse(data.updated_at))
-          ? data.updated_at
-          : data.updated_at instanceof Date && Number.isFinite(data.updated_at.getTime())
-            ? data.updated_at.toISOString()
-            : "",
-    },
-    body: parsed.content,
-    revision: hash(raw),
-    data,
-    bom,
-  }
-}
-
-function encode(
-  head: { id: string; title: string; updatedAt: string },
-  properties: Record<string, unknown>,
-  body: string,
-  bom: boolean,
-) {
-  const rest = Object.fromEntries(Object.entries(properties).filter(([key]) => !reservedKeys.has(key)))
-  const source = Frontmatter.stringify(body, { id: head.id, title: head.title, ...rest, updated_at: head.updatedAt })
-  return bom ? `﻿${source}` : source
-}
-
-function validProperties(properties: Record<string, unknown>) {
-  const scalar = (value: unknown) =>
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value))
-  const entries = Object.entries(properties)
-  if (entries.length > 64 || JSON.stringify(properties).length > 16 * 1024) return null
-  const valid = entries.every(
-    ([key, value]) =>
-      /^[A-Za-z_][\w-]{0,63}$/.test(key) &&
-      !reservedKeys.has(key) &&
-      (scalar(value) || (Array.isArray(value) && value.length <= 100 && value.every(scalar))),
-  )
-  return valid ? properties : null
-}
-
-function historyFolder(relative: string) {
-  return `.history/${relative.slice(0, -3)}`
-}
-
-const versions = Effect.fnUntraced(function* (vault: Vault, relative: string) {
-  const fs = yield* FSUtil.Service
-  const folder = yield* resolveInside(vault, historyFolder(relative))
-  const entries = yield* fs.readDirectoryEntries(folder.canonical).pipe(Effect.orElseSucceed(() => []))
-  return entries
-    .filter(
-      (entry) => entry.type === "file" && entry.name.endsWith(".md") && revisionPattern.test(entry.name.slice(0, -3)),
-    )
-    .map((entry) => entry.name.slice(0, -3))
-    .sort()
-    .reverse()
-})
-
-const keepVersion = Effect.fnUntraced(function* (
-  vault: Vault,
-  relative: string,
-  current: PageFile & { bytes: Uint8Array },
-) {
-  const files = yield* FileMutation.Service
-  const time = Date.parse(current.info.updatedAt)
-  const name = `${String(Number.isFinite(time) ? time : Date.now()).padStart(13, "0")}-${current.revision.slice(0, 16)}`
-  const target = yield* resolveInside(vault, `${historyFolder(relative)}/${name}.md`)
-  yield* files
-    .create({ target, content: current.bytes })
-    .pipe(Effect.catchTag("FileMutation.TargetExistsError", () => Effect.void))
-  yield* versions(vault, relative).pipe(
-    Effect.flatMap((all) =>
-      Effect.forEach(
-        all.slice(historyLimit),
-        (version) =>
-          resolveInside(vault, `${historyFolder(relative)}/${version}.md`).pipe(
-            Effect.flatMap((stale) => files.remove({ target: stale })),
-          ),
-        { discard: true },
-      ),
-    ),
-    Effect.catch((error) => Effect.logWarning("Could not prune page history", { path: relative, error: error._tag })),
-  )
-})
-
-const TimelineFile = Schema.Struct({ version: Schema.Literal(1), items: Schema.Array(TimelineItem) })
-
-const timelineFile = Effect.fnUntraced(function* (vault: Vault, folder: string) {
-  const target = yield* resolveInside(vault, `${folder}/timeline.json`)
-  const bytes = yield* readSmall(target.canonical, maxBytes)
-  if (bytes === undefined) return { target, bytes, damaged: false, revision: "new", items: [] as TimelineItem[] }
-  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(TimelineFile))(utf8.decode(bytes))
-  if (Option.isNone(decoded)) yield* Effect.logWarning("Unreadable vault timeline", { folder })
-  return {
-    target,
-    bytes,
-    damaged: Option.isNone(decoded),
-    revision: hash(utf8.decode(bytes)),
-    items: Option.match(decoded, { onNone: () => [], onSome: (file) => [...file.items] }),
-  }
 })
 
 function timeline(projectId: string, revision: string, items: ReadonlyArray<TimelineItem>): Timeline {
@@ -1463,135 +802,44 @@ function timeline(projectId: string, revision: string, items: ReadonlyArray<Time
   }
 }
 
-function validItems(items: ReadonlyArray<TimelineItem>) {
-  const date = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/
-  const cleaned = items.map((item) => ({
-    id: item.id,
-    title: item.title.trim(),
-    kind: item.kind,
-    status: item.status,
-    ...(item.start ? { start: item.start } : {}),
-    ...(item.end ? { end: item.end } : {}),
-  }))
-  const valid =
-    cleaned.length <= 1_000 &&
-    new Set(cleaned.map((item) => item.id)).size === cleaned.length &&
-    cleaned.every(
-      (item) =>
-        /^[\w-]{1,64}$/.test(item.id) &&
-        item.title.length > 0 &&
-        [...item.title].length <= titleLimit &&
-        [item.start, item.end].every((value) => value === undefined || date.test(value)),
-    )
-  return valid ? cleaned : undefined
-}
-
 function oneLine(value: string) {
   return value.replace(/\s*[\r\n]+\s*/g, " ").trim()
 }
 
-export function parseLog(source: string, machine: string) {
-  return source.split(/\r?\n/).flatMap((line, index) => {
-    const match = /^- (\d{4}-\d{2}-\d{2}T\S+) · (.*?) · (.*)$/.exec(line)
-    return match ? [{ line: index, entry: { at: match[1], author: match[2], text: match[3], machine } }] : []
-  })
+function fileError(code: string, relative = "") {
+  const [kind = "", reason = ""] = code.split(":")
+  if (kind === "invalid") return new InvalidError({ reason })
+  if (kind === "conflict") return new ConflictError({ reason })
+  if (kind === "missing") return new NotFoundError({ path: relative })
+  return Native.engineSystemError(code)
 }
 
-const migratedProject = Effect.fnUntraced(function* (source: string, bytes: Uint8Array) {
-  const card = /^(?:\.tenon\/)?projects\/(project_[0-9A-Z]+)\/notes\//i.exec(source)?.[1]
-  if (card) return card
-  const ids = yield* Effect.try({
-    try: () => {
-      const data = Frontmatter.parse(utf8.decode(bytes)).data as Record<string, unknown>
-      return Array.isArray(data.project_ids)
-        ? data.project_ids.filter((id): id is string => typeof id === "string" && projectPattern.test(id))
-        : []
-    },
-    catch: () => new InvalidError({ reason: "invalid_page" }),
-  }).pipe(Effect.orElseSucceed((): string[] => []))
-  for (const id of ids) {
-    if (
-      yield* BrainProject.get(id).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      )
-    )
-      return id
-  }
-  return undefined
-})
-
-const copyInto = Effect.fnUntraced(function* (vault: Vault, destination: string, bytes: Uint8Array) {
-  const files = yield* FileMutation.Service
-  for (let index = 1; ; index++) {
-    const stem = destination.slice(0, -3)
-    const candidate = index === 1 ? destination : `${stem} (migrated${index === 2 ? "" : ` ${index - 1}`}).md`
-    const target = yield* resolveInside(vault, candidate)
-    const existing = yield* readSmall(target.canonical, maxBytes)
-    if (existing !== undefined && Buffer.from(existing).equals(Buffer.from(bytes))) return candidate
-    if (existing !== undefined) continue
-    const created = yield* files.create({ target, content: bytes }).pipe(
-      Effect.as(true),
-      Effect.catchTag("FileMutation.TargetExistsError", () => Effect.succeed(false)),
-    )
-    if (created) return candidate
-  }
-})
-
-function parents(file: string) {
-  const segments = file.split("/").slice(0, -1)
-  const stop = segments.indexOf("notes")
-  return segments.flatMap((_, index) => (index >= stop ? [segments.slice(0, index + 1).join("/")] : []))
-}
-
-const resolveInside = (vault: Vault, relative: string) => resolveUnder(vault.directory, relative)
-
-const resolveUnder = Effect.fnUntraced(function* (base: string, relative: string) {
-  const fs = yield* FSUtil.Service
-  const absolute = path.join(base, ...relative.split("/"))
-  let anchor = absolute
-  while (anchor !== base && (yield* entryKind(anchor)) === "missing") {
-    const parent = path.dirname(anchor)
-    if (parent === anchor) break
-    anchor = parent
-  }
-  const real = yield* fs.realPath(anchor).pipe(Effect.mapError(() => new InvalidError({ reason: "outside_vault" })))
-  if (!FSUtil.contains(base, real)) return yield* new InvalidError({ reason: "outside_vault" })
-  return { canonical: path.join(real, path.relative(anchor, absolute)), resource: relative }
-})
-
-const entryKind = (file: string) =>
-  Effect.tryPromise(() => lstat(file)).pipe(
-    Effect.map((stat) =>
-      stat.isSymbolicLink() ? "symlink" : stat.isFile() ? "file" : stat.isDirectory() ? "directory" : "other",
-    ),
-    Effect.orElseSucceed(() => "missing" as const),
+const engineFiles = <A>(run: (engine: Native.NativeEngine) => Promise<A>, relative = "") =>
+  Effect.tryPromise({ try: () => run(Native.engine()), catch: (error) => error }).pipe(
+    Effect.catch((error) => {
+      const code = Native.engineReason(error)
+      return code === undefined ? Effect.die(error) : Effect.fail(fileError(code, relative))
+    }),
   )
 
-const readSmall = Effect.fnUntraced(function* (file: string, limit: number) {
-  const fs = yield* FSUtil.Service
-  const stat = yield* fs
-    .stat(file)
-    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-  if (stat === undefined) return undefined
-  if (stat.type !== "File") return yield* new InvalidError({ reason: "not_a_file" })
-  if (Number(stat.size) > limit) return yield* new InvalidError({ reason: "too_large" })
-  return yield* fs.readFile(file).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-})
+const engineJson = <A>(run: (engine: Native.NativeEngine) => Promise<Buffer>, relative = "") =>
+  engineFiles(run, relative).pipe(Effect.map((bytes) => JSON.parse(utf8.decode(bytes)) as A))
 
-const readIdFile = (file: string) =>
-  readSmall(file, smallFileLimit).pipe(Effect.map((bytes) => (bytes === undefined ? undefined : utf8.decode(bytes))))
+type PageEffects = { forget?: string[]; warnings?: [string, string, string][] }
 
-function hash(source: string) {
-  return createHash("sha256").update(source).digest("hex")
-}
+const warningTag = (code: string) =>
+  code === "conflict:stale_content" ? "FileMutation.StaleContentError" : fileError(code)._tag
 
-export function titleFromBody(body: string) {
-  const heading = /^ {0,3}#[ \t]+(.*)$/m.exec(body)?.[1]
-  if (!heading) return ""
-  const text = heading.slice(0, 1000).trimEnd()
-  let end = text.length
-  while (end > 0 && text[end - 1] === "#") end--
-  const closed = end === 0 || text[end - 1] === " " || text[end - 1] === "\t"
-  return (closed ? text.slice(0, end) : text).trim()
-}
+const enginePages = <A extends object>(relative: string, run: (engine: Native.NativeEngine) => Promise<Buffer>) =>
+  engineJson<A & PageEffects>(run, relative).pipe(
+    Effect.tap((result) =>
+      Effect.forEach(
+        result.warnings ?? [],
+        ([message, file, code]) => Effect.logWarning(message, { path: file, error: warningTag(code) }),
+        { discard: true },
+      ).pipe(Effect.andThen(Effect.sync(() => (result.forget ?? []).forEach(forgetPage)))),
+    ),
+  )
+
+const enginePage = (relative: string, run: (engine: Native.NativeEngine) => Promise<Buffer>) =>
+  enginePages<{ page: Page }>(relative, run)

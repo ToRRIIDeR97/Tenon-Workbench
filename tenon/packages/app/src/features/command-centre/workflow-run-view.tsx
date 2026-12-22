@@ -7,6 +7,8 @@ import { useLanguage } from "@/context/language"
 import { useServerSync } from "@/context/server-sync"
 import { useWorkflows, type WorkflowRun } from "@/features/command-centre/workflow-store"
 import { sessionTitle } from "@/utils/session-title"
+import { sameFields, useIsland } from "@/utils/island"
+import type { RunRow } from "@tenon/ui-leptos"
 
 const cardClass =
   "flex min-w-0 flex-col gap-1.5 rounded-[16px] bg-v2-background-bg-base px-4 py-3 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]"
@@ -34,6 +36,22 @@ export function WorkflowRunList(props: { ctrl: SidebarController; selected?: str
   const language = useLanguage()
   const store = useWorkflows()
   const runs = createMemo(() => newestRuns(store.runs()).map((run) => run.id))
+  const rows = createMemo(
+    () =>
+      newestRuns(store.runs()).map((run) => ({
+        id: run.id,
+        status: run.status,
+        name:
+          store.workflows().find((item) => item.id === run.workflowID)?.name ??
+          language.t("secondBrain.run.workflowGone"),
+        state: language.t(`secondBrain.run.short.${run.status}`),
+        project:
+          props.ctrl.projects().find((item) => item.id === run.project)?.name ??
+          language.t("secondBrain.run.projectGone"),
+      })),
+    [],
+    { equals: (a, b) => a.length === b.length && a.every((row, index) => sameFields(row, b[index]!)) },
+  )
   return (
     <div class="flex flex-col gap-1">
       <h3 class="px-1 type-section text-v2-text-text-base">{language.t("secondBrain.workflows.runs")}</h3>
@@ -43,49 +61,27 @@ export function WorkflowRunList(props: { ctrl: SidebarController; selected?: str
           <p class="px-1 type-meta text-v2-text-text-muted">{language.t("secondBrain.workflows.runs.empty")}</p>
         }
       >
-        <ul
-          data-component="workflow-runs"
-          class="flex flex-col gap-0.5"
-          aria-label={language.t("secondBrain.workflows.runs.list")}
-        >
-          <For each={runs()}>
-            {(id) => (
-              <Show when={store.runs().find((run) => run.id === id)}>
-                {(run) => (
-                  <li>
-                    <button
-                      type="button"
-                      data-run={run().id}
-                      data-status={run().status}
-                      aria-current={props.selected === run().id ? "true" : undefined}
-                      class="flex w-full min-w-0 flex-col gap-0.5 rounded-[8px] px-3 py-2 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
-                      classList={{
-                        "bg-v2-overlay-simple-overlay-pressed [font-weight:600]": props.selected === run().id,
-                      }}
-                      onClick={() => props.select(run().id)}
-                    >
-                      <span class="flex min-w-0 items-center gap-2">
-                        <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                          {store.workflows().find((item) => item.id === run().workflowID)?.name ??
-                            language.t("secondBrain.run.workflowGone")}
-                        </span>
-                        <span class="shrink-0 type-meta text-v2-text-text-muted">
-                          {language.t(`secondBrain.run.short.${run().status}`)}
-                        </span>
-                      </span>
-                      <span class="min-w-0 truncate type-meta text-v2-text-text-muted">
-                        {props.ctrl.projects().find((item) => item.id === run().project)?.name ??
-                          language.t("secondBrain.run.projectGone")}
-                      </span>
-                    </button>
-                  </li>
-                )}
-              </Show>
-            )}
-          </For>
-        </ul>
+        <RunList rows={rows()} selected={props.selected ?? ""} select={props.select} />
       </Show>
     </div>
+  )
+}
+
+function RunList(props: { rows: ReadonlyArray<RunRow>; selected: string; select: (id: string) => void }) {
+  const language = useLanguage()
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.RunRows(list, props.rows, props.selected, (id) => props.select(id)),
+    () => [props.rows, props.selected],
+    (island) => island.update(props.rows, props.selected),
+  )
+  return (
+    <ul
+      ref={list}
+      data-component="workflow-runs"
+      class="flex flex-col gap-0.5"
+      aria-label={language.t("secondBrain.workflows.runs.list")}
+    />
   )
 }
 

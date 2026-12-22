@@ -1,8 +1,10 @@
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import solidPlugin from "vite-plugin-solid"
 import tailwindcss from "@tailwindcss/vite"
 import { fileURLToPath } from "url"
 
+const islands = fileURLToPath(new URL("../ui-leptos/scripts/build.ts", import.meta.url))
 const theme = fileURLToPath(new URL("./public/oc-theme-preload.js", import.meta.url))
 
 const channel = (() => {
@@ -32,6 +34,12 @@ export default [
           format: "es",
         },
       }
+    },
+  },
+  {
+    name: "tenon:ui-leptos",
+    buildStart() {
+      execFileSync("bun", [islands], { stdio: "inherit" })
     },
   },
   {

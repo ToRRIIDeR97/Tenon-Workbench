@@ -85,7 +85,7 @@
 <text x="40" y="310" text-anchor="start" class="s">always: saves save[] as allow rules and grants other pending requests that now allow</text>
 <text x="40" y="326" text-anchor="start" class="s">reject: declines other pending requests in the session; alwaysAsk ignores allow rules</text>
 <rect class="zone" x="540" y="60" width="500" height="280" rx="10"/>
-<text x="550" y="76" text-anchor="start" class="zonet">Server sidecar (v1) · desktop/src/main/server.ts (implicit)</text>
+<text x="550" y="76" text-anchor="start" class="zonet">Server sidecar (v1) · desktop/src-tauri/src/sidecar.rs (implicit)</text>
 <circle class="dot" cx="565" cy="125" r="8"/>
 <rect class="box" x="590" y="108" width="110" height="34" rx="14"/>
 <text x="645.0" y="129.0" text-anchor="middle">Starting</text>

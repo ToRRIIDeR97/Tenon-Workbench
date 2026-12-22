@@ -1,12 +1,9 @@
 export * as FileMutation from "./file-mutation"
 
 import { makeLocationNode } from "./effect/app-node"
-import { Context, Effect, Layer, Schedule, Schema } from "effect"
-import type { PlatformError } from "effect/PlatformError"
-import { randomUUID } from "crypto"
-import { basename, dirname, join } from "path"
-import { KeyedMutex } from "./effect/keyed-mutex"
-import { FSUtil } from "./fs-util"
+import { Context, Effect, Layer, Schema } from "effect"
+import type { FSUtil } from "./fs-util"
+import { Native } from "./native"
 
 export interface Target {
   readonly canonical: string
@@ -65,173 +62,66 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@tenon/v2/FileMutation") {}
 
-const layer = Layer.effect(
+const layer = Layer.succeed(
   Service,
-  Effect.gen(function* () {
-    const fs = yield* FSUtil.Service
-    const locks = KeyedMutex.makeUnsafe<string>()
-    const withTargetLock =
-      (target: Target) =>
-      <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        locks.withLock(target.canonical)(Effect.uninterruptible(effect))
-
-    const replace = (path: string, content: string | Uint8Array) =>
-      Effect.gen(function* () {
-        const existing = yield* fs
-          .stat(path)
-          .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-        if (existing) yield* fs.access(path, { writable: true })
-        if (!existing) yield* fs.ensureDir(dirname(path))
-        const temp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`)
-        const removeTemp = () => fs.remove(temp).pipe(Effect.ignore)
-        const staged = yield* (
-          typeof content === "string"
-            ? fs.writeFileString(temp, content, { flag: "wx" })
-            : fs.writeFile(temp, content, { flag: "wx" })
-        ).pipe(
-          Effect.as(true),
-          Effect.catchReason("PlatformError", "PermissionDenied", () => Effect.succeed(false)),
-          Effect.onError(removeTemp),
-        )
-        if (!staged) {
-          yield* typeof content === "string" ? fs.writeFileString(path, content) : fs.writeFile(path, content)
-          return existing !== undefined
-        }
-        yield* Effect.gen(function* () {
-          yield* syncFile(temp)
-          if (existing) yield* fs.chmod(temp, existing.mode & 0o7777)
-          yield* Effect.suspend(() => fs.rename(temp, path)).pipe(
-            Effect.retry({ while: isTransientLock, schedule: Schedule.exponential("25 millis"), times: 4 }),
-          )
-        }).pipe(Effect.onError(removeTemp))
-        return existing !== undefined
-      })
-
-    const syncFile = (path: string) =>
-      Effect.scoped(fs.open(path, { flag: "r+" }).pipe(Effect.flatMap((file) => file.sync)))
-
-    const publishNew = (path: string, content: string | Uint8Array) =>
-      Effect.gen(function* () {
-        yield* fs.ensureDir(dirname(path))
-        const temp = join(dirname(path), `.${basename(path)}.${randomUUID()}.tmp`)
-        yield* Effect.gen(function* () {
-          yield* typeof content === "string"
-            ? fs.writeFileString(temp, content, { flag: "wx" })
-            : fs.writeFile(temp, content, { flag: "wx" })
-          yield* syncFile(temp)
-          yield* fs.link(temp, path).pipe(
-            Effect.catchIf(
-              (error) => error.reason._tag !== "AlreadyExists",
-              () =>
-                Effect.gen(function* () {
-                  if (yield* fs.exists(path)) return yield* new TargetExistsError({ path })
-                  yield* fs.rename(temp, path)
-                }),
-            ),
-            Effect.catchReason("PlatformError", "AlreadyExists", () => Effect.fail(new TargetExistsError({ path }))),
-          )
-        }).pipe(Effect.ensuring(fs.remove(temp).pipe(Effect.ignore)))
-      })
-
-    const writeResult = (target: Target, existed: boolean): WriteResult => ({
-      operation: "write",
-      target: target.canonical,
-      resource: target.resource,
-      existed,
-    })
-
-    const removeResult = (target: Target, existed: boolean): RemoveResult => ({
-      operation: "remove",
-      target: target.canonical,
-      resource: target.resource,
-      existed,
-    })
-
-    const write = Effect.fn("FileMutation.write")((input: WriteInput) =>
-      withTargetLock(input.target)(
-        Effect.gen(function* () {
-          return writeResult(input.target, yield* replace(input.target.canonical, input.content))
-        }),
-      ),
-    )
-
-    const writeTextPreservingBom = Effect.fn("FileMutation.writeTextPreservingBom")((input: TextWriteInput) =>
-      withTargetLock(input.target)(
-        Effect.gen(function* () {
-          const next = splitBom(input.content)
-          const current = yield* fs
-            .readFile(input.target.canonical)
-            .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(undefined)))
-          yield* replace(
-            input.target.canonical,
-            joinBom(next.text, Boolean(current && hasUtf8Bom(current)) || next.bom),
-          )
-          return writeResult(input.target, current !== undefined)
-        }),
-      ),
-    )
-
-    const create = Effect.fn("FileMutation.create")((input: WriteInput) =>
-      withTargetLock(input.target)(
-        Effect.gen(function* () {
-          yield* publishNew(input.target.canonical, input.content)
-          return writeResult(input.target, false)
-        }),
-      ),
-    )
-
-    const writeIfUnchanged = Effect.fn("FileMutation.writeIfUnchanged")((input: ConditionalWriteInput) =>
-      withTargetLock(input.target)(
-        Effect.gen(function* () {
-          const current = yield* fs.readFile(input.target.canonical)
-          if (!sameBytes(current, input.expected)) {
-            return yield* new StaleContentError({ path: input.target.canonical })
-          }
-          yield* replace(input.target.canonical, input.content)
-          return writeResult(input.target, true)
-        }),
-      ),
-    )
-
-    const remove = Effect.fn("FileMutation.remove")((input: RemoveInput) =>
-      withTargetLock(input.target)(
-        Effect.gen(function* () {
-          const existed = yield* Effect.suspend(() => fs.remove(input.target.canonical)).pipe(
-            Effect.retry({ while: isTransientLock, schedule: Schedule.exponential("25 millis"), times: 4 }),
-            Effect.as(true),
-            Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
-          )
-          return removeResult(input.target, existed)
-        }),
-      ),
-    )
-
-    return Service.of({ create, write, writeTextPreservingBom, writeIfUnchanged, remove })
+  Service.of({
+    create: Effect.fn("FileMutation.create")(function* (input: WriteInput) {
+      const written = yield* engineCall((engine) =>
+        engine.fileMutationCreate(input.target.canonical, bufferOf(input.content)),
+      )
+      if (!written.done) return yield* new TargetExistsError({ path: input.target.canonical })
+      return writeResult(input.target, false)
+    }),
+    write: Effect.fn("FileMutation.write")(function* (input: WriteInput) {
+      const written = yield* engineCall((engine) =>
+        engine.fileMutationWrite(input.target.canonical, bufferOf(input.content)),
+      )
+      return writeResult(input.target, written.done)
+    }),
+    writeTextPreservingBom: Effect.fn("FileMutation.writeTextPreservingBom")(function* (input: TextWriteInput) {
+      const written = yield* engineCall((engine) =>
+        engine.fileMutationWritePreservingBom(input.target.canonical, input.content),
+      )
+      return writeResult(input.target, written.done)
+    }),
+    writeIfUnchanged: Effect.fn("FileMutation.writeIfUnchanged")(function* (input: ConditionalWriteInput) {
+      const written = yield* engineCall((engine) =>
+        engine.fileMutationWriteIfUnchanged(input.target.canonical, bufferOf(input.content), bufferOf(input.expected)),
+      )
+      if (!written.done) return yield* new StaleContentError({ path: input.target.canonical })
+      return writeResult(input.target, true)
+    }),
+    remove: Effect.fn("FileMutation.remove")(function* (input: RemoveInput) {
+      const removed = yield* engineCall((engine) => engine.fileMutationRemove(input.target.canonical))
+      return {
+        operation: "remove",
+        target: input.target.canonical,
+        resource: input.target.resource,
+        existed: removed.done,
+      } satisfies RemoveResult
+    }),
   }),
 )
 
-function isTransientLock(error: PlatformError) {
-  return error.reason._tag === "PermissionDenied" || error.reason._tag === "Busy"
+const engineCall = <A>(run: (engine: Native.NativeEngine) => Promise<A>) =>
+  Effect.tryPromise({ try: () => run(Native.engine()), catch: (error) => error }).pipe(
+    Effect.catch((error) => {
+      const code = Native.engineReason(error)
+      return code === undefined ? Effect.die(error) : Effect.fail(Native.engineSystemError(code))
+    }),
+    Effect.uninterruptible,
+  )
+
+function writeResult(target: Target, existed: boolean): WriteResult {
+  return { operation: "write", target: target.canonical, resource: target.resource, existed }
 }
 
-function splitBom(text: string) {
-  const stripped = text.replace(/^\uFEFF+/, "")
-  return { bom: stripped.length !== text.length, text: stripped }
-}
-
-function joinBom(text: string, bom: boolean) {
-  const stripped = splitBom(text).text
-  return bom ? `\uFEFF${stripped}` : stripped
-}
-
-function hasUtf8Bom(content: Uint8Array) {
-  return content[0] === 0xef && content[1] === 0xbb && content[2] === 0xbf
-}
-
-function sameBytes(left: Uint8Array, right: Uint8Array) {
-  return Buffer.from(left.buffer, left.byteOffset, left.byteLength).equals(right)
+function bufferOf(content: string | Uint8Array) {
+  return typeof content === "string"
+    ? Buffer.from(content, "utf8")
+    : Buffer.from(content.buffer, content.byteOffset, content.byteLength)
 }
 
 export const locationLayer = layer
 
-export const node = makeLocationNode({ service: Service, layer, deps: [FSUtil.node] })
+export const node = makeLocationNode({ service: Service, layer, deps: [] })

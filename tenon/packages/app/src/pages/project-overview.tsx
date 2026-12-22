@@ -1,4 +1,5 @@
 import { useNavigate } from "@solidjs/router"
+import type { OverviewRow } from "@tenon/ui-leptos"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { createMemo, For, Show } from "solid-js"
@@ -20,6 +21,7 @@ import {
   type OverviewGroup,
 } from "@/features/second-brain/project-overview"
 import { useVaultPages } from "@/features/second-brain/vault-pages"
+import { sameFields, useIsland } from "@/utils/island"
 
 const preview = 5
 const statusKey = {
@@ -205,18 +207,15 @@ export default function ProjectOverviewPage() {
                                 </ButtonV2>
                               </Show>
                             </div>
-                            <ul class="flex flex-col gap-0.5">
-                              <For each={group.items.slice(0, preview)}>
-                                {(item) => (
-                                  <li class="grid min-h-10 grid-cols-[100px_minmax(0,1fr)] items-center gap-3 rounded-[12px] px-3">
-                                    <span class="type-meta tabular-nums text-v2-text-text-muted">
-                                      {item.date ? formatDate(item.date) : language.t("secondBrain.tasks.unscheduled")}
-                                    </span>
-                                    <span class="truncate type-row-title text-v2-text-text-base">{item.title}</span>
-                                  </li>
-                                )}
-                              </For>
-                            </ul>
+                            <OverviewList
+                              notes={false}
+                              rows={group.items.slice(0, preview).map((item) => ({
+                                id: item.id,
+                                title: item.title,
+                                date: item.date ? formatDate(item.date) : language.t("secondBrain.tasks.unscheduled"),
+                              }))}
+                              onOpen={() => undefined}
+                            />
                           </div>
                         </Show>
                         <Show when={group.notes.length > 0}>
@@ -231,19 +230,11 @@ export default function ProjectOverviewPage() {
                                 </ButtonV2>
                               </Show>
                             </div>
-                            <ul class="flex flex-col gap-0.5">
-                              <For each={group.notes.slice(0, preview)}>
-                                {(note) => (
-                                  <li>
-                                    <button type="button" class={pageRowClass} onClick={() => openNote(note.path)}>
-                                      <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                                        {note.title}
-                                      </span>
-                                    </button>
-                                  </li>
-                                )}
-                              </For>
-                            </ul>
+                            <OverviewList
+                              notes
+                              rows={group.notes.slice(0, preview).map((note) => ({ id: note.path, title: note.title }))}
+                              onOpen={openNote}
+                            />
                           </div>
                         </Show>
                       </section>
@@ -257,4 +248,18 @@ export default function ProjectOverviewPage() {
       </Show>
     </PageFrame>
   )
+}
+
+const sameRows = (a: ReadonlyArray<OverviewRow>, b: ReadonlyArray<OverviewRow>) =>
+  a.length === b.length && a.every((row, index) => sameFields(row, b[index]!))
+
+function OverviewList(props: { notes: boolean; rows: ReadonlyArray<OverviewRow>; onOpen: (id: string) => void }) {
+  const rows = createMemo(() => props.rows, [], { equals: sameRows })
+  let list!: HTMLUListElement
+  useIsland(
+    (bindings) => new bindings.OverviewRows(list, props.notes, rows(), (id) => props.onOpen(id)),
+    rows,
+    (island) => island.update(rows()),
+  )
+  return <ul ref={list} class="flex flex-col gap-0.5" />
 }

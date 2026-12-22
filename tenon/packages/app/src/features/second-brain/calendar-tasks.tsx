@@ -5,14 +5,16 @@ import { SelectV2 } from "@tenon/ui/v2/select-v2"
 import { TextareaV2 } from "@tenon/ui/v2/textarea-v2"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
-import { createEffect, createMemo, For, on, Show } from "solid-js"
+import { createEffect, createMemo, on, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import { PageEmpty, pageRowClass } from "@/components/page"
+import type { CalendarTaskRow } from "@tenon/ui-leptos"
+import { PageEmpty } from "@/components/page"
 import { useLanguage } from "@/context/language"
 import { focusWhenConnected } from "@/utils/focus-when-connected"
+import { useIsland } from "@/utils/island"
 import { localDateKey } from "./calendar-domain"
 import { controlClass, dateFieldClass, fieldClass, textareaClass, timeInputClass } from "./calendar-event-form"
-import { CalendarPeek, TaskCheck } from "./calendar-peek"
+import { CalendarPeek } from "./calendar-peek"
 import type { PlannerTask, ProjectRecord } from "./client"
 import { revealSidePanel, SidePanel, sidePanelGridClass } from "./side-panel"
 import { DateChip } from "./project-controls"
@@ -124,6 +126,36 @@ export function CalendarTasks(props: {
     () => new Intl.DateTimeFormat(language.locale(), { weekday: "short", month: "short", day: "numeric" }),
   )
   const formatDate = (date: string) => dateFormat().format(new Date(`${date}T12:00:00`))
+
+  const rows = createMemo((): CalendarTaskRow[] =>
+    visible().map((task) => {
+      const date = task.scheduledDate ?? task.dueDate
+      return {
+        id: task.id,
+        title: task.title,
+        meta: [
+          date ? formatDate(date) : language.t("secondBrain.tasks.unscheduled"),
+          ...(task.start ? [" ", task.start] : []),
+          ...(task.projectId
+            ? [
+                ` · ${props.projects.find((project) => project.id === task.projectId)?.name ?? language.t("secondBrain.tasks.noProject")}`,
+              ]
+            : []),
+          ...(task.source === "google" ? [" · ", task.taskListTitle ?? ""] : []),
+        ].filter(Boolean),
+        overdue:
+          task.dueDate && !task.completedAt && task.dueDate < today() ? language.t("secondBrain.tasks.overdue") : "",
+        source: `${language.t(`secondBrain.calendar.source.${task.source}`)}${
+          task.source === "google" && task.syncState !== "synced"
+            ? ` · ${language.t(`secondBrain.calendar.sync.${task.syncState}`)}`
+            : ""
+        }`,
+        selected: state.peek === task.id,
+        done: Boolean(task.completedAt),
+        label: language.t("secondBrain.tasks.toggle", { title: task.title }),
+      }
+    }),
+  )
 
   const openTask = (task: PlannerTask) =>
     setState({
@@ -277,62 +309,23 @@ export function CalendarTasks(props: {
         class="mx-auto flex min-h-0 w-full min-w-0 max-w-[760px] flex-col"
         aria-label={language.t("secondBrain.tasks.title")}
       >
-        <div class="flex flex-col gap-0.5">
-          <Show when={visible().length > 0} fallback={<PageEmpty>{language.t("secondBrain.tasks.empty")}</PageEmpty>}>
-            <For each={visible()}>
-              {(task) => (
-                <div
-                  classList={{
-                    [`${pageRowClass} min-h-12 py-1.5 [content-visibility:auto] [contain-intrinsic-size:auto_48px]`]: true,
-                    "!bg-v2-overlay-simple-overlay-pressed": state.peek === task.id,
-                  }}
-                >
-                  <TaskCheck task={task} onToggle={props.onToggle} />
-                  <button
-                    type="button"
-                    class="min-w-0 flex-1 rounded-[8px] text-left focus-visible:outline-offset-[-2px]"
-                    aria-pressed={state.peek === task.id}
-                    onClick={() => setState({ peek: task.id, editing: false })}
-                  >
-                    <span
-                      classList={{
-                        "block truncate type-row-title": true,
-                        "[font-weight:600]": state.peek === task.id,
-                        "text-v2-text-text-base": !task.completedAt,
-                        "text-v2-text-text-muted line-through": Boolean(task.completedAt),
-                      }}
-                    >
-                      {task.title}
-                    </span>
-                    <span class="block truncate type-meta text-v2-text-text-muted">
-                      {(task.scheduledDate ?? task.dueDate)
-                        ? formatDate((task.scheduledDate ?? task.dueDate)!)
-                        : language.t("secondBrain.tasks.unscheduled")}
-                      <Show when={task.start}> {task.start}</Show>
-                      <Show when={task.projectId}>
-                        {(id) =>
-                          ` · ${props.projects.find((project) => project.id === id())?.name ?? language.t("secondBrain.tasks.noProject")}`
-                        }
-                      </Show>
-                      <Show when={task.source === "google"}> · {task.taskListTitle}</Show>
-                    </span>
-                  </button>
-                  <span class="flex shrink-0 flex-col items-end gap-0.5 type-meta text-v2-text-text-muted">
-                    <Show when={task.dueDate && !task.completedAt && task.dueDate < today()}>
-                      <span class="text-v2-text-text-critical">{language.t("secondBrain.tasks.overdue")}</span>
-                    </Show>
-                    <span>
-                      {language.t(`secondBrain.calendar.source.${task.source}`)}
-                      <Show when={task.source === "google" && task.syncState !== "synced"}>
-                        {` · ${language.t(`secondBrain.calendar.sync.${task.syncState}`)}`}
-                      </Show>
-                    </span>
-                  </span>
-                </div>
-              )}
-            </For>
-          </Show>
-        </div>
+        <Show
+          when={visible().length > 0}
+          fallback={
+            <div class="flex flex-col gap-0.5">
+              <PageEmpty>{language.t("secondBrain.tasks.empty")}</PageEmpty>
+            </div>
+          }
+        >
+          <TaskRows
+            rows={rows()}
+            open={(id) => setState({ peek: id, editing: false })}
+            toggle={(id) => {
+              const task = props.tasks.find((item) => item.id === id)
+              if (task) void props.onToggle(task)
+            }}
+          />
+        </Show>
       </section>
 
       <SidePanel
@@ -573,4 +566,24 @@ export function CalendarTasks(props: {
       </SidePanel>
     </div>
   )
+}
+
+function TaskRows(props: {
+  rows: ReadonlyArray<CalendarTaskRow>
+  open: (id: string) => void
+  toggle: (id: string) => void
+}) {
+  let list!: HTMLDivElement
+  useIsland(
+    (bindings) =>
+      new bindings.CalendarTaskRows(
+        list,
+        props.rows,
+        (id) => props.open(id),
+        (id) => props.toggle(id),
+      ),
+    () => props.rows,
+    (island) => island.update(props.rows),
+  )
+  return <div ref={list} class="flex flex-col gap-0.5" />
 }

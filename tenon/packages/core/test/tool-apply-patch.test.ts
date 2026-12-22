@@ -73,18 +73,30 @@ const filesystem = Layer.effect(
         Effect.sync(() => {
           if (!editApproved) readsBeforeEditApproval++
         }).pipe(Effect.andThen(fs.readFile(target))),
-      remove: (target, options) => {
-        if (failRemoveTarget && path.basename(target) === failRemoveTarget) return Effect.die("forced remove failure")
-        if (blockRemoveTarget && path.basename(target) === blockRemoveTarget && removeStarted && releaseRemove)
-          return Deferred.succeed(removeStarted, undefined).pipe(
-            Effect.andThen(Deferred.await(releaseRemove)),
-            Effect.andThen(fs.remove(target, options)),
-          )
-        return fs.remove(target, options)
-      },
     })
   }),
 ).pipe(Layer.provide(LayerNode.compile(FSUtil.node)))
+
+const guardedFiles = Layer.effect(
+  FileMutation.Service,
+  Effect.gen(function* () {
+    const files = yield* FileMutation.Service
+    return FileMutation.Service.of({
+      ...files,
+      remove: (input) => {
+        const name = path.basename(input.target.canonical)
+        if (failRemoveTarget && name === failRemoveTarget) return Effect.die("forced remove failure")
+        if (blockRemoveTarget && name === blockRemoveTarget && removeStarted && releaseRemove)
+          return Deferred.succeed(removeStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(releaseRemove)),
+            Effect.andThen(files.remove(input)),
+            Effect.uninterruptible,
+          )
+        return files.remove(input)
+      },
+    })
+  }),
+).pipe(Layer.provide(LayerNode.compile(FileMutation.node)))
 
 const withTool = <A, E, R>(directory: string, body: (registry: ToolRegistry.Interface) => Effect.Effect<A, E, R>) => {
   const activeLocation = Layer.succeed(
@@ -96,15 +108,10 @@ const withTool = <A, E, R>(directory: string, body: (registry: ToolRegistry.Inte
   }).pipe(
     Effect.provide(
       AppNodeBuilder.build(
-        LayerNode.group([
-          ToolRegistry.node,
-          ToolRegistry.toolsNode,
-          LocationMutation.node,
-          FileMutation.node,
-          ApplyPatchTool.node,
-        ]),
+        LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, LocationMutation.node, ApplyPatchTool.node]),
         [
           [FSUtil.node, filesystem],
+          [FileMutation.node, guardedFiles],
           [Location.node, activeLocation],
           [PermissionV2.node, permission],
           [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],

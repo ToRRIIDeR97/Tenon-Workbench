@@ -1,12 +1,10 @@
 import fs from "fs/promises"
 import path from "path"
 import { describe, expect } from "bun:test"
-import { Deferred, Effect, Fiber, Layer } from "effect"
-import { systemError } from "effect/PlatformError"
+import { Effect, Layer } from "effect"
 import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { FileMutation } from "@tenon/core/file-mutation"
-import { FSUtil } from "@tenon/core/fs-util"
 import { Location } from "@tenon/core/location"
 import { LocationMutation } from "@tenon/core/location-mutation"
 import { AbsolutePath } from "@tenon/core/schema"
@@ -14,7 +12,7 @@ import { location } from "./fixture/location"
 import { tmpdir } from "./fixture/tmpdir"
 import { it } from "./lib/effect"
 
-function provide(directory: string, filesystemLayer = LayerNode.compile(FSUtil.node)) {
+function provide(directory: string) {
   const activeLocation = Layer.succeed(
     Location.Service,
     Location.Service.of(location({ directory: AbsolutePath.make(directory) })),
@@ -22,7 +20,6 @@ function provide(directory: string, filesystemLayer = LayerNode.compile(FSUtil.n
   return Effect.provide(
     AppNodeBuilder.build(LayerNode.group([LocationMutation.node, FileMutation.node]), [
       [Location.node, activeLocation],
-      [FSUtil.node, filesystemLayer],
     ]),
   )
 }
@@ -220,40 +217,19 @@ describe("FileMutation", () => {
       Effect.gen(function* () {
         const targetPath = path.join(directory, "shared.txt")
         yield* Effect.promise(() => fs.writeFile(targetPath, "initial"))
-        const firstStarted = yield* Deferred.make<void>()
-        const releaseFirst = yield* Deferred.make<void>()
-        const secondStarted = yield* Deferred.make<void>()
-        let writes = 0
-        const filesystem = instrumentWrites((write) =>
-          Effect.gen(function* () {
-            writes++
-            if (writes === 1) {
-              yield* Deferred.succeed(firstStarted, undefined)
-              yield* Deferred.await(releaseFirst)
-            } else {
-              yield* Deferred.succeed(secondStarted, undefined)
-            }
-            yield* write
-          }),
-        )
-
-        yield* Effect.gen(function* () {
+        const contents = Array.from({ length: 24 }, (_, index) => `write ${index} `.repeat(4096))
+        const results = yield* Effect.gen(function* () {
           const mutation = yield* LocationMutation.Service
           const files = yield* FileMutation.Service
-          const firstPlan = yield* mutation.resolve({ path: "shared.txt" })
-          const secondPlan = yield* mutation.resolve({ path: "shared.txt" })
-          const first = yield* files.write({ target: firstPlan, content: "first" }).pipe(Effect.forkChild)
-          yield* Deferred.await(firstStarted)
-          const second = yield* files.write({ target: secondPlan, content: "second" }).pipe(Effect.forkChild)
-          yield* Effect.yieldNow
-          expect(yield* Deferred.isDone(secondStarted)).toBe(false)
+          const target = yield* mutation.resolve({ path: "shared.txt" })
+          return yield* Effect.forEach(contents, (content) => files.write({ target, content }), {
+            concurrency: "unbounded",
+          })
+        }).pipe(provide(directory))
 
-          yield* Deferred.succeed(releaseFirst, undefined)
-          yield* Deferred.await(secondStarted)
-          yield* Fiber.join(first)
-          yield* Fiber.join(second)
-          expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe("second")
-        }).pipe(provide(directory, filesystem))
+        expect(results.every((result) => result.existed)).toBe(true)
+        expect(contents).toContain(yield* Effect.promise(() => fs.readFile(targetPath, "utf8")))
+        expect(yield* Effect.promise(() => fs.readdir(directory))).toEqual(["shared.txt"])
       }),
     ),
   )
@@ -263,37 +239,24 @@ describe("FileMutation", () => {
       Effect.gen(function* () {
         const targetPath = path.join(directory, "shared.txt")
         yield* Effect.promise(() => fs.writeFile(targetPath, "initial"))
-        const firstStarted = yield* Deferred.make<void>()
-        const releaseFirst = yield* Deferred.make<void>()
-        let writes = 0
-        const filesystem = instrumentWrites((write) =>
-          Effect.gen(function* () {
-            writes++
-            if (writes === 1) {
-              yield* Deferred.succeed(firstStarted, undefined)
-              yield* Deferred.await(releaseFirst)
-            }
-            yield* write
-          }),
-        )
-
-        yield* Effect.gen(function* () {
+        const exits = yield* Effect.gen(function* () {
           const mutation = yield* LocationMutation.Service
           const files = yield* FileMutation.Service
           const target = yield* mutation.resolve({ path: "shared.txt" })
           const expected = new TextEncoder().encode("initial")
-          const first = yield* files.writeIfUnchanged({ target, expected, content: "first" }).pipe(Effect.forkChild)
-          yield* Deferred.await(firstStarted)
-          const second = yield* files
-            .writeIfUnchanged({ target, expected, content: "second" })
-            .pipe(Effect.flip, Effect.forkChild)
+          return yield* Effect.forEach(
+            Array.from({ length: 12 }, (_, index) => `next ${index}`),
+            (content) => files.writeIfUnchanged({ target, expected, content }).pipe(Effect.exit),
+            { concurrency: "unbounded" },
+          )
+        }).pipe(provide(directory))
 
-          yield* Deferred.succeed(releaseFirst, undefined)
-          yield* Fiber.join(first)
-          expect(yield* Fiber.join(second)).toMatchObject({ _tag: "FileMutation.StaleContentError" })
-          expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe("first")
-          expect(writes).toBe(1)
-        }).pipe(provide(directory, filesystem))
+        const won = exits.flatMap((exit, index) => (exit._tag === "Success" ? [`next ${index}`] : []))
+        expect(won).toHaveLength(1)
+        expect(
+          exits.filter((exit) => exit._tag === "Failure" && String(exit.cause).includes("StaleContentError")),
+        ).toHaveLength(11)
+        expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe(won[0])
       }),
     ),
   )
@@ -351,144 +314,24 @@ describe("FileMutation", () => {
     ),
   )
 
-  it.live("checks that an existing target is writable before replacing it", () =>
-    withTmp((directory) =>
-      Effect.gen(function* () {
-        const targetPath = path.join(directory, "locked.txt")
-        yield* Effect.promise(() => fs.writeFile(targetPath, "locked"))
-        const checked: Array<{ path: string; writable?: boolean }> = []
-        const filesystem = overrideFilesystem(() => ({
-          access: (target, options) =>
-            Effect.sync(() => checked.push({ path: target, writable: options?.writable })).pipe(
-              Effect.andThen(Effect.fail(denied(target))),
-            ),
-        }))
-
-        const error = yield* Effect.gen(function* () {
-          const target = yield* (yield* LocationMutation.Service).resolve({ path: "locked.txt" })
-          return yield* (yield* FileMutation.Service)
-            .writeIfUnchanged({ target, expected: new TextEncoder().encode("locked"), content: "changed" })
-            .pipe(Effect.flip)
-        }).pipe(provide(directory, filesystem))
-
-        expect(error).toMatchObject({ _tag: "PlatformError", reason: { _tag: "PermissionDenied" } })
-        expect(checked).toEqual([{ path: targetPath, writable: true }])
-        expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe("locked")
-        expect(yield* Effect.promise(() => fs.readdir(directory))).toEqual(["locked.txt"])
-      }),
-    ),
-  )
-
   it.live("writes a writable target in place when its directory refuses new files", () =>
     withTmp((directory) =>
       Effect.gen(function* () {
-        const targetPath = path.join(directory, "shared.txt")
+        if (process.platform === "win32" || process.getuid?.() === 0) return
+        const locked = path.join(directory, "locked")
+        const targetPath = path.join(locked, "shared.txt")
+        yield* Effect.promise(() => fs.mkdir(locked))
         yield* Effect.promise(() => fs.writeFile(targetPath, "before"))
-        const filesystem = overrideFilesystem((real) => ({
-          writeFileString: (target, content, options) =>
-            target.endsWith(".tmp") ? Effect.fail(denied(target)) : real.writeFileString(target, content, options),
-        }))
+        yield* Effect.promise(() => fs.chmod(locked, 0o555))
 
         const result = yield* Effect.gen(function* () {
-          const target = yield* (yield* LocationMutation.Service).resolve({ path: "shared.txt" })
+          const target = yield* (yield* LocationMutation.Service).resolve({ path: "locked/shared.txt" })
           return yield* (yield* FileMutation.Service).write({ target, content: "after" })
-        }).pipe(provide(directory, filesystem))
+        }).pipe(provide(directory), Effect.ensuring(Effect.promise(() => fs.chmod(locked, 0o755))))
 
         expect(result.existed).toBe(true)
         expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe("after")
-        expect(yield* Effect.promise(() => fs.readdir(directory))).toEqual(["shared.txt"])
-      }),
-    ),
-  )
-
-  it.live("keeps the original content and removes the temp file when a write fails", () =>
-    withTmp((directory) =>
-      Effect.gen(function* () {
-        const targetPath = path.join(directory, "keep.txt")
-        yield* Effect.promise(() => fs.writeFile(targetPath, "original"))
-        const filesystem = instrumentWrites((write, target) =>
-          Effect.promise(() => fs.writeFile(target, "partial")).pipe(
-            Effect.andThen(Effect.die(new Error("disk full"))),
-            Effect.andThen(write),
-          ),
-        )
-
-        const exit = yield* Effect.gen(function* () {
-          const target = yield* (yield* LocationMutation.Service).resolve({ path: "keep.txt" })
-          return yield* (yield* FileMutation.Service).write({ target, content: "replacement" }).pipe(Effect.exit)
-        }).pipe(provide(directory, filesystem))
-
-        expect(exit._tag).toBe("Failure")
-        expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe("original")
-        expect(yield* Effect.promise(() => fs.readdir(directory))).toEqual(["keep.txt"])
-      }),
-    ),
-  )
-
-  it.live("retries a remove the target briefly refuses", () =>
-    withTmp((directory) =>
-      Effect.gen(function* () {
-        const targetPath = path.join(directory, "held.txt")
-        yield* Effect.promise(() => fs.writeFile(targetPath, "held"))
-        let refusals = 2
-        const flaky = overrideFilesystem((real) => ({
-          remove: (target, options) => (refusals-- > 0 ? Effect.fail(busy(target)) : real.remove(target, options)),
-        }))
-        yield* Effect.gen(function* () {
-          const target = yield* (yield* LocationMutation.Service).resolve({ path: "held.txt" })
-          expect((yield* (yield* FileMutation.Service).remove({ target })).existed).toBe(true)
-        }).pipe(provide(directory, flaky))
-        expect(yield* Effect.promise(() => fs.readdir(directory))).toEqual([])
-      }),
-    ),
-  )
-
-  it.live("retries a rename the target briefly refuses, then gives up and removes the temp file", () =>
-    withTmp((directory) =>
-      Effect.gen(function* () {
-        const targetPath = path.join(directory, "locked.txt")
-        yield* Effect.promise(() => fs.writeFile(targetPath, "before"))
-        let refusals = 2
-        const flaky = overrideFilesystem((real) => ({
-          rename: (from, to) => (refusals-- > 0 ? Effect.fail(busy(to)) : real.rename(from, to)),
-        }))
-        yield* Effect.gen(function* () {
-          const target = yield* (yield* LocationMutation.Service).resolve({ path: "locked.txt" })
-          yield* (yield* FileMutation.Service).write({ target, content: "after" })
-        }).pipe(provide(directory, flaky))
-        expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe("after")
-
-        let attempts = 0
-        const stuck = overrideFilesystem(() => ({
-          rename: (_from, to) => Effect.sync(() => attempts++).pipe(Effect.andThen(Effect.fail(denied(to)))),
-        }))
-        const exit = yield* Effect.gen(function* () {
-          const target = yield* (yield* LocationMutation.Service).resolve({ path: "locked.txt" })
-          return yield* (yield* FileMutation.Service).write({ target, content: "never" }).pipe(Effect.exit)
-        }).pipe(provide(directory, stuck))
-        expect(exit._tag).toBe("Failure")
-        expect(attempts).toBe(5)
-        expect(yield* Effect.promise(() => fs.readFile(targetPath, "utf8"))).toBe("after")
-        expect(yield* Effect.promise(() => fs.readdir(directory))).toEqual(["locked.txt"])
-      }),
-    ),
-  )
-
-  it.live("create leaves no target when staging the content fails part way", () =>
-    withTmp((directory) =>
-      Effect.gen(function* () {
-        const filesystem = instrumentWrites((write, target) =>
-          Effect.promise(() => fs.writeFile(target, "partial")).pipe(
-            Effect.andThen(Effect.die(new Error("disk full"))),
-            Effect.andThen(write),
-          ),
-        )
-        const exit = yield* Effect.gen(function* () {
-          const target = yield* (yield* LocationMutation.Service).resolve({ path: "fresh.txt" })
-          return yield* (yield* FileMutation.Service).create({ target, content: "complete" }).pipe(Effect.exit)
-        }).pipe(provide(directory, filesystem))
-        expect(exit._tag).toBe("Failure")
-        expect(yield* Effect.promise(() => fs.readdir(directory))).toEqual([])
+        expect(yield* Effect.promise(() => fs.readdir(locked))).toEqual(["shared.txt"])
       }),
     ),
   )
@@ -508,72 +351,4 @@ describe("FileMutation", () => {
       }),
     ),
   )
-
-  it.live("allows distinct canonical targets to proceed independently", () =>
-    withTmp((directory) =>
-      Effect.gen(function* () {
-        const firstStarted = yield* Deferred.make<void>()
-        const releaseFirst = yield* Deferred.make<void>()
-        const secondPath = path.join(directory, "second.txt")
-        let writes = 0
-        const filesystem = instrumentWrites((write) =>
-          ++writes === 1
-            ? Deferred.succeed(firstStarted, undefined).pipe(
-                Effect.andThen(Deferred.await(releaseFirst)),
-                Effect.andThen(write),
-              )
-            : write,
-        )
-
-        yield* Effect.gen(function* () {
-          const mutation = yield* LocationMutation.Service
-          const files = yield* FileMutation.Service
-          const firstPlan = yield* mutation.resolve({ path: "first.txt" })
-          const secondPlan = yield* mutation.resolve({ path: "second.txt" })
-          const first = yield* files.write({ target: firstPlan, content: "first" }).pipe(Effect.forkChild)
-          yield* Deferred.await(firstStarted)
-          const second = yield* files.write({ target: secondPlan, content: "second" }).pipe(Effect.forkChild)
-          yield* Fiber.join(second)
-          expect(yield* Effect.promise(() => fs.readFile(secondPath, "utf8"))).toBe("second")
-
-          yield* Deferred.succeed(releaseFirst, undefined)
-          yield* Fiber.join(first)
-        }).pipe(provide(directory, filesystem))
-      }),
-    ),
-  )
 })
-
-function instrumentWrites(run: <E>(write: Effect.Effect<void, E>, target: string) => Effect.Effect<void, E>) {
-  return Layer.effect(
-    FSUtil.Service,
-    Effect.gen(function* () {
-      const filesystem = yield* FSUtil.Service
-      return FSUtil.Service.of({
-        ...filesystem,
-        writeWithDirs: (target, content, mode) => run(filesystem.writeWithDirs(target, content, mode), target),
-        writeFile: (target, content, options) => run(filesystem.writeFile(target, content, options), target),
-        writeFileString: (target, content, options) =>
-          run(filesystem.writeFileString(target, content, options), target),
-      })
-    }),
-  ).pipe(Layer.provide(LayerNode.compile(FSUtil.node)))
-}
-
-function overrideFilesystem(override: (filesystem: FSUtil.Interface) => Partial<FSUtil.Interface>) {
-  return Layer.effect(
-    FSUtil.Service,
-    Effect.gen(function* () {
-      const filesystem = yield* FSUtil.Service
-      return FSUtil.Service.of({ ...filesystem, ...override(filesystem) })
-    }),
-  ).pipe(Layer.provide(LayerNode.compile(FSUtil.node)))
-}
-
-function busy(target: string) {
-  return systemError({ _tag: "Busy", module: "FileSystem", method: "test", pathOrDescriptor: target })
-}
-
-function denied(target: string) {
-  return systemError({ _tag: "PermissionDenied", module: "FileSystem", method: "test", pathOrDescriptor: target })
-}

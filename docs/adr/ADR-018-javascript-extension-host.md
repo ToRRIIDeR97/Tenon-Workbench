@@ -1,0 +1,144 @@
+# ADR-018: Keep a small JavaScript host for users' extensions
+
+- Status: proposed. It changes what phase 4 means, so it needs the product
+  owner's confirmation before phase 4 starts.
+- Date: 2026-12-22
+- Extends: [ADR-016](ADR-016-desktop-gateway.md), phases 2 and 4 of the
+  [migration roadmap](../records/rust-migration-2026-12-19.md#roadmap)
+
+## Context
+
+Phase 4 of the [Rust migration](../records/rust-migration-2026-12-19.md) says
+"remove Bun", and the migration must not change features. Both can't hold as
+written, because the server loads JavaScript that users supply and runs it in
+its own process:
+
+- **Plugins:** `{plugin,plugins}/*.{ts,js}` in the config folders, and npm
+  packages named in the config (`tenon/src/config/plugin.ts`,
+  `tenon/src/plugin/loader.ts`).
+- **Custom tools:** `{tool,tools}/*.{js,ts}` in the config folders
+  (`tenon/src/tool/registry.ts`).
+- **Model providers:** any npm package named by a model that isn't built in,
+  installed on demand and imported (`tenon/src/provider/provider.ts`).
+
+Rust can't run this code without a JavaScript runtime.
+
+Changes to threads are tied to the same process. Each one is published on the
+in-process event bus (`core/src/event.ts`), which writes the event log and the
+tables in one transaction and then calls the listeners: the live event stream,
+sharing, plugins, Projects and the Command Centre. A gateway that wrote threads
+itself would be a second writer to the database and would still have to call
+the server for the listeners.
+
+## Decision
+
+- Everything Tenon ships moves to Rust, including the built-in providers, tools
+  and authentication plugins.
+- Users' plugins, custom tools and npm providers run in a separate JavaScript
+  process. It starts only when the config names one, and talks to the Rust
+  host over a local pipe. It gets no route or database access of its own.
+- Without extensions, no JavaScript runtime runs. Whether the runtime is
+  bundled or downloaded on first use is decided in phase 4.
+- Threads are written by the server until the event bus, the thread tables and
+  the agent runtime move to Rust together. The gateway only reads them.
+
+## Consequences
+
+- Extensions keep working, and most users run no JavaScript on the server side.
+- A plugin hook becomes a call between processes. Hooks that change a request
+  need their input and output to be plain data, which has to be checked for
+  each hook in `@opencode-ai/plugin`.
+- Embedding a JavaScript engine in the Rust process was rejected: plugins use
+  npm packages and Node and Bun APIs, which an embedded engine doesn't provide.
+- Dropping JavaScript extensions would remove Bun completely, but it removes a
+  feature.
+
+## Where the runtime lives
+
+`tenon/packages/agent` (crate `tenon-agent`) holds the parts that need the
+network, a timer or the database; rules without side effects stay in `tenon/packages/engine`.
+The desktop host will depend on it. It uses `reqwest`, `rusqlite`, `tokio` and
+`rand`, which the host already ships. The app doesn't use it yet.
+
+`provider.rs` merges defaults, builds the URL and
+headers, sends the request, retries twice when a provider is busy, and passes
+events to a callback. Dropping the future cancels the request.
+`packages/llm/test/fixtures/sent-requests.jsonl` holds 212 requests checked by
+the TypeScript and Rust tests (`UPDATE_SENT_REQUESTS=true` with
+`test/sent-requests.test.ts` regenerates it), and 40,000 generated ones matched.
+Differences from TypeScript:
+
+- Tracing headers (`b3`, `traceparent`) are not sent to providers.
+- When three layers of `http.body` settings hold empty objects under the same
+  key, that key can end up later in the body.
+- OpenAI's WebSocket transport, which is opt-in, is not ported.
+
+`store` is the event log and the thread tables. Appending an event takes the
+next number in its thread, updates the thread tables and writes the log in one
+immediate transaction, so a failure leaves nothing behind. It also replays
+events from another computer with owner checks, admits, queues, steers and
+withdraws prompts, and loads the messages a model sees. The event formats and
+the rules that turn events into messages are in `engine/src/thread`.
+Notifying listeners is not ported yet; it comes with the switch.
+
+- Gate: `core/test/fixtures/thread-events.jsonl` holds 13 runs (about 750
+  steps) with each step's result and every row left in the tables, checked by
+  `core/test/thread-events.test.ts` and the agent's tests. Regenerate it with
+  `UPDATE_THREAD_EVENTS=true bun test test/thread-events.test.ts`. 252,000
+  generated steps gave the same rows, byte for byte, and the same errors.
+- The fixture carries the table definitions of the TypeScript migrations, which
+  still own the schema.
+- Differences: token totals above 2^53 can be off by a few, replaying an event
+  that contains `-0` is accepted instead of refused, and a stored row nested
+  more than 128 levels deep is an error.
+
+`store/context.rs` keeps the system context a thread starts with and tells the
+model when it changes. The text and the comparison rules are in
+`engine/src/context`: environment, date, chat guidance, instruction files,
+skills and project references. `engine/src/context/instructions.rs` finds the
+`AGENTS.md` and `DELEGATE.md` files under the same boundaries as
+`core/src/instruction-context.ts`.
+
+- Gate: `core/test/fixtures/context-steps.jsonl` holds 45 folders that change
+  step by step, checked by `core/test/context-steps.test.ts` and the agent's
+  tests. Regenerate it with
+  `UPDATE_CONTEXT_STEPS=true bun test test/context-steps.test.ts`, also after
+  changing the guidance text in `core/src/chat-display.ts`, which the engine
+  keeps in `engine/src/context/chat-display.txt`. 60,000 generated steps gave
+  the same text and the same stored state.
+- Not ported: listing the skills and references themselves, and the context of
+  the older session path (`tenon/src/session/system.ts`), which the agent loop
+  needs.
+- Difference: TypeScript ignores a compaction that is event number 0 of a
+  thread. Threads never start with one.
+
+`permission.rs` decides whether a tool call may run: the rules from the
+settings, asking the user, "always" answers and rejections. `tools` has the
+three tools that change files (`write`, `edit`, `apply_patch`), the check for
+paths outside the project and shortening long output. A tool reaches the rest
+of the app through the `Host` trait: asking, events, formatters and language
+servers. The diff code moved from the addon to `engine/src/diff.rs` so both use
+it.
+
+- Gate: `agent/tests/fixtures/file-tools.jsonl` holds 400 tool calls on real
+  folders and 800 permission steps, checked by
+  `tenon/test/tool/file-tools-parity.test.ts` and the agent's tests. Regenerate
+  it with `UPDATE_FILE_TOOLS=true bun test
+  test/tool/file-tools-parity.test.ts` in `packages/tenon`. That also writes
+  `agent/src/tools/definitions.json`, the tool descriptions and argument
+  schemas sent to models. 96,000 generated tool calls and 192,000 permission
+  steps gave the same results, questions, events and files.
+- Kept on purpose: a patch that moves a file onto its own path deletes the
+  file, as in TypeScript. Both need the same fix.
+- Not checked on Windows, where the shared test is skipped.
+
+## Order of the remaining server work
+
+1. Model providers: the built-in request and streaming formats.
+2. The event bus, the event log and the thread tables.
+3. Built-in tools, permissions, MCP and language servers.
+4. The agent loop, with compaction, sharing and the harnesses.
+5. The extension host, then the remaining routes.
+
+Steps 1 and 3 can be tested on their own. Steps 2 and 4 only pay off once the
+server process no longer writes threads, so they switch over together.

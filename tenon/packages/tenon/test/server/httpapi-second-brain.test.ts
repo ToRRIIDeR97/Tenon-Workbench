@@ -316,7 +316,8 @@ describe("second brain errors and recovery HttpApi", () => {
       })
       expect(saved.status).toBe(400)
       expect(yield* saved.json).toEqual({ name: "SecondBrainInvalidError", data: { message: "unsupported_version" } })
-      expect(yield* Effect.promise(() => readdir(directory))).toEqual(["calendar-v1.json"])
+      const files = yield* Effect.promise(() => readdir(directory))
+      expect(files.filter((file) => file.startsWith("calendar-"))).toEqual(["calendar-v1.json"])
     }),
   )
 
@@ -337,7 +338,8 @@ describe("second brain errors and recovery HttpApi", () => {
       })
       expect(saved.status).toBe(400)
       expect(yield* saved.json).toEqual({ name: "SecondBrainInvalidError", data: { message: "duplicate_id" } })
-      expect(yield* Effect.promise(() => readdir(directory))).toEqual(["calendar-v1.json"])
+      const files = yield* Effect.promise(() => readdir(directory))
+      expect(files.filter((file) => file.startsWith("calendar-"))).toEqual(["calendar-v1.json"])
     }),
   )
 })

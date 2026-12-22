@@ -1,4 +1,4 @@
-name: Unsigned Electron release candidate
+name: Unsigned desktop release candidate
 
 on:
   workflow_dispatch:
@@ -20,6 +20,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: bun install --frozen-lockfile
         working-directory: tenon
       - run: bun run typecheck
@@ -29,16 +33,16 @@ jobs:
       - name: Calculate checksums
         shell: pwsh
         run: |
-          Get-ChildItem tenon/packages/desktop/dist -File -Filter *.exe |
+          Get-ChildItem tenon/packages/desktop/dist/dev/nsis -File -Filter *.exe |
             ForEach-Object {
               $digest = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()
               "$digest  $($_.Name)"
-            } | Set-Content tenon/packages/desktop/dist/SHA256SUMS
+            } | Set-Content tenon/packages/desktop/dist/dev/nsis/SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: tenon-workbench-unsigned-windows
           path: |
-            tenon/packages/desktop/dist/*.exe
-            tenon/packages/desktop/dist/SHA256SUMS
+            tenon/packages/desktop/dist/dev/nsis/*.exe
+            tenon/packages/desktop/dist/dev/nsis/SHA256SUMS
           if-no-files-found: error
           retention-days: 14

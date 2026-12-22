@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Cause, Effect, Exit, Layer } from "effect"
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { FileMutation } from "@tenon/core/file-mutation"
@@ -12,58 +12,8 @@ import { ProjectV2 } from "@tenon/core/project"
 import { AbsolutePath } from "@tenon/core/schema"
 import { canSymlink, tmpdir } from "../fixture/fixture"
 import { PlannerCalendar } from "../../src/planner/calendar"
+import { PlannerCalendarStore } from "../../src/planner/calendar-store"
 import { BrainProject } from "../../src/project/brain"
-
-const failingCreateLayer = Layer.succeed(
-  FileMutation.Service,
-  FileMutation.Service.of({
-    create: (input) => Effect.fail(new FileMutation.TargetExistsError({ path: input.target.canonical })),
-    write: (input) =>
-      Effect.sync(() => {
-        mkdirSync(path.dirname(input.target.canonical), { recursive: true })
-        writeFileSync(input.target.canonical, input.content)
-        return {
-          operation: "write" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed: existsSync(input.target.canonical),
-        }
-      }),
-    writeTextPreservingBom: (input) =>
-      Effect.sync(() => {
-        mkdirSync(path.dirname(input.target.canonical), { recursive: true })
-        writeFileSync(input.target.canonical, input.content)
-        return {
-          operation: "write" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed: false,
-        }
-      }),
-    writeIfUnchanged: (input) =>
-      Effect.sync(() => {
-        mkdirSync(path.dirname(input.target.canonical), { recursive: true })
-        writeFileSync(input.target.canonical, input.content)
-        return {
-          operation: "write" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed: true,
-        }
-      }),
-    remove: (input) =>
-      Effect.sync(() => {
-        const existed = existsSync(input.target.canonical)
-        if (existed) rmSync(input.target.canonical)
-        return {
-          operation: "remove" as const,
-          target: input.target.canonical,
-          resource: input.target.resource,
-          existed,
-        }
-      }),
-  }),
-)
 
 describe("BrainProject cards", () => {
   test("migrates v1 metadata while preserving unknown fields and the Markdown body", () => {
@@ -93,7 +43,7 @@ Keep this body intact.
     expect(card.info.folder).toBe("projects/project_01ABC")
     expect(card.info.location).toEqual({ workspaceId: "workspace_01ABC", displayPath: "C:/Projects/desktop" })
 
-    const encoded = BrainProject.encode(card.info, card.data, card.body)
+    const encoded = BrainProject.encode(card.info, source)
     expect(encoded).toContain("version: 2")
     expect(encoded).toContain("custom_field: keep-me")
     expect(encoded).not.toContain("workspace_id:")
@@ -101,43 +51,14 @@ Keep this body intact.
   })
 
   test("encode never evaluates a body that opens with a ---js block", () => {
-    const card = BrainProject.decode(
-      "---\nversion: 1\nid: project_01ABC\ntype: project\ntitle: Card\nstatus: active\nupdated: 2026-08-25T00:00:00.000Z\n---\nold",
-      "projects/project_01ABC.md",
-    )
+    const previous =
+      "---\nversion: 1\nid: project_01ABC\ntype: project\ntitle: Card\nstatus: active\nupdated: 2026-08-25T00:00:00.000Z\n---\nold"
+    const card = BrainProject.decode(previous, "projects/project_01ABC.md")
     const body = "---js\nglobalThis.__tenonCardRan = true; ({ title: 'owned' })\n---\nhello"
-    const encoded = BrainProject.encode(card.info, card.data, body)
+    const encoded = BrainProject.encode(card.info, previous, body)
     expect((globalThis as { __tenonCardRan?: boolean }).__tenonCardRan).toBeUndefined()
     expect(encoded.endsWith(`${body}\n`)).toBe(true)
     expect(encoded).not.toContain("title: owned")
-  })
-
-  test("projects the global calendar into one managed timeline", () => {
-    const snapshot = {
-      version: 2 as const,
-      revision: "revision_1",
-      events: [
-        {
-          id: "event_a",
-          title: "A",
-          date: "2026-08-30",
-          projectId: "project_01ABC",
-          source: "local" as const,
-          syncState: "local" as const,
-        },
-        {
-          id: "event_b",
-          title: "B",
-          date: "2026-08-30",
-          projectId: "project_OTHER",
-          source: "local" as const,
-          syncState: "local" as const,
-        },
-      ],
-      tasks: [],
-    }
-
-    expect(BrainProject.projectTimeline(snapshot, "project_01ABC").events.map((event) => event.id)).toEqual(["event_a"])
   })
 
   test("create rejects invalid names with a typed failure instead of a defect", async () => {
@@ -207,16 +128,19 @@ Keep this body intact.
   test("a failed card create leaves no orphaned derived files", async () => {
     await using tmp = await tmpdir()
     const directory = AbsolutePath.make(tmp.path)
+    mkdirSync(path.join(tmp.path, ".tenon"), { recursive: true })
+    writeFileSync(path.join(tmp.path, ".tenon", "projects"), "not a folder")
     const exit = await Effect.runPromiseExit(
       BrainProject.create({ name: "Alpha", outcome: "Ship it" }).pipe(
         Effect.provide(LocationMutation.locationLayer),
         Effect.provideService(Location.Service, { directory, project: { id: ProjectV2.ID.global, directory } }),
         Effect.provide(LayerNode.compile(FSUtil.node)),
-        Effect.provide(failingCreateLayer),
+        Effect.provide(LayerNode.compile(FileMutation.node)),
       ),
     )
     expect(Exit.isFailure(exit)).toBe(true)
-    expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toBeInstanceOf(BrainProject.ConflictError)
+    expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toMatchObject({ _tag: "PlatformError" })
+    expect(readFileSync(path.join(tmp.path, ".tenon", "projects"), "utf8")).toBe("not a folder")
     expect(existsSync(path.join(tmp.path, "projects"))).toBe(false)
   })
 })
@@ -336,6 +260,22 @@ describe("BrainProject workspace threads", () => {
     expect(listed.map((project) => project.name)).not.toContain("Card 0")
   })
 
+  const syncCalendar = (directory: string, snapshot: PlannerCalendar.Snapshot, previous?: PlannerCalendar.Snapshot) => {
+    mkdirSync(path.join(directory, ".tenon"), { recursive: true })
+    writeFileSync(path.join(directory, PlannerCalendarStore.CALENDAR_PATH), JSON.stringify(snapshot))
+    const touched =
+      previous === undefined
+        ? undefined
+        : [
+            ...new Set(
+              [...previous.events, ...previous.tasks, ...snapshot.events, ...snapshot.tasks].flatMap((item) =>
+                item.projectId ? [item.projectId] : [],
+              ),
+            ),
+          ]
+    return run(directory, PlannerCalendarStore.syncTimelines(touched))
+  }
+
   test("syncTimelines rewrites only timelines whose items changed", async () => {
     await using tmp = await tmpdir()
     const alpha = await run(tmp.path, BrainProject.create({ name: "Alpha", outcome: "A" }))
@@ -353,7 +293,7 @@ describe("BrainProject workspace threads", () => {
       syncState: "local" as const,
     })
     const sync = (revision: string, title: string) =>
-      run(tmp.path, BrainProject.syncTimelines({ version: 2, revision, events: [event(title)], tasks: [] }))
+      syncCalendar(tmp.path, { version: 2, revision, events: [event(title)], tasks: [] })
 
     await sync("rev_1", "Kickoff")
     expect(timeline(alpha.id)).toMatchObject({ revision: "rev_1", events: [{ id: "event_a" }] })
@@ -383,12 +323,12 @@ describe("BrainProject workspace threads", () => {
     }
     const previous = { version: 2 as const, revision: "rev_1", events: [], tasks: [] }
     const next = { version: 2 as const, revision: "rev_2", events: [event], tasks: [] }
-    await run(tmp.path, BrainProject.syncTimelines(next, previous))
+    await syncCalendar(tmp.path, next, previous)
     expect(PlannerCalendar.decode(readFileSync(file(alpha.id), "utf8")).events).toHaveLength(1)
     expect(readFileSync(file(beta.id), "utf8")).toBe("damaged")
-    await run(tmp.path, BrainProject.syncTimelines({ ...previous, revision: "rev_3" }, next))
+    await syncCalendar(tmp.path, { ...previous, revision: "rev_3" }, next)
     expect(PlannerCalendar.decode(readFileSync(file(alpha.id), "utf8")).events).toHaveLength(0)
-    await run(tmp.path, BrainProject.syncTimelines({ ...previous, revision: "rev_4" }))
+    await syncCalendar(tmp.path, { ...previous, revision: "rev_4" })
     expect(readFileSync(file(beta.id), "utf8")).not.toBe("damaged")
   })
 
@@ -435,7 +375,7 @@ describe("BrainProject workspace threads", () => {
 
     const before = cardReads
     const empty = { version: 2 as const, revision: "rev_1", events: [], tasks: [] }
-    await counted(BrainProject.syncTimelines({ ...empty, revision: "rev_2" }, empty))
+    await syncCalendar(tmp.path, { ...empty, revision: "rev_2" }, empty)
     expect(cardReads).toBe(before)
   })
 

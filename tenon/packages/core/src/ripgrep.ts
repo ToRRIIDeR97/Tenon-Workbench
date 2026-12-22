@@ -1,14 +1,12 @@
 export * as Ripgrep from "./ripgrep"
 
-import { Context, Effect, Fiber, Layer, Schema, Stream } from "effect"
-import { ChildProcess } from "effect/process"
+import { Context, Effect, Layer, Schema } from "effect"
 import { Entry, Match } from "@tenon/schema/filesystem"
 import { makeGlobalNode } from "./effect/app-node"
-import { AppProcess, collectStream, waitForAbort } from "./process"
+import { waitForAbort } from "./process"
 import { NonNegativeInt, PositiveInt, RelativePath } from "./schema"
-import { RipgrepBinary } from "./ripgrep/binary"
+import { Native } from "./native"
 
-const ERROR_BYTES = 8 * 1024
 const MAX_RECORD_BYTES = 64 * 1024
 const MAX_SUBMATCHES = 100
 
@@ -79,63 +77,27 @@ export class Service extends Context.Service<Service, Interface>()("@tenon/v2/Ri
 
 const failure = (message: string, cause?: unknown) => new Error({ message, cause })
 
-const isInvalidPattern = (stderr: string) =>
-  stderr.includes("regex parse error") || stderr.includes("error parsing regex")
-
-const layer = Layer.effect(
+const layer = Layer.sync(
   Service,
-  Effect.gen(function* () {
-    const process = yield* AppProcess.Service
-    const binary = yield* RipgrepBinary.Service
-
-    const run = <A>(input: {
-      readonly cwd: string
-      readonly args: string[]
-      readonly limit: number
-      readonly signal?: AbortSignal
-      readonly parse: (line: string) => Effect.Effect<A | undefined, Error>
-      readonly pattern?: string
-      readonly onItem?: (item: A) => Effect.Effect<void>
-    }) => {
-      const program = Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* process.spawn(
-            ChildProcess.make(yield* binary.filepath, input.args, { cwd: input.cwd, extendEnv: true, stdin: "ignore" }),
-          )
-          const stderrFiber = yield* collectStream(handle.stderr, ERROR_BYTES).pipe(
-            Effect.map((output) => output.buffer.toString("utf8")),
-            Effect.forkScoped,
-          )
-          let observed = 0
-          const rows = yield* Stream.decodeText(handle.stdout).pipe(
-            Stream.splitLines,
-            Stream.filter((line) => line.length > 0),
-            Stream.mapEffect(input.parse),
-            Stream.filter((row): row is A => row !== undefined),
-            Stream.tap((row) => {
-              if (!input.onItem || observed++ >= input.limit) return Effect.void
-              return input.onItem(row)
-            }),
-            Stream.take(input.limit + 1),
-            Stream.runCollect,
-            Effect.map((chunk) => [...chunk]),
-          )
-          const truncated = rows.length > input.limit
-          if (truncated) return { items: rows.slice(0, input.limit), truncated, partial: false }
-
-          const code = yield* handle.exitCode
-          const stderr = yield* Fiber.join(stderrFiber)
-          if (input.pattern && code === 2 && isInvalidPattern(stderr)) {
-            return yield* new InvalidPatternError({ pattern: input.pattern, message: stderr.trim() })
-          }
-          if (code !== 0 && code !== 1 && code !== 2) {
-            return yield* failure(stderr.trim() || `ripgrep failed with code ${code}`)
-          }
-          return { items: code === 1 ? [] : rows, truncated: false, partial: code === 2 }
-        }),
-      )
-      const abortable = input.signal ? program.pipe(Effect.raceFirst(waitForAbort(input.signal))) : program
-      return abortable.pipe(
+  () => {
+    const search = (input: GrepInput & { readonly parse: (line: string) => Effect.Effect<RawMatchData | undefined, Error> }) => {
+      const program = Effect.gen(function* () {
+        const output = yield* Effect.tryPromise({
+          try: () => Native.engine().grepSearch(input.cwd, input.pattern, input.file, input.include, input.limit),
+          catch: (cause) => failure("ripgrep execution failed", cause),
+        })
+        if (output.invalid) return yield* new InvalidPatternError({ pattern: input.pattern, message: output.invalid })
+        const rows: RawMatchData[] = []
+        for (const line of output.lines) {
+          if (rows.length > input.limit) break
+          const row = yield* input.parse(line)
+          if (row !== undefined) rows.push(row)
+        }
+        return { items: rows.slice(0, input.limit) }
+      })
+      if (!input.signal) return program
+      return program.pipe(
+        Effect.raceFirst(waitForAbort(input.signal)),
         Effect.mapError((cause) =>
           cause instanceof Error || cause instanceof InvalidPatternError
             ? cause
@@ -144,84 +106,44 @@ const layer = Layer.effect(
       )
     }
 
-    return Service.of({
-      glob: (input) =>
-        run<string>({
-          cwd: input.cwd,
-          limit: input.limit,
-          signal: input.signal,
-          args: [
-            "--no-config",
-            "--files",
-            ...(input.hidden ? ["--hidden"] : []),
-            ...(input.follow ? ["--follow"] : []),
-            `--glob=${input.pattern}`,
-            "--glob=!**/.git/**",
-            ".",
-          ],
-          parse: (line) =>
-            Effect.succeed(
-              line
-                .replace(/^(?:\.[\\/])+/u, "")
-                .replace(/^[\\/]+/u, "")
-                .replaceAll("\\", "/"),
-            ),
-        }).pipe(
-          Effect.map((result) =>
-            result.items.map((relative) =>
-              Entry.make({
-                path: RelativePath.make(relative),
-                type: "file",
-              }),
-            ),
+    const files = (input: {
+      readonly cwd: string
+      readonly globs: string[]
+      readonly limit: number
+      readonly hidden?: boolean
+      readonly follow?: boolean
+      readonly signal?: AbortSignal
+    }) => {
+      const program = Effect.tryPromise({
+        try: () =>
+          Native.engine().filesList(
+            input.cwd,
+            [...input.globs, "!**/.git/**"],
+            input.hidden ?? false,
+            input.follow ?? false,
+            input.limit,
           ),
-          Effect.catchTag("Ripgrep.InvalidPatternError", (cause) => Effect.fail(failure(cause.message, cause))),
-        ),
+        catch: (cause) => failure("ripgrep execution failed", cause),
+      }).pipe(Effect.map((list) => list.map((relative) => Entry.make({ path: RelativePath.make(relative), type: "file" }))))
+      if (!input.signal) return program
+      return program.pipe(
+        Effect.raceFirst(waitForAbort(input.signal)),
+        Effect.mapError((cause) => (cause instanceof Error ? cause : failure("ripgrep execution failed", cause))),
+      )
+    }
+
+    return Service.of({
+      glob: (input) => files({ ...input, globs: [input.pattern] }),
       find: (input) =>
-        run<Entry>({
-          cwd: input.cwd,
-          limit: input.limit,
-          signal: input.signal,
-          args: [
-            "--no-config",
-            "--files",
-            ...(input.hidden ? ["--hidden"] : []),
-            ...(input.follow ? ["--follow"] : []),
-            ...(input.pattern === "*" ? [] : [`--glob=${input.pattern}`]),
-            "--glob=!**/.git/**",
-            ".",
-          ],
-          parse: (line) => {
-            const relative = line
-              .replace(/^(?:\.[\\/])+/u, "")
-              .replace(/^[\\/]+/u, "")
-              .replaceAll("\\", "/")
-            return Effect.succeed(
-              Entry.make({
-                path: RelativePath.make(relative),
-                type: "file",
-              }),
-            )
-          },
-          onItem: input.onEntry,
-        }).pipe(
-          Effect.map((result) => result.items),
-          Effect.catchTag("Ripgrep.InvalidPatternError", (cause) => Effect.fail(failure(cause.message, cause))),
+        files({ ...input, globs: input.pattern === "*" ? [] : [input.pattern] }).pipe(
+          Effect.tap((entries) => {
+            const onEntry = input.onEntry
+            return onEntry ? Effect.forEach(entries, onEntry, { discard: true }) : Effect.void
+          }),
         ),
       grep: (input) =>
-        run<RawMatchData>({
+        search({
           ...input,
-          args: [
-            "--no-config",
-            "--json",
-            "--hidden",
-            "--no-messages",
-            ...(input.include ? [`--glob=${input.include}`] : []),
-            "--glob=!**/.git/**",
-            "--",
-            input.pattern,
-            input.file ?? ".",
-          ],
           parse: (line) =>
             (Buffer.byteLength(line, "utf8") > MAX_RECORD_BYTES
               ? Effect.fail(failure(`Ripgrep JSON record exceeded ${MAX_RECORD_BYTES} bytes`))
@@ -271,7 +193,7 @@ const layer = Layer.effect(
           ),
         ),
     })
-  }),
+  },
 )
 
-export const node = makeGlobalNode({ service: Service, layer: layer, deps: [RipgrepBinary.node, AppProcess.node] })
+export const node = makeGlobalNode({ service: Service, layer: layer, deps: [] })

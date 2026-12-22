@@ -3,7 +3,7 @@ name = "tenon-native"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Native hot paths for Tenon Workbench: unified diff, workspace indexing, fuzzy filtering."
+description = "Tenon Workbench native addon: unified diff, workspace indexing, fuzzy filtering, and Rust domain logic."
 publish = false
 
 [lib]
@@ -11,11 +11,15 @@ name = "tenon_native"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-imara-diff = "0.2"
+grep-matcher = "0.1"
+grep-printer = "0.3"
+grep-regex = "0.1"
+grep-searcher = "0.1"
 ignore = "0.4"
 napi = { version = "2", features = ["napi8"] }
 napi-derive = "2"
 nucleo-matcher = "0.3"
+tenon-engine = { path = "../engine" }
 
 [build-dependencies]
 napi-build = "2"

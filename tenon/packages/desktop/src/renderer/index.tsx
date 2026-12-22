@@ -32,6 +32,7 @@ import { availableStartupServer, readyWslConnections } from "./wsl/connections"
 import "./styles.css"
 import { Splash } from "@tenon/ui/logo"
 import { useTheme } from "@tenon/ui/theme/context"
+import { loadIslands } from "@tenon/ui-leptos"
 
 const root = document.getElementById("root")
 if (import.meta.env.DEV && !(root instanceof HTMLElement)) {
@@ -472,7 +473,8 @@ render(() => {
     const api = window.api as typeof window.api & {
       getWindowID?: () => Promise<string>
     }
-    return { id: await api.getWindowID?.() }
+    const [id] = await Promise.all([api.getWindowID?.(), loadIslands()])
+    return { id }
   })
 
   return (

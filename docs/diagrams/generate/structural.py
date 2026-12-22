@@ -6,16 +6,16 @@ OUT = sys.argv[1]
 
 def component():
     s = SVG(980, 870, "Component view of Tenon Workbench",
-            "UML component view: Solid renderer, preload bridge, Electron main, the bundled Tenon server "
+            "UML component view: Solid renderer, bridge, Rust host, the bundled Tenon server "
             "with HTTP API, Second Brain domains, location services and agent runtime, the dictation engine, plus stores and external services.")
     s.heading("Component view", "UML 2.5.1 component diagram · paths relative to tenon/packages/")
     s.box(20, 70, 250, 160, "Solid renderer", ["app/src", "sidebar: Home, Notes, Calendar,", "Command Centre (+ K3 strip, Routines)",
           "ServerSDK + compat API (v1/v2)", "Second Brain client, drafts"], stereo="component")
-    s.box(20, 280, 250, 64, "window.api", ["desktop/src/preload (contextBridge)"], stereo="interface")
-    s.box(20, 390, 250, 170, "Electron main", ["desktop/src/main", "IPC registry (ipc.ts)", "windows + URL policy",
-          "server launcher (server.ts)", "Google Calendar/Tasks service", "mail accounts + loopback endpoint",
-          "drafts, dictation, harness-sync/"], stereo="component")
-    s.box(20, 590, 200, 60, "userData stores", ["drafts.sqlite, electron-store", "(second-brain.google)"], cls="store")
+    s.box(20, 280, 250, 64, "window.api", ["desktop/src/bridge (Tauri invoke)"], stereo="interface")
+    s.box(20, 390, 250, 170, "Rust host (Tauri 2)", ["desktop/src-tauri/src", "IPC routing (ipc.rs, services.rs)", "windows + URL policy",
+          "sidecar launcher (sidecar.rs)", "Google Calendar/Tasks service", "mail accounts + loopback endpoint",
+          "drafts, dictation, harness sync"], stereo="component")
+    s.box(20, 590, 200, 60, "userData stores", ["drafts.sqlite, JSON stores", "(second-brain.google)"], cls="store")
     s.zone(340, 60, 360, 570, "Tenon server «subsystem» · 127.0.0.1")
     s.box(360, 90, 290, 104, "HTTP API", ["native /api: server + protocol pkgs", "legacy: tenon/src/server",
           "Basic auth, workspace routing", "→ domains and SessionV2"], cls="sub")
@@ -61,7 +61,7 @@ def component():
 
 def harness_sync():
     s = SVG(980, 470, "Harness sync in Tenon",
-            "Settings pages call window.api.harnessSync; the harness-sync module in Electron main reads and writes the "
+            "Settings pages call window.api.harnessSync; the harness-sync module in the Rust host reads and writes the "
             "sync file in a Google Drive folder, each harness's instructions file and skills folder, and its own state "
             "and backups in userData. Google Drive for desktop carries the sync file to other computers.")
     s.heading("Harness sync", "component view · paths relative to tenon/packages/")
@@ -69,12 +69,12 @@ def harness_sync():
     s.box(35, 90, 220, 64, "Settings › Instructions", ["settings-v2/instructions.tsx"], cls="sub")
     s.box(35, 170, 220, 64, "Settings › Skills (sync part)", ["settings-v2/harness-sync-skills.tsx"], cls="sub")
     s.box(35, 250, 220, 64, "HarnessSyncNotifier", ["toast when another computer saved"], cls="sub")
-    s.box(300, 150, 190, 104, "window.api.harnessSync", ["desktop/src/preload", "harness IDs, presets,", "skill names only"], stereo="interface")
-    s.zone(520, 60, 250, 310, "Electron main (desktop/src/main)")
-    s.box(535, 90, 220, 264, "harness-sync/", ["service.ts: one queue, 5 s check", "document.ts: sync file v5",
-          "apply.ts: instruction files", "skills.ts: copies, backups", "tools.ts: paths on macOS/Windows",
-          "state.ts: last applied hashes", "standalone.ts: follow the app", "ipc.ts: harness-sync-* handlers",
-          "harness-sync-service.ts:", "native file dialogs"], cls="sub")
+    s.box(300, 150, 190, 104, "window.api.harnessSync", ["desktop/src/bridge", "harness IDs, presets,", "skill names only"], stereo="interface")
+    s.zone(520, 60, 250, 310, "Rust host (desktop/src-tauri/src)")
+    s.box(535, 90, 220, 264, "harness_sync.rs", ["one queue, 5 s check", "sync file v5",
+          "instruction files", "skill copies, backups", "paths on macOS/Windows",
+          "last applied hashes", "follow the standalone app", "harness-sync-* handlers",
+          "native file dialogs"], cls="sub")
     s.box(800, 70, 160, 76, "Drive folder", ["harness-sync.json", "+ conflict copies"], cls="store")
     s.box(800, 165, 160, 92, "Harness files", ["CLAUDE.md, AGENTS.md,", "GEMINI.md + skills/", "for six harnesses"], cls="store")
     s.box(800, 276, 160, 92, "App data", ["userData/harness-sync/ or", "app.harnesssync.desktop/", "state.json, backups/"], cls="store")
@@ -94,17 +94,17 @@ def harness_sync():
 
 def trust():
     s = SVG(1000, 842, "Trust boundaries and sensitive-data flow",
-            "Trust zones of the desktop app: sandboxed renderer, privileged Electron main, loopback server, workspace "
+            "Trust zones of the desktop app: renderer webview, privileged Rust host, loopback server, workspace "
             "files, harness child processes and external services, with the control at each crossing and known gaps in red.")
     s.heading("Trust boundaries and sensitive data", "dashed = trust zone · orange = sensitive data · red = known gap (see threat model)")
-    s.zone(20, 70, 230, 230, "Renderer sandbox (untrusted input)")
-    s.box(40, 100, 190, 86, "Solid renderer", ["contextIsolation, sandbox,", "no nodeIntegration",
+    s.zone(20, 70, 230, 230, "Renderer webview (untrusted input)")
+    s.box(40, 100, 190, 86, "Solid renderer", ["system webview, no Node,", "IPC: own webview + URL only",
           "svg, html: sandboxed iframes"], cls="sub")
     s.box(40, 198, 190, 90, "Untrusted inputs", ["note bodies, URLs, IPC args,", "provider + agent output,", "workspace content"], cls="sub")
-    s.zone(20, 330, 230, 290, "Electron main (privileged)")
+    s.zone(20, 330, 230, 290, "Rust host (privileged)")
     s.box(40, 360, 190, 84, "IPC handlers", ["allowlisted channels", "export ≤32 MiB, dialog", "deep links: confirmed"], cls="sub")
-    s.box(40, 456, 190, 66, "Google + mail accounts", ["PKCE loopback OAuth, IMAP app pw", "state-checked, safeStorage"], cls="sub")
-    s.box(40, 534, 190, 70, "Profile data", ["drafts.sqlite (plaintext)", "electron-store files"], cls="store")
+    s.box(40, 456, 190, 66, "Google + mail accounts", ["PKCE loopback OAuth, IMAP app pw", "state-checked, OS keyring"], cls="sub")
+    s.box(40, 534, 190, 70, "Profile data", ["drafts.sqlite (plaintext)", "JSON store files"], cls="store")
     s.zone(300, 70, 330, 380, "Loopback server process")
     s.box(320, 100, 290, 74, "Authorization", ["Basic auth opencode:<uuid>", "header or auth_token query"], cls="sub")
     s.box(320, 186, 290, 70, "Workspace routing", ["directory → instance, LocationMutation", "project config: trusted folders only"], cls="sub")
@@ -116,12 +116,12 @@ def trust():
     s.box(700, 280, 260, 64, "Codex / ACP agents", ["incl. upstream OpenCode (opencode acp)", "own tools; ask via request_permission"], cls="proc")
     s.box(700, 354, 260, 60, "Filtered environment", ["allowlist + per-harness env"], cls="proc")
     s.zone(300, 480, 680, 140, "External network")
-    s.box(315, 512, 155, 84, "Google APIs", ["oauth2, Calendar, Tasks", "via net.fetch"], cls="ext")
+    s.box(315, 512, 155, 84, "Google APIs", ["oauth2, Calendar, Tasks", "via reqwest"], cls="ext")
     s.box(485, 512, 155, 84, "LLM providers", ["prompts include", "workspace content"], cls="ext")
     s.box(655, 512, 155, 84, "Package registries", ["npm, pnpm, Bun, Homebrew,", "WinGet, Scoop, PyPI:", "harness CLI updates"], cls="ext")
-    s.box(825, 512, 145, 84, "System browser", ["http/https/mailto", "via openExternal"], cls="ext")
-    s.edge([(230, 137), (260, 137), (260, 400), (230, 400)], "preload\nIPC", at=(280, 260))
-    s.edge([(230, 120), (320, 120)], "HTTP 127.0.0.1", at=(275, 113), cls="sens", head="as")
+    s.box(825, 512, 145, 84, "System browser", ["http/https/mailto", "via the opener"], cls="ext")
+    s.edge([(230, 137), (260, 137), (260, 400), (230, 400)], "bridge\nIPC", at=(280, 260))
+    s.edge([(230, 120), (320, 120)], "HTTP via host\ngateway", at=(275, 106), cls="sens", head="as")
     s.edge([(610, 221), (700, 160)], "validated\nrelative paths", at=(655, 182), cls="sens", head="as")
     s.edge([(610, 310), (700, 310)], "spawn + stdio", at=(655, 303))
     s.edge([(700, 330), (630, 330)], "", head="a")
@@ -130,32 +130,32 @@ def trust():
     s.edge([(575, 352), (575, 512)], "prompts + context", at=(520, 470), cls="sens", head="as")
     s.edge([(600, 450), (600, 470), (732, 470), (732, 512)], "update: server-chosen\nnpm / brew, user's ID only", at=(690, 456))
     s.edge([(230, 425), (282, 425), (282, 608), (897, 608), (897, 596)], "open-external", at=(560, 612))
-    s.zone(20, 636, 960, 108, "Workbench panel tools (Electron main)")
-    s.box(40, 664, 220, 66, "Workbench browser", ["WebContentsView, persist:tenon-browser", "permissions denied, app server blocked"], cls="sub")
+    s.zone(20, 636, 960, 108, "Workbench panel tools (Rust host)")
+    s.box(40, 664, 220, 66, "Workbench browser", ["child webview, own data store", "app server blocked; no perm. handler"], cls="sub")
     s.box(275, 664, 220, 66, "Agent + mail bridges", ["127.0.0.1:0, bearer token in server env", "Origin refused; mail has no send route"], cls="sub")
     s.box(510, 664, 220, 66, "Device tools", ["adb, emulator, simctl, idb", "fixed argument lists, no shell"], cls="sub")
     s.box(745, 664, 215, 66, "tenon-file://", ["read-only, issued URLs only", "path checked inside the folder"], cls="sub")
-    s.box(20, 756, 960, 72, "Known gaps (threat model)", ["auth_token accepted in URLs · open-path/reveal-path take absolute paths until the workspace-ID contract · drafts unencrypted", "per-harness env visible to that harness · html design frames: WebRTC TURN over TCP from nested frames"], cls="gapz")
+    s.box(20, 756, 960, 72, "Known gaps (threat model)", ["auth_token accepted in URLs · open-path/reveal-path take absolute paths until the workspace-ID contract · drafts unencrypted", "per-harness env visible to that harness · design frames: WebRTC from nested frames · macOS/Linux: frame navigations not told apart"], cls="gapz")
     s.save(f"{OUT}/trust-boundaries.svg")
 
 
 def deployment():
     s = SVG(1000, 730, "Deployment view of Tenon Workbench",
-            "UML deployment view: the user's machine runs the Electron main, renderer and utility-process server, optional "
+            "UML deployment view: the user's machine runs the Rust host, renderer webview and server sidecar, optional "
             "harness processes, CLI daemon, dictation engine and bundled Cua Driver, with userData, XDG data and workspace artifacts, plus external services.")
     s.heading("Deployment view", "UML 2.5.1 deployment diagram · unsigned development candidates; auto-update disabled")
     s.zone(20, 70, 740, 645, "«device» user machine")
-    s.zone(40, 100, 450, 300, "«executionEnvironment» Electron app")
-    s.box(60, 130, 200, 86, "Main process", ["out/main/index.js", "io.github.torriider97.tenonworkbench"], stereo="process")
-    s.box(270, 130, 200, 86, "Renderer process", ["oc://renderer/index.html", "out/preload/index.js"], stereo="process")
-    s.box(60, 240, 410, 70, "Utility process “tenon server”", ["virtual:tenon-server = tenon/dist/node/node.js",
+    s.zone(40, 100, 450, 300, "«executionEnvironment» Tauri app")
+    s.box(60, 130, 200, 86, "Rust host", ["tenon-workbench binary", "io.github.torriider97.tenonworkbench"], stereo="process")
+    s.box(270, 130, 200, 86, "System webview", ["oc://renderer/index.html", "src/bridge (window.api)"], stereo="process")
+    s.box(60, 240, 410, 70, "Sidecar “tenon-server”", ["compiled Bun binary (tenon/src/desktop-sidecar.ts)",
           "listens on 127.0.0.1:<ephemeral>"])
-    s.box(60, 322, 200, 64, "Loopback listeners", ["OAuth 127.0.0.1:0, ≤5 min", "browser bridge 127.0.0.1:0"], cls="sub")
-    s.box(270, 322, 200, 64, "opencode-cli daemon", ["opt-in v2, dev channel only"], cls="sub")
+    s.box(60, 322, 200, 74, "Loopback listeners", ["renderer gateway 127.0.0.1:0", "OAuth 127.0.0.1:0, ≤5 min", "browser bridge 127.0.0.1:0"], cls="sub")
+    s.box(270, 322, 200, 64, "opencode-cli daemon", ["opt-in v2: not in the Rust", "host yet (ADR-014)"], cls="sub")
     s.box(510, 100, 230, 76, "Harness and device processes", ["codex app-server, ACP agents (stdio,", "cwd = workspace); adb, emulator,", "simctl (macOS) for the Device tab"], cls="proc")
     s.box(510, 190, 230, 50, "WSL sidecars", ["Windows only, optional"], cls="proc")
-    s.box(40, 430, 230, 200, "userData = appData/<appId>", ["tenon.settings, tenon.updater", "second-brain.google",
-          "drafts.sqlite (+wal/shm)", "window-state-<id>.json", "logs/<stamp>/, Crashpad/", "tenon-workbench/ server state",
+    s.box(40, 430, 230, 200, "userData = appData/<appId>", ["tenon.settings, sealed secrets", "second-brain.google",
+          "drafts.sqlite (+wal/shm)", "window-state-<id>.json", "logs/<stamp>/, browser/", "tenon-workbench/ server state",
           "(XDG_STATE_HOME default)", "cli/<ver>/opencode-cli (v2)",
           ".user-data-migrated (dev copy)", "dictation/models/*.gguf"], cls="store")
     s.box(290, 430, 200, 100, "XDG data/tenon-workbench", ["auth.json, mcp-auth.json,", "harness-credentials.json", "SQLite, snapshots, links, vault map", "copied once from opencode/"], cls="store")
@@ -165,21 +165,21 @@ def deployment():
     s.box(800, 180, 180, 60, "LLM provider APIs", ["opencode driver, agents"], cls="ext")
     s.box(800, 260, 180, 50, "System browser", [], cls="ext")
     s.box(800, 480, 180, 60, "Package registries", ["npm, Bun, Homebrew, WinGet,", "Scoop, PyPI: harness CLIs"], cls="ext")
-    s.box(290, 630, 450, 70, "tenon-dictation (child of the main process)", ["resources/dictation/tenon-dictation[.exe]; JSON lines on stdio",
+    s.box(290, 630, 450, 70, "tenon-dictation (child of the Rust host)", ["resources/dictation/tenon-dictation[.exe]; JSON lines on stdio",
           "microphone capture and transcription stay on this machine"], cls="proc")
     s.box(40, 642, 230, 58, "cua-driver (server child)", ["resources/cua-driver/, SHA-256",
           "MCP on stdio, always on"], cls="proc")
-    s.box(800, 560, 180, 70, "Hugging Face", ["speech model GGUF files,", "fetched by main, SHA-256"], cls="ext")
-    s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: node, rg, cua-driver", "electron-builder,", "publish: null →",
-          "installer + SHA-256,", "cargo build: dictation"], cls="sub")
+    s.box(800, 560, 180, 70, "Hugging Face", ["speech model GGUF files,", "fetched by host, SHA-256"], cls="ext")
+    s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: rg, cua-driver", "bun --compile sidecar,", "tauri build →",
+          "installer, no updater,", "cargo build: dictation"], cls="sub")
     s.edge([(260, 172), (270, 172)])
-    s.edge([(160, 216), (160, 240)], "fork", at=(185, 232))
-    s.edge([(370, 216), (370, 240)], "HTTP + SSE", at=(410, 232))
+    s.edge([(160, 216), (160, 240)], "spawn", at=(185, 232))
+    s.edge([(370, 216), (370, 240)], "HTTP + SSE via gateway", at=(430, 232))
     s.edge([(60, 150), (30, 150), (30, 62), (785, 62), (785, 125), (800, 125)], "HTTPS: OAuth token, Calendar, Tasks", at=(450, 66))
     s.edge([(470, 252), (495, 252), (495, 135), (510, 135)])
     s.edge([(470, 266), (775, 266), (775, 210), (800, 210)], "HTTPS", at=(640, 260))
     s.edge([(740, 150), (765, 150), (765, 195), (800, 195)], "", cls="d")
-    s.edge([(800, 285), (790, 285), (790, 415), (160, 415), (160, 386)], "redirect /oauth2/callback", at=(470, 411))
+    s.edge([(800, 285), (790, 285), (790, 415), (160, 415), (160, 396)], "redirect /oauth2/callback", at=(470, 411))
     s.edge([(470, 296), (625, 296), (625, 430)], "file I/O", at=(625, 330))
     s.edge([(60, 300), (30, 300), (30, 671), (40, 671)])
     s.edge([(470, 280), (770, 280), (770, 510), (800, 510)], "version check, npm/brew", at=(775, 472), lanchor="start")

@@ -1,0 +1,16 @@
+[package]
+name = "tenon-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Tenon Workbench domain logic shared by the server addon and the desktop host."
+publish = false
+
+[dependencies]
+imara-diff = "0.2"
+memchr = "2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"

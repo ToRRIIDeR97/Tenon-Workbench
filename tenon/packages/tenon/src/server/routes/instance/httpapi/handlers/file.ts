@@ -126,7 +126,7 @@ export const fileHandlers = HttpApiBuilder.group(InstanceHttpApi, "file", (handl
           Effect.gen(function* () {
             const text = item.content.includes(0)
               ? Option.none<string>()
-              : yield* Effect.sync(() => new TextDecoder("utf-8", { fatal: true }).decode(item.content)).pipe(
+              : yield* Effect.try(() => new TextDecoder("utf-8", { fatal: true }).decode(item.content)).pipe(
                   Effect.option,
                 )
             return { item, text }
