@@ -361,7 +361,10 @@ keep their sandbox and CSP either way.
   containment as the server's. Project
   creates and updates, their images and `AGENTS.md` writes pass the same
   request checks, payload checks and location containment. Skipped pages are
-  logged by path only. Page saves, moves and
+  logged by path only. File listings, reads and
+  saves (`/file`, `/file/content`) stay inside the folder: the path is checked
+  before and after symlinks are resolved, and anything outside goes to the
+  server, which refuses it. Page saves, moves and
   removals and timeline saves follow the same rules, with a JSON body limited
   as for the calendar. The internal `POST /second-brain/calendar/timelines`
   route stays on the server as an ordinary authenticated route: it takes only

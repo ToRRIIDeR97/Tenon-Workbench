@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tenon_engine::files;
 use tenon_engine::knowledge::{vault_migrate, vault_read, vault_write};
 use tenon_engine::planner::{project_write, projects, store, timelines};
 use tenon_engine::workspace::{self, Instructions};
@@ -26,6 +27,8 @@ const PROJECT: &str = "/second-brain/project";
 const PROJECT_COVER: &str = "/second-brain/project/cover";
 const PROJECT_ICON: &str = "/second-brain/project/icon";
 const INSTRUCTIONS: &str = "/second-brain/instructions";
+const FILE: &str = "/file";
+const FILE_CONTENT: &str = "/file/content";
 const VAULT: &str = "/second-brain/vault";
 const VAULT_PAGES: &str = "/second-brain/vault/pages";
 const VAULT_PAGE: &str = "/second-brain/vault/page";
@@ -143,6 +146,13 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
         return match vault_write(&parts, body, upstream, extra).await {
             Served::Done(response) => Ok(response),
             Served::Pass(body) => forward(Request::from_parts(parts, body), upstream).await,
+        };
+    }
+    if [FILE, FILE_CONTENT].contains(&path) && request.method() == Method::GET {
+        let (parts, body) = request.into_parts();
+        return match file_read(&parts, upstream).await {
+            Some(response) => Ok(response),
+            None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
         };
     }
     if let Some(extra) = project_change(request.method(), path) {
@@ -273,9 +283,18 @@ fn vault_query(path: &str) -> Option<&'static [&'static str]> {
     })
 }
 
+async fn file_read(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
+    let target = admit(parts, &upstream.authorization, &["path"])?;
+    let path = target.extra.get("path")?.clone();
+    let directory = target.directory.clone();
+    let read = if parts.uri.path() == FILE { files::list } else { files::read };
+    let body = tokio::task::spawn_blocking(move || read(&directory, &path)).await.ok()??;
+    Some(snapshot(body, target.origin))
+}
+
 fn project_change(method: &Method, path: &str) -> Option<&'static [&'static str]> {
     Some(match (method.as_str(), path) {
-        ("POST", PROJECTS) | ("PUT" | "DELETE", INSTRUCTIONS) => &[],
+        ("POST", PROJECTS) | ("PUT" | "DELETE", INSTRUCTIONS) | ("PUT", FILE_CONTENT) => &[],
         ("PATCH", PROJECT) | ("PUT" | "DELETE", PROJECT_COVER | PROJECT_ICON) => &["id"],
         _ => return None,
     })
@@ -302,6 +321,7 @@ async fn project_changed(parts: &Parts, body: Incoming, upstream: &Upstream, ext
         let cover = path == PROJECT_COVER;
         match (path.as_str(), removing) {
             (PROJECTS, _) => project_write::create(&directory, payload, &revision()).ok(),
+            (FILE_CONTENT, _) => files::write(&directory, payload),
             (PROJECT, _) => project_write::update(&directory, id, payload).ok(),
             (INSTRUCTIONS, false) => {
                 project_write::write_instructions(&directory, payload).ok()?;
@@ -969,6 +989,12 @@ mod tests {
             .basic_auth("opencode", Some("pw"));
         assert_eq!(removed.send().await.unwrap().text().await.unwrap(), r#"{"removed":true}"#);
         assert!(!folder.join("New.md").exists());
+
+        std::fs::write(workspace.path().join("a.txt"), " hi ").unwrap();
+        assert_eq!(get(FILE_CONTENT, "&path=a.txt").await, r#"{"type":"text","content":"hi"}"#);
+        assert!(get(FILE, "&path=").await.contains(r#""path":"a.txt""#));
+        assert_eq!(get(FILE_CONTENT, "&path=..%2Fa.txt").await, "upstream");
+        assert_eq!(get(FILE, "").await, "upstream");
 
         assert_eq!(get(VAULT_PAGE, "&path=None.md").await, "upstream");
         assert_eq!(get(VAULT_PAGE, "").await, "upstream");

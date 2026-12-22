@@ -1,6 +1,8 @@
 pub mod collate;
 pub mod edit;
+pub mod files;
 pub mod frontmatter;
+pub mod ignore;
 pub mod json;
 pub mod knowledge;
 pub mod patch;

@@ -176,6 +176,30 @@ would serialize them.
     `null`. They now return `null` too.
   - Median times, server against gateway: update 1.7 / 0.6 ms, rename
     2.3 / 1.9 ms, create 2.8 / 1.9 ms, a 500 KB cover 7.0 / 4.2 ms.
+- The gateway serves the file tree and editor routes
+  (`engine/src/files.rs`): `GET /file`, `GET /file/content` and
+  `PUT /file/content`.
+  - `engine/src/ignore.rs` follows the `ignore` package's rules, so the tree
+    greys out the same entries. It takes patterns made of ASCII without `[` or
+    `\`; any other `.gitignore` sends the listing to the server. 2,880,000
+    random checks against the package gave no mismatches.
+  - A listing also goes to the server when a name isn't ASCII, because the
+    order then depends on the system's language, and when the repository isn't
+    a plain `.git` folder owned by the user. The gateway doesn't check that
+    `git` is installed; without it the server ignores the repository's
+    `.gitignore` and the gateway doesn't.
+  - Paths outside the folder, also through symlinks, files over 20 MB, unknown
+    binary types and every rejected save go to the server.
+  - A file that isn't valid UTF-8 and has no NUL byte also goes to the server,
+    which fails on it: `file.ts` means to return it as binary, but the decode
+    error escapes. That bug is older than the gateway and is still there.
+  - 12,126 random reads and 5,000 saves over 20 seeds matched the server.
+    The gateway served 4,330 and 1,426 of them; most of the rest were for
+    missing or outside paths, wrong hashes and non-ASCII folders.
+  - Median times, server against gateway: list 28 entries 2.1 / 0.4 ms, list
+    1,000 entries 9.2 / 6.7 ms, read 5 KB 1.7 / 0.2 ms, read 1 MB of text
+    7.7 / 3.6 ms, read a 1 MB image 6.8 / 6.7 ms, save 2.9 / 1.2 ms.
+  - File search, text search and reverting changes stay on the server.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote

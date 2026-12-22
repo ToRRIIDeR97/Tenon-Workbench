@@ -112,7 +112,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   has opened a workspace's vault, it serves the vault's reads too
   (`engine/src/knowledge/vault_read.rs`) and its page and timeline writes
   (`engine/src/knowledge/vault_write.rs`). Project and `AGENTS.md` writes are
-  served from `engine/src/planner/project_write.rs`. It forwards
+  served from `engine/src/planner/project_write.rs`, and the file tree and
+  editor reads and saves from `engine/src/files.rs`. It forwards
   everything else unchanged, streaming bodies and tunnelling WebSocket
   upgrades.
 - Former Rust policy and release documents are historical requirements, not
