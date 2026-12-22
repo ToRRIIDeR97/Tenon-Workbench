@@ -17,7 +17,7 @@ describe("runningOverview", () => {
     expect(runningOverview([])).toEqual({ total: 0, running: 0, done: 0, commands: [] })
   })
 
-  test("counts running and done tasks and lists the commands still running", () => {
+  test("ignores ordinary bash tool calls and counts terminal_start and subagent tasks", () => {
     const overview = runningOverview(
       tasksOf([
         tool("cmd-done", "bash", {
@@ -27,21 +27,29 @@ describe("runningOverview", () => {
           input: { command: "bun run lint" },
           metadata: { exit: 0 },
         }),
-        tool("cmd-failed", "bash", {
-          status: "completed",
-          output: "",
-          time: { start: 1, end: 2 },
-          input: { command: "bun run build" },
-          metadata: { exit: 1 },
-        }),
         tool("cmd-live", "bash", { status: "running", time: { start: 3 }, input: { command: "bun run dev" } }),
+        tool("term-done", "terminal_start", {
+          status: "completed",
+          output: "started pty_done",
+          time: { start: 1, end: 2 },
+          input: { command: "bun run watch" },
+          metadata: { terminalId: "pty_done" },
+        }),
+        tool("term-live", "terminal_start", {
+          status: "completed",
+          output: "started pty_live",
+          time: { start: 3, end: 4 },
+          input: { command: "bun run dev" },
+          metadata: { terminalId: "pty_live" },
+        }),
         tool("agent-live", "task", { status: "running", time: { start: 4 }, input: { description: "Explore" } }),
       ]),
+      new Set(["pty_live"]),
     )
-    expect(overview.total).toBe(4)
+    expect(overview.total).toBe(3)
     expect(overview.running).toBe(2)
     expect(overview.done).toBe(1)
-    expect(overview.commands.map((task) => task.part.id)).toEqual(["cmd-live"])
+    expect(overview.commands.map((task) => task.part.id)).toEqual(["term-live"])
   })
 
   test("a terminal command counts as running only while its terminal is open", () => {

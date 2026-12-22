@@ -1285,7 +1285,7 @@ function toolName(update: Record<string, unknown>) {
 }
 
 const TENON_SERVERS = "(?:tenon|second_brain_os)"
-const TENON_PREFIXED = new RegExp(`^(?:mcp__${TENON_SERVERS}__|${TENON_SERVERS}[_-])([a-z][a-z0-9_]*)$`)
+const TENON_PREFIXED = new RegExp(`^(?:mcp__${TENON_SERVERS}__|${TENON_SERVERS}[_/:.-]\\s*)([a-z][a-z0-9_]*)$`)
 const TENON_LABELLED = new RegExp(`^([a-z][a-z0-9_]*) \\(${TENON_SERVERS} MCP Server\\)$`, "i")
 
 function tenonToolName(value: unknown) {

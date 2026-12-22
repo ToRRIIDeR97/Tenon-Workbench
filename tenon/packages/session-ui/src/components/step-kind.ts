@@ -356,7 +356,9 @@ const TENON_TOOLS = new Set([
   "timeline_update",
 ])
 
-const TENON_PREFIX = new RegExp(`^(?:mcp__(?:${TENON_SERVERS.join("|")})__|(?:${TENON_SERVERS.join("|")})[_-])`)
+const TENON_PREFIX = new RegExp(
+  `^(?:mcp__(?:${TENON_SERVERS.join("|")})__|(?:${TENON_SERVERS.join("|")})(?:[_/:.-]\\s*))`,
+)
 
 const TENON_SUFFIX = new RegExp(`\\s*\\((?:${TENON_SERVERS.join("|")}) MCP Server\\)$`, "i")
 
