@@ -190,7 +190,8 @@ export const SettingsHarnessesV2: Component<{
       setTitleAgent(server(), directory()!, value || undefined).then((id) => setTitleAgentValue(id)),
     )
   const instance = (id: string) => instances.latest?.find((item) => item.id === id)
-  const update = (id: string) => updates.latest?.find((item) => item.id === id)
+  const update = (id: string) =>
+    (directory() ? upgrades().status(id) : undefined) ?? updates.latest?.find((item) => item.id === id)
   const usageReport = (id: string) => usage.latest?.reports.find((item) => item.instanceID === id)
   const percent = (value: number) =>
     new Intl.NumberFormat(language.intl(), { style: "percent", maximumFractionDigits: 0 }).format(value / 100)

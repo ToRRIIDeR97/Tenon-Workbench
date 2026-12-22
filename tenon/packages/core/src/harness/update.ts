@@ -1,6 +1,6 @@
 export * as HarnessUpdate from "./update"
 
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Semaphore } from "effect"
 import { ChildProcess } from "effect/process"
 import fs from "fs/promises"
 import os from "os"
@@ -56,6 +56,7 @@ const failedCheckTTL = 10 * 60 * 1000
 const packageName = /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/
 const simpleName = /^[A-Za-z0-9][A-Za-z0-9@._+-]*$/
 const checks = new Map<string, { readonly expires: number; readonly check: Check }>()
+const upgradeLock = Semaphore.makeUnsafe(1)
 
 const selfUpdaters: Record<string, { readonly args: ReadonlyArray<string>; readonly packageName: string }> = {
   claude: { args: ["update"], packageName: "@anthropic-ai/claude-code" },
@@ -145,7 +146,7 @@ export const resolve = (command: string, expected?: string) =>
     if (!found) return
     const real = await fs.realpath(found).catch(() => undefined)
     if (!real) return
-    const source = sourceFromPath(real, expected) ?? (await fromShim(real)) ?? selfSource(real)
+    const source = sourceFromPath(real) ?? (await fromShim(real)) ?? sourceFromPath(real, expected) ?? selfSource(real)
     return { path: real, source }
   })
 
@@ -228,16 +229,19 @@ export const upgrade = Effect.fn("HarnessUpdate.upgrade")(function* (
       reason: "not-updatable",
       message: `Updating ${command} needs an administrator prompt. Run: ${plan.display}`,
     })
-  const result = yield* process
-    .run(ChildProcess.make(plan.bin, [...plan.args], { cwd: os.homedir() }), {
-      timeout: "5 minutes",
-      maxErrorBytes: 16_384,
-    })
-    .pipe(
-      Effect.mapError(
-        (error) => new UpdateError({ reason: "update-failed", message: `Could not run ${plan.bin}: ${error.message}` }),
+  const result = yield* upgradeLock.withPermits(1)(
+    process
+      .run(ChildProcess.make(plan.bin, [...plan.args], { cwd: os.homedir() }), {
+        timeout: "5 minutes",
+        maxErrorBytes: 16_384,
+      })
+      .pipe(
+        Effect.mapError(
+          (error) =>
+            new UpdateError({ reason: "update-failed", message: `Could not run ${plan.bin}: ${error.message}` }),
+        ),
       ),
-    )
+  )
   if (result.exitCode !== 0) {
     const detail = result.stderr.toString().trim().split("\n").slice(-3).join("\n")
     return yield* new UpdateError({
@@ -257,9 +261,11 @@ export const upgradeCompanion = Effect.fn("HarnessUpdate.upgradeCompanion")(func
   if (!resolved || !source) return
   const plan = updateCommand(source)
   if (plan.manual) return
-  yield* process
-    .run(ChildProcess.make(plan.bin, [...plan.args], { cwd: os.homedir() }), { timeout: "5 minutes" })
-    .pipe(Effect.ignore)
+  yield* upgradeLock.withPermits(1)(
+    process
+      .run(ChildProcess.make(plan.bin, [...plan.args], { cwd: os.homedir() }), { timeout: "5 minutes" })
+      .pipe(Effect.ignore),
+  )
   checks.delete(resolved.path)
 })
 
