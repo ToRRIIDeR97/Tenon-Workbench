@@ -48,13 +48,6 @@ describe("KnowledgeVault", () => {
     expect(KnowledgeVault.rootInside("/users/ana/dev/acme/notes", ["/Users/ana/dev/acme"], path.posix)).toBe(false)
   })
 
-  test("conflict copies name the file they were copied from", () => {
-    expect(KnowledgeVault.conflictOriginal("Plan (conflicted copy 2026-11-02).md")).toBe("Plan.md")
-    expect(KnowledgeVault.conflictOriginal("Acme/Plan (Ana's conflicted copy).md")).toBe("Acme/Plan.md")
-    expect(KnowledgeVault.conflictOriginal("Plan (Conflict 1).md")).toBe("Plan.md")
-    expect(KnowledgeVault.conflictOriginal("Plan.sync-conflict-20261102-101010-ABCDEF.md")).toBe("Plan.md")
-  })
-
   test("names compare across letter case and Unicode forms, and new names are stored in NFC", () => {
     const nfc = "Caf\u00e9"
     const nfd = "Cafe\u0301"

@@ -16,6 +16,7 @@ const SEGMENT_LIMIT: usize = 120;
 const PAGE_LIMIT: usize = 1_000;
 const HEADING_LIMIT: usize = 1_000;
 const RADIUS: i64 = 60;
+const RECENT: i64 = 2_000;
 const BOM: u16 = 0xFEFF;
 const SLASH: u16 = b'/' as u16;
 const BACKSLASH: u16 = b'\\' as u16;
@@ -63,6 +64,7 @@ struct Page {
     stamp: u32,
     canonical: PathBuf,
     modified: i64,
+    loaded: i64,
     size: u64,
     path: Vec<u16>,
     path_lower: Vec<u16>,
@@ -70,6 +72,7 @@ struct Page {
     lower: Text,
     links: Vec<(Vec<u16>, Vec<u16>)>,
     owner: Option<Vec<u16>>,
+    title: Vec<u16>,
     title_lower: Vec<u16>,
     title_key: Key,
     path_key: Key,
@@ -128,13 +131,14 @@ impl Index {
             .collect();
         let mut fresh = Vec::new();
         let mut skipped = Vec::new();
+        let mut parents = HashMap::new();
         for path in found {
             let owner = owner_of(&path, &owners);
             if !listed(&path, owner.is_some()) {
                 continue;
             }
             let cached = previous.remove(&path);
-            match self.load(path.clone(), cached) {
+            match self.load(path.clone(), cached, &mut parents) {
                 Ok((mut page, info)) => {
                     page.owner = owner.map(<[u16]>::to_vec);
                     if let Some(info) = info {
@@ -171,14 +175,31 @@ impl Index {
         &mut self,
         path: Vec<u16>,
         cached: Option<Page>,
+        parents: &mut HashMap<Vec<u16>, Option<PathBuf>>,
     ) -> Result<(Page, Option<String>), Skip> {
         let absolute = self.absolute(&path);
-        fs::symlink_metadata(&absolute).map_err(io_skip)?;
-        let real = canonical(&absolute).map_err(|_| Skip::Invalid)?;
+        let own = fs::symlink_metadata(&absolute).map_err(io_skip)?;
+        let split = path.iter().rposition(|unit| *unit == SLASH);
+        let plain = own.is_file().then(|| {
+            let folder = &path[..split.unwrap_or(0)];
+            if !parents.contains_key(folder) {
+                let real = absolute.parent().and_then(|parent| canonical(parent).ok());
+                parents.insert(folder.to_vec(), real);
+            }
+            parents.get(folder).cloned().flatten()
+        });
+        let real = match (plain.flatten(), absolute.file_name()) {
+            (Some(parent), Some(name)) => parent.join(name),
+            _ => canonical(&absolute).map_err(|_| Skip::Invalid)?,
+        };
         if !inside(&self.directory, &real) {
             return Err(Skip::Invalid);
         }
-        let meta = fs::metadata(&real).map_err(io_skip)?;
+        let meta = if own.is_file() {
+            own
+        } else {
+            fs::metadata(&real).map_err(io_skip)?
+        };
         if !meta.is_file() {
             return Err(Skip::Invalid);
         }
@@ -197,17 +218,18 @@ impl Index {
         }) {
             return Ok((page, None));
         }
+        let loaded = milliseconds(SystemTime::now());
         let bytes = fs::read(&real).map_err(io_skip)?;
         let units: Vec<u16> = String::from_utf8_lossy(&bytes).encode_utf16().collect();
         let source = units.strip_prefix(&[BOM]).unwrap_or(&units);
-        let loaded = frontmatter::load(source).map_err(|_| Skip::Invalid)?;
-        let body = source[loaded.content..].to_vec();
+        let parsed = frontmatter::load(source).map_err(|_| Skip::Invalid)?;
+        let body = source[parsed.content..].to_vec();
         let relative = String::from_utf16_lossy(&path);
-        let entries = vault_pages::entries_of(&loaded.data, &loaded.graph);
-        let info = vault_pages::describe(&relative, &entries, &loaded.graph, &body, None)
+        let entries = vault_pages::entries_of(&parsed.data, &parsed.graph);
+        let info = vault_pages::describe(&relative, &entries, &parsed.graph, &body, None)
             .map_err(|_| Skip::Invalid)?;
         let mut json = String::new();
-        vault_pages::write_info(&mut json, &info, &loaded.graph, false)
+        vault_pages::write_info(&mut json, &info, &parsed.graph, false)
             .map_err(|_| Skip::Invalid)?;
         let stamp = self.next;
         self.next = self.next.wrapping_add(1);
@@ -216,6 +238,7 @@ impl Index {
             stamp,
             canonical: real,
             modified,
+            loaded,
             size: meta.len(),
             path_lower: lowercase(&path),
             lower: Text::new(lowercase(&body)),
@@ -223,6 +246,7 @@ impl Index {
             body,
             path,
             owner: None,
+            title: info.title.clone(),
             title_lower: lowercase(&info.title),
             title_key: key(&info.title),
             path_key,
@@ -281,6 +305,19 @@ impl Index {
         if let Some(page) = self.pages.iter_mut().find(|page| page.path == path) {
             page.size = u64::MAX;
         }
+    }
+
+    pub fn forget_recent(&mut self) {
+        for page in &mut self.pages {
+            if page.loaded.saturating_sub(page.modified) < RECENT {
+                page.size = u64::MAX;
+            }
+        }
+    }
+
+    pub fn identity(&self, stamp: u32) -> Option<(&[u16], &[u16])> {
+        self.page(stamp)
+            .map(|page| (page.path.as_slice(), page.title.as_slice()))
     }
 
     pub fn list(&self, project: Option<&[u16]>, query: &[u16]) -> Vec<u32> {

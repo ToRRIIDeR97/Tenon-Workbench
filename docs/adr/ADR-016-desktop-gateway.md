@@ -107,6 +107,36 @@ would serialize them.
   `{"path","content"}` with the resolved directory joined with `AGENTS.md`
   and `content` null when the file is missing. A file outside the workspace,
   one over 256 KiB or an I/O error goes to the sidecar.
+- The gateway serves the vault reads (`engine/src/knowledge/vault_read.rs`):
+  `GET /second-brain/vault/pages`, `/page`, `/page/history`, `/backlinks`,
+  `/timeline`, `/log` and `/conflicts`.
+  - Opening a vault can create its folder, and the server first moves a
+    workspace's `notes/` into it. Both stay on the server. The gateway asks
+    it for `GET /second-brain/vault` with the caller's credential, host and
+    origin, and trusts the answer for 10 seconds.
+  - It reads only while the folder's `workspace.json` still has that ID and
+    no workspace note is waiting to move. Errors, damaged timelines,
+    unreadable logs and Projects without a vault folder go to the server.
+  - A change to where the vault may live, such as linking a folder that
+    contains it, can take up to 10 seconds to affect these reads.
+  - Lists and backlinks use the engine's index. The gateway can't see the
+    server's writes, so a page modified within 2 seconds of being read is
+    read again next time.
+  - 33,896 random reads over 10 seeds against the live server, with server
+    writes, outside edits, symlinks and invalid UTF-8 between them, matched
+    byte for byte.
+  - Median times, server against gateway:
+
+    | Read | 150 pages | 1,000 pages |
+    | --- | ---: | ---: |
+    | One page | 2.5 / 0.6 ms | 2.6 / 0.7 ms |
+    | Page list | 2.5 / 1.1 ms | 3.7 / 6.7 ms |
+    | Page search | 2.6 / 1.4 ms | 2.7 / 7.2 ms |
+    | Backlinks | 2.3 / 1.3 ms | 1.9 / 6.0 ms |
+    | Page history | 2.4 / 0.2 ms | 1.8 / 0.2 ms |
+
+    Lists are slower in large vaults because the gateway checks every file
+    each time, where the server has a file watcher.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote

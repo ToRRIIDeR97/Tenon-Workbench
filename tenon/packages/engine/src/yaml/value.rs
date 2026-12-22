@@ -404,6 +404,11 @@ pub fn encode_units(out: &mut String, units: &[u16]) {
         match decoded {
             Ok('"') => out.push_str("\\\""),
             Ok('\\') => out.push_str("\\\\"),
+            Ok('\n') => out.push_str("\\n"),
+            Ok('\r') => out.push_str("\\r"),
+            Ok('\t') => out.push_str("\\t"),
+            Ok('\u{8}') => out.push_str("\\b"),
+            Ok('\u{c}') => out.push_str("\\f"),
             Ok(c) if (c as u32) < 0x20 => {
                 use std::fmt::Write;
                 let _ = write!(out, "\\u{:04x}", c as u32);

@@ -12,9 +12,11 @@ use hyper::{Method, Request, Response, StatusCode, Version};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tenon_engine::knowledge::{vault_migrate, vault_read};
 use tenon_engine::planner::{projects, store, timelines};
 use tenon_engine::workspace::{self, Instructions};
 
@@ -24,6 +26,17 @@ const PROJECT: &str = "/second-brain/project";
 const PROJECT_COVER: &str = "/second-brain/project/cover";
 const PROJECT_ICON: &str = "/second-brain/project/icon";
 const INSTRUCTIONS: &str = "/second-brain/instructions";
+const VAULT: &str = "/second-brain/vault";
+const VAULT_PAGES: &str = "/second-brain/vault/pages";
+const VAULT_PAGE: &str = "/second-brain/vault/page";
+const VAULT_HISTORY: &str = "/second-brain/vault/page/history";
+const VAULT_BACKLINKS: &str = "/second-brain/vault/backlinks";
+const VAULT_TIMELINE: &str = "/second-brain/vault/timeline";
+const VAULT_LOG: &str = "/second-brain/vault/log";
+const VAULT_CONFLICTS: &str = "/second-brain/vault/conflicts";
+const VAULT_TRUST: Duration = Duration::from_secs(10);
+const VAULT_LIMIT: usize = 16;
+const VAULT_INFO_LIMIT: usize = 64 * 1024;
 const PROJECT_LIMIT: usize = 1_000;
 const MAX_BODY: u64 = 32 * 1024 * 1024;
 const RENDERER_ORIGINS: [&str; 2] = ["oc://renderer", "http://oc.localhost"];
@@ -39,12 +52,21 @@ struct Upstream {
     authority: String,
     authorization: HeaderValue,
     client: Client<HttpConnector, Body>,
+    vaults: Mutex<HashMap<PathBuf, Vault>>,
+}
+
+#[derive(Clone)]
+struct Vault {
+    directory: PathBuf,
+    id: String,
+    checked: Instant,
+    reader: Arc<Mutex<vault_read::Reader>>,
 }
 
 struct Target {
     directory: PathBuf,
     origin: Option<HeaderValue>,
-    extra: Option<String>,
+    extra: HashMap<&'static str, String>,
 }
 
 enum Served {
@@ -60,6 +82,7 @@ pub async fn start(authority: &str, password: &str) -> std::io::Result<String> {
         authority: authority.to_string(),
         authorization: HeaderValue::from_str(&format!("Basic {token}")).map_err(std::io::Error::other)?,
         client: Client::builder(TokioExecutor::new()).build_http(),
+        vaults: Mutex::new(HashMap::new()),
     });
     tokio::spawn(async move {
         loop {
@@ -107,6 +130,13 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
             None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
         };
     }
+    if let Some(extra) = vault_query(path).filter(|_| request.method() == Method::GET) {
+        let (parts, body) = request.into_parts();
+        return match vault(&parts, upstream, extra).await {
+            Some(response) => Ok(response),
+            None => forward(Request::from_parts(parts, body.boxed()), upstream).await,
+        };
+    }
     if path != CALENDAR {
         return forward(request.map(BodyExt::boxed), upstream).await;
     }
@@ -118,7 +148,7 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
 }
 
 async fn calendar(parts: &Parts, body: Incoming, upstream: &Upstream) -> Served {
-    let Some(target) = admit(parts, &upstream.authorization, None) else {
+    let Some(target) = admit(parts, &upstream.authorization, &[]) else {
         return Served::Pass(body.boxed());
     };
     if parts.method == Method::GET {
@@ -174,15 +204,15 @@ async fn project_read(
     upstream: &Upstream,
     read: fn(&Path, &str) -> Option<String>,
 ) -> Option<Response<Body>> {
-    let target = admit(parts, &upstream.authorization, Some("id"))?;
+    let target = admit(parts, &upstream.authorization, &["id"])?;
     let directory = target.directory.clone();
-    let id = target.extra.clone()?;
+    let id = target.extra.get("id")?.clone();
     let body = tokio::task::spawn_blocking(move || read(&directory, &id)).await.ok()??;
     Some(snapshot(body, target.origin))
 }
 
 async fn instructions(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
-    let target = admit(parts, &upstream.authorization, None)?;
+    let target = admit(parts, &upstream.authorization, &[])?;
     let directory = target.directory.clone();
     let content = match tokio::task::spawn_blocking(move || workspace::read_instructions(&directory)).await.ok()? {
         Ok(Instructions::Found(text)) => Some(text),
@@ -195,7 +225,7 @@ async fn instructions(parts: &Parts, upstream: &Upstream) -> Option<Response<Bod
 }
 
 async fn project_list(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
-    let target = admit(parts, &upstream.authorization, None)?;
+    let target = admit(parts, &upstream.authorization, &[])?;
     let directory = target.directory.clone();
     let listed = tokio::task::spawn_blocking(move || {
         projects::Listing::default().list(&directory, Some(PROJECT_LIMIT))
@@ -206,7 +236,110 @@ async fn project_list(parts: &Parts, upstream: &Upstream) -> Option<Response<Bod
     Some(snapshot(listed.json, target.origin))
 }
 
-fn admit(parts: &Parts, authorization: &HeaderValue, extra: Option<&str>) -> Option<Target> {
+fn vault_query(path: &str) -> Option<&'static [&'static str]> {
+    Some(match path {
+        VAULT_PAGES => &["project", "search"],
+        VAULT_PAGE | VAULT_BACKLINKS => &["path"],
+        VAULT_HISTORY => &["path", "revision"],
+        VAULT_TIMELINE | VAULT_LOG => &["project"],
+        VAULT_CONFLICTS => &[],
+        _ => return None,
+    })
+}
+
+async fn vault(parts: &Parts, upstream: &Upstream, extra: &[&'static str]) -> Option<Response<Body>> {
+    let target = admit(parts, &upstream.authorization, extra)?;
+    let vault = opened_vault(parts, upstream, &target.directory).await?;
+    let path = parts.uri.path().to_string();
+    let Target { directory, origin, extra } = target;
+    let body = tokio::task::spawn_blocking(move || vault_body(&path, &directory, &vault, &extra)).await.ok()??;
+    Some(snapshot(body, origin))
+}
+
+fn vault_body(
+    path: &str,
+    workspace: &Path,
+    vault: &Vault,
+    query: &HashMap<&'static str, String>,
+) -> Option<String> {
+    if !vault_read::is_workspace(&vault.directory, &vault.id) || !vault_migrate::sources(workspace).is_empty() {
+        return None;
+    }
+    let value = |name| query.get(name).map(String::as_str);
+    let directory = &vault.directory;
+    match path {
+        VAULT_PAGES => {
+            let (json, skipped) = locked(&vault.reader).list(value("project"), value("search"));
+            skipped_pages(&skipped);
+            Some(json)
+        }
+        VAULT_BACKLINKS => {
+            let (json, skipped) = locked(&vault.reader).backlinks(value("path")?).ok()?;
+            skipped_pages(&skipped);
+            Some(json)
+        }
+        VAULT_PAGE => vault_read::page(directory, value("path")?).ok(),
+        VAULT_HISTORY => vault_read::history(directory, value("path")?, value("revision")).ok(),
+        VAULT_TIMELINE => vault_read::timeline(directory, value("project")?),
+        VAULT_LOG => vault_read::log(directory, value("project")?),
+        _ => Some(vault_read::conflicts(directory)),
+    }
+}
+
+async fn opened_vault(parts: &Parts, upstream: &Upstream, workspace: &Path) -> Option<Vault> {
+    let known = locked(&upstream.vaults).get(workspace).cloned();
+    if let Some(vault) = known.as_ref().filter(|vault| vault.checked.elapsed() < VAULT_TRUST) {
+        return Some(vault.clone());
+    }
+    let checked = Instant::now();
+    let encoded: String = percent_encoding::utf8_percent_encode(workspace.to_str()?, percent_encoding::NON_ALPHANUMERIC).to_string();
+    let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("directory", &encoded).finish();
+    let mut request = Request::get(format!("{VAULT}?{query}"))
+        .body(Full::new(Bytes::new()).map_err(|never| match never {}).boxed())
+        .ok()?;
+    for name in [AUTHORIZATION, HOST, ORIGIN] {
+        if let Some(value) = parts.headers.get(&name) {
+            request.headers_mut().insert(name, value.clone());
+        }
+    }
+    let response = forward(request, upstream).await.ok()?;
+    if response.status() != StatusCode::OK {
+        return None;
+    }
+    let bytes = Limited::new(response.into_body(), VAULT_INFO_LIMIT).collect().await.ok()?.to_bytes();
+    let info: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let directory = Path::new(info["root"].as_str()?).join(info["workspace"]["folder"].as_str()?);
+    let mut vaults = locked(&upstream.vaults);
+    let reader = vaults
+        .values()
+        .find(|vault| vault.directory == directory)
+        .map(|vault| vault.reader.clone())
+        .unwrap_or_else(|| Arc::new(Mutex::new(vault_read::Reader::new(&directory))));
+    let vault = Vault { directory, id: info["workspace"]["id"].as_str()?.to_string(), checked, reader };
+    if vaults.len() >= VAULT_LIMIT && !vaults.contains_key(workspace) {
+        let oldest = vaults.iter().min_by_key(|(_, vault)| vault.checked).map(|(key, _)| key.clone());
+        oldest.and_then(|key| vaults.remove(&key));
+    }
+    vaults.insert(workspace.to_path_buf(), vault.clone());
+    Some(vault)
+}
+
+fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn skipped_pages(skipped: &vault_read::Skipped) {
+    for (path, error) in skipped {
+        logging::write(
+            "gateway",
+            "Skipping unreadable vault page",
+            json!({ "path": path, "error": error }),
+            Level::Warn,
+        );
+    }
+}
+
+fn admit(parts: &Parts, authorization: &HeaderValue, extra: &[&'static str]) -> Option<Target> {
     let headers = &parts.headers;
     let mut auth = headers.get_all(AUTHORIZATION).iter();
     if auth.next() != Some(authorization) || auth.next().is_some() {
@@ -222,10 +355,10 @@ fn admit(parts: &Parts, authorization: &HeaderValue, extra: Option<&str>) -> Opt
         return None;
     }
     let mut query = None;
-    let mut found = None;
+    let mut found = HashMap::new();
     for (key, value) in url::form_urlencoded::parse(parts.uri.query().unwrap_or("").as_bytes()) {
-        if Some(key.as_ref()) == extra {
-            if found.replace(value.into_owned()).is_some() {
+        if let Some(name) = extra.iter().find(|name| **name == key) {
+            if found.insert(*name, value.into_owned()).is_some() {
                 return None;
             }
             continue;
@@ -234,9 +367,6 @@ fn admit(parts: &Parts, authorization: &HeaderValue, extra: Option<&str>) -> Opt
             return None;
         }
         query.get_or_insert(value);
-    }
-    if extra.is_some() && found.is_none() {
-        return None;
     }
     let raw = match query.filter(|value| !value.is_empty()) {
         Some(value) => value.into_owned(),
@@ -481,27 +611,27 @@ mod tests {
         let query = url::form_urlencoded::Serializer::new(String::new()).append_pair("directory", &shown).finish();
         let uri = format!("http://127.0.0.1:1{CALENDAR}?{query}");
         let base = [("authorization", "Basic b3BlbmNvZGU6cw=="), ("host", "127.0.0.1:1")];
-        let admitted = admit(&parts(&uri, &base), &auth, None).expect("admitted");
+        let admitted = admit(&parts(&uri, &base), &auth, &[]).expect("admitted");
         assert_eq!(admitted.directory, store::resolve_directory(&shown).unwrap());
         assert!(admitted.origin.is_none());
         let with_origin = [base[0], base[1], ("origin", "oc://renderer")];
-        assert!(admit(&parts(&uri, &with_origin), &auth, None).expect("origin").origin.is_some());
+        assert!(admit(&parts(&uri, &with_origin), &auth, &[]).expect("origin").origin.is_some());
         let encoded: String = url::form_urlencoded::byte_serialize(shown.as_bytes()).collect();
         let header = [base[0], base[1], ("x-opencode-directory", encoded.as_str())];
-        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &header), &auth, None).is_some());
-        assert!(admit(&parts(&uri, &[base[1]]), &auth, None).is_none());
-        assert!(admit(&parts(&uri, &[("authorization", "Basic eA=="), base[1]]), &auth, None).is_none());
-        assert!(admit(&parts(&uri, &[base[0], ("host", "example.com")]), &auth, None).is_none());
-        assert!(admit(&parts(&uri, &[base[0], base[1], ("origin", "http://evil.com")]), &auth, None).is_none());
-        assert!(admit(&parts(&format!("{uri}&workspace=w"), &base), &auth, None).is_none());
-        assert!(admit(&parts(&format!("{uri}&auth_token=t"), &base), &auth, None).is_none());
-        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &base), &auth, None).is_none());
-        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}?directory=relative"), &base), &auth, None).is_none());
-        let id = Some("id");
-        assert_eq!(admit(&parts(&format!("{uri}&id=project_A"), &base), &auth, id).and_then(|target| target.extra).as_deref(), Some("project_A"));
-        assert!(admit(&parts(&uri, &base), &auth, id).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &header), &auth, &[]).is_some());
+        assert!(admit(&parts(&uri, &[base[1]]), &auth, &[]).is_none());
+        assert!(admit(&parts(&uri, &[("authorization", "Basic eA=="), base[1]]), &auth, &[]).is_none());
+        assert!(admit(&parts(&uri, &[base[0], ("host", "example.com")]), &auth, &[]).is_none());
+        assert!(admit(&parts(&uri, &[base[0], base[1], ("origin", "http://evil.com")]), &auth, &[]).is_none());
+        assert!(admit(&parts(&format!("{uri}&workspace=w"), &base), &auth, &[]).is_none());
+        assert!(admit(&parts(&format!("{uri}&auth_token=t"), &base), &auth, &[]).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}"), &base), &auth, &[]).is_none());
+        assert!(admit(&parts(&format!("http://127.0.0.1:1{CALENDAR}?directory=relative"), &base), &auth, &[]).is_none());
+        let id: &[&'static str] = &["id"];
+        assert_eq!(admit(&parts(&format!("{uri}&id=project_A"), &base), &auth, id).and_then(|target| target.extra.get("id").cloned()).as_deref(), Some("project_A"));
+        assert!(admit(&parts(&uri, &base), &auth, id).is_some_and(|target| target.extra.is_empty()));
         assert!(admit(&parts(&format!("{uri}&id=project_A&id=project_B"), &base), &auth, id).is_none());
-        assert!(admit(&parts(&format!("{uri}&id=project_A"), &base), &auth, None).is_none());
+        assert!(admit(&parts(&format!("{uri}&id=project_A"), &base), &auth, &[]).is_none());
     }
 
     async fn upstream(request: Request<Incoming>, seen: Arc<std::sync::Mutex<Vec<String>>>) -> Result<Response<Body>, std::convert::Infallible> {
@@ -633,6 +763,59 @@ mod tests {
         assert_eq!(seen.iter().filter(|line| line.starts_with("POST /second-brain/projects")).count(), 1);
         assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/project?")).count(), 1);
         assert_eq!(seen.iter().filter(|line| line.starts_with("GET /second-brain/instructions")).count(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn serves_vault_reads_once_the_server_has_opened_the_vault() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Work");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("workspace.json"), r#"{"version":1,"id":"workspace_1","name":"Work"}"#).unwrap();
+        std::fs::write(folder.join("Home.md"), "# Home\nHi").unwrap();
+        let info = json!({ "root": root.path().to_string_lossy(), "workspace": { "id": "workspace_1", "name": "Work", "folder": "Work" } }).to_string();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let authority = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (log, info) = (log.clone(), info.clone());
+                tokio::spawn(async move {
+                    let service = hyper::service::service_fn(move |request: Request<Incoming>| {
+                        let path = request.uri().path().to_string();
+                        let body = if path == VAULT { info.clone() } else { "upstream".into() };
+                        locked(&log).push(path);
+                        async move { Ok::<_, std::convert::Infallible>(snapshot(body, None)) }
+                    });
+                    let _ = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
+                });
+            }
+        });
+        let gateway = start(&authority, "pw").await.unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let directory: String = url::form_urlencoded::byte_serialize(workspace.path().to_string_lossy().as_bytes()).collect();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let get = |path: &str, query: &str| {
+            let request = client.get(format!("{gateway}{path}?directory={directory}{query}")).basic_auth("opencode", Some("pw"));
+            async move { request.send().await.unwrap().text().await.unwrap() }
+        };
+        let pages = get(VAULT_PAGES, "").await;
+        assert!(pages.contains(r#""path":"Home.md""#), "{pages}");
+        assert!(get(VAULT_PAGE, "&path=Home.md").await.contains(r##""body":"# Home\nHi""##));
+        assert_eq!(get(VAULT_CONFLICTS, "").await, "[]");
+        assert_eq!(*locked(&seen), [VAULT]);
+
+        assert_eq!(get(VAULT_PAGE, "&path=None.md").await, "upstream");
+        assert_eq!(get(VAULT_PAGE, "").await, "upstream");
+        let note = workspace.path().join("notes/late.md");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+        std::fs::write(&note, "# Late").unwrap();
+        assert_eq!(get(VAULT_PAGES, "").await, "upstream");
+        std::fs::remove_file(&note).unwrap();
+        assert!(get(VAULT_PAGES, "").await.contains("Home.md"));
+        std::fs::write(folder.join("workspace.json"), r#"{"version":1,"id":"workspace_2","name":"Work"}"#).unwrap();
+        assert_eq!(get(VAULT_PAGES, "").await, "upstream");
+        assert_eq!(locked(&seen).iter().filter(|path| *path == VAULT).count(), 1);
     }
 
     #[test]

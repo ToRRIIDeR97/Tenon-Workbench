@@ -596,8 +596,8 @@ pub fn workspace_manifest_read(root: String) -> AsyncTask<FileTask> {
 #[napi]
 pub fn vault_conflicts(directory: String) -> AsyncTask<FileTask> {
     file_task(move || {
-        Ok(FileOut::Units(
-            tenon_engine::knowledge::vault_index::conflict_copies(directory.as_ref()),
+        Ok(FileOut::Path(
+            tenon_engine::knowledge::vault_read::conflicts(directory.as_ref()),
         ))
     })
 }

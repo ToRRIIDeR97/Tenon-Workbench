@@ -353,7 +353,12 @@ keep their sandbox and CSP either way.
   save it rewrites the derived Project timeline files itself with the engine,
   through the same location containment as every card file, and logs skipped
   cards by path only. The Project list it serves is read through the same
-  location containment and returns only what the server's route returns. The internal `POST /second-brain/calendar/timelines`
+  location containment and returns only what the server's route returns. It serves the vault's read
+  routes under the same request checks, with each route's own parameters, and
+  only after the server has opened that vault for the same credential, host and
+  origin within the last 10 seconds. The vault folder must still carry the ID
+  the server named, and page paths go through the same rules and symlink
+  containment as the server's. Skipped pages are logged by path only. The internal `POST /second-brain/calendar/timelines`
   route stays on the server as an ordinary authenticated route: it takes only
   project IDs and rewrites the derived timeline files from the stored
   calendar. Companion devices are denied it. The embedded browser blocks the

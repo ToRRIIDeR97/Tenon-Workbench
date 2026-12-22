@@ -21,7 +21,6 @@ import { WikiLinks } from "./wiki-links"
 const segmentLimit = 120
 const pathLimit = 400
 const projectPattern = /^project_[0-9A-Z]+$/i
-const oneDriveConflict = /-(?:DESKTOP|LAPTOP)-[A-Z0-9]{4,}(?:-\d+)?(?=\.[^.]+$|$)/
 const sameName = (left: string, right: string) => left.toLowerCase() === right.toLowerCase()
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true })
 const locks = KeyedMutex.makeUnsafe<string>()
@@ -498,20 +497,9 @@ export const removeLogEntry = Effect.fn("KnowledgeVault.removeLogEntry")(functio
 })
 
 export const conflicts = Effect.fn("KnowledgeVault.conflicts")(function* (vault: Vault) {
-  const files = yield* Effect.promise(() => Native.engine().vaultConflicts(vault.directory))
-  return files.map((file) => ({ path: file, original: conflictOriginal(file) }))
+  const found = yield* Effect.promise(() => Native.engine().vaultConflicts(vault.directory))
+  return JSON.parse(found) as Conflict[]
 })
-
-export function conflictOriginal(file: string) {
-  const name = path.posix.basename(file)
-  const original = name
-    .replace(/\s*\([^()]*conflict[^()]*\)/i, "")
-    .replace(/\.sync-conflict-[^.]*/i, "")
-    .replace(oneDriveConflict, "")
-    .trim()
-  const directory = path.posix.dirname(file)
-  return directory === "." ? original : `${directory}/${original}`
-}
 
 export const migrate = Effect.fn("KnowledgeVault.migrate")(function* (vault: Vault) {
   return yield* locks.withLock(`migrate:${vault.directory}`)(migrateNotes(vault))

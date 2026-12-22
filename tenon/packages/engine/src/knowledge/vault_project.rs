@@ -26,6 +26,12 @@ pub struct Item {
     pub end: Option<String>,
 }
 
+pub fn progress(items: &[Item]) -> (usize, usize) {
+    let tasks = items.iter().filter(|item| item.kind == "task");
+    let done = tasks.clone().filter(|item| item.status == "done");
+    (done.count(), tasks.count())
+}
+
 pub struct TimelineRead {
     pub revision: String,
     pub items: Vec<Item>,

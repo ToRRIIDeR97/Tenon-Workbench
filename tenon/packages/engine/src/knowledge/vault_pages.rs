@@ -144,7 +144,7 @@ impl ByFolder {
         ByFolder(Vec::new())
     }
 
-    fn get(&self, folder: &str) -> Option<&str> {
+    pub(crate) fn get(&self, folder: &str) -> Option<&str> {
         let key = fold(folder);
         self.0
             .iter()
@@ -249,6 +249,10 @@ fn workspace_file(text: &str, folder: &str) -> Option<WorkspaceFolder> {
         name: record.get("name")?.as_str()?.to_string(),
         repository,
     })
+}
+
+pub(crate) fn workspace_id(text: &str) -> Option<String> {
+    workspace_file(text, "").map(|file| file.id)
 }
 
 pub fn workspace_folders(root: &Path) -> FolderScan<WorkspaceFolder> {
