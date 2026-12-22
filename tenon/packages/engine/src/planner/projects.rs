@@ -14,7 +14,7 @@ use crate::knowledge::vault_files;
 const INVALID: &str = "BrainProject.InvalidError";
 const CARD_LIMIT: u64 = 1024 * 1024;
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     id.len() > 8
         && id.is_char_boundary(8)
         && id[..8].eq_ignore_ascii_case("project_")
@@ -31,7 +31,14 @@ fn card_path(directory: &Path, id: &str) -> String {
     .unwrap_or_else(|| format!("projects/{id}.md"))
 }
 
-fn load(directory: &Path, id: &str) -> Option<card::Card> {
+pub(crate) struct Loaded {
+    pub card: card::Card,
+    pub path: String,
+    pub source: String,
+    pub bytes: Vec<u8>,
+}
+
+pub(crate) fn load(directory: &Path, id: &str) -> Option<Loaded> {
     if !valid_id(id) {
         return None;
     }
@@ -39,20 +46,20 @@ fn load(directory: &Path, id: &str) -> Option<card::Card> {
     let target = store::resolve_in_location(directory, &path).ok()?;
     let bytes = vault_files::read_capped(&target, CARD_LIMIT).ok()??;
     let text = String::from_utf8_lossy(&bytes);
-    let source = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let decoded = card::decode(source, &path).ok()?;
+    let source = text.strip_prefix('\u{feff}').unwrap_or(&text).to_string();
+    let card = card::decode(&source, &path).ok()?.card;
     let expected = path_id(&path)?;
-    decoded
-        .card
-        .id
-        .iter()
-        .copied()
-        .eq(expected.encode_utf16())
-        .then_some(decoded.card)
+    let owned = card.id.iter().copied().eq(expected.encode_utf16());
+    owned.then_some(Loaded {
+        card,
+        path,
+        source,
+        bytes,
+    })
 }
 
 pub fn read(directory: &Path, id: &str) -> Option<String> {
-    load(directory, id).map(|card| card::info_json(&card))
+    load(directory, id).map(|loaded| card::response_json(&loaded.card))
 }
 
 fn image_name(name: &str, kind: &str) -> bool {
@@ -62,7 +69,7 @@ fn image_name(name: &str, kind: &str) -> bool {
 }
 
 pub fn image(directory: &Path, id: &str, cover: bool) -> Option<String> {
-    let card = load(directory, id)?;
+    let card = load(directory, id)?.card;
     let kind = if cover { "cover" } else { "icon" };
     let name = if cover { &card.cover } else { &card.icon };
     let name = name.as_ref().and_then(|name| String::from_utf16(name).ok());
@@ -127,6 +134,13 @@ fn entry(json: String) -> Result<Entry, &'static str> {
 }
 
 impl Listing {
+    pub fn for_responses() -> Listing {
+        Listing {
+            cards: Cards::for_responses(),
+            infos: HashMap::new(),
+        }
+    }
+
     pub fn forget(&mut self, canonical: &Path) {
         self.cards.forget(canonical);
     }

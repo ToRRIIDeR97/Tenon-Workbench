@@ -157,6 +157,25 @@ would serialize them.
     revisions. The gateway served 952 of them; most of the rest were invalid
     on purpose.
   - Saving a page takes 2.0 ms against 5.7 ms (median).
+- The gateway serves the Project and instructions writes
+  (`engine/src/planner/project_write.rs`): `POST /second-brain/projects`,
+  `PATCH /second-brain/project`, `PUT` and `DELETE` of its `cover` and `icon`,
+  and `PUT` and `DELETE /second-brain/instructions`.
+  - Anything the engine rejects goes to the server, which decides the error.
+  - Creating and renaming hold an OS lock per workspace, so two requests can't
+    take the same name. The server doesn't take that lock: an agent creating a
+    Project at the same moment could still pick the same name.
+  - Folder scans, linked folders and workspace Projects stay on the server.
+  - 4,800 random writes over 10 seeds on twin workspaces gave the same
+    responses and files as the server apart from IDs, times and paths. The
+    gateway served 1,360; most of the rest were invalid on purpose. 104,016
+    Project and instructions reads between them matched byte for byte.
+  - That run also found that the gateway's Project list and single Project
+    reads had left out unset fields (`templateId`, `nextMilestone`, `blocker`,
+    `location`, `cover`, `icon` and the frames) that the server returns as
+    `null`. They now return `null` too.
+  - Median times, server against gateway: update 1.7 / 0.6 ms, rename
+    2.3 / 1.9 ms, create 2.8 / 1.9 ms, a 500 KB cover 7.0 / 4.2 ms.
 - The gateway generates the revision, a ULID, itself. It logs the legacy move
   and the move-aside as the server does, with no calendar content.
 - The TypeScript route stays for the standalone server, the CLI and remote

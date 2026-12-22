@@ -33,7 +33,7 @@ pub(crate) fn text_of(units: &[u16]) -> String {
     String::from_utf16_lossy(units)
 }
 
-fn now_ms() -> f64 {
+pub(crate) fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as f64)

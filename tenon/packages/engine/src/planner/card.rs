@@ -26,9 +26,9 @@ pub enum Opt {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
-    workspace_id: Option<Text>,
-    display_path: Text,
-    path: Option<Text>,
+    pub workspace_id: Option<Text>,
+    pub display_path: Text,
+    pub path: Option<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,8 +99,12 @@ fn within(value: f64, min: f64, max: f64) -> bool {
     value.is_finite() && value >= min && value <= max
 }
 
-fn valid_frame(frame: &[f64; 3]) -> bool {
+pub fn valid_frame(frame: &[f64; 3]) -> bool {
     within(frame[0], 0.0, 100.0) && within(frame[1], 0.0, 100.0) && within(frame[2], 1.0, 4.0)
+}
+
+pub fn is_status(status: &[u16]) -> bool {
+    STATUSES.iter().any(|name| is(status, name))
 }
 
 pub fn validate(card: &Card) -> Result<(), Failure> {
@@ -361,9 +365,23 @@ pub fn decode(source: &str, path: &str) -> Result<Decoded, Failure> {
     Ok(Decoded { card, body })
 }
 
-fn write_opt(out: &mut String, key: &str, value: &Opt) {
+#[derive(Clone, Copy, PartialEq)]
+enum Unset {
+    Omitted,
+    Null,
+}
+
+impl Unset {
+    fn write(self, out: &mut String, key: &str) {
+        if self == Unset::Null {
+            out.push_str(&format!(",\"{key}\":null"));
+        }
+    }
+}
+
+fn write_opt(out: &mut String, key: &str, value: &Opt, unset: Unset) {
     match value {
-        Opt::Undefined => {}
+        Opt::Undefined => unset.write(out, key),
         Opt::Null => out.push_str(&format!(",\"{key}\":null")),
         Opt::Text(text) => {
             out.push_str(&format!(",\"{key}\":"));
@@ -372,7 +390,7 @@ fn write_opt(out: &mut String, key: &str, value: &Opt) {
     }
 }
 
-fn write_frame(out: &mut String, key: &str, frame: &Option<[f64; 3]>) {
+fn write_frame(out: &mut String, key: &str, frame: &Option<[f64; 3]>, unset: Unset) {
     if let Some([x, y, zoom]) = frame {
         out.push_str(&format!(
             ",\"{key}\":{{\"x\":{},\"y\":{},\"zoom\":{}}}",
@@ -380,10 +398,24 @@ fn write_frame(out: &mut String, key: &str, frame: &Option<[f64; 3]>) {
             js_number(*y),
             js_number(*zoom)
         ));
+    } else {
+        unset.write(out, key);
     }
 }
 
 pub fn info_json(card: &Card) -> String {
+    fields_json(card, Unset::Omitted, Unset::Omitted)
+}
+
+pub fn response_json(card: &Card) -> String {
+    fields_json(card, Unset::Null, Unset::Null)
+}
+
+pub fn created_json(card: &Card) -> String {
+    fields_json(card, Unset::Null, Unset::Omitted)
+}
+
+fn fields_json(card: &Card, unset: Unset, images: Unset) -> String {
     let mut out = String::from("{\"id\":");
     encode_units(&mut out, &card.id);
     out.push_str(",\"folder\":");
@@ -392,15 +424,15 @@ pub fn info_json(card: &Card) -> String {
     encode_units(&mut out, &card.name);
     out.push_str(",\"outcome\":");
     encode_units(&mut out, &card.outcome);
-    write_opt(&mut out, "templateId", &card.template_id);
+    write_opt(&mut out, "templateId", &card.template_id, unset);
     out.push_str(",\"instructions\":");
     encode_units(&mut out, &card.instructions);
     out.push_str(",\"status\":");
     encode_units(&mut out, &card.status);
     out.push_str(",\"progressPercent\":");
     out.push_str(&js_number(card.progress));
-    write_opt(&mut out, "nextMilestone", &card.next_milestone);
-    write_opt(&mut out, "blocker", &card.blocker);
+    write_opt(&mut out, "nextMilestone", &card.next_milestone, unset);
+    write_opt(&mut out, "blocker", &card.blocker, unset);
     out.push_str(",\"tags\":[");
     for (at, tag) in card.tags.iter().enumerate() {
         if at > 0 {
@@ -410,7 +442,7 @@ pub fn info_json(card: &Card) -> String {
     }
     out.push(']');
     match &card.location {
-        Where::Undefined => {}
+        Where::Undefined => unset.write(&mut out, "location"),
         Where::Null => out.push_str(",\"location\":null"),
         Where::Place(place) => {
             out.push_str(",\"location\":{");
@@ -432,10 +464,12 @@ pub fn info_json(card: &Card) -> String {
         if let Some(value) = value {
             out.push_str(&format!(",\"{key}\":"));
             encode_units(&mut out, value);
+        } else {
+            images.write(&mut out, key);
         }
     }
-    write_frame(&mut out, "coverFrame", &card.cover_frame);
-    write_frame(&mut out, "iconFrame", &card.icon_frame);
+    write_frame(&mut out, "coverFrame", &card.cover_frame, images);
+    write_frame(&mut out, "iconFrame", &card.icon_frame, images);
     out.push_str(",\"createdAt\":");
     encode_units(&mut out, &card.created_at);
     out.push_str(",\"updatedAt\":");

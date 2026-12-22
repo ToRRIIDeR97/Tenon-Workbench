@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tenon_engine::knowledge::{vault_migrate, vault_read, vault_write};
-use tenon_engine::planner::{projects, store, timelines};
+use tenon_engine::planner::{project_write, projects, store, timelines};
 use tenon_engine::workspace::{self, Instructions};
 
 const CALENDAR: &str = "/second-brain/calendar";
@@ -145,6 +145,13 @@ async fn handle(request: Request<Incoming>, upstream: Arc<Upstream>) -> Result<R
             Served::Pass(body) => forward(Request::from_parts(parts, body), upstream).await,
         };
     }
+    if let Some(extra) = project_change(request.method(), path) {
+        let (parts, body) = request.into_parts();
+        return match project_changed(&parts, body, upstream, extra).await {
+            Served::Done(response) => Ok(response),
+            Served::Pass(body) => forward(Request::from_parts(parts, body), upstream).await,
+        };
+    }
     if path != CALENDAR {
         return forward(request.map(BodyExt::boxed), upstream).await;
     }
@@ -229,21 +236,25 @@ async fn project_read(
 async fn instructions(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
     let target = admit(parts, &upstream.authorization, &[])?;
     let directory = target.directory.clone();
-    let content = match tokio::task::spawn_blocking(move || workspace::read_instructions(&directory)).await.ok()? {
-        Ok(Instructions::Found(text)) => Some(text),
-        Ok(Instructions::Missing) => None,
-        _ => return None,
-    };
-    let file = target.directory.join(workspace::INSTRUCTIONS);
-    let body = json!({ "path": file.to_string_lossy(), "content": content }).to_string();
+    let body = tokio::task::spawn_blocking(move || instructions_body(&directory)).await.ok()??;
     Some(snapshot(body, target.origin))
+}
+
+fn instructions_body(directory: &Path) -> Option<String> {
+    let content = match workspace::read_instructions(directory).ok()? {
+        Instructions::Found(text) => Some(text),
+        Instructions::Missing => None,
+        Instructions::Refused(_) => return None,
+    };
+    let file = directory.join(workspace::INSTRUCTIONS);
+    Some(json!({ "path": file.to_string_lossy(), "content": content }).to_string())
 }
 
 async fn project_list(parts: &Parts, upstream: &Upstream) -> Option<Response<Body>> {
     let target = admit(parts, &upstream.authorization, &[])?;
     let directory = target.directory.clone();
     let listed = tokio::task::spawn_blocking(move || {
-        projects::Listing::default().list(&directory, Some(PROJECT_LIMIT))
+        projects::Listing::for_responses().list(&directory, Some(PROJECT_LIMIT))
     })
     .await
     .ok()?;
@@ -260,6 +271,67 @@ fn vault_query(path: &str) -> Option<&'static [&'static str]> {
         VAULT_CONFLICTS => &[],
         _ => return None,
     })
+}
+
+fn project_change(method: &Method, path: &str) -> Option<&'static [&'static str]> {
+    Some(match (method.as_str(), path) {
+        ("POST", PROJECTS) | ("PUT" | "DELETE", INSTRUCTIONS) => &[],
+        ("PATCH", PROJECT) | ("PUT" | "DELETE", PROJECT_COVER | PROJECT_ICON) => &["id"],
+        _ => return None,
+    })
+}
+
+async fn project_changed(parts: &Parts, body: Incoming, upstream: &Upstream, extra: &[&'static str]) -> Served {
+    let Some(target) = admit(parts, &upstream.authorization, extra) else {
+        return Served::Pass(body.boxed());
+    };
+    if extra.len() != target.extra.len() {
+        return Served::Pass(body.boxed());
+    }
+    let bytes = match change_body(parts, body).await {
+        Ok(bytes) => bytes,
+        Err(served) => return served,
+    };
+    let source = bytes.clone();
+    let path = parts.uri.path().to_string();
+    let removing = parts.method == Method::DELETE;
+    let Target { directory, origin, extra } = target;
+    let saved = tokio::task::spawn_blocking(move || {
+        let payload = std::str::from_utf8(&source).ok()?;
+        let id = extra.get("id").map(String::as_str).unwrap_or_default();
+        let cover = path == PROJECT_COVER;
+        match (path.as_str(), removing) {
+            (PROJECTS, _) => project_write::create(&directory, payload, &revision()).ok(),
+            (PROJECT, _) => project_write::update(&directory, id, payload).ok(),
+            (INSTRUCTIONS, false) => {
+                project_write::write_instructions(&directory, payload).ok()?;
+                instructions_body(&directory)
+            }
+            (INSTRUCTIONS, true) => {
+                project_write::remove_instructions(&directory).ok()?;
+                instructions_body(&directory)
+            }
+            (_, false) => project_write::write_image(&directory, id, cover, payload).ok(),
+            (_, true) => project_write::remove_image(&directory, id, cover).ok(),
+        }
+    })
+    .await
+    .ok()
+    .flatten();
+    match saved {
+        Some(json) => Served::Done(snapshot(json, origin)),
+        None => Served::Pass(Full::new(bytes).map_err(|never| match never {}).boxed()),
+    }
+}
+
+async fn change_body(parts: &Parts, body: Incoming) -> Result<Bytes, Served> {
+    if parts.method != Method::DELETE {
+        return json_body(parts, body).await;
+    }
+    if hyper::body::Body::is_end_stream(&body) {
+        return Ok(Bytes::new());
+    }
+    Err(Served::Pass(body.boxed()))
 }
 
 fn vault_change(method: &Method, path: &str) -> Option<&'static [&'static str]> {
@@ -279,16 +351,9 @@ async fn vault_write(parts: &Parts, body: Incoming, upstream: &Upstream, extra: 
     let Some(vault) = opened_vault(parts, upstream, &target.directory).await else {
         return Served::Pass(body.boxed());
     };
-    let bytes = if parts.method == Method::DELETE {
-        if !hyper::body::Body::is_end_stream(&body) {
-            return Served::Pass(body.boxed());
-        }
-        Bytes::new()
-    } else {
-        match json_body(parts, body).await {
-            Ok(bytes) => bytes,
-            Err(served) => return served,
-        }
+    let bytes = match change_body(parts, body).await {
+        Ok(bytes) => bytes,
+        Err(served) => return served,
     };
     let source = bytes.clone();
     let uri = parts.uri.clone();

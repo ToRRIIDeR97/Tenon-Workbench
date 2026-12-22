@@ -31,6 +31,7 @@ struct Entry {
 pub struct Cards {
     cache: HashMap<PathBuf, Entry>,
     next: u32,
+    responses: bool,
 }
 
 fn milliseconds(time: SystemTime) -> i64 {
@@ -140,6 +141,13 @@ pub fn find(root: &Path) -> Vec<String> {
 }
 
 impl Cards {
+    pub fn for_responses() -> Cards {
+        Cards {
+            responses: true,
+            ..Cards::default()
+        }
+    }
+
     pub fn forget(&mut self, canonical: &Path) {
         self.cache.remove(canonical);
     }
@@ -205,7 +213,13 @@ impl Cards {
             Err(_) => return Found::Skipped("BrainProject.InvalidError"),
         };
         let info = card::decode_data(&loaded.data, &loaded.graph, &source[loaded.content..], path)
-            .map(|card| card::info_json(&card))
+            .map(|card| {
+                if self.responses {
+                    card::response_json(&card)
+                } else {
+                    card::info_json(&card)
+                }
+            })
             .map_err(|_| "BrainProject.InvalidError");
         let stamp = self.next;
         self.next = self.next.wrapping_add(1);
