@@ -55,6 +55,22 @@ describe("file HttpApi", () => {
     expect(await status.json()).toEqual([])
   })
 
+  test("returns a text file in another encoding as binary", async () => {
+    await using tmp = await tmpdir({ git: true })
+    const bytes = Buffer.from("caf\xe9", "latin1")
+    await Bun.write(path.join(tmp.path, "latin.txt"), bytes)
+
+    const content = await request(FilePaths.content, tmp.path, { path: "latin.txt" })
+
+    expect(content.status).toBe(200)
+    expect(await content.json()).toEqual({
+      type: "binary",
+      content: bytes.toString("base64"),
+      encoding: "base64",
+      mimeType: "text/plain",
+    })
+  })
+
   test("serves search endpoints", async () => {
     await using tmp = await tmpdir({ git: true })
     await Bun.write(path.join(tmp.path, "hello.txt"), "needle")

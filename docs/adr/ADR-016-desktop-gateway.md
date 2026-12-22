@@ -190,9 +190,8 @@ would serialize them.
     `.gitignore` and the gateway doesn't.
   - Paths outside the folder, also through symlinks, files over 20 MB, unknown
     binary types and every rejected save go to the server.
-  - A file that isn't valid UTF-8 and has no NUL byte also goes to the server,
-    which fails on it: `file.ts` means to return it as binary, but the decode
-    error escapes. That bug is older than the gateway and is still there.
+  - A file that isn't valid UTF-8 is returned as binary, like one with a NUL
+    byte. The server used to fail on it, because the decode error escaped.
   - 12,126 random reads and 5,000 saves over 20 seeds matched the server.
     The gateway served 4,330 and 1,426 of them; most of the rest were for
     missing or outside paths, wrong hashes and non-ASCII folders.

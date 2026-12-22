@@ -203,8 +203,8 @@ pub fn read(directory: &Path, path: &str) -> Option<String> {
         return None;
     }
     let bytes = fs::read(&real).ok()?;
-    if !bytes.contains(&0) {
-        let text = std::str::from_utf8(&bytes).ok()?;
+    let text = std::str::from_utf8(&bytes).ok();
+    if let Some(text) = text.filter(|_| !bytes.contains(&0)) {
         let mut out = b"{\"type\":\"text\",\"content\":".to_vec();
         write_string(&mut out, js_trim(text));
         out.push(b'}');
@@ -300,6 +300,10 @@ mod tests {
             read(&base, "none").unwrap(),
             r#"{"type":"text","content":""}"#
         );
+        fs::write(base.join("latin.png"), [b'a', 0xe9]).unwrap();
+        assert!(read(&base, "latin.png")
+            .unwrap()
+            .contains(r#""content":"Yek=""#));
         assert!(read(&base, "x.png")
             .unwrap()
             .contains(r#""mimeType":"image/png""#));
