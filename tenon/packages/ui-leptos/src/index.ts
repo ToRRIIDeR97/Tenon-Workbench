@@ -164,6 +164,31 @@ export interface AgentWriteRows {
   free(): void
 }
 
+export type CalendarMonthDay = {
+  readonly date: string
+  readonly day: string
+  readonly today: boolean
+  readonly inMonth: boolean
+  readonly open: string
+  readonly new: string
+  readonly items: ReadonlyArray<{
+    readonly kind: "event" | "task"
+    readonly id: string
+    readonly time?: string
+    readonly title: string
+  }>
+  readonly more?: string
+  readonly moreLabel: string
+}
+
+export type CalendarMonthAction = "day" | "new" | "event" | "task"
+
+export interface CalendarMonth {
+  update(days: ReadonlyArray<CalendarMonthDay>): void
+  unmount(): void
+  free(): void
+}
+
 export type RoutineRow = {
   readonly id: string
   readonly name: string
@@ -584,6 +609,11 @@ export interface Islands {
     open: (id: string) => void,
     undo: (id: string) => void,
   ) => AgentWriteRows
+  readonly CalendarMonth: new (
+    parent: HTMLElement,
+    days: ReadonlyArray<CalendarMonthDay>,
+    act: (action: CalendarMonthAction, date: string, id: string) => void,
+  ) => CalendarMonth
   readonly RoutineRows: new (
     parent: HTMLElement,
     routines: ReadonlyArray<RoutineRow>,

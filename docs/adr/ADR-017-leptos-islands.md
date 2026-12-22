@@ -413,6 +413,23 @@ Two constraints make a mixed app workable:
     the undo requests and both URLs were identical; the Command Centre suite
     passes.
   - The module is 991 KB (286 KB gzipped) with thirty-one islands.
+- The thirty-second island is the Calendar page's month cells
+  (`CalendarMonth`): each day's number, New button, events, tasks and "more"
+  button. Solid keeps the weekday header, the resize measurement and the
+  choice of what fits, and passes the translated text in.
+  - It is the first island with tooltips. An island renders the trigger
+    element and sets its text as a `tenonTooltip` DOM property, so the markup
+    is unchanged. `TooltipV2Host` in `@tenon/ui` listens on the island's root
+    and shows the same Kobalte tooltip, with the timing and closing rules
+    `TooltipV2` uses; both share `createTooltip`.
+  - `IconButtonV2` leaks its `icon` prop as an attribute. The island repeats
+    it so the DOM comparison stays exact.
+  - The capture showed a day with six items, a three-day event and tasks,
+    hovered two items, and clicked an event, a task, "more", a day and New.
+    DOM, open tooltips and the grid and tooltip screenshots were identical.
+    Two of the five click screenshots differed inside the detail panel, where
+    repeated captures of one build also differ.
+  - The module is 1032 KB (297 KB gzipped) with thirty-two islands.
 - Cost: the module was 145 KB (60 KB gzipped) with the first two islands.
   - Web startup is level with the Solid build. An earlier version loaded the
     module alongside the locale, before render. That added about 40 ms to
