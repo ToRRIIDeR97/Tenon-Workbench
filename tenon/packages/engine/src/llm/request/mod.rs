@@ -185,7 +185,7 @@ fn base64_digits(data: &str) -> bool {
 
 fn canonical(data: &str) -> bool {
     let (body, padding) = base64_body(data);
-    if data.is_empty() || data.len() % 4 != 0 || !base64_digits(body) {
+    if data.is_empty() || !data.len().is_multiple_of(4) || !base64_digits(body) {
         return false;
     }
     let last = |allowed: &str| {
