@@ -57,8 +57,9 @@ and a coverage index are in [the UML architecture views](uml.md).
   fallbacks (see [release operations](../release-operations.md#native-addon-rust)).
 - `tenon/packages/agent` (crate `tenon-agent`) is the start of the Rust agent
   runtime ([ADR-018](../adr/ADR-018-javascript-extension-host.md)). It sends
-  requests to model providers and streams their events. The app doesn't use it
-  yet.
+  requests to model providers and streams their events, and has the event log
+  and thread tables (`store`). The app doesn't use it yet; the server still
+  writes threads.
 - The same addon carries the Rust domain engine (`tenon/packages/engine`,
   [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The
   planner calendar codec lives there: `PlannerCalendar.decode`, `encode` and

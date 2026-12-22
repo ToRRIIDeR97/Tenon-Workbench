@@ -11,6 +11,7 @@ pub mod planner;
 pub mod read;
 pub mod read_page;
 pub mod sessions;
+pub mod thread;
 pub mod time;
 pub mod truncate;
 pub mod usage;

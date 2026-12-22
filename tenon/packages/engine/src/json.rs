@@ -6,6 +6,8 @@ use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess,
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::sessions::array_index;
+
 #[derive(Clone, Copy)]
 pub enum Kind {
     Str,
@@ -412,6 +414,48 @@ pub fn write_string(out: &mut Vec<u8>, text: &str) {
     out.push(b'"');
     out.extend_from_slice(text.as_bytes());
     out.push(b'"');
+}
+
+fn write_plain(out: &mut Vec<u8>, value: &Value) {
+    match value {
+        Value::Null => out.extend_from_slice(b"null"),
+        Value::Bool(flag) => out.extend_from_slice(if *flag { b"true" } else { b"false" }),
+        Value::Number(number) => {
+            let number = number.as_f64().unwrap_or_default();
+            out.extend_from_slice(js_number(number).as_bytes());
+        }
+        Value::String(text) => write_string(out, text),
+        Value::Array(items) => {
+            out.push(b'[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(b',');
+                }
+                write_plain(out, item);
+            }
+            out.push(b']');
+        }
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.iter().collect();
+            entries.sort_by_key(|(key, _)| array_index(key).map_or(u64::MAX, u64::from));
+            out.push(b'{');
+            for (index, (key, value)) in entries.into_iter().enumerate() {
+                if index > 0 {
+                    out.push(b',');
+                }
+                write_string(out, key);
+                out.push(b':');
+                write_plain(out, value);
+            }
+            out.push(b'}');
+        }
+    }
+}
+
+pub fn stringify(value: &Value) -> String {
+    let mut out = Vec::new();
+    write_plain(&mut out, value);
+    String::from_utf8(out).unwrap_or_default()
 }
 
 pub fn write_slot(out: &mut Vec<u8>, slot: &Slot) {

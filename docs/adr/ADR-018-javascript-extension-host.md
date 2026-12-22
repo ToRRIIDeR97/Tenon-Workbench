@@ -56,11 +56,11 @@ the server for the listeners.
 ## Where the runtime lives
 
 `tenon/packages/agent` (crate `tenon-agent`) holds the parts that need the
-network or a timer; rules without side effects stay in `tenon/packages/engine`.
-The desktop host will depend on it. It uses `reqwest`, `tokio` and `rand`, which
-the host already ships.
+network, a timer or the database; rules without side effects stay in `tenon/packages/engine`.
+The desktop host will depend on it. It uses `reqwest`, `rusqlite`, `tokio` and
+`rand`, which the host already ships. The app doesn't use it yet.
 
-It has one module so far, `provider.rs`: it merges defaults, builds the URL and
+`provider.rs` merges defaults, builds the URL and
 headers, sends the request, retries twice when a provider is busy, and passes
 events to a callback. Dropping the future cancels the request.
 `packages/llm/test/fixtures/sent-requests.jsonl` holds 212 requests checked by
@@ -72,6 +72,25 @@ Differences from TypeScript:
 - When three layers of `http.body` settings hold empty objects under the same
   key, that key can end up later in the body.
 - OpenAI's WebSocket transport, which is opt-in, is not ported.
+
+`store` is the event log and the thread tables. Appending an event takes the
+next number in its thread, updates the thread tables and writes the log in one
+immediate transaction, so a failure leaves nothing behind. It also replays
+events from another computer with owner checks, admits, queues, steers and
+withdraws prompts, and loads the messages a model sees. The event formats and
+the rules that turn events into messages are in `engine/src/thread`.
+Notifying listeners is not ported yet; it comes with the switch.
+
+- Gate: `core/test/fixtures/thread-events.jsonl` holds 13 runs (about 750
+  steps) with each step's result and every row left in the tables, checked by
+  `core/test/thread-events.test.ts` and the agent's tests. Regenerate it with
+  `UPDATE_THREAD_EVENTS=true bun test test/thread-events.test.ts`. 252,000
+  generated steps gave the same rows, byte for byte, and the same errors.
+- The fixture carries the table definitions of the TypeScript migrations, which
+  still own the schema.
+- Differences: token totals above 2^53 can be off by a few, replaying an event
+  that contains `-0` is accepted instead of refused, and a stored row nested
+  more than 128 levels deep is an error.
 
 ## Order of the remaining server work
 

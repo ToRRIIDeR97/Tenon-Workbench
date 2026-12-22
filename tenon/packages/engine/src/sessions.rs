@@ -4,6 +4,7 @@ use serde_json::{Map, Value};
 use crate::json::{js_number, write_string};
 
 const SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+const LAST_MOMENT: f64 = 8_640_000_000_000_000.0;
 const OWN_KEYS: [&str; 3] = ["id", "sessionID", "messageID"];
 
 pub enum Shape {
@@ -14,6 +15,8 @@ pub enum Shape {
     Natural,
     Text,
     Prefixed(&'static str),
+    Matches(fn(&str) -> bool),
+    Moment,
     One(&'static [&'static str]),
     Nullable(&'static Shape),
     First(&'static [Shape]),
@@ -568,6 +571,42 @@ pub fn conform(value: Value, shape: &Shape) -> Option<Value> {
     Some(valid)
 }
 
+pub fn accept(value: Value, shape: &Shape) -> Option<Value> {
+    Some(match (shape, value) {
+        (Any, value) => value,
+        (Map(shape), Value::Object(map)) => Value::Object(
+            map.into_iter()
+                .map(|(key, value)| Some((key, accept(value, shape)?)))
+                .collect::<Option<_>>()?,
+        ),
+        (List(shape), Value::Array(items)) => Value::Array(
+            items
+                .into_iter()
+                .map(|item| accept(item, shape))
+                .collect::<Option<_>>()?,
+        ),
+        (Tagged(tag, options), value @ Value::Object(_)) => {
+            let found = value.get(tag)?.as_str()?;
+            let (_, shape) = options.iter().find(|(name, _)| *name == found)?;
+            accept(value, shape)?
+        }
+        (Object(fields), Value::Object(mut map)) => {
+            let mut kept = serde_json::Map::new();
+            for Field(name, required, shape) in *fields {
+                match map.get_mut(*name).map(Value::take) {
+                    Some(value) => {
+                        kept.insert((*name).to_owned(), accept(value, shape)?);
+                    }
+                    None if *required => return None,
+                    None => {}
+                }
+            }
+            Value::Object(kept)
+        }
+        (shape, value) => conform(value, shape)?,
+    })
+}
+
 pub fn shaped(value: &Value, shape: &Shape) -> Option<Value> {
     let mut out = Vec::new();
     encode(&mut out, value, shape)?;
@@ -633,6 +672,12 @@ pub fn encode(out: &mut Vec<u8>, value: &Value, shape: &Shape) -> Option<()> {
         Bool => value.is_boolean(),
         Text => value.is_string(),
         Prefixed(prefix) => value.as_str()?.starts_with(prefix),
+        Matches(accepts) => accepts(value.as_str()?),
+        Moment => {
+            let time = value.as_f64().filter(|time| time.abs() <= LAST_MOMENT)?;
+            out.extend_from_slice(js_number(time.trunc()).as_bytes());
+            return Some(());
+        }
         One(options) => options.contains(&value.as_str()?),
         Number => value.is_number(),
         Nullable(_) if value.is_null() => true,
