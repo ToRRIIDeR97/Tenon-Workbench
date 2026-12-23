@@ -1,6 +1,7 @@
 mod anthropic;
 mod calls;
 mod compatible;
+mod openai;
 pub mod prompt;
 
 use std::collections::{HashMap, HashSet};
@@ -12,6 +13,8 @@ use super::{Fields, Model};
 use crate::json::{js_trim, stringify};
 use crate::llm::{parse, Event, FinishReason, ToolResult, Usage};
 use crate::sessions::{accept, Shape};
+
+pub use openai::responses::Host;
 
 pub type Fresh = Box<dyn FnMut() -> String + Send>;
 
@@ -41,7 +44,7 @@ pub enum Broken {
     Stream(&'static str),
     Refused {
         message: String,
-        status: u16,
+        status: Option<u16>,
         body: String,
         retryable: bool,
     },
@@ -61,7 +64,7 @@ impl Broken {
             } => Problem::Call(Call {
                 message,
                 url,
-                status: Some(*status),
+                status: *status,
                 headers,
                 body: Some(body),
                 retryable: *retryable,
@@ -78,7 +81,7 @@ impl Broken {
         let busy = error["type"] == "overloaded_error";
         Broken::Refused {
             message: error["message"].as_str().unwrap_or_default().to_owned(),
-            status: if busy { 529 } else { 500 },
+            status: Some(if busy { 529 } else { 500 }),
             body: stringify(&error),
             retryable: busy,
         }
@@ -98,12 +101,16 @@ trait Format: Send {
 pub enum Wire {
     Anthropic,
     Compatible(compatible::Service),
+    OpenAiChat,
+    Responses(Host),
 }
 
 impl Wire {
     pub fn from_npm(npm: &str) -> Option<Wire> {
         match npm {
             "@ai-sdk/anthropic" => Some(Wire::Anthropic),
+            "@ai-sdk/openai" => Some(Wire::Responses(Host::OpenAi)),
+            "@ai-sdk/azure" => Some(Wire::Responses(Host::Azure)),
             _ => compatible::Service::from_npm(npm).map(Wire::Compatible),
         }
     }
@@ -112,6 +119,8 @@ impl Wire {
         match self {
             Wire::Anthropic => Some("https://api.anthropic.com/v1"),
             Wire::Compatible(service) => service.base_url(),
+            Wire::Responses(Host::OpenAi) => Some("https://api.openai.com/v1"),
+            Wire::OpenAiChat | Wire::Responses(_) => None,
         }
     }
 
@@ -119,6 +128,8 @@ impl Wire {
         match self {
             Wire::Anthropic => "/messages",
             Wire::Compatible(service) => service.path(),
+            Wire::OpenAiChat => "/chat/completions",
+            Wire::Responses(_) => "/responses",
         }
     }
 
@@ -126,6 +137,8 @@ impl Wire {
         match self {
             Wire::Anthropic => anthropic::request(ask),
             Wire::Compatible(service) => compatible::request(service, ask),
+            Wire::OpenAiChat => openai::chat::request(ask),
+            Wire::Responses(host) => openai::responses::request(host, ask),
         }
     }
 
@@ -133,6 +146,8 @@ impl Wire {
         let format: Box<dyn Format> = match self {
             Wire::Anthropic => Box::new(anthropic::Stream::default()),
             Wire::Compatible(service) => Box::new(compatible::Stream::new(service, ask, fresh)),
+            Wire::OpenAiChat => Box::new(openai::chat::Stream::new(fresh)),
+            Wire::Responses(host) => Box::new(openai::responses::Stream::new(host, ask)),
         };
         Reader {
             step: Step::new(tools, ask.model.provider_id.contains("github-copilot")),
@@ -144,10 +159,11 @@ impl Wire {
         let said = read(body).ok().and_then(|value| match self {
             Wire::Anthropic => anthropic::refusal(value),
             Wire::Compatible(service) => compatible::refusal(service, value),
+            Wire::OpenAiChat | Wire::Responses(_) => openai::refusal(value),
         });
         Broken::Refused {
             message: said.unwrap_or_else(|| reason.to_owned()),
-            status,
+            status: Some(status),
             body: body.to_owned(),
             retryable: matches!(status, 408 | 409 | 429) || status >= 500,
         }
@@ -172,11 +188,17 @@ impl Reader {
             Err(message) => Err(Broken::Text(message)),
         };
         done.map_err(|broken| {
-            if self.format.refuses_at_opening() && self.step.parts == 0 && self.step.raws < 2 {
-                self.step.events.clear();
-                return broken.at_opening();
+            let opening = self.step.parts == 0 && self.step.raws < 2;
+            let broken = match self.format.refuses_at_opening() && opening {
+                true => broken.at_opening(),
+                false => broken,
+            };
+            match broken {
+                Broken::Refused {
+                    status: Some(_), ..
+                } => self.step.events.clear(),
+                _ => self.step.start(),
             }
-            self.step.start();
             broken
         })
     }
@@ -440,11 +462,11 @@ impl Step {
         });
     }
 
-    fn input_end(&mut self, id: &str) {
+    fn input_end(&mut self, id: &str, metadata: Option<Value>) {
         self.push(Event::ToolInputEnd {
             id: id.to_owned(),
             name: self.name(id),
-            provider_metadata: None,
+            provider_metadata: metadata,
         });
     }
 

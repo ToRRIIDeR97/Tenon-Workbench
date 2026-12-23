@@ -1,6 +1,8 @@
 import { createAnthropic } from "@ai-sdk/anthropic"
+import { createAzure } from "@ai-sdk/azure"
 import { createCerebras } from "@ai-sdk/cerebras"
 import { createDeepInfra } from "@ai-sdk/deepinfra"
+import { createOpenAI } from "@ai-sdk/openai"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import type { LanguageModelV3 } from "@ai-sdk/provider"
 import { createTogetherAI } from "@ai-sdk/togetherai"
@@ -21,6 +23,8 @@ type Service = {
   stop?: string
   ids?: string[]
   weight?: number
+  npm?: string
+  links?: boolean
 }
 
 const texts = ["Hel", "lo", "", "é漢🧵", "\n", '"q"']
@@ -364,6 +368,282 @@ const compatible = (r: Random) => {
   return framed(r, chunks, (end) => `data: [DONE]${end}`)
 }
 
+const logprobs = [{ token: "a", logprob: -0.5, top_logprobs: [{ token: "b", logprob: -1 }] }]
+
+const chat = (r: Random) => {
+  const stream = compatible(r)
+  const odd = r.pick([
+    { choices: [{ index: 0, delta: { content: "a", refusal: r.pick(["no", ""]) }, logprobs: { content: logprobs } }] },
+    { choices: [{ index: 0, delta: { annotations: [{ type: "url_citation", url_citation: {} }] } }] },
+    { choices: [{ index: 0, delta: { role: "user" } }] },
+    { choices: [], usage: { prompt_tokens: 5, prompt_tokens_details: { cache_write_tokens: 2 } } },
+    { error: { message: "slow", type: "rate_limit_error" } },
+    { error: { message: "off" } },
+  ])
+  const flat = stream.replaceAll('"choices":[{', '"choices":[{"index":0,')
+  return r.chance(0.3) ? `data: ${JSON.stringify(odd)}\n\n${flat}` : flat
+}
+
+const responses = (r: Random) => {
+  const blank = <T>(value: T) => r.pick([undefined, null, value])
+  const phase = () => r.pick([undefined, null, "commentary", "final_answer"])
+  const usage = () =>
+    r.pick([
+      undefined,
+      null,
+      { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+      {
+        input_tokens: 100,
+        input_tokens_details: { cached_tokens: blank(60), cache_write_tokens: blank(7), more: 1 },
+        output_tokens: 20,
+        output_tokens_details: r.pick([null, {}, { reasoning_tokens: 4 }]),
+      },
+    ])
+  const response = () => ({
+    usage: usage(),
+    incomplete_details: r.pick([undefined, null, null, null, { reason: "max_output_tokens" }]),
+    service_tier: blank("default"),
+    reasoning: r.pick([undefined, null, { effort: "low" }, { context: "auto" }]),
+    prompt_cache_diagnostics: r.some(0.1, () => ({ type: "miss", reason: blank("new"), other: 1 })),
+  })
+  const event = (type: string, value: Fields | object) => ({ type: `response.${type}`, sequence_number: 3, ...value })
+  const item = (output_index: number, added: object, done: object, middle: unknown[]) => [
+    ...(r.chance(0.97) ? [event("output_item.added", { output_index, item: added })] : []),
+    ...middle,
+    ...(r.chance(0.95) ? [event("output_item.done", { output_index, item: { ...added, ...done } })] : []),
+  ]
+  const call = (index: number, name: string, input: string) => {
+    const cut = r.count(input.length)
+    const added = {
+      type: "function_call",
+      id: `fc_${index}`,
+      call_id: r.pick([`call_${index}`, `call_${index}`, "call_same"]),
+      name,
+      arguments: "",
+      async: r.some(0.1, () => r.pick([null, true])),
+      namespace: r.some(0.1, () => r.pick([null, "space"])),
+    }
+    const delta = (text: string) =>
+      event("function_call_arguments.delta", { item_id: added.id, output_index: index, delta: text })
+    const middle = r.chance(0.9) ? [delta(input.slice(0, cut)), delta(input.slice(cut))] : []
+    if (r.chance(0.5))
+      middle.push(event("function_call_arguments.done", { item_id: added.id, output_index: index, arguments: input }))
+    return item(index, added, { status: "completed", arguments: input }, middle)
+  }
+  const block = (index: number): unknown[] => {
+    const id = r.pick([`item_${index}`, `item_${index}`, `item_${index}`, "item_same"])
+    return r.pick<() => unknown[]>([
+      () =>
+        item(
+          index,
+          { type: "message", id, role: "assistant", content: [], phase: phase() },
+          { phase: phase() },
+          r.list(4, () =>
+            r.pick([
+              event("output_text.delta", { item_id: id, delta: r.pick(texts), logprobs: blank(logprobs) }),
+              event("output_text.delta", { item_id: id, delta: r.pick(texts) }),
+              event("refusal.delta", { item_id: id, delta: r.pick(["no", ""]) }),
+              event("refusal.done", { item_id: id, refusal: "no" }),
+              event("output_text.done", { item_id: id, text: "x" }),
+            ]),
+          ),
+        ),
+      () => {
+        const summaries = Array.from({ length: r.count(3) }, (_, summary_index) => [
+          event("reasoning_summary_part.added", { item_id: id, summary_index, part: {} }),
+          ...r.list(2, () =>
+            event("reasoning_summary_text.delta", { item_id: id, summary_index, delta: r.pick(texts) }),
+          ),
+          ...(r.chance(0.9) ? [event("reasoning_summary_part.done", { item_id: id, summary_index })] : []),
+        ]).flat()
+        return [
+          event("output_item.added", {
+            output_index: index,
+            item: { type: "reasoning", id, summary: [], encrypted_content: blank("start") },
+          }),
+          ...summaries,
+          ...(r.chance(0.95)
+            ? [
+                event("output_item.done", {
+                  output_index: index,
+                  item: { type: "reasoning", id, summary: [], encrypted_content: blank("secret") },
+                }),
+              ]
+            : []),
+        ]
+      },
+      ...Array.from(
+        { length: 2 },
+        () => () =>
+          call(
+            index,
+            r.pick(["read", "Read", "list", "missing"]),
+            r.pick(['{"path":"a","n":1.50}', "", "{broken", '{"b":[1,{"c":null}]}', '{"path":"é"}']),
+          ),
+      ),
+      () =>
+        call(
+          index,
+          "parallel",
+          r.pick([
+            JSON.stringify({
+              tool_uses: [
+                { recipient_name: "functions.read", parameters: { path: "a" } },
+                { recipient_name: r.pick(["functions.read", "functions.gone", "read"]), parameters: { n: 1 } },
+              ],
+            }),
+            '{"tool_uses":[]}',
+            "{broken",
+            "",
+          ]),
+        ),
+      () => {
+        const id = `ct_${index}`
+        const added = {
+          type: "custom_tool_call",
+          id,
+          call_id: `cu_${index}`,
+          name: r.pick(["read", "gone"]),
+          input: "",
+        }
+        const delta = event("custom_tool_call_input.delta", { item_id: id, output_index: index, delta: "raw" })
+        return item(index, added, { status: "completed", input: "raw" }, [delta])
+      },
+      () =>
+        item(index, { type: "compaction", id, encrypted_content: blank("sum") }, { encrypted_content: "summary" }, []),
+      () => item(index, { type: "surprise", id }, {}, []),
+    ])()
+  }
+  const cited = (index: number) => {
+    const id = `cited_${index}`
+    return item(
+      index,
+      { type: "message", id, phase: phase() },
+      {},
+      r.list(4, () =>
+        event("output_text.annotation.added", {
+          item_id: id,
+          annotation: r.pick([
+            { type: "url_citation", start_index: 0, end_index: 2, url: "https://a.test", title: "A", extra: 1 },
+            { type: "file_citation", file_id: "f", filename: "f.txt", index: 1 },
+            {
+              type: "container_file_citation",
+              container_id: "c",
+              file_id: "f",
+              filename: "f",
+              start_index: 0,
+              end_index: 1,
+            },
+            { type: "file_path", file_id: "f", index: 0 },
+          ]),
+        }),
+      ),
+    )
+  }
+  const chunks: unknown[] = []
+  if (r.chance(0.95)) {
+    chunks.push(
+      event("created", { response: { id: "resp_1", created_at: 1, model: "m", service_tier: blank("auto") } }),
+    )
+    chunks.push(event("in_progress", { response: {} }))
+  }
+  const blocks = r.count(4)
+  for (let index = 0; index < blocks; index++) chunks.push(...block(index))
+  if (r.chance(0.2)) chunks.push(...cited(blocks))
+  const failure = () => ({
+    code: r.pick([
+      undefined,
+      null,
+      "server_error",
+      "rate_limit_exceeded",
+      "insufficient_quota",
+      "context_length_exceeded",
+      "invalid_prompt",
+      "429",
+      "server_is_overloaded",
+    ]),
+    message: r.pick(["Went wrong", "", "Your input exceeds the context window of this model"]),
+  })
+  const broken = () =>
+    r.pick<unknown>([
+      { type: "error", sequence_number: 2, ...failure(), param: blank("p") },
+      { type: "error", sequence_number: 2, error: { type: "invalid_request_error", ...failure() } },
+      { type: "error", message: "no number" },
+      event("failed", { response: { ...response(), error: failure() } }),
+      event("failed", { response: { ...response(), error: null } }),
+    ])
+  if (r.chance(0.92)) chunks.push(event(r.pick(["completed", "completed", "incomplete"]), { response: response() }))
+  else if (r.chance(0.5)) chunks.push(broken())
+  if (r.chance(0.2))
+    chunks.splice(
+      r.pick([0, 1, r.count(chunks.length)]),
+      0,
+      r.pick([
+        broken(),
+        broken(),
+        broken(),
+        event("output_text.delta", { item_id: "lost", delta: "x" }),
+        event("output_text.delta", { item_id: "lost", delta: 5 }),
+        event("reasoning_summary_text.delta", { item_id: "lost", summary_index: 0, delta: "x" }),
+        event("reasoning_summary_part.added", { item_id: "lost", summary_index: 1 }),
+        event("output_item.added", { output_index: 0 }),
+        event("output_item.done", { output_index: 0, item: { type: "function_call", id: "f" } }),
+        event("surprise", {}),
+        { choices: [{ index: 0, delta: { content: "chat" } }] },
+        "odd",
+        null,
+      ]),
+    )
+  return framed(r, chunks, (end) => `data: [DONE]${end}`)
+}
+
+const openaiOptions = (r: Random): Fields =>
+  Object.assign(
+    {},
+    ...r.list(4, () =>
+      r.pick<Fields>([
+        { store: r.pick([true, true, false, null]) },
+        { reasoningEffort: r.pick(["none", "minimal", "low", "xhigh", "max"]) },
+        { reasoningSummary: r.pick(["auto", null]), reasoningMode: r.pick(["pro", "standard"]) },
+        { reasoningContext: "all_turns", reasoningEffortUpdate: "high" },
+        { forceReasoning: r.chance(0.5) },
+        { include: r.pick<Json>([null, [], ["message.output_text.logprobs"], ["file_search_call.results"], ["odd"]]) },
+        { logprobs: r.pick([true, false, 1, 20, 21]) },
+        { conversation: r.pick(["conv_1", null]) },
+        { previousResponseId: "resp_0" },
+        { promptCacheOptions: r.pick<Fields>([{}, { mode: "explicit", ttl: "30m" }]) },
+        { promptCacheOptions: { comparisonResponseId: "resp_9", prewarm: true } },
+        { promptCacheRetention: r.pick(["24h", null]), promptCacheKey: "k" },
+        { serviceTier: r.pick(["flex", "priority", "fast", "auto", null]) },
+        { maxToolCalls: 3, parallelToolCalls: r.pick([true, false, null]), instructions: "be brief" },
+        { metadata: { a: "b" }, safetyIdentifier: "s", user: "u", truncation: r.pick(["auto", "disabled"]) },
+        { textVerbosity: r.pick(["low", "high", null]) },
+        { systemMessageMode: r.pick(["system", "developer", "remove"]) },
+        { contextManagement: r.pick<Json>([[], null, [{ type: "compaction", compactThreshold: 1000 }]]) },
+        { allowedTools: r.pick<Fields>([{ toolNames: ["read"] }, { toolNames: ["gone"], mode: "required" }]) },
+        { passThroughUnsupportedFiles: true },
+        { logitBias: { "50256": -100 }, maxCompletionTokens: 900, prediction: { type: "content", content: "x" } },
+      ]),
+    ),
+  )
+
+const openaiIds = [
+  "gpt-6.1",
+  "gpt-6-sol",
+  "gpt-6-luna",
+  "gpt-5",
+  "gpt-5-nano",
+  "gpt-5-chat-latest",
+  "gpt-5.1",
+  "gpt-5.2-codex",
+  "gpt-4o",
+  "gpt-4o-search-preview",
+  "o1",
+  "o3-mini",
+  "o4-mini",
+  "deployment",
+]
+
 export const services: Record<string, Service> = {
   "@ai-sdk/anthropic": {
     create: (model, settings) => createAnthropic({ name: model.providerID, ...settings }).languageModel(model.api.id),
@@ -395,6 +675,33 @@ export const services: Record<string, Service> = {
       "claude-later",
     ],
     stop: 'data: {"type":"message_stop"}\n\n',
+  },
+  "@ai-sdk/openai": {
+    create: (model, settings) => createOpenAI({ name: model.providerID, ...settings }).responses(model.api.id),
+    stream: responses,
+    options: openaiOptions,
+    ids: openaiIds,
+    links: true,
+    weight: 5,
+    stop: 'data: {"type":"response.completed","response":{}}\n\n',
+  },
+  "@ai-sdk/azure": {
+    create: (model, settings) => createAzure(settings).responses(model.api.id),
+    stream: responses,
+    options: openaiOptions,
+    ids: openaiIds,
+    links: true,
+    weight: 2,
+    stop: 'data: {"type":"response.completed","response":{}}\n\n',
+  },
+  "@ai-sdk/azure chat": {
+    npm: "@ai-sdk/azure",
+    create: (model, settings) => createAzure(settings).chat(model.api.id),
+    stream: chat,
+    options: openaiOptions,
+    ids: openaiIds,
+    weight: 2,
+    stop: 'data: {"choices":[{"index":0,"finish_reason":"stop"}]}\n\n',
   },
   "@ai-sdk/openai-compatible": {
     create: (model, settings, includeUsage) =>
@@ -457,11 +764,13 @@ export async function wireCases(seed: number, count: number, write: (line: strin
     const r = randomTools(seed + index)
     const npm = r.pick(names)
     const service = services[npm]!
-    const model = modelOf(r, npm)
+    const model = modelOf(r, service.npm ?? npm)
     if (service.ids && r.chance(0.7)) model.api.id = r.pick(service.ids)
     const stored = JSON.parse(
       JSON.stringify(thread(r, model))
-        .replaceAll("https://example.com/a.pdf", "data:application/pdf;base64,JVBERi0=")
+        .replaceAll("https://example.com/a.pdf", (link) =>
+          service.links ? link : "data:application/pdf;base64,JVBERi0=",
+        )
         .replaceAll("data:broken", r.chance(0.1) ? "data:broken" : "data:audio/mpeg;base64,AAAA"),
     ) as ReturnType<typeof thread>
     for (const part of stored.flatMap((message) => message.parts))

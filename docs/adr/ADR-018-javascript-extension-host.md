@@ -281,19 +281,26 @@ them and the prompts). About 62,000 generated cases matched.
   from step 1 follow Tenon's own `packages/llm`, which is off by default and
   leaves out some settings the AI SDK sends. `engine/src/turn/wire` builds the
   requests and reads the replies the way the AI SDK packages do. It covers
-  Anthropic (`anthropic`) and the OpenAI-compatible family (`compatible`:
-  OpenAI-compatible, Cerebras, DeepInfra, Together AI and Vercel). The other
-  providers have to follow before the switch.
+  Anthropic (`anthropic`), OpenAI and Azure (`openai/responses`, and
+  `openai/chat` for Azure's completion URLs), and the OpenAI-compatible family
+  (`compatible`: OpenAI-compatible, Cerebras, DeepInfra, Together AI and
+  Vercel). The other providers have to follow before the switch.
   `engine/tests/fixtures/wire-cases.jsonl` holds the cases checked by both sides
   (`tenon/test/session/wire-parity.test.ts`; `UPDATE_WIRE_CASES=true` refreshes
   them).
 - Known differences in `wire`: the User-Agent names only Tenon. The detail text
   after a malformed reply is worded differently. When a DeepInfra reply breaks,
   text that already arrived is kept. A Cerebras error shows the provider's
-  message instead of a JavaScript crash.
-- Tools that Anthropic runs itself (web search, web fetch, code execution) are
-  left out, because Tenon never offers them; MCP servers set in the provider
-  options do work. Files given as links are sent as links, so downloading them
+  message instead of a JavaScript crash. So does OpenAI reasoning that never
+  started.
+- Tools that Anthropic or OpenAI run themselves (web search, code execution and
+  so on) are left out, because Tenon never offers them; MCP servers set in the
+  Anthropic options do work. If an OpenAI server runs one anyway, Rust ignores
+  it, where the app today shows an invalid tool call.
+- For OpenAI, the `textFormat` option (forced JSON replies) is refused. When a
+  fixed `conversation` or `previousResponseId` is set and the model makes its
+  undeclared `parallel` call, the split results aren't joined again.
+- Files given as links are sent as links, so downloading them
   for providers that can't is still to do.
 - Text with half of a surrogate pair is repaired by TypeScript in this step. A
   Rust string can't hold one, so it is repaired when the thread is read.

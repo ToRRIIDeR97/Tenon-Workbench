@@ -250,7 +250,7 @@ impl Calls {
             });
         }
         for call in std::mem::take(&mut self.calls) {
-            step.input_end(&call.id);
+            step.input_end(&call.id, None);
             step.call(&call.id, &call.name, &call.input, call.metadata);
         }
     }

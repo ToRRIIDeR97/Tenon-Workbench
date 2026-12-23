@@ -25,7 +25,10 @@ fn events(reader: &mut Reader, stream: &str, size: usize) -> Result<(), Broken> 
 
 fn run(npm: &str, input: &Value, size: usize) -> Value {
     let model: Model = serde_json::from_value(input["model"].clone()).unwrap();
-    let wire = Wire::from_npm(npm).unwrap();
+    let wire = match npm {
+        "@ai-sdk/azure chat" => Wire::OpenAiChat,
+        npm => Wire::from_npm(npm).unwrap(),
+    };
     let failed = |problem: &Problem| stored(&model.provider_id, problem);
     let options = fields(&input["options"]);
     let tools = list(&input["tools"]);
@@ -128,7 +131,7 @@ fn forgive(npm: &str, got: &mut Value, wanted: &Value) {
     if more.starts_with(&less) {
         got["events"] = less.into();
     }
-    let crash = "undefined is not an object (evaluating 'value.choices[0]')";
+    let crash = "undefined is not an object (evaluating ";
     let late = "Expected 'function.name' to be a string.";
     let body = &wanted["failed"]["data"]["responseBody"];
     if body
@@ -138,7 +141,8 @@ fn forgive(npm: &str, got: &mut Value, wanted: &Value) {
         got["failed"]["data"]["responseBody"] = body.clone();
     }
     let message = &wanted["failed"]["data"]["message"];
-    if message == crash || (npm == "@ai-sdk/deepinfra" && message == late) {
+    let crashed = message.as_str().is_some_and(|text| text.starts_with(crash));
+    if crashed || (npm == "@ai-sdk/deepinfra" && message == late) {
         assert!(got.get("failed").is_some());
         got["failed"] = wanted["failed"].clone();
     }

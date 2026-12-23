@@ -1206,7 +1206,7 @@ impl Stream {
             let input = some(&part["input"]).map_or_else(|| "{}".to_owned(), stringify);
             step.input_start(id, name);
             step.input(id, &input);
-            step.input_end(id);
+            step.input_end(id, None);
             step.call(id, name, &input, None);
         }
         Ok(())
@@ -1277,7 +1277,7 @@ impl Stream {
             Block::Reasoning => step.reasoning_end(index, None),
             Block::Call { id, name, input } => {
                 let input = if input.is_empty() { "{}" } else { &input };
-                step.input_end(&id);
+                step.input_end(&id, None);
                 step.call(&id, &name, input, None);
                 Ok(())
             }
