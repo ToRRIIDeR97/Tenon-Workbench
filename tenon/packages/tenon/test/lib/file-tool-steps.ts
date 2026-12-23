@@ -109,7 +109,7 @@ function generate(seed: number) {
     const found = slice((await read(root, file)) ?? text(4))
     return [
       `*** Update File: ${file}`,
-      ...(chance(0.2) ? [`*** Move to: ${target()}`] : []),
+      ...(chance(0.2) ? [`*** Move to: ${chance(0.25) ? file : target()}`] : []),
       chance(0.3) ? `@@ ${found[0]}` : "@@",
       ...found.map((line) => `${chance(0.6) ? "-" : " "}${chance(0.05) ? "missing" : line}`),
       ...Array.from({ length: Math.floor(random() * 3) }, () => `+${pick(lines)}`),

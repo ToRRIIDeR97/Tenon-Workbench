@@ -96,7 +96,8 @@ async fn prepare<H: Host>(host: &H, folder: &Folder<'_>, hunk: Hunk) -> Result<C
             let result = unified(&file, &source.text, &update.content, CONTEXT);
             let moved = moved
                 .filter(|path| !path.is_empty())
-                .map(|path| resolve(folder.directory, &path));
+                .map(|path| resolve(folder.directory, &path))
+                .filter(|path| *path != file);
             if let Some(moved) = &moved {
                 allow_outside(host, folder, moved, false).await?;
             }
@@ -177,8 +178,12 @@ async fn apply<H: Host>(host: &H, changes: &[Change]) -> Result<()> {
 
 async fn write_change<H: Host>(host: &H, change: &Change) -> Result<()> {
     if change.kind == Kinds::Move {
-        super::files::write(change.target(), &join_bom(&change.text, change.bom))?;
+        let contents = join_bom(&change.text, change.bom);
+        super::files::write(change.target(), &contents)?;
         remove(&change.file)?;
+        if fs::metadata(change.target()).is_err() {
+            super::files::write(change.target(), &contents)?;
+        }
         super::format(host, change.target(), change.bom).await?;
         return Ok(());
     }

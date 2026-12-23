@@ -128,8 +128,9 @@ it.
   `agent/src/tools/definitions.json`, the tool descriptions and argument
   schemas sent to models. 96,000 generated tool calls and 192,000 permission
   steps gave the same results, questions, events and files.
-- Kept on purpose: a patch that moves a file onto its own path deletes the
-  file, as in TypeScript. Both need the same fix.
+- A patch that moves a file onto its own path is an update. When the new name
+  is another name for the same file (through a link, or only a change of case),
+  both sides write it again if removing the old name removed it.
 - Not checked on Windows, where the shared test is skipped.
 
 ## Order of the remaining server work

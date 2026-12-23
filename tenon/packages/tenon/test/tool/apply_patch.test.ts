@@ -275,6 +275,43 @@ describe("tool.apply_patch freeform", () => {
     }),
   )
 
+  it.instance("keeps a file moved onto its own path", () =>
+    Effect.gen(function* () {
+      const test = yield* TestInstance
+      const { ctx, calls } = makeCtx()
+      const file = path.join(test.directory, "same.txt")
+      yield* writeText(file, "old content\n")
+
+      const patchText =
+        "*** Begin Patch\n*** Update File: same.txt\n*** Move to: ./same.txt\n@@\n-old content\n+new content\n*** End Patch"
+      yield* execute({ patchText }, ctx)
+
+      expect(yield* readText(file)).toBe("new content\n")
+      expect(calls[0].metadata.files[0].type).toBe("update")
+      expect(calls[0].metadata.files[0].movePath).toBeUndefined()
+    }),
+  )
+
+  if (process.platform !== "win32")
+    it.instance("keeps a file moved to another name for itself", () =>
+      Effect.gen(function* () {
+        const test = yield* TestInstance
+        const { ctx } = makeCtx()
+        const file = path.join(test.directory, "real", "same.txt")
+        yield* makeDir(path.dirname(file))
+        yield* writeText(file, "one\n")
+        yield* Effect.promise(() => fs.symlink(path.dirname(file), path.join(test.directory, "folder")))
+        yield* Effect.promise(() => fs.symlink(file, path.join(test.directory, "link.txt")))
+
+        const patch = (target: string, before: string, after: string) =>
+          `*** Begin Patch\n*** Update File: real/same.txt\n*** Move to: ${target}\n@@\n-${before}\n+${after}\n*** End Patch`
+        yield* execute({ patchText: patch("folder/same.txt", "one", "two") }, ctx)
+        expect(yield* readText(file)).toBe("two\n")
+        yield* execute({ patchText: patch("link.txt", "two", "three") }, ctx)
+        expect(yield* readText(path.join(test.directory, "link.txt"))).toBe("three\n")
+      }),
+    )
+
   it.instance("moves file overwriting existing destination", () =>
     Effect.gen(function* () {
       const test = yield* TestInstance

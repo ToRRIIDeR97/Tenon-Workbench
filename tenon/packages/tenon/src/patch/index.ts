@@ -170,8 +170,10 @@ export const applyHunksToFiles = Effect.fn("Patch.applyHunksToFiles")(function* 
         const fileUpdate = deriveNewContentsFromChunks(hunk.path, hunk.chunks, originalText)
 
         if (hunk.move_path) {
-          yield* fs.writeWithDirs(hunk.move_path, Bom.join(fileUpdate.content, fileUpdate.bom))
+          const content = Bom.join(fileUpdate.content, fileUpdate.bom)
+          yield* fs.writeWithDirs(hunk.move_path, content)
           yield* fs.remove(hunk.path)
+          if (!(yield* fs.existsSafe(hunk.move_path))) yield* fs.writeWithDirs(hunk.move_path, content)
           modified.push(hunk.move_path)
           yield* Effect.logInfo(`Moved file: ${hunk.path} -> ${hunk.move_path}`)
         } else {

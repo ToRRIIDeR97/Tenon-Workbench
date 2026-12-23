@@ -127,14 +127,15 @@ export const ApplyPatchTool = Tool.define(
             const additions = result.additions
             const deletions = result.deletions
 
-            const movePath = hunk.move_path ? path.resolve(instance.directory, hunk.move_path) : undefined
+            const requested = hunk.move_path ? path.resolve(instance.directory, hunk.move_path) : undefined
+            const movePath = requested === filePath ? undefined : requested
             yield* assertExternalDirectoryEffect(ctx, movePath)
 
             fileChanges.push({
               filePath,
               oldContent,
               newContent,
-              type: hunk.move_path ? "move" : "update",
+              type: movePath ? "move" : "update",
               movePath,
               diff,
               additions,
@@ -217,8 +218,10 @@ export const ApplyPatchTool = Tool.define(
 
           case "move":
             if (change.movePath) {
-              yield* afs.writeWithDirs(change.movePath!, Bom.join(change.newContent, change.bom))
+              const content = Bom.join(change.newContent, change.bom)
+              yield* afs.writeWithDirs(change.movePath, content)
               yield* afs.remove(change.filePath)
+              if (!(yield* afs.existsSafe(change.movePath))) yield* afs.writeWithDirs(change.movePath, content)
               updates.push({ file: change.filePath, event: "unlink" })
               updates.push({ file: change.movePath, event: "add" })
             }
