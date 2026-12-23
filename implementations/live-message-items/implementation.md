@@ -171,7 +171,7 @@ Checks, compared with an unmodified checkout of `main` (4afefb09):
 - Pass: typecheck, lint, build, `check:generated`, `migration.ts --check` (this one fails
   on `main`), Second Brain server tests, both live-item sets, and the migration tests.
 - Upgrading a copy of an existing database kept its message count and total size.
-- `session-runner` tests fail on `main` with "Unknown harness instance: opencode" since
+- `session-runner` tests failed on that `main` with "Unknown harness instance: opencode" since
   dea1a8a6. With that instance restored temporarily in both checkouts, all 96 pass in both.
 - Failing equally on `main`: three desktop tests, `Npm.add`, `ThreadSearchIndex` triggers,
   the request body limit test, and the format of `harness-capabilities.test.ts`.
