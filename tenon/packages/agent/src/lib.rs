@@ -1,4 +1,5 @@
 pub mod ids;
+pub mod instructions;
 pub mod permission;
 pub mod provider;
 pub mod question;

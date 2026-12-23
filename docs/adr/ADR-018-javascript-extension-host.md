@@ -136,6 +136,19 @@ the addon to `engine/src/diff.rs` and `engine/src/search` so both use it.
 - `read` suggests the first three similar names in sorted order on both sides.
   TypeScript used to show whichever three the disk listed first.
 - Kept: `grep` on a single file searches that file's whole folder.
+
+`instructions.rs` finds the instruction files the default session path uses: the
+global file, the project's `AGENTS.md`, `CLAUDE.md` or `CONTEXT.md`, the files,
+patterns and web addresses in the `instructions` setting, and the files near one
+that `read` opens.
+
+- Gate: `agent/tests/fixtures/instruction-steps.jsonl` (100 folders, 400 steps),
+  checked by `tenon/test/session/instruction-parity.test.ts` and the agent's
+  tests. Regenerate it with `UPDATE_INSTRUCTION_STEPS=true bun test
+  test/session/instruction-parity.test.ts` in `packages/tenon`. 20,000 generated
+  steps found the same files.
+- Differences: files matched by one pattern come in sorted order, and patterns
+  support `*`, `?`, `**`, `[...]` and `{a,b}` but not `{1..3}` or `+(a|b)`.
 - A patch that moves a file onto its own path is an update. When the new name
   is another name for the same file (through a link, or only a change of case),
   both sides write it again if removing the old name removed it.

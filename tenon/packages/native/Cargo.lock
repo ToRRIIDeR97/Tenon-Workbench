@@ -571,6 +571,7 @@ dependencies = [
 name = "tenon-engine"
 version = "0.1.0"
 dependencies = [
+ "globset",
  "grep-matcher",
  "grep-printer",
  "grep-regex",

@@ -118,6 +118,11 @@ fn workspace_file(found: &Workspace) -> Option<PathBuf> {
     own.or_else(|| Some(found.root.join(INSTRUCTIONS)).filter(|file| contained(file, &found.root)))
 }
 
+pub fn workspace_files(directory: &str, data: &Path) -> Option<Vec<PathBuf>> {
+    let found = workspace(&absolute(directory).ok()?, data)?;
+    Some(workspace_file(&found).into_iter().collect())
+}
+
 fn discover(lookup: &Lookup) -> io::Result<Vec<PathBuf>> {
     if !lookup.project_files {
         return Ok(Vec::new());
