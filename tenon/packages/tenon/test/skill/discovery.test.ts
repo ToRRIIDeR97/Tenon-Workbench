@@ -29,6 +29,18 @@ beforeAll(async () => {
     async fetch(req) {
       const url = new URL(req.url)
 
+      if (url.pathname === "/unsafe/index.json") {
+        return Response.json({
+          skills: [
+            { name: "../escaped", files: ["SKILL.md"] },
+            { name: "climber", files: ["SKILL.md", "../../climbed.md"] },
+            { name: "encoded", files: ["SKILL.md", "%2e%2e/%2e%2e/climbed.md"] },
+            { name: "versioned", version: "1", files: ["SKILL.md", "../../climbed.md"] },
+            { name: "good", files: ["SKILL.md"] },
+          ],
+        })
+      }
+      if (url.pathname.startsWith("/unsafe/")) return new Response("# Content")
       if (url.pathname === "/mutable/index.json") {
         return Response.json({ skills: [{ name: "mutable", version: mutableVersion, files: mutableFiles }] })
       }
@@ -140,6 +152,18 @@ describe("Discovery.pull", () => {
       expect(second.sort()).toEqual(first.sort())
 
       expect(downloadCount).toBe(firstCount)
+    }),
+  )
+
+  it.live("skips remote skills that would write outside their folder", () =>
+    Effect.gen(function* () {
+      const fsys = yield* FSUtil.Service
+      const discovery = yield* Discovery.Service
+      const dirs = yield* discovery.pull(`http://localhost:${server.port}/unsafe/`)
+      expect(dirs).toEqual([path.join(cacheDir, "good")])
+      expect(yield* fsys.existsSafe(path.join(Global.Path.cache, "escaped"))).toBe(false)
+      expect(yield* fsys.existsSafe(path.join(Global.Path.cache, "climbed.md"))).toBe(false)
+      expect(yield* fsys.existsSafe(path.join(cacheDir, "climber"))).toBe(false)
     }),
   )
 
