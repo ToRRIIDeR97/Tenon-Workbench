@@ -440,6 +440,15 @@ async function toolsOf(names: string[]) {
   )
 }
 
+function steady(output: Fields) {
+  const made: string[] = []
+  const text = JSON.stringify(output).replace(/"id":"((?:aitxt-)?[A-Za-z0-9]{16,24})"/g, (_, id: string) => {
+    if (!made.includes(id)) made.push(id)
+    return `"id":"made-${made.indexOf(id)}"`
+  })
+  return JSON.parse(text) as Fields
+}
+
 export async function wireCases(seed: number, count: number, write: (line: string) => void) {
   const names = process.env.ONLY
     ? [process.env.ONLY]
@@ -509,7 +518,7 @@ export async function wireCases(seed: number, count: number, write: (line: strin
         "",
       ])
     }
-    write(JSON.stringify({ npm, input, output: await run(service, input) }))
+    write(JSON.stringify({ npm, input, output: steady(await run(service, input)) }))
   }
 }
 
