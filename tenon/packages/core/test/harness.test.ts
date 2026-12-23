@@ -18,6 +18,9 @@ import {
   renderCodexPrompt,
   renderHandoffHistory,
   renderHarnessPrompt,
+  configuredInstances,
+  runnableInstance,
+  settingsEntries,
 } from "@tenon/core/harness"
 import { ChatDisplay } from "@tenon/core/chat-display"
 import { AcpHarness } from "@tenon/core/harness/acp"
@@ -677,5 +680,24 @@ describe("Harness handoff history", () => {
     expect(agentHoldsThread(metadata, custom, 0)).toBe(false)
     expect(agentHoldsThread(undefined, codex, 0)).toBe(false)
     expect(agentHoldsThread({ harnessContinuation: { instanceID: "codex", value: "thread-0" } }, codex, 0)).toBe(true)
+  })
+})
+
+describe("legacy built-in agent", () => {
+  const listed = configuredInstances([], {}, "/g")
+
+  test("resolves for stored threads", () => {
+    expect(runnableInstance(listed, Harness.OpenCode)).toMatchObject({
+      id: Harness.OpenCode,
+      driver: Harness.OpenCodeDriver,
+      enabled: true,
+    })
+    expect(runnableInstance(listed, Harness.Codex)).toBe(listed.find((item) => item.id === Harness.Codex)!)
+    expect(runnableInstance(listed, Harness.InstanceID.make("missing"))).toBeUndefined()
+  })
+
+  test("stays out of pickers and Settings", () => {
+    expect(listed.map((item) => item.id)).not.toContain(Harness.OpenCode)
+    expect(settingsEntries([], {}, "/g").map((item) => item.id)).not.toContain(Harness.OpenCode)
   })
 })
