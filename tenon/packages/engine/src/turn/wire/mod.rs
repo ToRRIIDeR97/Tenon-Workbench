@@ -1,15 +1,17 @@
+mod anthropic;
 mod calls;
-pub mod compatible;
+mod compatible;
 pub mod prompt;
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
-use super::failure::Problem;
+use super::failure::{Call, Problem};
 use super::{Fields, Model};
 use crate::json::{js_trim, stringify};
-use crate::llm::{parse, Event, FinishReason, Usage};
+use crate::llm::{parse, Event, FinishReason, ToolResult, Usage};
+use crate::sessions::{accept, Shape};
 
 pub type Fresh = Box<dyn FnMut() -> String + Send>;
 
@@ -21,7 +23,15 @@ pub struct Ask<'a> {
     pub max_output_tokens: Option<f64>,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
+    pub top_k: Option<f64>,
+    pub include_usage: bool,
+    pub beta: &'a str,
     pub options: &'a Fields,
+}
+
+pub struct Made {
+    pub body: String,
+    pub headers: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,16 +39,161 @@ pub enum Broken {
     Event(Value),
     Text(String),
     Stream(&'static str),
+    Refused {
+        message: String,
+        status: u16,
+        body: String,
+        retryable: bool,
+    },
 }
 
 impl Broken {
-    pub fn problem(&self) -> Problem<'_> {
+    pub fn problem<'a>(&'a self, url: &'a str, headers: Option<&'a Value>) -> Problem<'a> {
         match self {
             Broken::Event(event) => Problem::Event(event),
             Broken::Text(message) => Problem::Other(message),
             Broken::Stream(message) => Problem::BrokenStream(message),
+            Broken::Refused {
+                message,
+                status,
+                body,
+                retryable,
+            } => Problem::Call(Call {
+                message,
+                url,
+                status: Some(*status),
+                headers,
+                body: Some(body),
+                retryable: *retryable,
+            }),
         }
     }
+
+    fn at_opening(self) -> Broken {
+        let error = match self {
+            Broken::Event(event) => event,
+            Broken::Text(message) => json!({ "message": message }),
+            other => return other,
+        };
+        let busy = error["type"] == "overloaded_error";
+        Broken::Refused {
+            message: error["message"].as_str().unwrap_or_default().to_owned(),
+            status: if busy { 529 } else { 500 },
+            body: stringify(&error),
+            retryable: busy,
+        }
+    }
+}
+
+trait Format: Send {
+    fn frame(&mut self, value: Value, step: &mut Step) -> Result<(), Broken>;
+    fn end(&mut self, step: &mut Step) -> Result<(), Broken>;
+
+    fn refuses_at_opening(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Wire {
+    Anthropic,
+    Compatible(compatible::Service),
+}
+
+impl Wire {
+    pub fn from_npm(npm: &str) -> Option<Wire> {
+        match npm {
+            "@ai-sdk/anthropic" => Some(Wire::Anthropic),
+            _ => compatible::Service::from_npm(npm).map(Wire::Compatible),
+        }
+    }
+
+    pub fn base_url(self) -> Option<&'static str> {
+        match self {
+            Wire::Anthropic => Some("https://api.anthropic.com/v1"),
+            Wire::Compatible(service) => service.base_url(),
+        }
+    }
+
+    pub fn path(self) -> &'static str {
+        match self {
+            Wire::Anthropic => "/messages",
+            Wire::Compatible(service) => service.path(),
+        }
+    }
+
+    pub fn request(self, ask: &Ask) -> Result<Made, String> {
+        match self {
+            Wire::Anthropic => anthropic::request(ask),
+            Wire::Compatible(service) => compatible::request(service, ask),
+        }
+    }
+
+    pub fn reader(self, ask: &Ask, tools: Vec<String>, fresh: Fresh) -> Reader {
+        let format: Box<dyn Format> = match self {
+            Wire::Anthropic => Box::new(anthropic::Stream::default()),
+            Wire::Compatible(service) => Box::new(compatible::Stream::new(service, ask, fresh)),
+        };
+        Reader {
+            step: Step::new(tools, ask.model.provider_id.contains("github-copilot")),
+            format,
+        }
+    }
+
+    pub fn refused(self, status: u16, reason: &str, body: &str) -> Broken {
+        let said = read(body).ok().and_then(|value| match self {
+            Wire::Anthropic => anthropic::refusal(value),
+            Wire::Compatible(service) => compatible::refusal(service, value),
+        });
+        Broken::Refused {
+            message: said.unwrap_or_else(|| reason.to_owned()),
+            status,
+            body: body.to_owned(),
+            retryable: matches!(status, 408 | 409 | 429) || status >= 500,
+        }
+    }
+}
+
+pub struct Reader {
+    step: Step,
+    format: Box<dyn Format>,
+}
+
+impl Reader {
+    pub fn take(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.step.events)
+    }
+
+    pub fn frame(&mut self, frame: &str) -> Result<(), Broken> {
+        let value = read(frame);
+        self.step.raw(value.as_ref().unwrap_or(&Value::Null));
+        let done = match value {
+            Ok(value) => self.format.frame(value, &mut self.step),
+            Err(message) => Err(Broken::Text(message)),
+        };
+        done.map_err(|broken| {
+            if self.format.refuses_at_opening() && self.step.parts == 0 && self.step.raws < 2 {
+                self.step.events.clear();
+                return broken.at_opening();
+            }
+            self.step.start();
+            broken
+        })
+    }
+
+    pub fn end(&mut self) -> Result<(), Broken> {
+        let ended = self.format.end(&mut self.step);
+        self.step.start();
+        ended?;
+        self.step.close()
+    }
+}
+
+fn valid(value: &Value, shape: &Shape) -> Result<Value, Broken> {
+    accept(value.clone(), shape).ok_or_else(|| {
+        let text = stringify(value);
+        Broken::Text(format!("Type validation failed: Value: {text}."))
+    })
 }
 
 #[derive(Default)]
@@ -117,8 +272,15 @@ impl Ids {
         self.open.get(id).map_or(id, String::as_str).to_owned()
     }
 
-    fn end(&mut self, id: &str) -> String {
-        self.open.remove(id).unwrap_or_else(|| id.to_owned())
+    fn known(&self, id: &str, kind: &str) -> Result<(), Broken> {
+        if self.open.values().any(|known| known == id) {
+            return Ok(());
+        }
+        Err(Broken::Event(format!("{kind} part {id} not found").into()))
+    }
+
+    fn end(&mut self, id: &str) {
+        self.open.retain(|_, known| known != id);
     }
 }
 
@@ -129,10 +291,23 @@ pub struct Step {
     reasonings: Ids,
     names: HashMap<String, String>,
     events: Vec<Event>,
+    copilot: bool,
+    spent: Option<Value>,
+    raws: usize,
+    parts: usize,
+    produced: bool,
+    finish: Option<Finish>,
+}
+
+struct Finish {
+    reason: FinishReason,
+    raw: Option<String>,
+    usage: Usage,
+    metadata: Value,
 }
 
 impl Step {
-    pub fn new(tools: Vec<String>) -> Step {
+    pub fn new(tools: Vec<String>, copilot: bool) -> Step {
         Step {
             tools,
             started: false,
@@ -140,14 +315,35 @@ impl Step {
             reasonings: Ids::default(),
             names: HashMap::new(),
             events: Vec::new(),
+            copilot,
+            spent: None,
+            raws: 0,
+            parts: 0,
+            produced: false,
+            finish: None,
         }
     }
 
-    pub fn take(&mut self) -> Vec<Event> {
-        std::mem::take(&mut self.events)
+    fn raw(&mut self, value: &Value) {
+        if !self.copilot {
+            return;
+        }
+        self.raws += 1;
+        self.open();
+        let usage = value.get("copilot_usage").filter(|usage| !usage.is_null());
+        let usage = usage.unwrap_or(&value["response"]["copilot_usage"]);
+        let total = &usage["total_nano_aiu"];
+        if total.as_f64().is_some_and(|total| total >= 0.0) {
+            self.spent = Some(total.clone());
+        }
     }
 
     fn start(&mut self) {
+        self.parts += 1;
+        self.open();
+    }
+
+    fn open(&mut self) {
         if !std::mem::replace(&mut self.started, true) {
             self.events.push(Event::StepStart { index: 0 });
         }
@@ -155,47 +351,69 @@ impl Step {
 
     fn push(&mut self, event: Event) {
         self.start();
+        self.produced = true;
         self.events.push(event);
     }
 
-    fn text_start(&mut self, id: &str) {
+    fn text_start(&mut self, id: &str, metadata: Option<Value>) {
         let id = self.texts.start(id);
-        self.push(Event::TextStart { id });
+        self.push(Event::TextStart {
+            id,
+            provider_metadata: metadata,
+        });
     }
 
-    fn text(&mut self, id: &str, text: &str) {
-        let id = self.texts.of(id);
-        if !text.is_empty() {
-            let text = text.to_owned();
-            self.push(Event::TextDelta { id, text });
+    fn text(&mut self, id: &str, text: &str, metadata: Option<Value>) -> Result<(), Broken> {
+        if text.is_empty() && metadata.is_none() {
+            return Ok(());
         }
+        let id = self.texts.of(id);
+        self.push(Event::TextDelta {
+            id: id.clone(),
+            text: text.to_owned(),
+            provider_metadata: metadata,
+        });
+        self.texts.known(&id, "text")
     }
 
-    fn text_end(&mut self, id: &str) {
-        let id = self.texts.end(id);
-        self.push(Event::TextEnd { id });
+    fn text_end(&mut self, id: &str, metadata: Option<Value>) -> Result<(), Broken> {
+        let id = self.texts.of(id);
+        let known = self.texts.known(&id, "text");
+        self.texts.end(&id);
+        self.push(Event::TextEnd {
+            id,
+            provider_metadata: metadata,
+        });
+        known
     }
 
-    fn reasoning_start(&mut self, id: &str) {
+    fn reasoning_start(&mut self, id: &str, metadata: Option<Value>) {
         let id = self.reasonings.start(id);
         self.push(Event::ReasoningStart {
             id,
-            provider_metadata: None,
+            provider_metadata: metadata,
         });
     }
 
-    fn reasoning(&mut self, id: &str, text: &str) {
+    fn reasoning(&mut self, id: &str, text: &str, metadata: Option<Value>) -> Result<(), Broken> {
         let id = self.reasonings.of(id);
-        let text = text.to_owned();
-        self.push(Event::ReasoningDelta { id, text });
+        self.push(Event::ReasoningDelta {
+            id: id.clone(),
+            text: text.to_owned(),
+            provider_metadata: metadata,
+        });
+        self.reasonings.known(&id, "reasoning")
     }
 
-    fn reasoning_end(&mut self, id: &str) {
-        let id = self.reasonings.end(id);
+    fn reasoning_end(&mut self, id: &str, metadata: Option<Value>) -> Result<(), Broken> {
+        let id = self.reasonings.of(id);
+        let known = self.reasonings.known(&id, "reasoning");
+        self.reasonings.end(&id);
         self.push(Event::ReasoningEnd {
             id,
-            provider_metadata: None,
+            provider_metadata: metadata,
         });
+        known
     }
 
     fn input_start(&mut self, id: &str, name: &str) {
@@ -283,24 +501,68 @@ impl Step {
         }
     }
 
-    fn finish(
-        &mut self,
-        reason: FinishReason,
-        raw: Option<&str>,
-        usage: Option<Usage>,
-        metadata: Option<Value>,
-    ) -> Result<(), Broken> {
+    fn hosted_call(&mut self, id: &str, name: &str, input: Value, metadata: Option<Value>) {
+        self.names.insert(id.to_owned(), name.to_owned());
+        self.push(Event::ToolCall {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            input,
+            provider_executed: Some(true),
+            provider_metadata: metadata,
+        });
+    }
+
+    fn hosted_result(&mut self, id: &str, result: Value, metadata: Option<Value>) {
+        let name = self.name(id);
+        self.names.remove(id);
+        self.push(Event::ToolResult {
+            id: id.to_owned(),
+            name,
+            result: ToolResult {
+                kind: "json",
+                value: Some(result),
+            },
+            provider_executed: true,
+            provider_metadata: metadata.unwrap_or_default(),
+        });
+    }
+
+    fn finish(&mut self, reason: FinishReason, raw: Option<&str>, usage: Usage, metadata: Value) {
         self.start();
-        if raw == Some("network_error") {
-            return Err(Broken::Stream("Provider finish_reason: network_error"));
+        self.finish = Some(Finish {
+            reason,
+            raw: raw.map(str::to_owned),
+            usage,
+            metadata,
+        });
+    }
+
+    fn close(&mut self) -> Result<(), Broken> {
+        if self.finish.is_none() && !self.produced {
+            let message = "No output generated. The model stream ended without a finish chunk.";
+            return Err(Broken::Text(message.to_owned()));
         }
-        self.push(Event::StepFinish {
+        let (reason, usage, mut metadata) = match self.finish.take() {
+            Some(finish) if finish.raw.as_deref() == Some("network_error") => {
+                return Err(Broken::Stream("Provider finish_reason: network_error"));
+            }
+            Some(finish) => (finish.reason, Some(finish.usage), finish.metadata),
+            None => (FinishReason::Unknown, None, Value::Null),
+        };
+        if let Some(spent) = self.spent.take() {
+            if metadata.is_null() {
+                metadata = json!({});
+            }
+            metadata["copilot"]["totalNanoAiu"] = spent;
+        }
+        let usage = usage.filter(|usage| *usage != Usage::default());
+        self.events.push(Event::StepFinish {
             index: 0,
             reason,
             usage: usage.clone(),
-            provider_metadata: metadata,
+            provider_metadata: Some(metadata).filter(|metadata| !metadata.is_null()),
         });
-        self.push(Event::Finish {
+        self.events.push(Event::Finish {
             reason,
             usage,
             provider_metadata: None,

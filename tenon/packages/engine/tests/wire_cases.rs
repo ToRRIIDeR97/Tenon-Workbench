@@ -2,8 +2,7 @@ use serde_json::{json, Value};
 use tenon_engine::json::stringify;
 use tenon_engine::llm::{Framing, Sse};
 use tenon_engine::turn::failure::{stored, Problem};
-use tenon_engine::turn::wire::compatible::{body, Reader, Service};
-use tenon_engine::turn::wire::{prompt, Ask, Broken};
+use tenon_engine::turn::wire::{prompt, Ask, Broken, Reader, Wire};
 use tenon_engine::turn::{transform, Fields, Model};
 
 fn fields(value: &Value) -> Fields {
@@ -26,7 +25,7 @@ fn events(reader: &mut Reader, stream: &str, size: usize) -> Result<(), Broken> 
 
 fn run(npm: &str, input: &Value, size: usize) -> Value {
     let model: Model = serde_json::from_value(input["model"].clone()).unwrap();
-    let service = Service::from_npm(npm).unwrap();
+    let wire = Wire::from_npm(npm).unwrap();
     let failed = |problem: &Problem| stored(&model.provider_id, problem);
     let options = fields(&input["options"]);
     let tools = list(&input["tools"]);
@@ -40,6 +39,9 @@ fn run(npm: &str, input: &Value, size: usize) -> Value {
             max_output_tokens: input["params"]["most"].as_f64(),
             temperature: input["params"]["temperature"].as_f64(),
             top_p: input["params"]["topP"].as_f64(),
+            top_k: input["params"]["topK"].as_f64(),
+            include_usage: input["includeUsage"] == true,
+            beta: input["beta"].as_str().unwrap_or_default(),
             options: &options,
         };
         let known = list(&input["known"]);
@@ -49,23 +51,29 @@ fn run(npm: &str, input: &Value, size: usize) -> Value {
             count += 1;
             format!("fresh-{count}")
         };
-        let body = body(service, &ask, input["includeUsage"] == true)?;
-        Ok((
-            body,
-            Reader::new(service, &ask, known.collect(), Box::new(fresh)),
-        ))
+        let made = wire.request(&ask)?;
+        Ok((made, wire.reader(&ask, known.collect(), Box::new(fresh))))
     });
-    let (body, mut reader) = match made {
+    let (sent, mut reader) = match made {
         Ok(made) => made,
         Err(message) => {
             return json!({ "events": [], "failed": failed(&Problem::Other(&message)) });
         }
     };
-    let ended = events(&mut reader, input["stream"].as_str().unwrap(), size);
-    let url = format!("https://api.test/v1{}", service.path());
-    let mut out = json!({ "url": url, "body": body, "events": reader.take() });
+    let reply = input["stream"].as_str().unwrap();
+    let ended = match input["status"].as_u64() {
+        Some(status) => Err(wire.refused(status as u16, "Refused", reply)),
+        None => events(&mut reader, reply, size),
+    };
+    let url = format!("https://api.test/v1{}", wire.path());
+    let mut out = json!({ "url": url, "body": sent.body, "events": reader.take() });
+    let beta = sent.headers.first().map(|(_, beta)| beta.as_str());
+    if let Some(beta) = beta.or(input["beta"].as_str()) {
+        out["beta"] = beta.into();
+    }
     if let Err(broken) = ended {
-        out["failed"] = failed(&broken.problem());
+        out["failed"] =
+            failed(&broken.problem(&url, Some(&json!({ "content-type": "text/event-stream" }))));
     }
     out
 }
@@ -104,7 +112,11 @@ fn ids(value: &mut Value) {
 
 fn plain(mut value: Value) -> Value {
     if let Some(map) = value.as_object_mut() {
-        map.shift_remove("headers");
+        if let Some(headers) = map.shift_remove("headers") {
+            if !headers["anthropic-beta"].is_null() {
+                map.insert("beta".to_owned(), headers["anthropic-beta"].clone());
+            }
+        }
     }
     short(&mut value);
     ids(&mut value);
@@ -118,10 +130,44 @@ fn forgive(npm: &str, got: &mut Value, wanted: &Value) {
     }
     let crash = "undefined is not an object (evaluating 'value.choices[0]')";
     let late = "Expected 'function.name' to be a string.";
+    let body = &wanted["failed"]["data"]["responseBody"];
+    if body
+        .as_str()
+        .is_some_and(|body| body.starts_with(r#"{"name":"AI_"#))
+    {
+        got["failed"]["data"]["responseBody"] = body.clone();
+    }
     let message = &wanted["failed"]["data"]["message"];
     if message == crash || (npm == "@ai-sdk/deepinfra" && message == late) {
         assert!(got.get("failed").is_some());
         got["failed"] = wanted["failed"].clone();
+    }
+}
+
+fn differences(path: &str, got: &Value, wanted: &Value) {
+    match (got, wanted) {
+        _ if got == wanted => {}
+        (Value::Object(left), Value::Object(right)) => {
+            let names = left
+                .keys()
+                .chain(right.keys().filter(|name| !left.contains_key(*name)));
+            for name in names {
+                differences(&format!("{path}.{name}"), &got[name], &wanted[name]);
+            }
+        }
+        (Value::Array(left), Value::Array(right)) => {
+            for index in 0..left.len().max(right.len()) {
+                differences(&format!("{path}[{index}]"), &got[index], &wanted[index]);
+            }
+        }
+        _ => match (path, got.as_str(), wanted.as_str()) {
+            (".body", Some(left), Some(right)) if left != right => {
+                let parsed = |text| serde_json::from_str::<Value>(text).unwrap();
+                println!("  bodies differ, in these fields or only in key order");
+                differences("body", &parsed(left), &parsed(right));
+            }
+            _ => println!("  {path}\n    wanted {wanted}\n    got    {got}"),
+        },
     }
 }
 
@@ -143,8 +189,9 @@ fn requests_and_streams_match_the_shared_cases() {
         }
         if got != wanted {
             wrong += 1;
-            if wrong <= 6 {
-                println!("{index} {npm}\n  wanted {wanted}\n  got    {got}");
+            if wrong <= 12 {
+                println!("{index} {npm}");
+                differences("", &got, &wanted);
                 println!("  from   {}", case["input"]["stream"]);
             }
         }

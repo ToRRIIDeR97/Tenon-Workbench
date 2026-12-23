@@ -64,7 +64,8 @@ and a coverage index are in [the UML architecture views](uml.md).
   writes threads.
 - The same addon carries the Rust domain engine (`tenon/packages/engine`,
   [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The
-  rules for one agent turn are in `engine/src/turn` and aren't used by the app
+  rules for one agent turn are in `engine/src/turn`, with the provider requests
+  and replies in `engine/src/turn/wire`, and aren't used by the app
   yet. The planner calendar codec lives there: `PlannerCalendar.decode`, `encode` and
   `realDate` in `tenon/src/planner/calendar.ts` call it with JSON text. The
   calendar store is in the engine too (`engine/src/planner/store.rs`: file I/O,

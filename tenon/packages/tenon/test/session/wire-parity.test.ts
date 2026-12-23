@@ -6,7 +6,7 @@ const fixture = path.join(import.meta.dir, "../../../engine/tests/fixtures/wire-
 
 test("provider requests and replies match the cases shared with the Rust engine", async () => {
   const lines: string[] = []
-  await wireCases(7058, 90, (line) => lines.push(line + "\n"))
+  await wireCases(7058, 120, (line) => lines.push(line + "\n"))
   if (process.env.UPDATE_WIRE_CASES === "true") await Bun.write(fixture, lines.join(""))
   const expected = (await Bun.file(fixture).text()).split("\n")
   for (const [index, line] of lines.join("").split("\n").entries())

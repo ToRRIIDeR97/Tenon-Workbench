@@ -55,13 +55,19 @@ pub enum Event {
     },
     TextStart {
         id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider_metadata: Option<Value>,
     },
     TextDelta {
         id: String,
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider_metadata: Option<Value>,
     },
     TextEnd {
         id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider_metadata: Option<Value>,
     },
     ReasoningStart {
         id: String,
@@ -71,6 +77,8 @@ pub enum Event {
     ReasoningDelta {
         id: String,
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider_metadata: Option<Value>,
     },
     ReasoningEnd {
         id: String,
@@ -108,6 +116,7 @@ pub enum Event {
         name: String,
         result: ToolResult,
         provider_executed: bool,
+        #[serde(skip_serializing_if = "Value::is_null")]
         provider_metadata: Value,
     },
     ToolError {

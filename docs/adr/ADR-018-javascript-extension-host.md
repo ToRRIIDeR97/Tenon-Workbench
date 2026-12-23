@@ -279,9 +279,22 @@ them and the prompts). About 62,000 generated cases matched.
 
 - The app sends requests through the AI SDK packages. The Rust request formats
   from step 1 follow Tenon's own `packages/llm`, which is off by default and
-  leaves out some settings the AI SDK sends, such as provider-specific fields
-  for OpenAI-compatible servers and the `max` reasoning effort. This has to be
-  closed before the switch.
+  leaves out some settings the AI SDK sends. `engine/src/turn/wire` builds the
+  requests and reads the replies the way the AI SDK packages do. It covers
+  Anthropic (`anthropic`) and the OpenAI-compatible family (`compatible`:
+  OpenAI-compatible, Cerebras, DeepInfra, Together AI and Vercel). The other
+  providers have to follow before the switch.
+  `engine/tests/fixtures/wire-cases.jsonl` holds the cases checked by both sides
+  (`tenon/test/session/wire-parity.test.ts`; `UPDATE_WIRE_CASES=true` refreshes
+  them).
+- Known differences in `wire`: the User-Agent names only Tenon. The detail text
+  after a malformed reply is worded differently. When a DeepInfra reply breaks,
+  text that already arrived is kept. A Cerebras error shows the provider's
+  message instead of a JavaScript crash.
+- Tools that Anthropic runs itself (web search, web fetch, code execution) are
+  left out, because Tenon never offers them; MCP servers set in the provider
+  options do work. Files given as links are sent as links, so downloading them
+  for providers that can't is still to do.
 - Text with half of a surrogate pair is repaired by TypeScript in this step. A
   Rust string can't hold one, so it is repaired when the thread is read.
 

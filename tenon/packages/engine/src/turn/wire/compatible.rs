@@ -2,9 +2,9 @@ use serde_json::{json, Value};
 
 use super::calls::{Calls, Delta};
 use super::prompt::is_url;
-use super::{read, spread, unsupported, Ask, Broken, Draft, Fresh, Step};
+use super::{read, spread, unsupported, valid, Ask, Broken, Draft, Format, Fresh, Made, Step};
 use crate::json::{js_trim, stringify};
-use crate::llm::{Event, FinishReason, Usage};
+use crate::llm::{FinishReason, Usage};
 use crate::planner::image::base64_text;
 use crate::sessions::{accept, maybe, need, Shape};
 use crate::turn::{Fields, Model};
@@ -280,7 +280,7 @@ fn tool(tool: &Value) -> Value {
     json!({ "type": "function", "function": function })
 }
 
-pub fn body(service: Service, ask: &Ask, include_usage: bool) -> Result<String, String> {
+pub fn request(service: Service, ask: &Ask) -> Result<Made, String> {
     let name = service.name(ask.model);
     let settings = settings(ask.options, name)?;
     let number = |value: Option<f64>| value.map(Value::from);
@@ -321,13 +321,16 @@ pub fn body(service: Service, ask: &Ask, include_usage: bool) -> Result<String, 
     draft.set("tool_choice", choice);
     draft.set("stream", Some(true.into()));
     let counted = match service {
-        Service::Any => include_usage,
+        Service::Any => ask.include_usage,
         Service::TogetherAi => true,
         _ => false,
     };
     let counted = counted.then(|| json!({ "include_usage": true }));
     draft.set("stream_options", counted);
-    Ok(stringify(&draft.done()))
+    Ok(Made {
+        body: stringify(&draft.done()),
+        headers: Vec::new(),
+    })
 }
 
 const CALL: Shape = Shape::Object(&[
@@ -410,10 +413,9 @@ struct Pending {
     signature: Option<Value>,
 }
 
-pub struct Reader {
+pub struct Stream {
     service: Service,
     key: String,
-    step: Step,
     calls: Calls,
     pending: Vec<Pending>,
     forwarded: Vec<f64>,
@@ -431,9 +433,9 @@ fn count(value: &Value) -> f64 {
     value.as_f64().unwrap_or(0.0)
 }
 
-fn usage(service: Service, raw: &Value) -> Option<Usage> {
+fn usage(service: Service, raw: &Value) -> Usage {
     if raw.is_null() {
-        return None;
+        return Usage::default();
     }
     let input = count(&raw["prompt_tokens"]);
     let mut output = count(&raw["completion_tokens"]);
@@ -441,28 +443,40 @@ fn usage(service: Service, raw: &Value) -> Option<Usage> {
     if service == Service::DeepInfra && reasoning > output {
         output += reasoning;
     }
-    Some(Usage {
+    Usage {
         input_tokens: Some(input),
         output_tokens: Some(output),
         cache_read_input_tokens: Some(count(&raw["prompt_tokens_details"]["cached_tokens"])),
         reasoning_tokens: Some(reasoning),
         total_tokens: Some(input + output),
         ..Usage::default()
-    })
+    }
 }
 
-impl Reader {
-    pub fn new(service: Service, ask: &Ask, tools: Vec<String>, fresh: Fresh) -> Reader {
+fn error_shape(service: Service) -> &'static Shape {
+    match service {
+        Service::Cerebras => &CEREBRAS_ERROR,
+        _ => &ERROR,
+    }
+}
+
+pub fn refusal(service: Service, body: Value) -> Option<String> {
+    let error = accept(body, error_shape(service))?;
+    let message = error.get("error").unwrap_or(&error)["message"].as_str();
+    message.map(str::to_owned)
+}
+
+impl Stream {
+    pub fn new(service: Service, ask: &Ask, fresh: Fresh) -> Stream {
         let name = service.name(ask.model);
         let camel = camel(name);
         let given = ask
             .options
             .get(&camel)
             .is_some_and(|value| !value.is_null());
-        Reader {
+        Stream {
             service,
             key: if given { camel } else { name.to_owned() },
-            step: Step::new(tools),
             calls: Calls::new(fresh),
             pending: Vec::new(),
             forwarded: Vec::new(),
@@ -474,114 +488,81 @@ impl Reader {
         }
     }
 
-    pub fn take(&mut self) -> Vec<Event> {
-        self.step.take()
-    }
-
-    fn say(&mut self, text: &str) {
-        self.stop_reasoning();
+    fn say(&mut self, text: &str, step: &mut Step) -> Result<(), Broken> {
+        self.stop_reasoning(step)?;
         if !std::mem::replace(&mut self.text, true) {
-            self.step.text_start(TEXT_ID);
+            step.text_start(TEXT_ID, None);
         }
-        self.step.text(TEXT_ID, text);
+        step.text(TEXT_ID, text, None)
     }
 
-    fn think(&mut self, text: &str) {
-        self.stop_text();
+    fn think(&mut self, text: &str, step: &mut Step) -> Result<(), Broken> {
+        self.stop_text(step)?;
         if !std::mem::replace(&mut self.reasoning, true) {
-            self.step.reasoning_start(REASONING_ID);
+            step.reasoning_start(REASONING_ID, None);
         }
-        self.step.reasoning(REASONING_ID, text);
+        step.reasoning(REASONING_ID, text, None)
     }
 
-    fn stop_text(&mut self) {
+    fn stop_text(&mut self, step: &mut Step) -> Result<(), Broken> {
         if std::mem::take(&mut self.text) {
-            self.step.text_end(TEXT_ID);
+            step.text_end(TEXT_ID, None)?;
         }
+        Ok(())
     }
 
-    fn stop_reasoning(&mut self) {
+    fn stop_reasoning(&mut self, step: &mut Step) -> Result<(), Broken> {
         if std::mem::take(&mut self.reasoning) {
-            self.step.reasoning_end(REASONING_ID);
+            step.reasoning_end(REASONING_ID, None)?;
         }
+        Ok(())
     }
 
-    pub fn frame(&mut self, frame: &str) -> Result<(), Broken> {
-        self.step.start();
-        let value = read(frame).map_err(Broken::Text)?;
-        let error = match self.service {
-            Service::Cerebras => &CEREBRAS_ERROR,
-            _ => &ERROR,
-        };
-        let Some(chunk) = accept(value.clone(), &CHUNK) else {
-            return Err(match accept(value.clone(), error) {
-                Some(mut error) if error.get("error").is_some() => {
-                    Broken::Event(error["error"].take())
-                }
-                Some(error) => Broken::Event(error),
-                None => Broken::Text(format!(
-                    "Type validation failed: Value: {}.",
-                    stringify(&value)
-                )),
-            });
-        };
-        if let Some(error) = chunk.get("error") {
-            return Err(Broken::Event(error.clone()));
-        }
-        if !chunk["usage"].is_null() {
-            self.usage = chunk["usage"].clone();
-        }
-        let choice = &chunk["choices"][0];
-        if let Some(reason) = choice["finish_reason"].as_str() {
-            self.reason = Some(reason.to_owned());
-        }
-        self.delta(&choice["delta"])
-    }
-
-    fn delta(&mut self, delta: &Value) -> Result<(), Broken> {
+    fn delta(&mut self, delta: &Value, step: &mut Step) -> Result<(), Broken> {
         let reasoning = delta["reasoning_content"]
             .as_str()
             .or(delta["reasoning"].as_str());
         if let Some(text) = reasoning.filter(|text| !text.is_empty()) {
-            self.think(text);
+            self.think(text, step)?;
         }
         match &delta["content"] {
-            Value::String(text) if !text.is_empty() => self.say(text),
+            Value::String(text) if !text.is_empty() => self.say(text, step)?,
             Value::Array(pieces) => {
                 for piece in pieces {
-                    self.piece(piece);
+                    self.piece(piece, step)?;
                 }
             }
             _ => {}
         }
         if let Some(refusal) = delta["refusal"].as_str().filter(|text| !text.is_empty()) {
             self.refused = true;
-            self.say(refusal);
+            self.say(refusal, step)?;
         }
         let calls = delta["tool_calls"].as_array();
         if let Some(calls) = calls.filter(|calls| !calls.is_empty()) {
-            self.stop_reasoning();
+            self.stop_reasoning(step)?;
             for call in calls {
-                self.call(call)?;
+                self.call(call, step)?;
             }
         }
         Ok(())
     }
 
-    fn piece(&mut self, piece: &Value) {
+    fn piece(&mut self, piece: &Value, step: &mut Step) -> Result<(), Broken> {
         let text = piece["text"].as_str();
         if let Some(text) = text.filter(|_| piece["type"] == "text") {
             if !text.is_empty() {
-                self.say(text);
+                self.say(text, step)?;
             }
         } else if piece["type"] == "thinking" {
             let chunks = piece["thinking"].as_array().into_iter().flatten();
             let chunks = chunks.filter(|chunk| chunk["type"] == "text");
             let text: String = chunks.filter_map(|chunk| chunk["text"].as_str()).collect();
             if !text.is_empty() {
-                self.think(&text);
+                self.think(&text, step)?;
             }
         }
+        Ok(())
     }
 
     fn signature(&self, extra: &Value) -> Option<Value> {
@@ -590,7 +571,7 @@ impl Reader {
         filled.then(|| json!({ self.key.as_str(): { "thoughtSignature": signature } }))
     }
 
-    fn call(&mut self, call: &Value) -> Result<(), Broken> {
+    fn call(&mut self, call: &Value, step: &mut Step) -> Result<(), Broken> {
         let (id, function) = (call["id"].as_str(), &call["function"]);
         let (name, arguments) = (function["name"].as_str(), function["arguments"].as_str());
         let index = call["index"].as_f64();
@@ -603,7 +584,7 @@ impl Reader {
                 arguments,
                 metadata: self.signature(&call["extra_content"]),
             };
-            return self.calls.delta(delta, &mut self.step);
+            return self.calls.delta(delta, step);
         };
         let known = self.pending.iter().position(|call| call.index == index);
         let at = known.unwrap_or_else(|| {
@@ -635,14 +616,36 @@ impl Reader {
             arguments: Some(&pending.input),
             metadata: pending.signature.and_then(|extra| self.signature(&extra)),
         };
-        self.calls.delta(delta, &mut self.step)?;
+        self.calls.delta(delta, step)?;
         self.forwarded.push(index);
         Ok(())
     }
+}
 
-    pub fn end(&mut self) -> Result<(), Broken> {
-        self.stop_reasoning();
-        self.stop_text();
+impl Format for Stream {
+    fn frame(&mut self, value: Value, step: &mut Step) -> Result<(), Broken> {
+        let Some(chunk) = accept(value.clone(), &CHUNK) else {
+            let mut error = valid(&value, error_shape(self.service))?;
+            let inner = error.get_mut("error").map(Value::take);
+            return Err(Broken::Event(inner.unwrap_or(error)));
+        };
+        step.start();
+        if let Some(error) = chunk.get("error") {
+            return Err(Broken::Event(error.clone()));
+        }
+        if !chunk["usage"].is_null() {
+            self.usage = chunk["usage"].clone();
+        }
+        let choice = &chunk["choices"][0];
+        if let Some(reason) = choice["finish_reason"].as_str() {
+            self.reason = Some(reason.to_owned());
+        }
+        self.delta(&choice["delta"], step)
+    }
+
+    fn end(&mut self, step: &mut Step) -> Result<(), Broken> {
+        self.stop_reasoning(step)?;
+        self.stop_text(step)?;
         for pending in std::mem::take(&mut self.pending) {
             let delta = Delta {
                 index: Some(pending.index),
@@ -651,11 +654,10 @@ impl Reader {
                 arguments: Some(&pending.input),
                 metadata: None,
             };
-            self.calls.delta(delta, &mut self.step)?;
+            self.calls.delta(delta, step)?;
         }
-        self.calls.end(&mut self.step);
+        self.calls.end(step);
         let Some(raw) = self.reason.take() else {
-            self.step.start();
             let message = "Response stream ended without a finish reason.";
             return Err(Broken::Text(message.to_owned()));
         };
@@ -677,8 +679,9 @@ impl Reader {
                 own[name] = count.clone();
             }
         }
-        let metadata = Some(json!({ self.key.as_str(): own }));
+        let metadata = json!({ self.key.as_str(): own });
         let usage = usage(self.service, &self.usage);
-        self.step.finish(reason, Some(&raw), usage, metadata)
+        step.finish(reason, Some(&raw), usage, metadata);
+        Ok(())
     }
 }

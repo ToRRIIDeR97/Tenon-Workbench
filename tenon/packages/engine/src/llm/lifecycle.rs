@@ -26,18 +26,25 @@ impl Lifecycle {
         self.step_start(events);
         if !self.text.contains(&id) {
             self.text.push(id.clone());
-            events.push(Event::TextStart { id: id.clone() });
+            events.push(Event::TextStart {
+                id: id.clone(),
+                provider_metadata: None,
+            });
         }
         events.push(Event::TextDelta {
             id,
             text: text.to_owned(),
+            provider_metadata: None,
         });
     }
 
     pub fn text_end(&mut self, events: &mut Vec<Event>, id: &str) {
         if let Some(id) = remove(&mut self.text, id) {
             self.step_start(events);
-            events.push(Event::TextEnd { id });
+            events.push(Event::TextEnd {
+                id,
+                provider_metadata: None,
+            });
         }
     }
 
@@ -73,6 +80,7 @@ impl Lifecycle {
         events.push(Event::ReasoningDelta {
             id,
             text: text.to_owned(),
+            provider_metadata: None,
         });
     }
 
@@ -103,7 +111,10 @@ impl Lifecycle {
             id,
             provider_metadata: None,
         }));
-        events.extend(self.text.drain(..).map(|id| Event::TextEnd { id }));
+        events.extend(self.text.drain(..).map(|id| Event::TextEnd {
+            id,
+            provider_metadata: None,
+        }));
         events.push(Event::StepFinish {
             index: 0,
             reason,
