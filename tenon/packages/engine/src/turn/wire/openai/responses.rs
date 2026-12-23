@@ -968,7 +968,7 @@ impl Stream {
                     held: held.then(Vec::new),
                 });
                 if !held {
-                    step.input_start(call, name);
+                    step.input_start(call, name, None);
                 }
             }
             "message" => {
@@ -1070,7 +1070,7 @@ impl Stream {
             if let Some(calls) = self.expanded(name, input) {
                 return self.expand(item, calls, step);
             }
-            step.input_start(id, name);
+            step.input_start(id, name, None);
             let held = open.as_ref().and_then(|open| open.held.as_deref());
             match held.unwrap_or_default() {
                 [] if input.is_empty() => {}
@@ -1116,7 +1116,7 @@ impl Stream {
             }
             whole["index"] = index.into();
             whole["count"] = count.into();
-            step.input_start(&id, &name);
+            step.input_start(&id, &name, None);
             step.input(&id, &input);
             step.input_end(&id, None);
             let own = self.own(json!({ "parallelToolCall": whole }));
@@ -1323,7 +1323,7 @@ impl Format for Stream {
         self.open.sort_by(|a, b| a.index.total_cmp(&b.index));
         for open in std::mem::take(&mut self.open) {
             if let Some(held) = open.held {
-                step.input_start(&open.id, &open.name);
+                step.input_start(&open.id, &open.name, None);
                 for text in held {
                     step.input(&open.id, &text);
                 }

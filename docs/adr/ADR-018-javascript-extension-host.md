@@ -282,7 +282,8 @@ them and the prompts). About 62,000 generated cases matched.
   leaves out some settings the AI SDK sends. `engine/src/turn/wire` builds the
   requests and reads the replies the way the AI SDK packages do. It covers
   Anthropic (`anthropic`), OpenAI and Azure (`openai/responses`, and
-  `openai/chat` for Azure's completion URLs), and the OpenAI-compatible family
+  `openai/chat` for Azure's completion URLs), Google Gemini and Vertex
+  (`google`; Claude on Vertex uses `anthropic`), and the OpenAI-compatible family
   (`compatible`: OpenAI-compatible, Cerebras, DeepInfra, Together AI and
   Vercel). The other providers have to follow before the switch.
   `engine/tests/fixtures/wire-cases.jsonl` holds the cases checked by both sides
@@ -293,13 +294,20 @@ them and the prompts). About 62,000 generated cases matched.
   text that already arrived is kept. A Cerebras error shows the provider's
   message instead of a JavaScript crash. So does OpenAI reasoning that never
   started.
-- Tools that Anthropic or OpenAI run themselves (web search, code execution and
+- Tools that Anthropic, OpenAI or Google run themselves (web search, code execution and
   so on) are left out, because Tenon never offers them; MCP servers set in the
-  Anthropic options do work. If an OpenAI server runs one anyway, Rust ignores
+  Anthropic options do work. If OpenAI or Google runs one anyway, Rust ignores
   it, where the app today shows an invalid tool call.
 - For OpenAI, the `textFormat` option (forced JSON replies) is refused. When a
   fixed `conversation` or `previousResponseId` is set and the model makes its
   undeclared `parallel` call, the split results aren't joined again.
+- For Vertex, tool arguments can arrive in pieces. Pieces that contradict each
+  other fail the reply today; Rust keeps what fits. Claude on Vertex uses the
+  same model limits as Anthropic, while today's Vertex package is older and
+  doesn't know Claude Fable 5.2.
+- Gemini can stop a long reply and ask to be called again. The reader reports
+  this through `Reader::continuation`, and the agent layer has to send the
+  follow-up request.
 - Files given as links are sent as links, so downloading them
   for providers that can't is still to do.
 - Text with half of a surrogate pair is repaired by TypeScript in this step. A

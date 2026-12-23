@@ -133,7 +133,7 @@ fn moonshot(value: &Value) -> Value {
     }
 }
 
-fn js_text(value: &Value) -> String {
+pub(super) fn js_text(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),
         Value::Bool(flag) => flag.to_string(),

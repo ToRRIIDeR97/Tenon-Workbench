@@ -1,6 +1,7 @@
 mod anthropic;
 mod calls;
 mod compatible;
+mod google;
 mod openai;
 pub mod prompt;
 
@@ -14,6 +15,7 @@ use crate::json::{js_trim, stringify};
 use crate::llm::{parse, Event, FinishReason, ToolResult, Usage};
 use crate::sessions::{accept, Shape};
 
+pub use google::Cloud;
 pub use openai::responses::Host;
 
 pub type Fresh = Box<dyn FnMut() -> String + Send>;
@@ -95,12 +97,22 @@ trait Format: Send {
     fn refuses_at_opening(&self) -> bool {
         false
     }
+
+    fn fails_midway(&self) -> bool {
+        false
+    }
+
+    fn continuation(&mut self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Wire {
     Anthropic,
+    AnthropicOnVertex,
     Compatible(compatible::Service),
+    Google(Cloud),
     OpenAiChat,
     Responses(Host),
 }
@@ -110,6 +122,9 @@ impl Wire {
         match npm {
             "@ai-sdk/anthropic" => Some(Wire::Anthropic),
             "@ai-sdk/openai" => Some(Wire::Responses(Host::OpenAi)),
+            "@ai-sdk/google" => Some(Wire::Google(Cloud::Gemini)),
+            "@ai-sdk/google-vertex" => Some(Wire::Google(Cloud::Vertex)),
+            "@ai-sdk/google-vertex/anthropic" => Some(Wire::AnthropicOnVertex),
             "@ai-sdk/azure" => Some(Wire::Responses(Host::Azure)),
             _ => compatible::Service::from_npm(npm).map(Wire::Compatible),
         }
@@ -120,22 +135,41 @@ impl Wire {
             Wire::Anthropic => Some("https://api.anthropic.com/v1"),
             Wire::Compatible(service) => service.base_url(),
             Wire::Responses(Host::OpenAi) => Some("https://api.openai.com/v1"),
-            Wire::OpenAiChat | Wire::Responses(_) => None,
+            Wire::Google(Cloud::Gemini) => Some("https://generativelanguage.googleapis.com/v1beta"),
+            Wire::AnthropicOnVertex
+            | Wire::Google(Cloud::Vertex)
+            | Wire::OpenAiChat
+            | Wire::Responses(_) => None,
         }
     }
 
-    pub fn path(self) -> &'static str {
-        match self {
+    pub fn path(self, model: &str) -> String {
+        let fixed = match self {
             Wire::Anthropic => "/messages",
+            Wire::AnthropicOnVertex => return format!("/{model}:streamRawPredict"),
             Wire::Compatible(service) => service.path(),
+            Wire::Google(_) => {
+                let folder = if model.contains('/') { "" } else { "models/" };
+                return format!("/{folder}{model}:streamGenerateContent?alt=sse");
+            }
             Wire::OpenAiChat => "/chat/completions",
             Wire::Responses(_) => "/responses",
+        };
+        fixed.to_owned()
+    }
+
+    pub fn continued(self, body: &str, token: &str) -> Option<String> {
+        match self {
+            Wire::Google(_) => google::continued(body, token),
+            _ => None,
         }
     }
 
     pub fn request(self, ask: &Ask) -> Result<Made, String> {
         match self {
-            Wire::Anthropic => anthropic::request(ask),
+            Wire::Anthropic => anthropic::request(ask, false),
+            Wire::AnthropicOnVertex => anthropic::request(ask, true),
+            Wire::Google(cloud) => google::request(cloud, ask),
             Wire::Compatible(service) => compatible::request(service, ask),
             Wire::OpenAiChat => openai::chat::request(ask),
             Wire::Responses(host) => openai::responses::request(host, ask),
@@ -144,7 +178,8 @@ impl Wire {
 
     pub fn reader(self, ask: &Ask, tools: Vec<String>, fresh: Fresh) -> Reader {
         let format: Box<dyn Format> = match self {
-            Wire::Anthropic => Box::new(anthropic::Stream::default()),
+            Wire::Anthropic | Wire::AnthropicOnVertex => Box::new(anthropic::Stream::default()),
+            Wire::Google(cloud) => Box::new(google::Stream::new(cloud, ask, fresh)),
             Wire::Compatible(service) => Box::new(compatible::Stream::new(service, ask, fresh)),
             Wire::OpenAiChat => Box::new(openai::chat::Stream::new(fresh)),
             Wire::Responses(host) => Box::new(openai::responses::Stream::new(host, ask)),
@@ -157,7 +192,8 @@ impl Wire {
 
     pub fn refused(self, status: u16, reason: &str, body: &str) -> Broken {
         let said = read(body).ok().and_then(|value| match self {
-            Wire::Anthropic => anthropic::refusal(value),
+            Wire::Anthropic | Wire::AnthropicOnVertex => anthropic::refusal(value),
+            Wire::Google(_) => google::refusal(value),
             Wire::Compatible(service) => compatible::refusal(service, value),
             Wire::OpenAiChat | Wire::Responses(_) => openai::refusal(value),
         });
@@ -196,11 +232,15 @@ impl Reader {
             match broken {
                 Broken::Refused {
                     status: Some(_), ..
-                } => self.step.events.clear(),
+                } if !self.format.fails_midway() => self.step.events.clear(),
                 _ => self.step.start(),
             }
             broken
         })
+    }
+
+    pub fn continuation(&mut self) -> Option<String> {
+        self.format.continuation()
     }
 
     pub fn end(&mut self) -> Result<(), Broken> {
@@ -310,6 +350,7 @@ pub struct Step {
     tools: Vec<String>,
     started: bool,
     texts: Ids,
+    first_text: Option<(String, Option<Value>)>,
     reasonings: Ids,
     names: HashMap<String, String>,
     events: Vec<Event>,
@@ -334,6 +375,7 @@ impl Step {
             tools,
             started: false,
             texts: Ids::default(),
+            first_text: None,
             reasonings: Ids::default(),
             names: HashMap::new(),
             events: Vec::new(),
@@ -379,17 +421,23 @@ impl Step {
 
     fn text_start(&mut self, id: &str, metadata: Option<Value>) {
         let id = self.texts.start(id);
+        self.first_text.get_or_insert_with(|| (id.clone(), None));
         self.push(Event::TextStart {
             id,
             provider_metadata: metadata,
         });
     }
 
-    fn text(&mut self, id: &str, text: &str, metadata: Option<Value>) -> Result<(), Broken> {
+    fn text(&mut self, id: &str, text: &str, mut metadata: Option<Value>) -> Result<(), Broken> {
         if text.is_empty() && metadata.is_none() {
             return Ok(());
         }
         let id = self.texts.of(id);
+        let (first, latest) = self.first_text.get_or_insert_with(|| (id.clone(), None));
+        if *first == id {
+            metadata = metadata.or_else(|| latest.clone());
+            latest.clone_from(&metadata);
+        }
         self.push(Event::TextDelta {
             id: id.clone(),
             text: text.to_owned(),
@@ -438,12 +486,12 @@ impl Step {
         known
     }
 
-    fn input_start(&mut self, id: &str, name: &str) {
+    fn input_start(&mut self, id: &str, name: &str, metadata: Option<Value>) {
         self.names.insert(id.to_owned(), name.to_owned());
         self.push(Event::ToolInputStart {
             id: id.to_owned(),
             name: name.to_owned(),
-            provider_metadata: None,
+            provider_metadata: metadata,
         });
     }
 
@@ -519,6 +567,7 @@ impl Step {
             provider_metadata: metadata,
         });
         if let Some(message) = error {
+            self.names.remove(&id);
             self.push(Event::ToolError { id, name, message });
         }
     }

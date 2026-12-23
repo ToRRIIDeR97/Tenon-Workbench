@@ -756,9 +756,10 @@ fn choice(asked: Option<&str>, settings: &Value, free_only: bool) -> Value {
     choice
 }
 
-pub fn request(ask: &Ask) -> Result<Made, String> {
+pub fn request(ask: &Ask, vertex: bool) -> Result<Made, String> {
     let id = ask.model.api.id.as_str();
-    let limits = limits(id);
+    let mut limits = limits(id);
+    limits.structured &= !vertex;
     let mut settings = settings(ask)?;
     let mut writer = Writer {
         betas: Betas::default(),
@@ -796,7 +797,7 @@ pub fn request(ask: &Ask) -> Result<Made, String> {
     });
 
     let mut draft = Draft::default();
-    draft.set("model", Some(id.into()));
+    draft.set("model", (!vertex).then_some(id.into()));
     draft.set("max_tokens", Some(most.into()));
     draft.set("temperature", temperature.map(Value::from));
     draft.set("top_k", sampled(ask.top_k).map(Value::from));
@@ -832,6 +833,9 @@ pub fn request(ask: &Ask) -> Result<Made, String> {
         }
     }
     draft.set("stream", Some(true.into()));
+    if vertex {
+        draft.set("anthropic_version", Some("vertex-2023-10-16".into()));
+    }
 
     for beta in ask.beta.to_lowercase().split(',').map(js_trim) {
         if !beta.is_empty() {
@@ -1204,7 +1208,7 @@ impl Stream {
         for part in list(&message["content"]) {
             let [id, name] = ["id", "name"].map(|name| part[name].as_str().unwrap_or_default());
             let input = some(&part["input"]).map_or_else(|| "{}".to_owned(), stringify);
-            step.input_start(id, name);
+            step.input_start(id, name, None);
             step.input(id, &input);
             step.input_end(id, None);
             step.call(id, name, &input, None);
@@ -1240,7 +1244,7 @@ impl Stream {
             }
             "tool_use" => {
                 let input = part["input"].as_object().filter(|input| !input.is_empty());
-                step.input_start(text("id"), text("name"));
+                step.input_start(text("id"), text("name"), None);
                 Block::Call {
                     id: text("id").to_owned(),
                     name: text("name").to_owned(),

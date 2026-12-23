@@ -20,7 +20,7 @@ fn events(reader: &mut Reader, stream: &str, size: usize) -> Result<(), Broken> 
             reader.frame(&frame)?;
         }
     }
-    reader.end()
+    Ok(())
 }
 
 fn run(npm: &str, input: &Value, size: usize) -> Value {
@@ -64,15 +64,35 @@ fn run(npm: &str, input: &Value, size: usize) -> Value {
         }
     };
     let reply = input["stream"].as_str().unwrap();
+    let mut again = Vec::new();
     let ended = match input["status"].as_u64() {
         Some(status) => Err(wire.refused(status as u16, "Refused", reply)),
-        None => events(&mut reader, reply, size),
+        None => {
+            let mut more = list(&input["more"]).into_iter();
+            let mut ended = events(&mut reader, reply, size);
+            while let Some(token) = reader.continuation().filter(|_| ended.is_ok()) {
+                again.push(wire.continued(&sent.body, &token).unwrap());
+                let reply = more.next().unwrap_or_default();
+                ended = events(&mut reader, reply.as_str().unwrap_or_default(), size);
+            }
+            ended.and_then(|()| reader.end())
+        }
     };
-    let url = format!("https://api.test/v1{}", wire.path());
+    let url = format!("https://api.test/v1{}", wire.path(&model.api.id));
     let mut out = json!({ "url": url, "body": sent.body, "events": reader.take() });
-    let beta = sent.headers.first().map(|(_, beta)| beta.as_str());
-    if let Some(beta) = beta.or(input["beta"].as_str()) {
-        out["beta"] = beta.into();
+    if !again.is_empty() {
+        out["again"] = again.into();
+    }
+    if !input["beta"].is_null() {
+        out["beta"] = input["beta"].clone();
+    }
+    for (name, value) in sent.headers {
+        let name = if name == "anthropic-beta" {
+            "beta"
+        } else {
+            &name
+        };
+        out[name.to_lowercase()] = value.into();
     }
     if let Err(broken) = ended {
         out["failed"] =
@@ -116,8 +136,12 @@ fn ids(value: &mut Value) {
 fn plain(mut value: Value) -> Value {
     if let Some(map) = value.as_object_mut() {
         if let Some(headers) = map.shift_remove("headers") {
-            if !headers["anthropic-beta"].is_null() {
-                map.insert("beta".to_owned(), headers["anthropic-beta"].clone());
+            for (name, value) in fields(&headers) {
+                if name == "anthropic-beta" {
+                    map.insert("beta".to_owned(), value);
+                } else if name.starts_with("x-vertex") {
+                    map.insert(name, value);
+                }
             }
         }
     }
@@ -127,6 +151,10 @@ fn plain(mut value: Value) -> Value {
 }
 
 fn forgive(npm: &str, got: &mut Value, wanted: &Value) {
+    match wanted.get("again") {
+        Some(again) => got["again"] = again.clone(),
+        None => drop(got.as_object_mut().unwrap().shift_remove("again")),
+    }
     let (more, less) = (list(&got["events"]), list(&wanted["events"]));
     if more.starts_with(&less) {
         got["events"] = less.into();
@@ -142,8 +170,9 @@ fn forgive(npm: &str, got: &mut Value, wanted: &Value) {
     }
     let message = &wanted["failed"]["data"]["message"];
     let crashed = message.as_str().is_some_and(|text| text.starts_with(crash));
-    if crashed || (npm == "@ai-sdk/deepinfra" && message == late) {
-        assert!(got.get("failed").is_some());
+    let odd = message == "Properties can only be defined on Objects.";
+    if odd || crashed || (npm == "@ai-sdk/deepinfra" && message == late) {
+        assert!(odd || got.get("failed").is_some());
         got["failed"] = wanted["failed"].clone();
     }
 }

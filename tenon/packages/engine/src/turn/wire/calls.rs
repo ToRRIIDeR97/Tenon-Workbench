@@ -164,7 +164,7 @@ impl Calls {
             suffix += 1;
             id = format!("{base}-{suffix}");
         }
-        step.input_start(&id, name);
+        step.input_start(&id, name, None);
         self.calls.push(Call {
             id,
             index,

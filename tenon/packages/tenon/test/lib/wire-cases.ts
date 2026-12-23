@@ -2,6 +2,9 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createAzure } from "@ai-sdk/azure"
 import { createCerebras } from "@ai-sdk/cerebras"
 import { createDeepInfra } from "@ai-sdk/deepinfra"
+import { createGoogleGenerativeAI } from "@ai-sdk/google"
+import { createVertex } from "@ai-sdk/google-vertex"
+import { createVertexAnthropic } from "@ai-sdk/google-vertex/anthropic"
 import { createOpenAI } from "@ai-sdk/openai"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import type { LanguageModelV3 } from "@ai-sdk/provider"
@@ -24,7 +27,9 @@ type Service = {
   ids?: string[]
   weight?: number
   npm?: string
-  links?: boolean
+  links?: boolean | ((id: string) => boolean)
+  more?: (r: Random) => string[]
+  schema?: (r: Random) => Fields
 }
 
 const texts = ["Hel", "lo", "", "é漢🧵", "\n", '"q"']
@@ -644,6 +649,244 @@ const openaiIds = [
   "deployment",
 ]
 
+const signature = (r: Random) => r.pick([undefined, undefined, null, "", "sig"])
+
+const google = (r: Random) => {
+  const partial = () => ({
+    jsonPath: r.pick(["$.path", "$.path", "$.list[0]", "$.list[1].name", "$.list[]", "$.deep.a.b", "$.deep", "$", "n"]),
+    ...r.pick([
+      { stringValue: r.pick(texts) },
+      { stringValue: r.pick(texts), willContinue: true },
+      { numberValue: r.pick([1.5, 0]) },
+      { boolValue: false },
+      { nullValue: "NULL_VALUE" },
+      { willContinue: r.pick([true, false, undefined]) },
+    ]),
+  })
+  const id = () => r.pick([undefined, null, "call_1", "call_2"])
+  const part = () => {
+    const thoughtSignature = signature(r)
+    return r.pick<() => unknown>([
+      () => ({ text: r.pick(texts), thoughtSignature }),
+      () => ({ text: r.pick(texts), thought: r.pick([true, true, false, null]), thoughtSignature }),
+      () => ({
+        functionCall: {
+          id: id(),
+          name: r.pick(["read", "Read", "list", "missing"]),
+          args: r.pick([{ path: "a", "2": 1, n: 1.5 }, {}, null, undefined, '{"path":"b"}', "{broken"]),
+          willContinue: r.pick([undefined, undefined, null, false, true]),
+        },
+        thoughtSignature,
+      }),
+      () => ({
+        functionCall: {
+          id: id(),
+          name: r.pick(["read", "read", null, undefined]),
+          partialArgs: r.list(3, partial),
+          willContinue: r.pick([undefined, false, true, true]),
+        },
+        thoughtSignature,
+      }),
+      () => ({ functionCall: { partialArgs: r.list(3, partial), willContinue: r.pick([undefined, true]) } }),
+      () => ({ functionCall: {} }),
+      () => ({ inlineData: { mimeType: "image/png", data: "AAAA" }, thought: r.pick([undefined, true]) }),
+      () => ({ functionCall: { id: 5 }, text: "odd" }),
+      () => ({ somethingNew: 1 }),
+    ])()
+  }
+  const details = () =>
+    r.pick([undefined, null, r.list(2, () => ({ modality: r.pick(["TEXT", "IMAGE"]), tokenCount: 3, more: 1 }))])
+  const usage = () => ({
+    promptTokenCount: r.pick([undefined, null, 10]),
+    candidatesTokenCount: r.pick([undefined, 4, 0]),
+    thoughtsTokenCount: r.pick([undefined, null, 6]),
+    cachedContentTokenCount: r.pick([undefined, 5]),
+    totalTokenCount: r.pick([undefined, 20]),
+    serviceTier: r.pick([undefined, "flex"]),
+    promptTokensDetails: details(),
+    candidatesTokensDetails: details(),
+    newer: { a: [null] },
+  })
+  const rating = () => ({ category: "HARM", probability: r.pick([null, "LOW"]), blocked: false, more: 1 })
+  const grounding = () => ({
+    webSearchQueries: r.pick([null, ["q"]]),
+    searchEntryPoint: r.some(0.3, () => ({ renderedContent: "<b>", sdkBlob: "x" })),
+    groundingChunks: r.list(3, () =>
+      r.pick([
+        { web: { uri: "https://a.test", title: null } },
+        { maps: { uri: null, placeId: "p" } },
+        { retrievedContext: { uri: "gs://a/b.pdf", fileSearchStore: "s" } },
+        { image: { sourceUri: "https://b.test", imageUri: "i" } },
+      ]),
+    ),
+    groundingSupports: r.some(0.3, () => [{ segment: { endIndex: 3 }, confidenceScores: [0.5], more: 1 }]),
+    retrievalMetadata: r.pick([undefined, null, {}, { webDynamicRetrievalScore: 0.5, more: 1 }]),
+  })
+  const chunk = (finishReason?: string | null) => ({
+    responseId: r.pick([undefined, null, "resp"]),
+    candidates: r.pick([
+      ...Array.from({ length: 12 }, () => [
+        {
+          content: r.pick([
+            undefined,
+            null,
+            {},
+            { parts: null },
+            ...Array.from({ length: 12 }, () => ({ role: "model", parts: r.list(3, part) })),
+          ]),
+          finishReason,
+          finishMessage: r.some(0.1, () => "because"),
+          continuationToken: r.some(0.2, () => "more"),
+          safetyRatings: r.some(0.2, () => r.list(2, rating)),
+          groundingMetadata: r.some(0.1, grounding),
+          urlContextMetadata: r.some(0.1, () => ({
+            urlMetadata: r.pick([null, [{ retrievedUrl: "u", urlRetrievalStatus: "ok" }]]),
+          })),
+          index: 0,
+        },
+      ]),
+      undefined,
+      null,
+      [],
+    ]),
+    usageMetadata: r.pick([undefined, null, usage(), usage()]),
+    promptFeedback: r.some(0.06, () => ({
+      blockReason: r.pick([null, "", "BLOCK_REASON_UNSPECIFIED", "SAFETY"]),
+      safetyRatings: r.some(0.5, () => [rating()]),
+    })),
+    modelVersion: "m",
+  })
+  const problem = () => ({
+    error: {
+      code: r.pick([503, 429, 400, null, null]),
+      message: r.pick(["Overloaded", "The input token count exceeds the maximum number of tokens allowed"]),
+      status: r.pick(["UNAVAILABLE", "INVALID_ARGUMENT", "RESOURCE_EXHAUSTED", "ODD"]),
+      details: r.some(0.5, () => [{ a: 1 }]),
+    },
+  })
+  const chunks: unknown[] = r.list(6, () => chunk(r.pick([undefined, null])))
+  if (r.chance(0.9))
+    chunks.push(
+      chunk(
+        r.pick([
+          "STOP",
+          "STOP",
+          "STOP",
+          "STOP",
+          "MAX_TOKENS",
+          "CONTINUATION",
+          "SAFETY",
+          "SPII",
+          "MALFORMED_FUNCTION_CALL",
+          "OTHER",
+          "",
+        ]),
+      ),
+    )
+  if (r.chance(0.2)) chunks.push(chunk())
+  if (r.chance(0.08)) chunks.splice(r.count(chunks.length), 0, problem())
+  if (r.chance(0.04))
+    chunks.splice(
+      r.count(chunks.length),
+      0,
+      r.pick([{ candidates: 5 }, { error: { message: "no code" } }, "text", null]),
+    )
+  return framed(r, chunks, () => "")
+}
+
+const googleOptions = (r: Random): Fields =>
+  Object.fromEntries(
+    r.list(3, () =>
+      r.pick<[string, Json]>([
+        ["responseModalities", ["TEXT", r.pick(["IMAGE", "TEXT"])]],
+        ["thinkingConfig", { thinkingBudget: 10, includeThoughts: true, more: 1 }],
+        ["thinkingConfig", { thinkingLevel: r.pick(["high", "max"]) }],
+        ["cachedContent", "cache/1"],
+        ["structuredOutputs", false],
+        ["safetySettings", [{ category: "HARM_CATEGORY_HARASSMENT", threshold: "OFF", more: 1 }]],
+        ["threshold", r.pick(["BLOCK_NONE", "ODD"])],
+        ["audioTimestamp", r.chance(0.5)],
+        ["labels", { "2": "b", a: "c" }],
+        ["mediaResolution", "MEDIA_RESOLUTION_LOW"],
+        ["imageConfig", { imageSize: "2K", aspectRatio: "1:1" }],
+        [
+          "imageConfig",
+          { imageSize: "2K", personGeneration: "ALLOW_ALL", imageOutputOptions: { compressionQuality: 5 } },
+        ],
+        ["retrievalConfig", { latLng: { latitude: 1, longitude: 2 } }],
+        ["retrievalConfig", {}],
+        ["streamFunctionCallArguments", r.chance(0.7)],
+        ["serviceTier", r.pick(["flex", "priority"])],
+        ["continuationToken", "earlier"],
+        ["sharedRequestType", "priority"],
+        ["requestType", "shared"],
+      ]),
+    ),
+  )
+
+const googleSchema = (r: Random): Fields => {
+  const refs = ["#/$defs/a", "#/$defs/a", "#/$defs/b", "#/definitions/c", "#/$defs/x~1y%20z"]
+  const node = (depth: number): Json => {
+    const inner = () => (depth > 2 ? { type: "string" } : node(depth + 1))
+    const enums = r.pick<Json[]>([["a", "b"], ["a", "b"], [1, 2.5], [1, 2], [true], [null], ["a", null], ["a", 1], []])
+    const type = r.pick<Json>(["string", "integer", ["string", "null"], ["string", "number"], ["null"], "boolean"])
+    return tidy<Json>(
+      r.pick<() => unknown>([
+        () => ({ type: "string", description: r.pick(["", "d"]), minLength: r.pick([undefined, 1]), format: "date" }),
+        () => ({ type: r.pick<Json>([type, "number"]), default: 1 }),
+        () => ({
+          type: "object",
+          description: r.pick([undefined, "d"]),
+          additionalProperties: r.pick([undefined, true]),
+        }),
+        () => ({
+          type: "object",
+          properties: { "10": inner(), z: inner(), "2": inner() },
+          required: r.pick([[], ["z"]]),
+        }),
+        () => ({ type: "array", items: r.pick<() => unknown>([inner, inner, () => [inner(), inner()]])() }),
+        () => ({ anyOf: [inner(), ...r.list(2, inner), ...r.list(1, () => ({ type: "null" }))], description: "any" }),
+        () => ({ oneOf: [inner()], allOf: r.some(0.5, () => [inner()]) }),
+        () => (r.chance(0.4) ? { $ref: r.pick(refs), description: r.pick([undefined, "beside"]) } : { type: "null" }),
+        () => (r.chance(0.6) ? { type, enum: ["a", "b"] } : { enum: ["x", null], type: undefined }),
+        () => (r.chance(0.15) ? { type: r.pick([type, undefined]), enum: enums } : { type: "integer", enum: [1, 2] }),
+        () => ({ const: r.pick([null, "one", 4, true]) }),
+        () => r.pick([true, false, {}]),
+      ])(),
+    )
+  }
+  const loop = r.chance(0.05) ? { type: "object", properties: { next: { $ref: "#/$defs/b" } } } : node(1)
+  return tidy({
+    type: "object",
+    properties: r.pick([{}, { path: node(0) }, { path: node(0), "7": node(0) }]),
+    required: r.pick([undefined, ["path"]]),
+    $defs: r.some(0.95, () => ({
+      a: { type: "string", description: "shared" },
+      b: loop,
+      "x/y z": { type: "array", items: { $ref: "#/$defs/a" } },
+    })),
+    definitions: { c: r.pick([true, false, { $ref: "#/$defs/a" }]) },
+  })
+}
+
+const googleAuthOptions = { authClient: { getAccessToken: async () => ({ token: "token" }) } as never }
+
+const googleIds = [
+  "gemini-2.0-flash",
+  "gemini-2.5-pro",
+  "gemini-3-pro-preview",
+  "gemini-3.5-flash",
+  "Gemini-4-argon",
+  "gemini-flash-latest",
+  "gemini-pro",
+  "gemini-robotics-er-1.5-preview",
+  "tuned/gemini-3-flash",
+  "tuned/gemini-2",
+  "gemma-3-27b-it",
+  "Gemma-3n",
+  "learnlm",
+]
+
 export const services: Record<string, Service> = {
   "@ai-sdk/anthropic": {
     create: (model, settings) => createAnthropic({ name: model.providerID, ...settings }).languageModel(model.api.id),
@@ -703,6 +946,44 @@ export const services: Record<string, Service> = {
     weight: 2,
     stop: 'data: {"choices":[{"index":0,"finish_reason":"stop"}]}\n\n',
   },
+  "@ai-sdk/google": {
+    create: (model, settings) =>
+      createGoogleGenerativeAI({ name: model.providerID, ...settings }).languageModel(model.api.id),
+    stream: google,
+    more: (r) => r.list(2, () => google(r)),
+    options: googleOptions,
+    ids: googleIds,
+    links: (id) => /(^|\/)gemini-/.test(id) && !/(^|\/)gemini-2\.0/.test(id),
+    schema: googleSchema,
+    weight: 5,
+    stop: 'data: {"candidates":[{"finishReason":"STOP"}]}\n\n',
+  },
+  "@ai-sdk/google-vertex": {
+    create: (model, settings) => createVertex(settings).languageModel(model.api.id),
+    stream: google,
+    more: (r) => r.list(2, () => google(r)),
+    options: googleOptions,
+    ids: googleIds,
+    links: true,
+    schema: googleSchema,
+    weight: 3,
+    stop: 'data: {"candidates":[{"finishReason":"STOP"}]}\n\n',
+  },
+  "@ai-sdk/google-vertex/anthropic": {
+    create: (model, { apiKey: _, ...settings }) =>
+      createVertexAnthropic({ ...settings, googleAuthOptions }).languageModel(model.api.id),
+    stream: anthropic,
+    options: anthropicOptions,
+    ids: [
+      "claude-sonnet-5-5",
+      "claude-opus-4-6",
+      "claude-sonnet-4-5@20250929",
+      "claude-3-5-sonnet@20240620",
+      "claude-later",
+    ],
+    weight: 2,
+    stop: 'data: {"type":"message_stop"}\n\n',
+  },
   "@ai-sdk/openai-compatible": {
     create: (model, settings, includeUsage) =>
       createOpenAICompatible({ name: model.providerID, ...settings, includeUsage }).languageModel(model.api.id),
@@ -734,14 +1015,17 @@ const schemas: Record<string, Tool> = {
   read: tool({ description: "Read é", inputSchema: jsonSchema(parameters) }),
 }
 
-async function toolsOf(names: string[]) {
+async function toolsOf(names: string[], schema?: Fields) {
   return Promise.all(
     names
       .filter((name) => name !== "invalid")
       .map(async (name) => ({
         name,
         description: schemas[name]!.description,
-        inputSchema: await (schemas[name]!.inputSchema as ReturnType<typeof jsonSchema>).jsonSchema,
+        inputSchema:
+          name === "read" && schema
+            ? schema
+            : await (schemas[name]!.inputSchema as ReturnType<typeof jsonSchema>).jsonSchema,
         strict: schemas[name]!.strict,
       })),
   )
@@ -769,7 +1053,9 @@ export async function wireCases(seed: number, count: number, write: (line: strin
     const stored = JSON.parse(
       JSON.stringify(thread(r, model))
         .replaceAll("https://example.com/a.pdf", (link) =>
-          service.links ? link : "data:application/pdf;base64,JVBERi0=",
+          (typeof service.links === "function" ? service.links(model.api.id) : service.links)
+            ? link
+            : "data:application/pdf;base64,JVBERi0=",
         )
         .replaceAll("data:broken", r.chance(0.1) ? "data:broken" : "data:audio/mpeg;base64,AAAA"),
     ) as ReturnType<typeof thread>
@@ -801,7 +1087,7 @@ export async function wireCases(seed: number, count: number, write: (line: strin
       messages,
       options: ProviderTransform.providerOptions(model, picked),
       settings,
-      tools: await toolsOf(available),
+      tools: [],
       known: available,
       choice: r.pick([undefined, undefined, "required", "none"] as const),
       params: {
@@ -813,7 +1099,10 @@ export async function wireCases(seed: number, count: number, write: (line: strin
       includeUsage: r.chance(0.8),
       beta: r.pick([undefined, "interleaved-thinking-2025-05-14, Own-Beta"]),
       stream: service.stream(r),
+      more: service.more?.(r),
     }
+    input.schema = service.schema?.(r)
+    input.tools = await toolsOf(available, input.schema)
     if (input.choice === "none") input.stream = service.stop ?? 'data: {"choices":[{"finish_reason":"stop"}]}\n\n'
     if (r.chance(0.05)) {
       input.status = r.pick([400, 401, 408, 409, 429, 500, 529])
@@ -827,7 +1116,8 @@ export async function wireCases(seed: number, count: number, write: (line: strin
         "",
       ])
     }
-    write(JSON.stringify({ npm, input, output: steady(await run(service, input)) }))
+    const line = JSON.stringify({ npm, input, output: steady(await run(service, input)) })
+    write(line.replace(/\\ud[89a-f][0-9a-f]{2}/g, "\ufffd"))
   }
 }
 
@@ -836,6 +1126,7 @@ type Input = {
   messages: ModelMessage[]
   options: Fields
   settings: Fields
+  schema?: Fields
   tools: unknown[]
   known: string[]
   choice?: "required" | "none"
@@ -843,12 +1134,19 @@ type Input = {
   includeUsage: boolean
   beta?: string
   stream: string
+  more?: string[]
   status?: number
 }
 
 async function run(service: Service, input: Input) {
-  const sent: { url?: string; headers?: Fields; body?: unknown } = {}
+  const sent: { url?: string; headers?: Fields; body?: unknown; again?: unknown[] } = {}
   const reply = async (url: unknown, init?: RequestInit) => {
+    if (sent.body !== undefined) {
+      sent.again = [...(sent.again ?? []), init?.body]
+      return new Response(input.more?.[sent.again.length - 1] ?? "", {
+        headers: { "content-type": "text/event-stream" },
+      })
+    }
     sent.url = String(url)
     sent.headers = Object.fromEntries(new Headers(init?.headers).entries())
     delete sent.headers["user-agent"]
@@ -886,7 +1184,14 @@ async function run(service: Service, input: Input) {
     topP: input.params.topP,
     topK: input.params.topK,
     providerOptions: input.options as never,
-    tools: Object.fromEntries(input.known.map((name) => [name, schemas[name]!])),
+    tools: Object.fromEntries(
+      input.known.map((name) => [
+        name,
+        name === "read" && input.schema
+          ? tool({ description: "Read é", inputSchema: jsonSchema(input.schema) })
+          : schemas[name]!,
+      ]),
+    ),
     toolChoice: input.choice,
     maxOutputTokens: input.params.most,
     headers: { "x-session": "s" },
