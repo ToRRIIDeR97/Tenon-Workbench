@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect"
 import { Database } from "../database/database"
 import { MessageDecodeError } from "./error"
 import { SessionMessage } from "./message"
+import { MessageItems } from "./message-items"
 import { SessionSchema } from "./schema"
 import { SessionContextEpochTable, SessionMessageTable } from "./sql"
 
@@ -49,10 +50,10 @@ const messageRows = Effect.fnUntraced(function* (
     .orderBy(asc(SessionMessageTable.seq))
     .all()
     .pipe(Effect.orDie)
-  return rows
+  return yield* MessageItems.hydrate(db, rows, (row) => row.id)
 })
 
-const decodeMessageRow = (row: typeof SessionMessageTable.$inferSelect) =>
+const decodeMessageRow = (row: MessageItems.Hydrated) =>
   decode({ ...row.data, id: row.id, type: row.type }).pipe(
     Effect.mapError(
       () =>

@@ -142,11 +142,13 @@ ${renderStatements(sql)}
 function renderSchema(sql: string) {
   return `import { Effect } from "effect"
 import type { DatabaseMigration } from "./migration"
+import { createSearchAndUsageDDL } from "./search-usage-ddl"
 
 export default {
   up(tx) {
     return Effect.gen(function* () {
 ${renderStatements(sql)}
+      yield* createSearchAndUsageDDL(tx)
     })
   },
 } satisfies Omit<DatabaseMigration.Migration, "id">

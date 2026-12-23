@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "d067c4bb-8488-49dc-b977-9cb0f4cbd42a",
-  "prevIds": ["12c72787-ff11-454e-92e3-cb151ab453f3"],
+  "id": "ec5b3396-25d9-4072-a1ce-bc34647960e6",
+  "prevIds": ["d067c4bb-8488-49dc-b977-9cb0f4cbd42a"],
   "ddl": [
     {
       "name": "workspace",
@@ -65,6 +65,10 @@
       "entityType": "tables"
     },
     {
+      "name": "session_message_item",
+      "entityType": "tables"
+    },
+    {
       "name": "session_message",
       "entityType": "tables"
     },
@@ -81,1682 +85,1468 @@
       "entityType": "tables"
     },
     {
+      "table": "workspace",
+      "name": "id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "workspace"
+      "entityType": "columns"
     },
     {
+      "table": "workspace",
+      "name": "type",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "type",
-      "entityType": "columns",
-      "table": "workspace"
+      "entityType": "columns"
     },
     {
+      "table": "workspace",
+      "name": "name",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": "''",
       "generated": null,
-      "name": "name",
-      "entityType": "columns",
-      "table": "workspace"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "workspace",
       "name": "branch",
-      "entityType": "columns",
-      "table": "workspace"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "workspace",
       "name": "directory",
-      "entityType": "columns",
-      "table": "workspace"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "workspace",
       "name": "extra",
-      "entityType": "columns",
-      "table": "workspace"
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
+      "table": "workspace",
+      "name": "project_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "project_id",
-      "entityType": "columns",
-      "table": "workspace"
+      "entityType": "columns"
     },
     {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "workspace",
       "name": "time_used",
-      "entityType": "columns",
-      "table": "workspace"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "name",
-      "entityType": "columns",
-      "table": "data_migration"
-    },
-    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "data_migration",
+      "name": "name",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "data_migration",
       "name": "time_completed",
-      "entityType": "columns",
-      "table": "data_migration"
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
+      "table": "account_state",
+      "name": "id",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "account_state"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "account_state",
       "name": "active_account_id",
-      "entityType": "columns",
-      "table": "account_state"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "account_state",
       "name": "active_org_id",
-      "entityType": "columns",
-      "table": "account_state"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "account",
       "name": "id",
-      "entityType": "columns",
-      "table": "account"
-    },
-    {
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "account",
       "name": "email",
-      "entityType": "columns",
-      "table": "account"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "account",
       "name": "url",
-      "entityType": "columns",
-      "table": "account"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "account",
       "name": "access_token",
-      "entityType": "columns",
-      "table": "account"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "refresh_token",
-      "entityType": "columns",
-      "table": "account"
+      "entityType": "columns"
     },
     {
+      "table": "account",
+      "name": "refresh_token",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "account",
+      "name": "token_expiry",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "token_expiry",
-      "entityType": "columns",
-      "table": "account"
+      "entityType": "columns"
     },
     {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "account",
       "name": "time_created",
-      "entityType": "columns",
-      "table": "account"
-    },
-    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "account",
       "name": "time_updated",
-      "entityType": "columns",
-      "table": "account"
-    },
-    {
-      "type": "text",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "control_account",
       "name": "email",
-      "entityType": "columns",
-      "table": "control_account"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "control_account",
       "name": "url",
-      "entityType": "columns",
-      "table": "control_account"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "control_account",
       "name": "access_token",
-      "entityType": "columns",
-      "table": "control_account"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "refresh_token",
-      "entityType": "columns",
-      "table": "control_account"
+      "entityType": "columns"
     },
     {
+      "table": "control_account",
+      "name": "refresh_token",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "control_account",
+      "name": "token_expiry",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "token_expiry",
-      "entityType": "columns",
-      "table": "control_account"
+      "entityType": "columns"
     },
     {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "control_account",
       "name": "active",
-      "entityType": "columns",
-      "table": "control_account"
-    },
-    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "control_account",
       "name": "time_created",
-      "entityType": "columns",
-      "table": "control_account"
-    },
-    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "control_account",
       "name": "time_updated",
-      "entityType": "columns",
-      "table": "control_account"
-    },
-    {
-      "type": "text",
-      "notNull": false,
+      "type": "integer",
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "id",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "integration_id",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "label",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "value",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "connector_id",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "method_id",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
-      "type": "integer",
+      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "active",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
       "type": "integer",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "time_created",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "credential",
       "name": "time_updated",
-      "entityType": "columns",
-      "table": "credential"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "aggregate_id",
-      "entityType": "columns",
-      "table": "event_sequence"
-    },
-    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "seq",
-      "entityType": "columns",
-      "table": "event_sequence"
+      "entityType": "columns"
     },
     {
+      "table": "event_sequence",
+      "name": "aggregate_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "event_sequence",
+      "name": "seq",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "event_sequence",
       "name": "owner_id",
-      "entityType": "columns",
-      "table": "event_sequence"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "event"
+      "entityType": "columns"
     },
     {
+      "table": "event",
+      "name": "id",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "event",
       "name": "aggregate_id",
-      "entityType": "columns",
-      "table": "event"
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
+      "table": "event",
+      "name": "seq",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "seq",
-      "entityType": "columns",
-      "table": "event"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "event",
       "name": "type",
-      "entityType": "columns",
-      "table": "event"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "data",
-      "entityType": "columns",
-      "table": "event"
+      "entityType": "columns"
     },
     {
+      "table": "event",
+      "name": "data",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "permission",
+      "name": "id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "permission"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "permission",
       "name": "project_id",
-      "entityType": "columns",
-      "table": "permission"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "permission",
       "name": "action",
-      "entityType": "columns",
-      "table": "permission"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "permission",
       "name": "resource",
-      "entityType": "columns",
-      "table": "permission"
-    },
-    {
-      "type": "integer",
+      "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "permission",
       "name": "time_created",
-      "entityType": "columns",
-      "table": "permission"
-    },
-    {
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "permission",
       "name": "time_updated",
-      "entityType": "columns",
-      "table": "permission"
-    },
-    {
-      "type": "text",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project_directory",
       "name": "project_id",
-      "entityType": "columns",
-      "table": "project_directory"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project_directory",
       "name": "directory",
-      "entityType": "columns",
-      "table": "project_directory"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project_directory",
       "name": "type",
-      "entityType": "columns",
-      "table": "project_directory"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project_directory",
       "name": "strategy",
-      "entityType": "columns",
-      "table": "project_directory"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "project_directory"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "project"
+      "entityType": "columns"
     },
     {
-      "type": "text",
+      "table": "project_directory",
+      "name": "time_created",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "worktree",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "vcs",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "name",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "icon_url",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "icon_url_override",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "icon_color",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_updated",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
-      "type": "integer",
+      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
+      "name": "time_created",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
+      "name": "time_updated",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "time_initialized",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
-      "type": "text",
-      "notNull": true,
+      "type": "integer",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "sandboxes",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "project",
       "name": "commands",
-      "entityType": "columns",
-      "table": "project"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "message"
+      "entityType": "columns"
     },
     {
+      "table": "message",
+      "name": "id",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
       "name": "session_id",
-      "entityType": "columns",
-      "table": "message"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "message"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_updated",
-      "entityType": "columns",
-      "table": "message"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "data",
-      "entityType": "columns",
-      "table": "message"
+      "entityType": "columns"
     },
     {
+      "table": "message",
+      "name": "time_created",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "time_updated",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "message",
+      "name": "data",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "part",
+      "name": "id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "part"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "part",
       "name": "message_id",
-      "entityType": "columns",
-      "table": "part"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "part",
       "name": "session_id",
-      "entityType": "columns",
-      "table": "part"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "part"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_updated",
-      "entityType": "columns",
-      "table": "part"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "data",
-      "entityType": "columns",
-      "table": "part"
+      "entityType": "columns"
     },
     {
+      "table": "part",
+      "name": "time_created",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "part",
+      "name": "time_updated",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "part",
+      "name": "data",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_context_epoch",
+      "name": "session_id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "session_id",
-      "entityType": "columns",
-      "table": "session_context_epoch"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "session_context_epoch",
       "name": "baseline",
-      "entityType": "columns",
-      "table": "session_context_epoch"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_context_epoch",
       "name": "snapshot",
-      "entityType": "columns",
-      "table": "session_context_epoch"
-    },
-    {
-      "type": "integer",
+      "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_context_epoch",
       "name": "baseline_seq",
-      "entityType": "columns",
-      "table": "session_context_epoch"
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
+      "table": "session_input",
+      "name": "id",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "session_input"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
+      "table": "session_input",
       "name": "session_id",
-      "entityType": "columns",
-      "table": "session_input"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_input",
       "name": "prompt",
-      "entityType": "columns",
-      "table": "session_input"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_input",
       "name": "delivery",
-      "entityType": "columns",
-      "table": "session_input"
-    },
-    {
-      "type": "integer",
+      "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_input",
       "name": "admitted_seq",
-      "entityType": "columns",
-      "table": "session_input"
-    },
-    {
       "type": "integer",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_input",
       "name": "promoted_seq",
-      "entityType": "columns",
-      "table": "session_input"
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
+      "table": "session_input",
+      "name": "time_created",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "session_input"
+      "entityType": "columns"
     },
     {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "session_message"
-    },
-    {
+      "table": "session_message_item",
+      "name": "message_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "session_id",
-      "entityType": "columns",
-      "table": "session_message"
+      "entityType": "columns"
     },
     {
-      "type": "text",
+      "table": "session_message_item",
+      "name": "ordinal",
+      "type": "integer",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message_item",
       "name": "type",
-      "entityType": "columns",
-      "table": "session_message"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "seq",
-      "entityType": "columns",
-      "table": "session_message"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "session_message"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_updated",
-      "entityType": "columns",
-      "table": "session_message"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message_item",
+      "name": "item_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message_item",
       "name": "data",
-      "entityType": "columns",
-      "table": "session_message"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message",
       "name": "id",
-      "entityType": "columns",
-      "table": "session"
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
+      "table": "session_message",
+      "name": "session_id",
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message",
+      "name": "type",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message",
+      "name": "seq",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message",
+      "name": "live",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message",
+      "name": "time_created",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message",
+      "name": "time_updated",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_message",
+      "name": "data",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "project_id",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "workspace_id",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "parent_id",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "slug",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "directory",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "path",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "title",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "version",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
-      "notNull": false,
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "share_url",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
+      "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "summary_additions",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "summary_deletions",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "summary_files",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "text",
+      "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
       "name": "summary_diffs",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "metadata",
-      "entityType": "columns",
-      "table": "session"
+      "entityType": "columns"
     },
     {
+      "table": "session",
+      "name": "metadata",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "cost",
       "type": "real",
       "notNull": true,
       "autoincrement": false,
       "default": "0",
       "generated": null,
-      "name": "cost",
-      "entityType": "columns",
-      "table": "session"
+      "entityType": "columns"
     },
     {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "name": "tokens_input",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "name": "tokens_output",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "name": "tokens_reasoning",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "name": "tokens_cache_read",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "name": "tokens_cache_write",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "revert",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "permission",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "agent",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "model",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_updated",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_compacting",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_archived",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "session_id",
-      "entityType": "columns",
-      "table": "todo"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "content",
-      "entityType": "columns",
-      "table": "todo"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "status",
-      "entityType": "columns",
-      "table": "todo"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "priority",
-      "entityType": "columns",
-      "table": "todo"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "position",
-      "entityType": "columns",
-      "table": "todo"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "todo"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_updated",
-      "entityType": "columns",
-      "table": "todo"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "session_id",
-      "entityType": "columns",
-      "table": "session_share"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "session_share"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "secret",
-      "entityType": "columns",
-      "table": "session_share"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "url",
-      "entityType": "columns",
-      "table": "session_share"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_created",
-      "entityType": "columns",
-      "table": "session_share"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "time_updated",
-      "entityType": "columns",
-      "table": "session_share"
-    },
-    {
-      "columns": ["project_id"],
-      "tableTo": "project",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_workspace_project_id_project_id_fk",
-      "entityType": "fks",
-      "table": "workspace"
-    },
-    {
-      "columns": ["active_account_id"],
-      "tableTo": "account",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "nameExplicit": false,
-      "name": "fk_account_state_active_account_id_account_id_fk",
-      "entityType": "fks",
-      "table": "account_state"
-    },
-    {
-      "columns": ["aggregate_id"],
-      "tableTo": "event_sequence",
-      "columnsTo": ["aggregate_id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_event_aggregate_id_event_sequence_aggregate_id_fk",
-      "entityType": "fks",
-      "table": "event"
-    },
-    {
-      "columns": ["project_id"],
-      "tableTo": "project",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_permission_project_id_project_id_fk",
-      "entityType": "fks",
-      "table": "permission"
-    },
-    {
-      "columns": ["project_id"],
-      "tableTo": "project",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_project_directory_project_id_project_id_fk",
-      "entityType": "fks",
-      "table": "project_directory"
-    },
-    {
-      "columns": ["session_id"],
-      "tableTo": "session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_message_session_id_session_id_fk",
-      "entityType": "fks",
-      "table": "message"
-    },
-    {
-      "columns": ["message_id"],
-      "tableTo": "message",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_part_message_id_message_id_fk",
-      "entityType": "fks",
-      "table": "part"
-    },
-    {
-      "columns": ["session_id"],
-      "tableTo": "session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_session_context_epoch_session_id_session_id_fk",
-      "entityType": "fks",
-      "table": "session_context_epoch"
-    },
-    {
-      "columns": ["session_id"],
-      "tableTo": "session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_session_input_session_id_session_id_fk",
-      "entityType": "fks",
-      "table": "session_input"
-    },
-    {
-      "columns": ["session_id"],
-      "tableTo": "session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_session_message_session_id_session_id_fk",
-      "entityType": "fks",
-      "table": "session_message"
-    },
-    {
-      "columns": ["project_id"],
-      "tableTo": "project",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_session_project_id_project_id_fk",
-      "entityType": "fks",
-      "table": "session"
-    },
-    {
-      "columns": ["session_id"],
-      "tableTo": "session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_todo_session_id_session_id_fk",
-      "entityType": "fks",
-      "table": "todo"
-    },
-    {
-      "columns": ["session_id"],
-      "tableTo": "session",
-      "columnsTo": ["id"],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
-      "name": "fk_session_share_session_id_session_id_fk",
-      "entityType": "fks",
-      "table": "session_share"
-    },
-    {
-      "columns": ["email", "url"],
-      "nameExplicit": false,
-      "name": "control_account_pk",
-      "entityType": "pks",
-      "table": "control_account"
-    },
-    {
-      "columns": ["project_id", "directory"],
-      "nameExplicit": false,
-      "name": "project_directory_pk",
-      "entityType": "pks",
-      "table": "project_directory"
-    },
-    {
-      "columns": ["session_id", "position"],
-      "nameExplicit": false,
-      "name": "todo_pk",
-      "entityType": "pks",
-      "table": "todo"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "workspace_pk",
-      "table": "workspace",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["name"],
-      "nameExplicit": false,
-      "name": "data_migration_pk",
-      "table": "data_migration",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "account_state_pk",
-      "table": "account_state",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "account_pk",
-      "table": "account",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "credential_pk",
-      "table": "credential",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["aggregate_id"],
-      "nameExplicit": false,
-      "name": "event_sequence_pk",
-      "table": "event_sequence",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "event_pk",
-      "table": "event",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "permission_pk",
-      "table": "permission",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "project_pk",
-      "table": "project",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "message_pk",
-      "table": "message",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "part_pk",
-      "table": "part",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["session_id"],
-      "nameExplicit": false,
-      "name": "session_context_epoch_pk",
-      "table": "session_context_epoch",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "session_input_pk",
-      "table": "session_input",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "session_message_pk",
-      "table": "session_message",
-      "entityType": "pks"
-    },
-    {
-      "columns": ["id"],
-      "nameExplicit": false,
-      "name": "session_pk",
       "table": "session",
-      "entityType": "pks"
+      "name": "tokens_input",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
     },
     {
-      "columns": ["session_id"],
-      "nameExplicit": false,
-      "name": "session_share_pk",
+      "table": "session",
+      "name": "tokens_output",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "tokens_reasoning",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "tokens_cache_read",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "tokens_cache_write",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "revert",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "permission",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "agent",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "model",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "time_created",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "time_updated",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "time_compacting",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session",
+      "name": "time_archived",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo",
+      "name": "session_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo",
+      "name": "content",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo",
+      "name": "status",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo",
+      "name": "priority",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo",
+      "name": "position",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo",
+      "name": "time_created",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo",
+      "name": "time_updated",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "session_share",
-      "entityType": "pks"
+      "name": "session_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
     },
     {
+      "table": "session_share",
+      "name": "id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_share",
+      "name": "secret",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_share",
+      "name": "url",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_share",
+      "name": "time_created",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "session_share",
+      "name": "time_updated",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "event",
+      "name": "event_aggregate_seq_idx",
       "columns": [
         {
           "value": "aggregate_id",
@@ -1770,11 +1560,11 @@
       "isUnique": true,
       "where": null,
       "origin": "manual",
-      "name": "event_aggregate_seq_idx",
-      "entityType": "indexes",
-      "table": "event"
+      "entityType": "indexes"
     },
     {
+      "table": "permission",
+      "name": "permission_project_action_resource_idx",
       "columns": [
         {
           "value": "project_id",
@@ -1792,11 +1582,11 @@
       "isUnique": true,
       "where": null,
       "origin": "manual",
-      "name": "permission_project_action_resource_idx",
-      "entityType": "indexes",
-      "table": "permission"
+      "entityType": "indexes"
     },
     {
+      "table": "message",
+      "name": "message_session_time_created_id_idx",
       "columns": [
         {
           "value": "session_id",
@@ -1814,11 +1604,25 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "message_session_time_created_id_idx",
-      "entityType": "indexes",
-      "table": "message"
+      "entityType": "indexes"
     },
     {
+      "table": "message",
+      "name": "message_time_created_idx",
+      "columns": [
+        {
+          "value": "time_created",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "part",
+      "name": "part_message_id_id_idx",
       "columns": [
         {
           "value": "message_id",
@@ -1832,11 +1636,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "part_message_id_id_idx",
-      "entityType": "indexes",
-      "table": "part"
+      "entityType": "indexes"
     },
     {
+      "table": "session_input",
+      "name": "session_input_session_pending_delivery_seq_idx",
       "columns": [
         {
           "value": "session_id",
@@ -1858,11 +1662,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_input_session_pending_delivery_seq_idx",
-      "entityType": "indexes",
-      "table": "session_input"
+      "entityType": "indexes"
     },
     {
+      "table": "session_input",
+      "name": "session_input_session_admitted_seq_idx",
       "columns": [
         {
           "value": "session_id",
@@ -1876,11 +1680,11 @@
       "isUnique": true,
       "where": null,
       "origin": "manual",
-      "name": "session_input_session_admitted_seq_idx",
-      "entityType": "indexes",
-      "table": "session_input"
+      "entityType": "indexes"
     },
     {
+      "table": "session_input",
+      "name": "session_input_session_promoted_seq_idx",
       "columns": [
         {
           "value": "session_id",
@@ -1894,11 +1698,33 @@
       "isUnique": true,
       "where": null,
       "origin": "manual",
-      "name": "session_input_session_promoted_seq_idx",
-      "entityType": "indexes",
-      "table": "session_input"
+      "entityType": "indexes"
     },
     {
+      "table": "session_message_item",
+      "name": "session_message_item_message_item_idx",
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        },
+        {
+          "value": "item_id",
+          "isExpression": false
+        },
+        {
+          "value": "ordinal",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "session_message",
+      "name": "session_message_session_seq_idx",
       "columns": [
         {
           "value": "session_id",
@@ -1912,11 +1738,11 @@
       "isUnique": true,
       "where": null,
       "origin": "manual",
-      "name": "session_message_session_seq_idx",
-      "entityType": "indexes",
-      "table": "session_message"
+      "entityType": "indexes"
     },
     {
+      "table": "session_message",
+      "name": "session_message_session_type_seq_idx",
       "columns": [
         {
           "value": "session_id",
@@ -1934,11 +1760,29 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_message_session_type_seq_idx",
-      "entityType": "indexes",
-      "table": "session_message"
+      "entityType": "indexes"
     },
     {
+      "table": "session_message",
+      "name": "session_message_type_time_created_idx",
+      "columns": [
+        {
+          "value": "type",
+          "isExpression": false
+        },
+        {
+          "value": "time_created",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "session",
+      "name": "session_project_time_updated_idx",
       "columns": [
         {
           "value": "project_id",
@@ -1952,11 +1796,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_project_time_updated_idx",
-      "entityType": "indexes",
-      "table": "session"
+      "entityType": "indexes"
     },
     {
+      "table": "session",
+      "name": "session_workspace_idx",
       "columns": [
         {
           "value": "workspace_id",
@@ -1966,11 +1810,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_workspace_idx",
-      "entityType": "indexes",
-      "table": "session"
+      "entityType": "indexes"
     },
     {
+      "table": "session",
+      "name": "session_parent_idx",
       "columns": [
         {
           "value": "parent_id",
@@ -1980,11 +1824,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_parent_idx",
-      "entityType": "indexes",
-      "table": "session"
+      "entityType": "indexes"
     },
     {
+      "table": "session",
+      "name": "session_directory_parent_archived_idx",
       "columns": [
         {
           "value": "directory",
@@ -2002,11 +1846,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_directory_parent_archived_idx",
-      "entityType": "indexes",
-      "table": "session"
+      "entityType": "indexes"
     },
     {
+      "table": "session",
+      "name": "session_time_updated_id_idx",
       "columns": [
         {
           "value": "time_updated",
@@ -2020,11 +1864,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_time_updated_id_idx",
-      "entityType": "indexes",
-      "table": "session"
+      "entityType": "indexes"
     },
     {
+      "table": "session",
+      "name": "session_project_time_created_id_idx",
       "columns": [
         {
           "value": "project_id",
@@ -2042,11 +1886,11 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_project_time_created_id_idx",
-      "entityType": "indexes",
-      "table": "session"
+      "entityType": "indexes"
     },
     {
+      "table": "session",
+      "name": "session_time_created_id_idx",
       "columns": [
         {
           "value": "time_created",
@@ -2060,9 +1904,301 @@
       "isUnique": false,
       "where": null,
       "origin": "manual",
-      "name": "session_time_created_id_idx",
-      "entityType": "indexes",
-      "table": "session"
+      "entityType": "indexes"
+    },
+    {
+      "table": "workspace",
+      "name": "fk_workspace_project_id_project_id_fk",
+      "columns": ["project_id"],
+      "tableTo": "project",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "account_state",
+      "name": "fk_account_state_active_account_id_account_id_fk",
+      "columns": ["active_account_id"],
+      "tableTo": "account",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "SET NULL",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "event",
+      "name": "fk_event_aggregate_id_event_sequence_aggregate_id_fk",
+      "columns": ["aggregate_id"],
+      "tableTo": "event_sequence",
+      "columnsTo": ["aggregate_id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "permission",
+      "name": "fk_permission_project_id_project_id_fk",
+      "columns": ["project_id"],
+      "tableTo": "project",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "project_directory",
+      "name": "fk_project_directory_project_id_project_id_fk",
+      "columns": ["project_id"],
+      "tableTo": "project",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "message",
+      "name": "fk_message_session_id_session_id_fk",
+      "columns": ["session_id"],
+      "tableTo": "session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "part",
+      "name": "fk_part_message_id_message_id_fk",
+      "columns": ["message_id"],
+      "tableTo": "message",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "session_context_epoch",
+      "name": "fk_session_context_epoch_session_id_session_id_fk",
+      "columns": ["session_id"],
+      "tableTo": "session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "session_input",
+      "name": "fk_session_input_session_id_session_id_fk",
+      "columns": ["session_id"],
+      "tableTo": "session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "session_message_item",
+      "name": "fk_session_message_item_message_id_session_message_id_fk",
+      "columns": ["message_id"],
+      "tableTo": "session_message",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "session_message",
+      "name": "fk_session_message_session_id_session_id_fk",
+      "columns": ["session_id"],
+      "tableTo": "session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "session",
+      "name": "fk_session_project_id_project_id_fk",
+      "columns": ["project_id"],
+      "tableTo": "project",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "todo",
+      "name": "fk_todo_session_id_session_id_fk",
+      "columns": ["session_id"],
+      "tableTo": "session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "session_share",
+      "name": "fk_session_share_session_id_session_id_fk",
+      "columns": ["session_id"],
+      "tableTo": "session",
+      "columnsTo": ["id"],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "control_account",
+      "name": "control_account_pk",
+      "columns": ["email", "url"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "project_directory",
+      "name": "project_directory_pk",
+      "columns": ["project_id", "directory"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "session_message_item",
+      "name": "session_message_item_pk",
+      "columns": ["message_id", "ordinal"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "todo",
+      "name": "todo_pk",
+      "columns": ["session_id", "position"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "workspace",
+      "name": "workspace_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "data_migration",
+      "name": "data_migration_pk",
+      "columns": ["name"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "account_state",
+      "name": "account_state_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "account",
+      "name": "account_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "credential",
+      "name": "credential_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "event_sequence",
+      "name": "event_sequence_pk",
+      "columns": ["aggregate_id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "event",
+      "name": "event_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "permission",
+      "name": "permission_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "project",
+      "name": "project_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "message",
+      "name": "message_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "part",
+      "name": "part_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "session_context_epoch",
+      "name": "session_context_epoch_pk",
+      "columns": ["session_id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "session_input",
+      "name": "session_input_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "session_message",
+      "name": "session_message_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "session",
+      "name": "session_pk",
+      "columns": ["id"],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "session_share",
+      "name": "session_share_pk",
+      "columns": ["session_id"],
+      "nameExplicit": false,
+      "entityType": "pks"
     }
   ],
   "renames": []

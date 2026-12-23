@@ -99,6 +99,26 @@ describe("DatabaseMigration", () => {
     )
   })
 
+  test("adds live message items without touching stored messages", async () => {
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* DatabaseMigration.apply(db)
+        yield* db.run(sql`DROP TABLE session_message_item`)
+        yield* db.run(sql`ALTER TABLE session_message DROP COLUMN live`)
+        yield* db.run(sql`DELETE FROM migration WHERE id = '20261223022159_session_message_items'`)
+        yield* db.run(sql`PRAGMA foreign_keys = OFF`)
+        yield* db.run(
+          sql`INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES ('msg_a', 'ses_a', 'assistant', 0, 1, 2, '{"content":[]}')`,
+        )
+        const before = yield* db.get<object>(sql`SELECT * FROM session_message`)
+        yield* DatabaseMigration.apply(db)
+        expect(yield* db.get<object>(sql`SELECT * FROM session_message`)).toEqual({ ...before, live: 0 })
+        expect(yield* db.all(sql`SELECT * FROM session_message_item`)).toEqual([])
+      }),
+    )
+  })
+
   test("session list and thread stats queries use their indexes", async () => {
     await run(
       Effect.gen(function* () {
