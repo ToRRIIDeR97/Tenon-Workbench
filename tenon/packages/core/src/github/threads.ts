@@ -1,9 +1,10 @@
 export * as GithubThreads from "./threads"
 
-import { and, asc, eq, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import { Database } from "../database/database"
-import { PartTable, SessionMessageTable, SessionTable } from "../session/sql"
+import { MessageItems } from "../session/message-items"
+import { PartTable, SessionMessageItemTable, SessionMessageTable, SessionTable } from "../session/sql"
 
 export type Mention = { sessionID: string; title: string; time: number; text: string }
 export type Thread = { id: string; title: string }
@@ -41,12 +42,28 @@ export const mentions = Effect.fn("GithubThreads.mentions")(function* (directory
     .select({
       sessionID: SessionTable.id,
       title: SessionTable.title,
+      messageID: SessionMessageTable.id,
+      live: SessionMessageTable.live,
       time: SessionMessageTable.time_created,
       data: SessionMessageTable.data,
     })
     .from(SessionMessageTable)
     .innerJoin(SessionTable, eq(SessionTable.id, SessionMessageTable.session_id))
-    .where(and(eq(SessionTable.directory, directory), sql`${SessionMessageTable.data} LIKE ${needle}`))
+    .where(
+      and(
+        eq(SessionTable.directory, directory),
+        or(
+          sql`${SessionMessageTable.data} LIKE ${needle}`,
+          inArray(
+            SessionMessageTable.id,
+            db
+              .select({ id: SessionMessageItemTable.message_id })
+              .from(SessionMessageItemTable)
+              .where(sql`${SessionMessageItemTable.data} LIKE ${needle}`),
+          ),
+        ),
+      ),
+    )
     .orderBy(asc(SessionMessageTable.time_created))
     .limit(ROW_LIMIT)
     .all()
@@ -63,7 +80,7 @@ export const mentions = Effect.fn("GithubThreads.mentions")(function* (directory
     .orderBy(asc(PartTable.time_created))
     .limit(ROW_LIMIT)
     .all()
-  return [...v2, ...v1].map(
+  return [...(yield* MessageItems.hydrate(db, v2, (row) => row.messageID)), ...v1].map(
     (row): Mention => ({
       sessionID: row.sessionID,
       title: row.title,

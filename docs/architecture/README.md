@@ -1177,7 +1177,8 @@ or workspace (`{ error: "inside_workspace" }`).
   twice), `thread_search_v1_doc` maps each indexed row id to an FTS row id, and
   insert, update and delete triggers on both tables keep it current (text
   deltas are not stored, so streaming does not fire them; a write costs about
-  0.1 ms more). It is a rebuildable cache: after migrations, opening the
+  0.1 ms more). A running step is indexed when it ends; until then search
+  matches its text items in `session_message_item` with `LIKE`. It is a rebuildable cache: after migrations, opening the
   database creates it and backfills it when any of its tables or triggers is
   missing, for example after a migration rebuilt `session_message` or `part`
   (about 5 s per 100k messages, once); a failure to build it is logged and
@@ -1733,7 +1734,8 @@ database without writing to it and folds three sources:
   `session_message` (harness threads) and `message` (older built-in threads).
   The session table's `tokens_*` columns are not used: harness turns never
   update them.
-- **Harness subagents.** Each `acp_subagent` tool in an assistant row carries
+- **Harness subagents.** Each `acp_subagent` tool in an assistant row (counted
+  once its step ends) carries
   the subagent's usage in `provider.resultMetadata.acp.usage` (Claude Code
   reports it on the result; for `opencode acp` Tenon reads the child session
   with `opencode api GET /api/session/<id>`).
@@ -3553,6 +3555,19 @@ models.dev models out of providers that are not connected; the renderer's v2
 bootstrap sends it. The ETag includes that scope. Catalog reads
 (`/api/provider`, `/api/model`) wait until the internal plugin boot that fills
 the catalog has finished (`Catalog.booting`).
+
+While an assistant step runs, its text, reasoning and tool items live in
+`session_message_item`, one row each, and its `session_message` row carries
+`live = 1` with empty `content`. An event writes only the item it concerns, so
+its cost does not grow with the message (`core/src/session/projector.ts`). When
+the step ends, fails, or the next one starts, the same transaction folds the
+items into `session_message.data` in order, sets `live = 0` and deletes them.
+Later events, and open steps written by older builds, use the whole-row path.
+Every reader of message content goes through `MessageItems.hydrate`
+(`core/src/session/message-items.ts`), which fills in live rows. The items are
+a projection of the event log and roll back with their event; deleting the
+message removes them. `core/test/session-live-items.bench.ts` measures the cost
+per event.
 
 Archive, unarchive, and pin go through the legacy
 `PATCH /session/:sessionID` route. `time.archived: <ms>` archives and

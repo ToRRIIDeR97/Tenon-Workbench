@@ -13,6 +13,7 @@ import { AbsolutePath } from "@tenon/core/schema"
 import { SessionV2 } from "@tenon/core/session"
 import { SessionEvent } from "@tenon/core/session/event"
 import { SessionMessage } from "@tenon/core/session/message"
+import { MessageItems } from "@tenon/core/session/message-items"
 import { SessionProjector } from "@tenon/core/session/projector"
 import { SessionTable, SessionMessageTable } from "@tenon/core/session/sql"
 import { testEffect } from "./lib/effect"
@@ -56,12 +57,13 @@ describe("Tool.Progress", () => {
         model,
       })
       const readAssistant = Effect.gen(function* () {
-        const row = yield* db
+        const rows = yield* db
           .select()
           .from(SessionMessageTable)
           .where(eq(SessionMessageTable.id, assistantMessageID))
-          .get()
+          .all()
           .pipe(Effect.orDie)
+        const [row] = yield* MessageItems.hydrate(db, rows, (row) => row.id)
         if (!row) return yield* Effect.die("Missing projected assistant")
         return Schema.decodeUnknownSync(SessionMessage.Assistant)({ ...row.data, id: row.id, type: row.type })
       })

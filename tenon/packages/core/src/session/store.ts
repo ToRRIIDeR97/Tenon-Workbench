@@ -7,6 +7,7 @@ import { makeGlobalNode } from "../effect/app-node"
 import { SessionHistory } from "./history"
 import { MessageDecodeError } from "./error"
 import { SessionMessage } from "./message"
+import { MessageItems } from "./message-items"
 import { SessionSchema } from "./schema"
 import { SessionMessageTable, SessionTable } from "./sql"
 import { fromRow } from "./info"
@@ -43,12 +44,13 @@ const layer = Layer.effect(
         return yield* SessionHistory.loadForRunner(db, sessionID, baselineSeq)
       }),
       message: Effect.fn("SessionStore.message")(function* (messageID) {
-        const row = yield* db
+        const rows = yield* db
           .select()
           .from(SessionMessageTable)
           .where(eq(SessionMessageTable.id, messageID))
-          .get()
+          .all()
           .pipe(Effect.orDie)
+        const [row] = yield* MessageItems.hydrate(db, rows, (row) => row.id)
         return row
           ? {
               sessionID: SessionSchema.ID.make(row.session_id),
