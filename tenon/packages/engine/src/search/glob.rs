@@ -72,8 +72,30 @@ fn is_literal(part: &str) -> bool {
     !part.contains(['*', '?', '[', '\\'])
 }
 
-fn is_folder(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    pub dot: bool,
+    pub follow: bool,
+}
+
+impl Options {
+    fn is_folder(self, path: &Path) -> bool {
+        let meta = if self.follow {
+            fs::metadata(path)
+        } else {
+            fs::symlink_metadata(path)
+        };
+        meta.is_ok_and(|meta| meta.is_dir())
+    }
+
+    fn is_loop(self, path: &Path) -> bool {
+        self.follow
+            && path.is_symlink()
+            && match (path.canonicalize(), path.parent().map(Path::canonicalize)) {
+                (Ok(target), Some(Ok(parent))) => parent.starts_with(target),
+                _ => false,
+            }
+    }
 }
 
 fn names(folder: &Path) -> Vec<(String, PathBuf)> {
@@ -88,7 +110,7 @@ fn names(folder: &Path) -> Vec<(String, PathBuf)> {
 
 struct Walk<'a> {
     parts: &'a [&'a str],
-    dot: bool,
+    options: Options,
     found: &'a mut BTreeSet<PathBuf>,
 }
 
@@ -96,7 +118,7 @@ impl Walk<'_> {
     fn enter(&mut self, path: &Path, at: usize) {
         if at < self.parts.len() {
             self.visit(path, at);
-        } else if fs::symlink_metadata(path).is_ok_and(|meta| !meta.is_dir()) {
+        } else if fs::symlink_metadata(path).is_ok() && !self.options.is_folder(path) {
             self.found.insert(path.to_path_buf());
         }
     }
@@ -112,7 +134,7 @@ impl Walk<'_> {
             return;
         }
         for (name, path) in names(folder) {
-            if matches(part, &name, self.dot) {
+            if matches(part, &name, self.options.dot) {
                 self.enter(&path, at + 1);
             }
         }
@@ -124,13 +146,16 @@ impl Walk<'_> {
             self.visit(folder, at + 1);
         }
         for (name, path) in names(folder) {
-            if name.starts_with('.') && !self.dot {
+            if name.starts_with('.') && !self.options.dot {
                 continue;
             }
             if last {
                 self.enter(&path, at + 1);
             }
-            if is_folder(&path) {
+            if self.options.is_loop(&path) {
+                continue;
+            }
+            if self.options.is_folder(&path) {
                 self.descend(&path, at);
             } else if at > 0 && !last && path.is_dir() {
                 self.visit(&path, at + 1);
@@ -139,7 +164,7 @@ impl Walk<'_> {
     }
 }
 
-pub fn glob(folder: &Path, pattern: &str, dot: bool) -> Vec<PathBuf> {
+pub fn glob(folder: &Path, pattern: &str, options: Options) -> Vec<PathBuf> {
     let mut found = BTreeSet::new();
     if !folder.exists() {
         return Vec::new();
@@ -156,7 +181,7 @@ pub fn glob(folder: &Path, pattern: &str, dot: bool) -> Vec<PathBuf> {
         }
         let mut walk = Walk {
             parts: &parts,
-            dot,
+            options,
             found: &mut found,
         };
         walk.visit(folder, 0);

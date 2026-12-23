@@ -8,6 +8,7 @@ pub mod paths;
 pub mod question;
 pub mod read;
 pub mod shell;
+pub mod skill;
 pub mod todo;
 pub mod truncate;
 pub mod webfetch;

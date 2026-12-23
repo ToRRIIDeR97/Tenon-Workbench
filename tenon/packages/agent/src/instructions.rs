@@ -6,15 +6,13 @@ use std::time::Duration;
 use reqwest::Client;
 use serde_json::Value;
 use tenon_engine::context::instructions::{workspace_files, File};
-use tenon_engine::search::glob::glob;
+use tenon_engine::search::glob::{glob, Options};
 
+use crate::http::get;
 use crate::tools::files;
 use crate::tools::paths::{parent_of, resolve, Folder};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
-const RETRIES: u32 = 2;
-const RETRY_DELAY_MS: u64 = 200;
-const TRANSIENT: [u16; 6] = [408, 429, 500, 502, 503, 504];
 
 pub struct Lookup<'a> {
     pub folder: Folder<'a>,
@@ -34,7 +32,7 @@ fn is_url(text: &str) -> bool {
     text.starts_with("https://") || text.starts_with("http://")
 }
 
-fn folders<'a>(start: &str, stop: &'a str) -> impl Iterator<Item = String> + 'a {
+pub(crate) fn folders<'a>(start: &str, stop: &'a str) -> impl Iterator<Item = String> + 'a {
     let mut next = Some(start.to_owned());
     std::iter::from_fn(move || {
         let current = next.take()?;
@@ -60,22 +58,8 @@ fn find_up(name: &str, start: &str, stop: &str) -> Vec<String> {
 }
 
 async fn fetch(client: &Client, url: &str) -> String {
-    let attempts = async {
-        for attempt in 0..=RETRIES {
-            if attempt > 0 {
-                let delay = RETRY_DELAY_MS << (attempt - 1);
-                let jitter = rand::random_range(0.8..1.2);
-                tokio::time::sleep(Duration::from_millis(delay).mul_f64(jitter)).await;
-            }
-            match client.get(url).send().await {
-                Ok(answer) if answer.status().is_success() => return Some(answer),
-                Ok(answer) if !TRANSIENT.contains(&answer.status().as_u16()) => return None,
-                _ => {}
-            }
-        }
-        None
-    };
-    let Ok(Some(answer)) = tokio::time::timeout(FETCH_TIMEOUT, attempts).await else {
+    let answer = tokio::time::timeout(FETCH_TIMEOUT, get(client, url, None)).await;
+    let Ok(Some(answer)) = answer else {
         return String::new();
     };
     let bytes = answer.bytes().await.unwrap_or_default();
@@ -130,15 +114,19 @@ impl Lookup<'_> {
         let path = Path::new(&pattern);
         let found = if path.is_absolute() {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            glob(Path::new(&parent_of(&pattern)), &name, false)
+            glob(Path::new(&parent_of(&pattern)), &name, Options::default())
         } else {
             let (start, stop) = if self.project_files {
                 (self.folder.directory, self.folder.worktree)
             } else {
                 (self.config, self.config)
             };
+            let dot = Options {
+                dot: true,
+                ..Options::default()
+            };
             let found =
-                folders(start, stop).flat_map(|folder| glob(folder.as_ref(), &pattern, true));
+                folders(start, stop).flat_map(|folder| glob(folder.as_ref(), &pattern, dot));
             found.collect()
         };
         let found = found.iter().map(|file| file.to_string_lossy().into_owned());

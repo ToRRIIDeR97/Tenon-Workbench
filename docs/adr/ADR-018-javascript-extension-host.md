@@ -192,6 +192,20 @@ process group.
 - Not checked on Windows or macOS: starting PowerShell and cmd, `taskkill`, Git
   Bash paths and the default shell.
 
+`skills` finds skill files, downloads remote ones and builds the skill list in
+the system prompt; `tools/skill.rs` loads one. `markdown.rs` reads front matter
+the way the server does for skills, commands and agents.
+
+- Gate: `agent/tests/fixtures/skill-cases.jsonl` (80 folders), written by
+  `tenon/test/skill/skill-parity.test.ts`; regenerate with
+  `UPDATE_SKILL_CASES=true`. 2,500 more folders matched.
+- Differences: when two skills share a name the last one found wins, in a fixed
+  order (the server reads them at the same time, so its order can vary); a link
+  back to a parent folder is skipped; the built-in skill lists no files, where
+  the server lists up to ten from its own working folder.
+- A remote skill whose name or files would leave its cache folder is skipped, on
+  both sides.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.

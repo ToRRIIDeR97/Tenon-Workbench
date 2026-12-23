@@ -55,7 +55,7 @@ pub fn slashed(path: &str) -> String {
     path.replace('\\', "/")
 }
 
-fn contains(parent: &str, child: &str) -> bool {
+pub(crate) fn contains(parent: &str, child: &str) -> bool {
     let path = relative(parent, child);
     let first = Path::new(&path).components().next();
     first != Some(Component::ParentDir) && !Path::new(&path).is_absolute()

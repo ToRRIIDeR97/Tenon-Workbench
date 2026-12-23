@@ -21,6 +21,7 @@ import { MessageID, SessionID } from "@/session/schema"
 import { Question } from "@/question"
 import { Instruction } from "@/session/instruction"
 import { Todo } from "@/session/todo"
+import { Skill } from "@/skill"
 import { ApplyPatchTool } from "@/tool/apply_patch"
 import { EditTool } from "@/tool/edit"
 import { GlobTool } from "@/tool/glob"
@@ -29,6 +30,7 @@ import { ToolJsonSchema } from "@/tool/json-schema"
 import { QuestionTool } from "@/tool/question"
 import { ReadTool } from "@/tool/read"
 import { TodoWriteTool } from "@/tool/todo"
+import { SkillTool } from "@/tool/skill"
 import { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncate"
 import { ShellID } from "@/tool/shell/id"
@@ -710,7 +712,7 @@ const runPermissions = Effect.fnUntraced(function* (seed: number, length: number
 }, Effect.scoped)
 
 export async function toolDefinitions() {
-  const services = [LSP, FSUtil, Format, EventV2Bridge, Truncate, Agent, Ripgrep, Instruction, Todo, Question]
+  const services = [LSP, FSUtil, Format, EventV2Bridge, Truncate, Agent, Ripgrep, Instruction, Todo, Question, Skill]
   const layer = services.reduce(
     (merged, item) => Layer.merge(merged, Layer.succeed(item.Service as never, {} as never)),
     Layer.mergeAll(FetchHttpClient.layer, RuntimeFlags.layer({})) as Layer.Layer<never>,
@@ -727,6 +729,7 @@ export async function toolDefinitions() {
       yield* QuestionTool,
       yield* WebFetchTool,
       yield* WebSearchTool,
+      yield* SkillTool,
     ]
     const found: [string, unknown][] = []
     for (const info of tools) {
