@@ -2097,9 +2097,10 @@ Harness Sync (`packages/desktop/src/main/harness-sync/tools.ts`) maps
 The legacy built-in loop (`Harness.OpenCode`, driver `Harness.OpenCodeDriver`)
 is no longer listed in `configuredInstances()` and no longer appears in any
 user-facing harness list or picker. Its ID stays in the reserved set
-(`HarnessRegistry.reserved`) so user config cannot hijack it, and the driver
-stays wired up internally so historical `opencode` sessions still resolve and
-resume with no migration. `Harness.OpenCodeAcp` in
+(`HarnessRegistry.reserved`) so user config cannot hijack it. Running a turn
+looks instances up through `runnableInstance()`, which adds the legacy loop to
+the listed ones, so historical `opencode` sessions and sessions stored without a
+harness still resolve and resume with no migration. `Harness.OpenCodeAcp` in
 `packages/schema/src/harness.ts` names the OpenCode ACP instance, and the
 app's fallback list (`fallbackHarnesses` in `app/src/utils/server.ts`) lists
 CodeTonomy first and shows every harness as unavailable (since with no server

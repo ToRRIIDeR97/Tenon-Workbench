@@ -1270,15 +1270,14 @@ const layer = Layer.effect(
           Effect.andThen(id === undefined ? Effect.void : discoverNow(id)),
           Effect.andThen(list()),
         ),
-      driver: (instanceID) => latest.find((instance) => instance.id === instanceID)?.driver,
+      driver: (instanceID) => runnableInstance(latest, instanceID)?.driver,
       stream(input) {
-        const known =
-          loadedKeys === HarnessSetup.keysVersion() ? latest.find((item) => item.id === input.instanceID) : undefined
+        const known = loadedKeys === HarnessSetup.keysVersion() ? runnableInstance(latest, input.instanceID) : undefined
         if (known) return driverFor(known).stream(input)
         return Stream.unwrap(
           instances.pipe(
             Effect.map((current) => {
-              const instance = current.find((item) => item.id === input.instanceID)
+              const instance = runnableInstance(current, input.instanceID)
               return instance
                 ? driverFor(instance).stream(input)
                 : Stream.fail(llmError("HarnessRuntime", "stream", `Unknown harness instance: ${input.instanceID}`))
@@ -1544,6 +1543,18 @@ export function configuredInstances(
     }
   }
   return Array.from(instances.values())
+}
+
+const legacyInstance: InstanceConfig = {
+  id: Harness.OpenCode,
+  driver: Harness.OpenCodeDriver,
+  name: Harness.LegacyDefaultAgentName,
+  enabled: true,
+  config: {},
+}
+
+export function runnableInstance(listed: ReadonlyArray<InstanceConfig>, id: Harness.InstanceID) {
+  return listed.find((instance) => instance.id === id) ?? (id === legacyInstance.id ? legacyInstance : undefined)
 }
 
 const decodeCodex = Schema.decodeUnknownOption(ConfigHarness.Codex)
