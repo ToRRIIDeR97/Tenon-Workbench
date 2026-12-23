@@ -79,7 +79,7 @@ const layer = Layer.effect(
 
             for (const { item, cmd } of formatters) {
               yield* Effect.logInfo("running", { command: cmd })
-              const replaced = cmd.map((x) => x.replace("$FILE", filepath))
+              const replaced = cmd.map((x) => x.replace("$FILE", () => filepath))
               const dir = yield* InstanceState.directory
               const result = yield* appProcess
                 .run(
