@@ -1240,6 +1240,17 @@ describe("tool.shell truncation", () => {
     ),
   )
 
+  it.live("keeps the end of a long output from a command that exits at once", () =>
+    runIn(
+      projectRoot,
+      Effect.gen(function* () {
+        const result = yield* run({ command: fill("lines", 60_000) })
+        mustTruncate(result)
+        expect(result.output.trimEnd().endsWith("60000")).toBe(true)
+      }),
+    ),
+  )
+
   it.live("does not truncate small output", () =>
     runIn(
       projectRoot,

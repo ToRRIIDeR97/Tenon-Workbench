@@ -1,4 +1,4 @@
-import { Effect, Semaphore, Stream } from "effect"
+import { Effect, Fiber, Semaphore, Stream } from "effect"
 import os from "os"
 import { createWriteStream } from "node:fs"
 import * as Tool from "./tool"
@@ -28,6 +28,7 @@ export { Parameters } from "./shell/prompt"
 
 const MAX_METADATA_LENGTH = 30_000
 const METADATA_INTERVAL_MS = 250
+const OUTPUT_GRACE_MS = 500
 const CWD = new Set(["cd", "chdir", "popd", "pushd", "push-location", "set-location"])
 const FILES = new Set([
   ...CWD,
@@ -478,7 +479,7 @@ export const ShellTool = Tool.define(
           yield* Effect.forkScoped(
             Effect.forever(Effect.sleep(`${METADATA_INTERVAL_MS} millis`).pipe(Effect.andThen(flush))),
           )
-          yield* Effect.forkScoped(
+          const reading = yield* Effect.forkScoped(
             Stream.runForEach(Stream.decodeText(handle.all), (chunk) => {
               const size = Buffer.byteLength(chunk, "utf-8")
               list.push({ text: chunk, size })
@@ -540,6 +541,7 @@ export const ShellTool = Tool.define(
             yield* handle.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.orDie)
           }
 
+          yield* Fiber.await(reading).pipe(Effect.timeoutOption(OUTPUT_GRACE_MS))
           return exit.kind === "exit" ? exit.code : null
         }),
       ).pipe(Effect.ensuring(flush), Effect.orDie)
