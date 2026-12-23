@@ -19,8 +19,11 @@ const subagentsExpr = (ref: "NEW" | "session_message") => `
           || ' ' || substr(coalesce(json_extract(value, '$.state.result.value'), json_extract(value, '$.state.content[0].text'), ''), -600)
       END
     ))
-    FROM json_each(${ref}.\`data\`, '$.content')
-    WHERE json_extract(value, '$.type') = 'tool' AND json_extract(value, '$.name') = 'acp_subagent'
+    FROM json_each(${ref}.\`data\`, '$.content') AS item
+    WHERE CASE WHEN item.type = 'object'
+      THEN json_extract(item.value, '$.type') = 'tool' AND json_extract(item.value, '$.name') = 'acp_subagent'
+      ELSE 0
+    END
   ), '[]')
 `
 

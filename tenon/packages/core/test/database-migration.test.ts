@@ -9,6 +9,7 @@ import { Effect, Layer } from "effect"
 import { eq, inArray, sql } from "drizzle-orm"
 import { DatabaseMigration } from "@tenon/core/database/migration"
 import { migrations } from "@tenon/core/database/migration.gen"
+import usageTriggerItemGuardMigration from "@tenon/core/database/migration/20261223060000_usage_trigger_item_guard"
 import sessionUsageMigration from "@tenon/core/database/migration/20260510033149_session_usage"
 import normalizeStoragePathsMigration from "@tenon/core/database/migration/20260601010001_normalize_storage_paths"
 import sessionMessageProjectionOrderMigration from "@tenon/core/database/migration/20260603040000_session_message_projection_order"
@@ -440,6 +441,48 @@ describe("DatabaseMigration", () => {
           tokens_cache_read: 5,
           tokens_cache_write: 6,
         })
+      }),
+    )
+  })
+
+  test("replaces usage triggers that reject non-object message content", async () => {
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* DatabaseMigration.apply(db)
+        yield* db.run(`PRAGMA foreign_keys = OFF`)
+        for (const [name, event] of [
+          ["session_message_usage_ai", "INSERT"],
+          ["session_message_usage_au", "UPDATE"],
+        ]) {
+          yield* db.run(`DROP TRIGGER ${name}`)
+          yield* db.run(
+            `CREATE TRIGGER ${name} AFTER ${event} ON session_message BEGIN SELECT RAISE(ABORT, 'old trigger'); END`,
+          )
+        }
+        yield* db.run(`DELETE FROM migration WHERE id = '${usageTriggerItemGuardMigration.id}'`)
+        yield* DatabaseMigration.applyOnly(db, [usageTriggerItemGuardMigration])
+
+        const usage = { inputTokens: 7 }
+        const subagent = {
+          type: "tool",
+          name: "acp_subagent",
+          state: { input: { agent: "explore", description: "Look" }, structured: { acp: { usage } } },
+        }
+        const data = JSON.stringify({ content: ["loose", 3, null, { type: "text", text: "hi" }, subagent] })
+        yield* db.run(
+          `INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES ('msg_1', 'ses_1', 'assistant', 1, 1, 1, '${data}')`,
+        )
+        const recorded = Effect.gen(function* () {
+          const row = yield* db.get<{ subagents: string }>(
+            sql`SELECT subagents FROM token_usage_entry WHERE id = 'v2:msg_1'`,
+          )
+          return JSON.parse(row!.subagents)
+        })
+        const expected = [{ name: "explore", description: "Look", usage, output: null }]
+        expect(yield* recorded).toEqual(expected)
+        yield* db.run(`UPDATE session_message SET data = '${data}' WHERE id = 'msg_1'`)
+        expect(yield* recorded).toEqual(expected)
       }),
     )
   })
