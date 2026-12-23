@@ -261,9 +261,8 @@ export const Oxlint: Info = {
 
     if (lintBin) {
       const proc = spawn(lintBin, ["--help"])
-      await proc.exited
       if (proc.stdout) {
-        const help = await text(proc.stdout)
+        const [help] = await Promise.all([text(proc.stdout), proc.exited])
         if (help.includes("--lsp")) {
           return {
             process: spawn(lintBin, ["--lsp"], {
