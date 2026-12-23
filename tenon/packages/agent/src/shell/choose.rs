@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use tenon_engine::planner::store::windows_path;
 
+use crate::process::which;
+
 const TERMINAL_ONLY: [&str; 2] = ["fish", "nu"];
 
 pub struct Lookup<'a> {
@@ -23,46 +25,13 @@ pub fn name(shell: &str) -> String {
     name.unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
-#[cfg(unix)]
-fn runs(file: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let found = file.metadata();
-    found.is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn runs(file: &Path) -> bool {
-    file.is_file()
-}
-
 fn text(path: PathBuf) -> String {
     path.to_string_lossy().into_owned()
 }
 
 impl Lookup<'_> {
     fn which(&self, command: &str) -> Option<String> {
-        if command.contains('/') || (cfg!(windows) && command.contains(['\\', ':'])) {
-            return runs(Path::new(command)).then(|| command.to_owned());
-        }
-        let path = env::var_os("PATH").unwrap_or_default();
-        let folders = env::split_paths(&path).chain([self.extra_folder.to_owned()]);
-        let folders = folders.filter(|folder| !cfg!(windows) || folder.is_absolute());
-        let extensions = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-        let mut names = Vec::new();
-        if !cfg!(windows) || command.contains('.') {
-            names.push(command.to_owned());
-        }
-        if cfg!(windows) {
-            let extensions = extensions.split(';').filter(|part| !part.is_empty());
-            names.extend(extensions.map(|extension| format!("{command}{extension}")));
-        }
-        let mut files = folders.flat_map(|folder| {
-            names
-                .iter()
-                .map(move |name| folder.join(name))
-                .collect::<Vec<_>>()
-        });
-        files.find(|file| runs(file)).map(text)
+        which(command, self.extra_folder)
     }
 
     fn git_bash(&self) -> Option<String> {

@@ -10,8 +10,9 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::time::{interval_at, sleep_until, Instant};
 
-use super::{is_powershell, is_server_credential, name};
+use super::{is_powershell, name};
 use crate::ids;
+use crate::process::{hide_window, is_server_credential};
 
 const SHOWN_UNITS: usize = 30_000;
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -133,17 +134,6 @@ impl Output<'_> {
     fn shown(&self) -> String {
         preview(&self.recent)
     }
-}
-
-pub(super) fn hide_window(command: &mut std::process::Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
 }
 
 fn command(job: &Job) -> Command {

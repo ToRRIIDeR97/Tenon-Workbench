@@ -1,0 +1,86 @@
+use std::env;
+use std::path::Path;
+use std::process::Stdio;
+
+use tokio::process::Command;
+
+const SERVER_CREDENTIALS: [&str; 10] = [
+    "TENON_SERVER_PASSWORD",
+    "TENON_SERVER_USERNAME",
+    "OPENCODE_SERVER_PASSWORD",
+    "OPENCODE_SERVER_USERNAME",
+    "TENON_MAIL_URL",
+    "TENON_MAIL_TOKEN",
+    "TENON_BROWSER_URL",
+    "TENON_BROWSER_TOKEN",
+    "TENON_GOOGLE_CLIENT_ID",
+    "TENON_GOOGLE_CLIENT_SECRET",
+];
+
+pub fn is_server_credential(name: &str) -> bool {
+    SERVER_CREDENTIALS.contains(&name.to_uppercase().as_str())
+}
+
+#[cfg(unix)]
+fn runs(file: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let found = file.metadata();
+    found.is_ok_and(|found| found.is_file() && found.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn runs(file: &Path) -> bool {
+    file.is_file()
+}
+
+pub fn which(command: &str, extra_folder: &Path) -> Option<String> {
+    if command.contains('/') || (cfg!(windows) && command.contains(['\\', ':'])) {
+        return runs(Path::new(command)).then(|| command.to_owned());
+    }
+    let path = env::var_os("PATH").unwrap_or_default();
+    let folders = env::split_paths(&path).chain([extra_folder.to_owned()]);
+    let folders = folders.filter(|folder| !cfg!(windows) || folder.is_absolute());
+    let extensions = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let mut names = Vec::new();
+    if !cfg!(windows) || command.contains('.') {
+        names.push(command.to_owned());
+    }
+    if cfg!(windows) {
+        let extensions = extensions.split(';').filter(|part| !part.is_empty());
+        names.extend(extensions.map(|extension| format!("{command}{extension}")));
+    }
+    let mut files = folders.flat_map(|folder| {
+        names
+            .iter()
+            .map(move |name| folder.join(name))
+            .collect::<Vec<_>>()
+    });
+    files
+        .find(|file| runs(file))
+        .map(|file| file.to_string_lossy().into_owned())
+}
+
+pub fn hide_window(command: &mut std::process::Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+pub fn command(program: &str, args: &[String], cwd: &str) -> Command {
+    let mut command = std::process::Command::new(program);
+    hide_window(&mut command);
+    for (name, _) in env::vars_os() {
+        if is_server_credential(&name.to_string_lossy()) {
+            command.env_remove(name);
+        }
+    }
+    command.args(args).current_dir(cwd).stdin(Stdio::null());
+    let mut command = Command::from(command);
+    command.kill_on_drop(true);
+    command
+}

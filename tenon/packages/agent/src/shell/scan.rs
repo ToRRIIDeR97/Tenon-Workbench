@@ -286,7 +286,7 @@ pub fn resolve(root: &str, path: &str, shell: &str) -> String {
 fn from_posix_shell(shell: &str, path: &str) -> Option<String> {
     let mut command = std::process::Command::new(shell);
     command.args(["-lc", "cygpath -w -- \"$1\"", "_", path]);
-    super::run::hide_window(&mut command);
+    crate::process::hide_window(&mut command);
     let output = command.output().ok()?;
     let output = String::from_utf8_lossy(&output.stdout).into_owned();
     let file = js_trim(output.lines().next()?);

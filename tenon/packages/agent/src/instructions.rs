@@ -44,7 +44,7 @@ pub(crate) fn folders<'a>(start: &str, stop: &'a str) -> impl Iterator<Item = St
     })
 }
 
-fn find_up(name: &str, start: &str, stop: &str) -> Vec<String> {
+pub(crate) fn find_up(name: &str, start: &str, stop: &str) -> Vec<String> {
     let mut found = Vec::new();
     for folder in folders(start, stop) {
         let file = resolve(&folder, name);

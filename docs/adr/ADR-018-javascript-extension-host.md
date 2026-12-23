@@ -206,6 +206,17 @@ the way the server does for skills, commands and agents.
 - A remote skill whose name or files would leave its cache folder is skipped, on
   both sides.
 
+`format.rs` picks and runs code formatters after an edit. Formatters that come
+from npm (Prettier, oxfmt, Biome) are found through a `Packages` trait, because
+installing npm packages stays with the JavaScript extension host. `process.rs`
+finds programs and starts them without the server's credentials.
+
+- Gate: `agent/tests/fixtures/format-cases.jsonl` (60 projects with stand-in
+  formatter programs), written by `tenon/test/format/format-parity.test.ts`;
+  regenerate with `UPDATE_FORMAT_CASES=true`. 1,500 more projects matched.
+- Difference: a `package.json` or `composer.json` that isn't valid JSON means
+  "no formatter"; on the server it makes the edit report an error.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.
