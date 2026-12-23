@@ -11,8 +11,16 @@ import { WorkspaceTable } from "../control-plane/workspace.sql"
 import { SessionMessage } from "./message"
 import { SessionMessageUpdater } from "./message-updater"
 import { SessionInput } from "./input"
+import { MessageItems } from "./message-items"
 import { WorkspaceV2 } from "../workspace"
-import { MessageTable, PartTable, SessionInputTable, SessionMessageTable, SessionTable } from "./sql"
+import {
+  MessageTable,
+  PartTable,
+  SessionInputTable,
+  SessionMessageItemTable,
+  SessionMessageTable,
+  SessionTable,
+} from "./sql"
 import type { DeepMutable } from "../schema"
 import { Harness } from "@tenon/schema/harness"
 
@@ -20,6 +28,7 @@ type DatabaseService = Database.Interface["db"]
 
 const decodeMessage = Schema.decodeUnknownSync(SessionMessage.Message)
 const encodeMessage = Schema.encodeSync(SessionMessage.Message)
+const encodeContent = Schema.encodeSync(SessionMessage.AssistantContent)
 
 export class SessionAlreadyProjected extends Error {}
 
@@ -122,13 +131,71 @@ function run(db: DatabaseService, event: SessionEvent.Event) {
   return Effect.gen(function* () {
     const decodeRow = (row: typeof SessionMessageTable.$inferSelect) =>
       decodeMessage({ ...row.data, id: row.id, type: row.type })
-    const updateMessage = (message: SessionMessage.Message) => {
+    let live: { readonly focused: boolean; readonly ordinal?: number; readonly content?: unknown } | undefined
+    const loadAssistant = (row: typeof SessionMessageTable.$inferSelect, focus?: SessionMessageUpdater.Focus) =>
+      Effect.gen(function* () {
+        if (row.live !== 1) return decodeRow(row)
+        if (!focus) {
+          live = { focused: false }
+          return decodeRow((yield* MessageItems.hydrate(db, [row], (row) => row.id))[0] as typeof row)
+        }
+        const item = yield* MessageItems.latest(db, row.id, focus)
+        const message = decodeMessage({ ...row.data, content: item ? [item.data] : [], id: row.id, type: row.type })
+        live = {
+          focused: true,
+          ordinal: item?.ordinal,
+          content: message.type === "assistant" ? message.content[0] : undefined,
+        }
+        return message
+      })
+    const updateAssistant = (message: SessionMessage.Assistant) =>
+      Effect.gen(function* () {
+        if (!live) return yield* updateMessage(message)
+        if (!live.focused) {
+          yield* updateMessage(message, 0)
+          return yield* db
+            .delete(SessionMessageItemTable)
+            .where(eq(SessionMessageItemTable.message_id, message.id))
+            .run()
+            .pipe(Effect.orDie)
+        }
+        const current = live.ordinal === undefined ? undefined : message.content[0]
+        if (current && current !== live.content)
+          yield* db
+            .update(SessionMessageItemTable)
+            .set({ data: encodeContent(current) })
+            .where(
+              and(
+                eq(SessionMessageItemTable.message_id, message.id),
+                eq(SessionMessageItemTable.ordinal, live.ordinal!),
+              ),
+            )
+            .run()
+            .pipe(Effect.orDie)
+        const added = message.content.slice(current ? 1 : 0)
+        if (added.length === 0) return
+        const next = ((yield* MessageItems.latest(db, message.id))?.ordinal ?? -1) + 1
+        yield* db
+          .insert(SessionMessageItemTable)
+          .values(
+            added.map((item, index) => ({
+              message_id: message.id,
+              ordinal: next + index,
+              type: item.type,
+              item_id: item.id,
+              data: encodeContent(item),
+            })),
+          )
+          .run()
+          .pipe(Effect.orDie)
+      })
+    const updateMessage = (message: SessionMessage.Message, live?: number) => {
       if (event.durable === undefined) return Effect.die("Durable Session event is missing aggregate sequence")
       const encoded = encodeMessage(message)
       const { id, type, ...data } = encoded
       return db
         .update(SessionMessageTable)
-        .set({ type, time_created: DateTime.toEpochMillis(message.time.created), data })
+        .set({ type, time_created: DateTime.toEpochMillis(message.time.created), data, live })
         .where(
           and(
             eq(SessionMessageTable.id, SessionMessage.ID.make(id)),
@@ -153,11 +220,11 @@ function run(db: DatabaseService, event: SessionEvent.Event) {
             .get()
             .pipe(Effect.orDie)
           if (!row) return
-          const message = decodeRow(row)
+          const message = yield* loadAssistant(row)
           return message.type === "assistant" && !message.time.completed ? message : undefined
         })
       },
-      getAssistant(messageID) {
+      getAssistant(messageID, focus) {
         return Effect.gen(function* () {
           const row = yield* db
             .select()
@@ -172,7 +239,7 @@ function run(db: DatabaseService, event: SessionEvent.Event) {
             .get()
             .pipe(Effect.orDie)
           if (!row) return
-          const message = decodeRow(row)
+          const message = yield* loadAssistant(row, focus)
           return message.type === "assistant" ? message : undefined
         })
       },
@@ -197,7 +264,7 @@ function run(db: DatabaseService, event: SessionEvent.Event) {
           return message.type === "shell" ? message : undefined
         })
       },
-      updateAssistant: updateMessage,
+      updateAssistant,
       updateShell: updateMessage,
       appendMessage,
     }
@@ -216,6 +283,7 @@ function insertMessage(db: DatabaseService, event: SessionEvent.Event, message: 
       session_id: event.data.sessionID,
       type,
       seq: event.durable.seq,
+      live: event.type === SessionEvent.Step.Started.type ? 1 : 0,
       time_created: DateTime.toEpochMillis(message.time.created),
       data,
     })

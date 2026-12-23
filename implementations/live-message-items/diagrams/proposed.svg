@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 406" role="img" font-family="system-ui,sans-serif"><title>Proposed: one item row per event, one fold per step</title><rect width="340" height="406" fill="#ffffff"/>
+<text x="160" y="32" text-anchor="middle" font-size="15" font-weight="600" fill="#222">Proposed (green is new)</text>
+<rect x="30" y="50" width="260" height="58" rx="8" fill="#EFEFEF" stroke="#5E5E5E"/><text x="160" y="74" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Tool, text or reasoning event</text><text x="160" y="93" text-anchor="middle" font-size="11" fill="#444">EventV2.publish, one transaction</text>
+<path d="M160 108v20m-5 -6l5 6l5 -6" fill="none" stroke="#5E5E5E"/>
+<rect x="30" y="134" width="260" height="58" rx="8" fill="#E1F5EE" stroke="#0F6E56"/><text x="160" y="158" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Read and write one item row</text><text x="160" y="177" text-anchor="middle" font-size="11" fill="#444">session_message_item</text>
+<path d="M160 192v20m-5 -6l5 6l5 -6" fill="none" stroke="#5E5E5E"/>
+<rect x="30" y="218" width="260" height="58" rx="8" fill="#EFEFEF" stroke="#5E5E5E"/><text x="160" y="242" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Step ends, fails or is replaced</text><text x="160" y="261" text-anchor="middle" font-size="11" fill="#444">same transaction as the event</text>
+<path d="M160 276v20m-5 -6l5 6l5 -6" fill="none" stroke="#5E5E5E"/>
+<rect x="30" y="302" width="260" height="58" rx="8" fill="#E1F5EE" stroke="#0F6E56"/><text x="160" y="326" text-anchor="middle" font-size="13" font-weight="600" fill="#222">Fold once into session_message.data</text><text x="160" y="345" text-anchor="middle" font-size="11" fill="#444">live = 0, items deleted, triggers run once</text>
+</svg>

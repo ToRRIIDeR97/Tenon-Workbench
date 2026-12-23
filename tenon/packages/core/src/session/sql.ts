@@ -127,6 +127,7 @@ export const SessionMessageTable = sqliteTable(
       .references(() => SessionTable.id, { onDelete: "cascade" }),
     type: text().$type<SessionMessage.Type>().notNull(),
     seq: integer().notNull(),
+    live: integer().notNull().default(0),
     ...Timestamps,
     data: text({ mode: "json" }).notNull().$type<SessionMessageData>(),
   },
@@ -134,6 +135,24 @@ export const SessionMessageTable = sqliteTable(
     uniqueIndex("session_message_session_seq_idx").on(table.session_id, table.seq),
     index("session_message_session_type_seq_idx").on(table.session_id, table.type, table.seq),
     index("session_message_type_time_created_idx").on(table.type, table.time_created),
+  ],
+)
+
+export const SessionMessageItemTable = sqliteTable(
+  "session_message_item",
+  {
+    message_id: text()
+      .$type<SessionMessage.ID>()
+      .notNull()
+      .references(() => SessionMessageTable.id, { onDelete: "cascade" }),
+    ordinal: integer().notNull(),
+    type: text().$type<SessionMessage.AssistantContent["type"]>().notNull(),
+    item_id: text().notNull(),
+    data: text({ mode: "json" }).notNull().$type<(typeof SessionMessage.AssistantContent)["Encoded"]>(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.message_id, table.ordinal] }),
+    index("session_message_item_message_item_idx").on(table.message_id, table.item_id, table.ordinal),
   ],
 )
 

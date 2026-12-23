@@ -7,9 +7,14 @@ export type MemoryState = {
   messages: SessionMessage.Message[]
 }
 
+export type Focus = { readonly type: SessionMessage.AssistantContent["type"]; readonly id: string }
+
 export interface Adapter {
   readonly getCurrentAssistant: () => Effect.Effect<SessionMessage.Assistant | undefined>
-  readonly getAssistant: (messageID: SessionMessage.ID) => Effect.Effect<SessionMessage.Assistant | undefined>
+  readonly getAssistant: (
+    messageID: SessionMessage.ID,
+    focus?: Focus,
+  ) => Effect.Effect<SessionMessage.Assistant | undefined>
   readonly getCurrentShell: (callID: string) => Effect.Effect<SessionMessage.Shell | undefined>
   readonly updateAssistant: (assistant: SessionMessage.Assistant) => Effect.Effect<void>
   readonly updateShell: (shell: SessionMessage.Shell) => Effect.Effect<void>
@@ -91,9 +96,9 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
   const latestReasoning = (assistant: DraftAssistant | undefined, reasoningID: string) =>
     assistant?.content.findLast((item): item is DraftReasoning => item.type === "reasoning" && item.id === reasoningID)
 
-  const updateOwnedAssistant = (messageID: SessionMessage.ID, recipe: (draft: DraftAssistant) => void) =>
+  const updateOwnedAssistant = (messageID: SessionMessage.ID, recipe: (draft: DraftAssistant) => void, focus?: Focus) =>
     Effect.gen(function* () {
-      const assistant = yield* adapter.getAssistant(messageID)
+      const assistant = yield* adapter.getAssistant(messageID, focus)
       if (assistant) yield* adapter.updateAssistant(produce(assistant, recipe))
     })
 
@@ -242,163 +247,215 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
         })
       },
       "session.next.text.started": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          draft.content.push(
-            castDraft(SessionMessage.AssistantText.make({ type: "text", id: event.data.textID, text: "" })),
-          )
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            draft.content.push(
+              castDraft(SessionMessage.AssistantText.make({ type: "text", id: event.data.textID, text: "" })),
+            )
+          },
+          { type: "text", id: event.data.textID },
+        )
       },
       "session.next.text.delta": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestText(draft, event.data.textID)
-          if (match) match.text += event.data.delta
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestText(draft, event.data.textID)
+            if (match) match.text += event.data.delta
+          },
+          { type: "text", id: event.data.textID },
+        )
       },
       "session.next.text.ended": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestText(draft, event.data.textID)
-          if (match) match.text = event.data.text
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestText(draft, event.data.textID)
+            if (match) match.text = event.data.text
+          },
+          { type: "text", id: event.data.textID },
+        )
       },
       "session.next.tool.input.started": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          draft.content.push(
-            castDraft(
-              SessionMessage.AssistantTool.make({
-                type: "tool",
-                id: event.data.callID,
-                name: event.data.name,
-                time: { created: event.data.timestamp },
-                state: SessionMessage.ToolStatePending.make({ status: "pending", input: "" }),
-              }),
-            ),
-          )
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            draft.content.push(
+              castDraft(
+                SessionMessage.AssistantTool.make({
+                  type: "tool",
+                  id: event.data.callID,
+                  name: event.data.name,
+                  time: { created: event.data.timestamp },
+                  state: SessionMessage.ToolStatePending.make({ status: "pending", input: "" }),
+                }),
+              ),
+            )
+          },
+          { type: "tool", id: event.data.callID },
+        )
       },
       "session.next.tool.input.delta": () => Effect.void,
       "session.next.tool.input.ended": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestTool(draft, event.data.callID)
-          if (match && match.state.status === "pending") match.state.input = event.data.text
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestTool(draft, event.data.callID)
+            if (match && match.state.status === "pending") match.state.input = event.data.text
+          },
+          { type: "tool", id: event.data.callID },
+        )
       },
       "session.next.tool.called": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestTool(draft, event.data.callID)
-          if (match) {
-            match.provider = event.data.provider
-            match.time.ran = event.data.timestamp
-            match.state = castDraft(
-              SessionMessage.ToolStateRunning.make({
-                status: "running",
-                input: event.data.input,
-                structured: {},
-                content: [],
-              }),
-            )
-          }
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestTool(draft, event.data.callID)
+            if (match) {
+              match.provider = event.data.provider
+              match.time.ran = event.data.timestamp
+              match.state = castDraft(
+                SessionMessage.ToolStateRunning.make({
+                  status: "running",
+                  input: event.data.input,
+                  structured: {},
+                  content: [],
+                }),
+              )
+            }
+          },
+          { type: "tool", id: event.data.callID },
+        )
       },
       "session.next.tool.progress": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestTool(draft, event.data.callID)
-          if (match && match.state.status === "running") {
-            match.state.structured = event.data.structured
-            match.state.content = [...event.data.content]
-          }
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestTool(draft, event.data.callID)
+            if (match && match.state.status === "running") {
+              match.state.structured = event.data.structured
+              match.state.content = [...event.data.content]
+            }
+          },
+          { type: "tool", id: event.data.callID },
+        )
       },
       "session.next.tool.success": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestTool(draft, event.data.callID)
-          if (match && match.state.status === "running") {
-            match.provider = {
-              executed: event.data.provider.executed || match.provider?.executed === true,
-              metadata: match.provider?.metadata,
-              resultMetadata: keepEndedBackground(event.data.provider.metadata, match.provider?.resultMetadata),
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestTool(draft, event.data.callID)
+            if (match && match.state.status === "running") {
+              match.provider = {
+                executed: event.data.provider.executed || match.provider?.executed === true,
+                metadata: match.provider?.metadata,
+                resultMetadata: keepEndedBackground(event.data.provider.metadata, match.provider?.resultMetadata),
+              }
+              match.time.completed = event.data.timestamp
+              match.state = castDraft(
+                SessionMessage.ToolStateCompleted.make({
+                  status: "completed",
+                  input: match.state.input,
+                  structured: event.data.structured,
+                  content: [...event.data.content],
+                  outputPaths: event.data.outputPaths ? [...event.data.outputPaths] : [],
+                  result: event.data.result,
+                }),
+              )
             }
-            match.time.completed = event.data.timestamp
-            match.state = castDraft(
-              SessionMessage.ToolStateCompleted.make({
-                status: "completed",
-                input: match.state.input,
-                structured: event.data.structured,
-                content: [...event.data.content],
-                outputPaths: event.data.outputPaths ? [...event.data.outputPaths] : [],
-                result: event.data.result,
-              }),
-            )
-          }
-        })
+          },
+          { type: "tool", id: event.data.callID },
+        )
       },
       "session.next.tool.background": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestTool(draft, event.data.callID)
-          if (!match) return
-          const background = {
-            state: event.data.state,
-            ...(event.data.exit === undefined ? {} : { exit: event.data.exit }),
-          }
-          match.provider = {
-            executed: match.provider?.executed === true,
-            metadata: match.provider?.metadata,
-            resultMetadata: { ...match.provider?.resultMetadata, background },
-          }
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestTool(draft, event.data.callID)
+            if (!match) return
+            const background = {
+              state: event.data.state,
+              ...(event.data.exit === undefined ? {} : { exit: event.data.exit }),
+            }
+            match.provider = {
+              executed: match.provider?.executed === true,
+              metadata: match.provider?.metadata,
+              resultMetadata: { ...match.provider?.resultMetadata, background },
+            }
+          },
+          { type: "tool", id: event.data.callID },
+        )
       },
       "session.next.tool.failed": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestTool(draft, event.data.callID)
-          if (match && (match.state.status === "pending" || match.state.status === "running")) {
-            match.provider = {
-              executed: event.data.provider.executed || match.provider?.executed === true,
-              metadata: match.provider?.metadata,
-              resultMetadata: event.data.provider.metadata,
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestTool(draft, event.data.callID)
+            if (match && (match.state.status === "pending" || match.state.status === "running")) {
+              match.provider = {
+                executed: event.data.provider.executed || match.provider?.executed === true,
+                metadata: match.provider?.metadata,
+                resultMetadata: event.data.provider.metadata,
+              }
+              match.time.completed = event.data.timestamp
+              match.state = castDraft(
+                SessionMessage.ToolStateError.make({
+                  status: "error",
+                  error: event.data.error,
+                  input: typeof match.state.input === "string" ? {} : match.state.input,
+                  structured: match.state.status === "running" ? match.state.structured : {},
+                  content: match.state.status === "running" ? match.state.content : [],
+                  result: event.data.result,
+                }),
+              )
             }
-            match.time.completed = event.data.timestamp
-            match.state = castDraft(
-              SessionMessage.ToolStateError.make({
-                status: "error",
-                error: event.data.error,
-                input: typeof match.state.input === "string" ? {} : match.state.input,
-                structured: match.state.status === "running" ? match.state.structured : {},
-                content: match.state.status === "running" ? match.state.content : [],
-                result: event.data.result,
-              }),
-            )
-          }
-        })
+          },
+          { type: "tool", id: event.data.callID },
+        )
       },
       "session.next.reasoning.started": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          draft.content.push(
-            castDraft(
-              SessionMessage.AssistantReasoning.make({
-                type: "reasoning",
-                id: event.data.reasoningID,
-                text: "",
-                providerMetadata: event.data.providerMetadata,
-                time: { created: event.data.timestamp },
-              }),
-            ),
-          )
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            draft.content.push(
+              castDraft(
+                SessionMessage.AssistantReasoning.make({
+                  type: "reasoning",
+                  id: event.data.reasoningID,
+                  text: "",
+                  providerMetadata: event.data.providerMetadata,
+                  time: { created: event.data.timestamp },
+                }),
+              ),
+            )
+          },
+          { type: "reasoning", id: event.data.reasoningID },
+        )
       },
       "session.next.reasoning.delta": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestReasoning(draft, event.data.reasoningID)
-          if (match) match.text += event.data.delta
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestReasoning(draft, event.data.reasoningID)
+            if (match) match.text += event.data.delta
+          },
+          { type: "reasoning", id: event.data.reasoningID },
+        )
       },
       "session.next.reasoning.ended": (event) => {
-        return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
-          const match = latestReasoning(draft, event.data.reasoningID)
-          if (match) {
-            match.text = event.data.text
-            match.time = { created: match.time?.created ?? event.data.timestamp, completed: event.data.timestamp }
-            if (event.data.providerMetadata !== undefined) match.providerMetadata = event.data.providerMetadata
-          }
-        })
+        return updateOwnedAssistant(
+          event.data.assistantMessageID,
+          (draft) => {
+            const match = latestReasoning(draft, event.data.reasoningID)
+            if (match) {
+              match.text = event.data.text
+              match.time = { created: match.time?.created ?? event.data.timestamp, completed: event.data.timestamp }
+              if (event.data.providerMetadata !== undefined) match.providerMetadata = event.data.providerMetadata
+            }
+          },
+          { type: "reasoning", id: event.data.reasoningID },
+        )
       },
       "session.next.retried": () => Effect.void,
       "session.next.compaction.started": () => Effect.void,

@@ -1,10 +1,11 @@
 export * as ThreadSearch from "./thread-search"
 
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import { Database } from "./database/database"
 import { ThreadSearchIndex } from "./database/thread-search-index"
-import { PartTable, SessionMessageTable, SessionTable } from "./session/sql"
+import { MessageItems } from "./session/message-items"
+import { PartTable, SessionMessageItemTable, SessionMessageTable, SessionTable } from "./session/sql"
 
 export type Hit = { id: string; title: string; directory: string; snippet: string; updated: number }
 
@@ -67,17 +68,35 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
     .limit(ROW_LIMIT)
     .all()
   const indexed = [...needle].length >= ThreadSearchIndex.MIN_INDEXED_QUERY && (yield* ThreadSearchIndex.available(db))
+  const liveText = db
+    .select({ id: SessionMessageItemTable.message_id })
+    .from(SessionMessageItemTable)
+    .where(
+      and(
+        eq(SessionMessageItemTable.type, "text"),
+        sql`json_extract(${SessionMessageItemTable.data}, '$.text') LIKE ${pattern} ESCAPE '\\'`,
+      ),
+    )
   const v2 = yield* db
-    .select({ ...sessionFields, type: SessionMessageTable.type, data: SessionMessageTable.data })
+    .select({
+      ...sessionFields,
+      messageID: SessionMessageTable.id,
+      type: SessionMessageTable.type,
+      live: SessionMessageTable.live,
+      data: SessionMessageTable.data,
+    })
     .from(SessionMessageTable)
     .innerJoin(SessionTable, eq(SessionTable.id, SessionMessageTable.session_id))
     .where(
       and(
         live,
         inArray(SessionMessageTable.type, ["user", "assistant"] as never[]),
-        indexed
-          ? sql`${SessionMessageTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.MESSAGE_TEXT_TABLE, needle)})`
-          : sql`${SessionMessageTable.data} LIKE ${pattern} ESCAPE '\\'`,
+        or(
+          indexed
+            ? sql`${SessionMessageTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.MESSAGE_TEXT_TABLE, needle)})`
+            : sql`${SessionMessageTable.data} LIKE ${pattern} ESCAPE '\\'`,
+          inArray(SessionMessageTable.id, liveText),
+        ),
       ),
     )
     .orderBy(desc(SessionMessageTable.time_created))
@@ -111,7 +130,8 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
       updated: row.updated,
     })
   }
-  for (const row of v2) take(row, rowText({ store: "v2", type: row.type, data: row.data }))
+  for (const row of yield* MessageItems.hydrate(db, v2, (row) => row.messageID))
+    take(row, rowText({ store: "v2", type: row.type, data: row.data }))
   for (const row of v1) take(row, rowText({ store: "v1", data: row.data }))
   for (const row of titled) take(row, row.title)
   return [...hits.values()].sort((left, right) => right.updated - left.updated).slice(0, Math.max(0, limit))
