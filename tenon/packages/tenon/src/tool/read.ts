@@ -77,6 +77,7 @@ export const ReadTool = Tool.define<
                 item.toLowerCase().includes(base.toLowerCase()) || base.toLowerCase().includes(item.toLowerCase()),
             )
             .map((item) => path.join(dir, item))
+            .toSorted()
             .slice(0, 3),
         ),
         Effect.catch(() => Effect.succeed([] as string[])),

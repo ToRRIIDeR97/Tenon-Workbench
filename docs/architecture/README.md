@@ -59,7 +59,7 @@ and a coverage index are in [the UML architecture views](uml.md).
   runtime ([ADR-018](../adr/ADR-018-javascript-extension-host.md)). It sends
   requests to model providers and streams their events, and has the event log,
   the thread tables and the system context (`store`), permissions
-  (`permission.rs`) and the file-changing tools (`tools`). The app doesn't use it yet; the server still
+  (`permission.rs`), questions (`question.rs`) and the file tools (`tools`). The app doesn't use it yet; the server still
   writes threads.
 - The same addon carries the Rust domain engine (`tenon/packages/engine`,
   [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The

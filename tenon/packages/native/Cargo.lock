@@ -571,6 +571,11 @@ dependencies = [
 name = "tenon-engine"
 version = "0.1.0"
 dependencies = [
+ "grep-matcher",
+ "grep-printer",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
  "imara-diff",
  "memchr",
  "regex",
@@ -584,10 +589,6 @@ dependencies = [
 name = "tenon-native"
 version = "0.1.0"
 dependencies = [
- "grep-matcher",
- "grep-printer",
- "grep-regex",
- "grep-searcher",
  "ignore",
  "napi",
  "napi-build",

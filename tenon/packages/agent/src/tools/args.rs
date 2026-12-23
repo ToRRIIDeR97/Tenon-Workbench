@@ -2,11 +2,12 @@ use serde_json::{Map, Value};
 
 use super::ToolError;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Kind {
     Text,
     Flag,
     Count,
+    List(&'static [Field]),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,50 +35,95 @@ pub const fn maybe(name: &'static str, kind: Kind) -> Field {
 
 const SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-fn problem(value: &Value, kind: Kind) -> Option<&'static str> {
-    match (kind, value) {
-        (Kind::Text, Value::String(_)) | (Kind::Flag, Value::Bool(_)) => None,
-        (Kind::Text, _) => Some("string"),
-        (Kind::Flag, _) => Some("boolean"),
-        (Kind::Count, Value::Number(number)) => match number.as_f64().unwrap_or(f64::NAN) {
-            number if number.fract() != 0.0 || number.abs() > SAFE_INTEGER => Some("an integer"),
-            number if number < 0.0 => Some("a value greater than or equal to 0"),
-            _ => None,
-        },
-        (Kind::Count, _) => Some("number"),
+struct Problem {
+    message: String,
+    path: String,
+}
+
+fn expected(what: &str) -> Problem {
+    Problem {
+        message: format!("Expected {what}"),
+        path: String::new(),
     }
 }
 
-pub fn decode(tool: &str, args: Value, fields: &[Field]) -> Result<Map<String, Value>, ToolError> {
-    let fail = |detail: String| {
-        ToolError::Failed(format!(
-            "The {tool} tool was called with invalid arguments: SchemaError({detail}).\nPlease rewrite the input so it satisfies the expected schema."
-        ))
+fn below(problem: Problem, step: &str) -> Problem {
+    Problem {
+        path: format!("[{step}]{}", problem.path),
+        ..problem
+    }
+}
+
+fn check(value: Value, kind: Kind, required: bool) -> Result<Value, Problem> {
+    let wrong = |what: &str| {
+        let optional = if required { "" } else { " | undefined" };
+        Err(expected(&format!("{what}{optional}")))
     };
-    let Value::Object(mut args) = args else {
-        return Err(fail("Expected object".into()));
+    match (kind, value) {
+        (Kind::Text, value @ Value::String(_)) | (Kind::Flag, value @ Value::Bool(_)) => Ok(value),
+        (Kind::Text, _) => wrong("string"),
+        (Kind::Flag, _) => wrong("boolean"),
+        (Kind::Count, Value::Number(number)) => match number.as_f64().unwrap_or(f64::NAN) {
+            value if value.fract() != 0.0 || value.abs() > SAFE_INTEGER => {
+                Err(expected("an integer"))
+            }
+            value if value < 0.0 => Err(expected("a value greater than or equal to 0")),
+            _ => Ok(number.into()),
+        },
+        (Kind::Count, _) => wrong("number"),
+        (Kind::List(fields), Value::Array(items)) => {
+            let items = items.into_iter().enumerate().map(|(index, item)| {
+                let item =
+                    record(item, fields).map_err(|problem| below(problem, &index.to_string()))?;
+                Ok(Value::Object(item))
+            });
+            items.collect()
+        }
+        (Kind::List(_), _) => wrong("array"),
+    }
+}
+
+fn record(value: Value, fields: &[Field]) -> Result<Map<String, Value>, Problem> {
+    let Value::Object(mut value) = value else {
+        return Err(expected("object"));
     };
     let mut decoded = Map::new();
     for field in fields {
-        let at = |detail: String| fail(format!("{detail}\n  at [\"{}\"]", field.name));
-        let Some(value) = args.remove(field.name) else {
+        let step = format!("\"{}\"", field.name);
+        let Some(item) = value.remove(field.name) else {
             if field.required {
-                return Err(at("Missing key".into()));
+                let missing = Problem {
+                    message: "Missing key".into(),
+                    path: String::new(),
+                };
+                return Err(below(missing, &step));
             }
             continue;
         };
-        if let Some(expected) = problem(&value, field.kind) {
-            let refined = expected.contains(' ');
-            let optional = if field.required || refined {
-                ""
-            } else {
-                " | undefined"
-            };
-            return Err(at(format!("Expected {expected}{optional}")));
-        }
-        decoded.insert(field.name.to_owned(), value);
+        let item = check(item, field.kind, field.required);
+        decoded.insert(
+            field.name.into(),
+            item.map_err(|problem| below(problem, &step))?,
+        );
     }
     Ok(decoded)
+}
+
+pub fn decode(tool: &str, args: Value, fields: &[Field]) -> Result<Map<String, Value>, ToolError> {
+    record(args, fields).map_err(|Problem { message, path }| {
+        let place = if path.is_empty() {
+            path
+        } else {
+            format!("\n  at {path}")
+        };
+        ToolError::Failed(format!(
+            "The {tool} tool was called with invalid arguments: SchemaError({message}{place}).\nPlease rewrite the input so it satisfies the expected schema."
+        ))
+    })
+}
+
+pub fn count(args: &Map<String, Value>, name: &str) -> Option<usize> {
+    args.get(name)?.as_f64().map(|value| value as usize)
 }
 
 pub fn text<'a>(args: &'a Map<String, Value>, name: &str) -> &'a str {

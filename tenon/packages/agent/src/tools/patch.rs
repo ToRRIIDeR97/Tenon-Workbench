@@ -235,5 +235,6 @@ pub async fn run<H: Host>(host: &H, folder: &Folder<'_>, args: Value) -> Result<
         title: output.clone(),
         metadata: json!({ "diff": diff, "files": described, "diagnostics": diagnostics }),
         output,
+        attachments: Vec::new(),
     })
 }

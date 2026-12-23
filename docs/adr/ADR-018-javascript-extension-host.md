@@ -113,21 +113,29 @@ skills and project references. `engine/src/context/instructions.rs` finds the
   thread. Threads never start with one.
 
 `permission.rs` decides whether a tool call may run: the rules from the
-settings, asking the user, "always" answers and rejections. `tools` has the
-three tools that change files (`write`, `edit`, `apply_patch`), the check for
-paths outside the project and shortening long output. A tool reaches the rest
-of the app through the `Host` trait: asking, events, formatters and language
-servers. The diff code moved from the addon to `engine/src/diff.rs` so both use
-it.
+settings, asking the user, "always" answers and rejections. `question.rs` keeps
+the questions a tool is waiting on. `tools` has the tools that change files
+(`write`, `edit`, `apply_patch`), the ones that read and search (`read`, `glob`,
+`grep`), `todowrite`, `question`, the check for paths outside the project and
+shortening long output. A tool reaches the rest of the app through the `Host`
+trait: asking, events, formatters, language servers, nearby instruction files,
+the to-do list and questions. The diff, file listing and grep code moved from
+the addon to `engine/src/diff.rs` and `engine/src/search` so both use it.
 
-- Gate: `agent/tests/fixtures/file-tools.jsonl` holds 400 tool calls on real
+- Gate: `agent/tests/fixtures/file-tools.jsonl` holds 422 tool calls on real
   folders and 800 permission steps, checked by
   `tenon/test/tool/file-tools-parity.test.ts` and the agent's tests. Regenerate
   it with `UPDATE_FILE_TOOLS=true bun test
   test/tool/file-tools-parity.test.ts` in `packages/tenon`. That also writes
   `agent/src/tools/definitions.json`, the tool descriptions and argument
   schemas sent to models. 96,000 generated tool calls and 192,000 permission
-  steps gave the same results, questions, events and files.
+  steps gave the same results, questions, events and files, and 60,000 more
+  calls did after the reading and searching tools were added.
+- `glob` and `grep` return results in no fixed order, so the shared cases sort
+  them, and compare only the number of files when `glob` stops at 100.
+- `read` suggests the first three similar names in sorted order on both sides.
+  TypeScript used to show whichever three the disk listed first.
+- Kept: `grep` on a single file searches that file's whole folder.
 - A patch that moves a file onto its own path is an update. When the new name
   is another name for the same file (through a link, or only a change of case),
   both sides write it again if removing the old name removed it.

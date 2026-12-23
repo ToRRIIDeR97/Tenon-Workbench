@@ -170,5 +170,6 @@ pub async fn run<H: Host>(host: &H, folder: &Folder<'_>, args: Value) -> Result<
         title: folder.title(&file),
         output,
         metadata: json!({ "diagnostics": diagnostics, "diff": diff, "filediff": filediff }),
+        attachments: Vec::new(),
     })
 }

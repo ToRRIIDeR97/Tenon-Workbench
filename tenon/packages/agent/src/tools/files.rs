@@ -1,6 +1,6 @@
 use std::fmt;
 use std::fs;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 
 const BOM: char = '\u{feff}';
@@ -85,6 +85,30 @@ pub fn join_bom(text: &str, bom: bool) -> String {
 pub fn read(path: &str) -> Result<Bom, FileError> {
     let bytes = fs::read(path).map_err(fail("readFile", path))?;
     Ok(split_bom(&String::from_utf8_lossy(&bytes)))
+}
+
+pub fn read_bytes(path: &str) -> Result<Vec<u8>, FileError> {
+    fs::read(path).map_err(fail("readFile", path))
+}
+
+pub fn read_start(path: &str, limit: u64) -> Result<Vec<u8>, FileError> {
+    let file = fs::File::open(path).map_err(fail("open", path))?;
+    let mut bytes = Vec::new();
+    let read = file.take(limit).read_to_end(&mut bytes);
+    read.map_err(fail("read", path))?;
+    Ok(bytes)
+}
+
+pub fn stat(path: &str) -> Result<Option<fs::Metadata>, FileError> {
+    match fs::metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        result => result.map(Some).map_err(fail("stat", path)),
+    }
+}
+
+pub fn entries(path: &str) -> Result<Vec<fs::DirEntry>, FileError> {
+    let read = fs::read_dir(path).and_then(Iterator::collect);
+    read.map_err(fail("readDirectory", path))
 }
 
 pub fn write(path: &str, text: &str) -> Result<(), FileError> {

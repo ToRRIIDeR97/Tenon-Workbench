@@ -1,8 +1,13 @@
 pub mod args;
 pub mod edit;
 pub mod files;
+pub mod glob;
+pub mod grep;
 pub mod patch;
 pub mod paths;
+pub mod question;
+pub mod read;
+pub mod todo;
 pub mod truncate;
 pub mod write;
 
@@ -10,6 +15,8 @@ use std::fmt;
 use std::future::Future;
 
 use serde_json::{json, Map, Value};
+
+use tenon_engine::context::instructions::File;
 
 use crate::permission::{Ask, Refusal};
 use files::{Bom, FileError};
@@ -24,6 +31,10 @@ pub trait Host: Sync {
     fn format(&self, file: &str) -> impl Future<Output = bool> + Send;
     fn touch(&self, file: &str) -> impl Future<Output = ()> + Send;
     fn diagnostics(&self) -> impl Future<Output = Map<String, Value>> + Send;
+    fn warm(&self, file: &str);
+    fn nearby_instructions(&self, file: &str) -> impl Future<Output = Vec<File>> + Send;
+    fn save_todos(&self, todos: Value) -> impl Future<Output = Result<()>> + Send;
+    fn question(&self, questions: Value) -> impl Future<Output = Result<Vec<Vec<String>>>> + Send;
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +42,13 @@ pub struct Output {
     pub title: String,
     pub output: String,
     pub metadata: Value,
+    pub attachments: Vec<Attachment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub mime: &'static str,
+    pub url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +84,21 @@ type Result<T, E = ToolError> = std::result::Result<T, E>;
 
 fn failed<T>(message: impl Into<String>) -> Result<T> {
     Err(ToolError::Failed(message.into()))
+}
+
+async fn ask_any<H: Host>(
+    host: &H,
+    permission: &str,
+    pattern: &str,
+    metadata: Value,
+) -> Result<()> {
+    let ask = Ask {
+        permission: permission.into(),
+        patterns: vec![pattern.into()],
+        always: vec!["*".into()],
+        metadata,
+    };
+    Ok(host.ask(ask).await?)
 }
 
 async fn ask_edit<H: Host>(host: &H, patterns: Vec<String>, metadata: Value) -> Result<()> {

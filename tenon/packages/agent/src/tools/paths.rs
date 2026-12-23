@@ -84,7 +84,7 @@ fn real(path: &str) -> String {
     text(path)
 }
 
-fn parent_of(path: &str) -> String {
+pub fn parent_of(path: &str) -> String {
     if cfg!(windows) {
         let parent = Path::new(path).parent().unwrap_or(Path::new(path));
         return parent.to_string_lossy().into_owned();

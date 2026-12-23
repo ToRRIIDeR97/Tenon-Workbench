@@ -12,9 +12,11 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tenon_agent::ids;
 use tenon_agent::permission::{from_config, Ask, Caller, Permissions, Refusal, Reply};
+use tenon_agent::question::Dismissed;
 use tenon_agent::tools::paths::Folder;
 use tenon_agent::tools::truncate::{finish, Limits, MAX_BYTES, MAX_LINES};
-use tenon_agent::tools::{edit, patch, write, Host};
+use tenon_agent::tools::{edit, glob, grep, patch, question, read, todo, write, Host, ToolError};
+use tenon_engine::context::instructions::File;
 use tenon_engine::json::stringify;
 
 #[derive(Deserialize)]
@@ -24,13 +26,16 @@ struct Step {
     refuse: Option<usize>,
     feedback: Option<String>,
     issues: Map<String, Value>,
+    #[serde(default)]
+    nearby: Vec<Value>,
+    answers: Option<Vec<Vec<String>>>,
 }
 
 #[derive(Deserialize)]
 struct Case {
     worktree: String,
     delegate: bool,
-    files: BTreeMap<String, String>,
+    files: BTreeMap<String, Value>,
     steps: Vec<Step>,
     results: Vec<Value>,
 }
@@ -44,7 +49,7 @@ impl Drop for Root {
 }
 
 impl Root {
-    fn new(files: &BTreeMap<String, String>) -> Self {
+    fn new(files: &BTreeMap<String, Value>) -> Self {
         let id = ids::ascending("evt");
         let path = Path::new("/tmp").join(format!("tenon-tools-{}", &id[id.len() - 6..]));
         fs::create_dir_all(path.join("work/app")).unwrap();
@@ -56,8 +61,21 @@ impl Root {
         link("other", "work/app/link");
         link("work/a.txt", "work/app/linked.txt");
         link("loop", "loop");
-        for (file, text) in files {
-            fs::write(root.0.join(file), text).unwrap();
+        for (file, contents) in files {
+            let bytes = match contents["hex"].as_str() {
+                Some(hex) => (0..hex.len())
+                    .step_by(2)
+                    .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                    .collect(),
+                None => root.fill(contents).as_str().unwrap().as_bytes().to_vec(),
+            };
+            let file = root.0.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, bytes).unwrap();
+        }
+        fs::create_dir(root.0.join("work/many")).unwrap();
+        for index in 0..120 {
+            fs::write(root.0.join(format!("work/many/{index}.md")), "").unwrap();
         }
         root
     }
@@ -67,33 +85,45 @@ impl Root {
     }
 
     fn fill(&self, value: &Value) -> Value {
+        let lines: Vec<_> = (1..=2500).map(|line| format!("line {line}")).collect();
         let text = value.to_string().replace("$ROOT", self.text());
-        serde_json::from_str(&text.replace("$LONG", &"x".repeat(60_000))).unwrap()
+        let text = text.replace("$LONG", &"x".repeat(60_000));
+        serde_json::from_str(&text.replace("$LINES", &lines.join("\\n"))).unwrap()
     }
 
     fn plain(&self, value: Value) -> Value {
-        let text = stringify(&value).replace(self.text(), "$ROOT");
-        let text = text.replace(&self.text()[1..], "$BASE");
-        let mut plain = String::new();
-        let mut rest = text.as_str();
-        while let Some(start) = rest.find(&"x".repeat(1000)) {
-            let end = rest[start..]
-                .find(|c| c != 'x')
-                .map_or(rest.len(), |at| start + at);
-            plain += &rest[..start];
-            plain += &format!("$X{}", end - start);
-            rest = &rest[end..];
+        match value {
+            Value::String(text) => self.plain_text(&text).into(),
+            Value::Array(items) => items.into_iter().map(|item| self.plain(item)).collect(),
+            Value::Object(items) => {
+                let items = items
+                    .into_iter()
+                    .map(|(key, item)| (self.plain_text(&key), self.plain(item)));
+                Value::Object(items.collect())
+            }
+            other => other,
         }
-        plain += rest;
-        while let Some(at) = plain.find("/tool_") {
-            plain.replace_range(at + 1..at + 32, "$TOOL");
+    }
+
+    fn plain_text(&self, text: &str) -> String {
+        let mut plain = text
+            .replace(self.text(), "$ROOT")
+            .replace(&self.text()[1..], "$BASE");
+        while let Some(at) = plain.find("$ROOT/output/tool_") {
+            plain.replace_range(at..at + 44, "$OUTPUT/$TOOL");
         }
         if let Some(end) = plain.find(" bytes truncated") {
             let digits = plain[..end].bytes().rev().take_while(u8::is_ascii_digit);
             let start = end - digits.count();
             plain.replace_range(start..end, "some");
         }
-        serde_json::from_str(&plain.replace("$ROOT/output/$TOOL", "$OUTPUT/$TOOL")).unwrap()
+        if plain.len() <= 4000 {
+            return plain;
+        }
+        let hash = plain.bytes().fold(2_166_136_261_u32, |sum, byte| {
+            (sum ^ u32::from(byte)).wrapping_mul(16_777_619)
+        });
+        format!("$HASH {} {hash}", plain.len())
     }
 
     fn tree(&self) -> BTreeMap<String, String> {
@@ -112,7 +142,10 @@ impl Root {
                 .to_str()
                 .unwrap()
                 .to_owned();
-            if kind.is_dir() && name != "output" {
+            if name == "work/many" || name == "output" {
+                continue;
+            }
+            if kind.is_dir() {
                 self.collect(&path, found);
             } else if kind.is_file() {
                 let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
@@ -127,7 +160,10 @@ struct Log {
     asks: Vec<Value>,
     events: Vec<Value>,
     touched: Vec<String>,
+    warmed: Vec<String>,
     progress: Vec<Value>,
+    todos: Vec<Value>,
+    questions: Vec<Value>,
 }
 
 struct Desk<'a> {
@@ -183,6 +219,33 @@ impl Host for Desk<'_> {
         self.log.lock().unwrap().touched.push(file.to_owned());
     }
 
+    fn warm(&self, file: &str) {
+        self.log.lock().unwrap().warmed.push(file.to_owned());
+    }
+
+    async fn nearby_instructions(&self, _file: &str) -> Vec<File> {
+        let files = self.step.nearby.iter().map(|file| {
+            let file = self.root.fill(file);
+            let text = |key: &str| file[key].as_str().unwrap().to_owned();
+            File {
+                path: text("path"),
+                content: text("content"),
+            }
+        });
+        files.collect()
+    }
+
+    async fn save_todos(&self, todos: Value) -> Result<(), ToolError> {
+        self.log.lock().unwrap().todos.push(todos);
+        Ok(())
+    }
+
+    async fn question(&self, questions: Value) -> Result<Vec<Vec<String>>, ToolError> {
+        self.log.lock().unwrap().questions.push(questions);
+        let answers = self.step.answers.clone();
+        answers.ok_or_else(|| ToolError::Failed(Dismissed.to_string()))
+    }
+
     async fn diagnostics(&self) -> Map<String, Value> {
         let issues = self.root.fill(&Value::Object(self.step.issues.clone()));
         let mut found = Map::new();
@@ -200,6 +263,28 @@ impl Host for Desk<'_> {
             found.insert(file.clone(), issues.collect());
         }
         found
+    }
+}
+
+fn ordered(tool: &str, output: &str) -> String {
+    let (head, tail) = match output.split_once("\n\n(Results") {
+        Some((head, tail)) => (head, Some(tail)),
+        None => (output, None),
+    };
+    let sorted = |mut items: Vec<String>| {
+        items.sort_by(|left, right| left.encode_utf16().cmp(right.encode_utf16()));
+        items
+    };
+    match (tool, tail) {
+        ("glob", Some(tail)) => format!("{} files (Results{tail}", head.split('\n').count()),
+        ("glob", None) => sorted(head.split('\n').map(str::to_owned).collect()).join("\n"),
+        ("grep", None) if output.starts_with("Found") => {
+            let (found, rows) = head.split_once('\n').unwrap();
+            let blocks = rows.replace("\n\n$ROOT/", "\0$ROOT/");
+            let blocks = blocks.split('\0').map(str::to_owned).collect();
+            format!("{found}\n\n{}", sorted(blocks).join("\n\n"))
+        }
+        _ => output.to_owned(),
     }
 }
 
@@ -221,6 +306,11 @@ async fn run(root: &Root, case: &Case, step: &Step) -> Value {
         "write" => write::run(&desk, &folder, args).await,
         "edit" => edit::run(&desk, &folder, args).await,
         "apply_patch" => patch::run(&desk, &folder, args).await,
+        "read" => read::run(&desk, &folder, args).await,
+        "glob" => glob::run(&desk, &folder, args).await,
+        "grep" => grep::run(&desk, &folder, args).await,
+        "todowrite" => todo::run(&desk, args).await,
+        "question" => question::run(&desk, args).await,
         other => panic!("{other}"),
     };
     let limits = Limits {
@@ -231,7 +321,12 @@ async fn run(root: &Root, case: &Case, step: &Step) -> Value {
     };
     let result = match result.and_then(|output| finish(output, &limits)) {
         Ok(output) => json!({
-            "title": output.title, "metadata": output.metadata, "output": output.output,
+            "title": output.title,
+            "metadata": output.metadata,
+            "output": ordered(&step.tool, &output.output.replace(root.text(), "$ROOT")),
+            "attachments": output.attachments.iter().map(|item| {
+                json!({ "type": "file", "mime": item.mime, "url": item.url })
+            }).collect::<Vec<_>>(),
         }),
         Err(error) => json!({ "error": error.to_string() }),
     };
@@ -247,7 +342,10 @@ async fn run(root: &Root, case: &Case, step: &Step) -> Value {
         "asks": log.asks,
         "events": log.events,
         "touched": log.touched,
+        "warmed": log.warmed,
         "progress": log.progress,
+        "todos": log.todos,
+        "questions": log.questions,
         "changed": changed,
     }))
 }
