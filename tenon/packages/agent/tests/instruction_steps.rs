@@ -131,7 +131,7 @@ async fn check(source: &str) -> usize {
 #[tokio::test]
 async fn finds_the_same_instruction_files() {
     let steps = check(include_str!("fixtures/instruction-steps.jsonl")).await;
-    assert_eq!(steps, 400);
+    assert_eq!(steps, 440);
 }
 
 #[tokio::test]

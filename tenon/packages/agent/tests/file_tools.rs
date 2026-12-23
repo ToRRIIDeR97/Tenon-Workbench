@@ -188,7 +188,7 @@ impl Host for Desk<'_> {
         Err(feedback.map_or(Refusal::Rejected, Refusal::Corrected))
     }
 
-    async fn progress(&self, metadata: Value) {
+    async fn progress(&self, _title: Option<String>, metadata: Value) {
         self.log.lock().unwrap().progress.push(metadata);
     }
 

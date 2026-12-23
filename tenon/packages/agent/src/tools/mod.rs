@@ -9,6 +9,8 @@ pub mod question;
 pub mod read;
 pub mod todo;
 pub mod truncate;
+pub mod webfetch;
+pub mod websearch;
 pub mod write;
 
 use std::fmt;
@@ -26,7 +28,7 @@ pub const DEFINITIONS: &str = include_str!("definitions.json");
 
 pub trait Host: Sync {
     fn ask(&self, ask: Ask) -> impl Future<Output = Result<(), Refusal>> + Send;
-    fn progress(&self, metadata: Value) -> impl Future<Output = ()> + Send;
+    fn progress(&self, title: Option<String>, metadata: Value) -> impl Future<Output = ()> + Send;
     fn publish(&self, kind: &str, data: Value);
     fn format(&self, file: &str) -> impl Future<Output = bool> + Send;
     fn touch(&self, file: &str) -> impl Future<Output = ()> + Send;
@@ -47,7 +49,7 @@ pub struct Output {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attachment {
-    pub mime: &'static str,
+    pub mime: String,
     pub url: String,
 }
 

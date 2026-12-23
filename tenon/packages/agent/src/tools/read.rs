@@ -186,7 +186,7 @@ fn read_media(
         output: message.into(),
         metadata: json!({ "preview": message, "truncated": false, "loaded": loaded }),
         attachments: vec![Attachment {
-            mime,
+            mime: mime.into(),
             url: format!("data:{mime};base64,{}", base64_encode(&bytes)),
         }],
     })

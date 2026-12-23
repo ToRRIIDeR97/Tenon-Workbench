@@ -1,3 +1,5 @@
+import { RuntimeFlags } from "@/effect/runtime-flags"
+import { FetchHttpClient } from "effect/http"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
@@ -29,6 +31,8 @@ import { ReadTool } from "@/tool/read"
 import { TodoWriteTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncate"
+import { WebFetchTool } from "@/tool/webfetch"
+import { WebSearchTool } from "@/tool/websearch"
 import { WriteTool } from "@/tool/write"
 import { randomFrom } from "../../../core/test/lib/generate-thread-steps"
 
@@ -707,7 +711,7 @@ export async function toolDefinitions() {
   const services = [LSP, FSUtil, Format, EventV2Bridge, Truncate, Agent, Ripgrep, Instruction, Todo, Question]
   const layer = services.reduce(
     (merged, item) => Layer.merge(merged, Layer.succeed(item.Service as never, {} as never)),
-    Layer.empty as Layer.Layer<never>,
+    Layer.mergeAll(FetchHttpClient.layer, RuntimeFlags.layer({})) as Layer.Layer<never>,
   )
   const definitions = await Effect.gen(function* () {
     const tools = [
@@ -719,12 +723,15 @@ export async function toolDefinitions() {
       yield* GrepTool,
       yield* TodoWriteTool,
       yield* QuestionTool,
+      yield* WebFetchTool,
+      yield* WebSearchTool,
     ]
     const found: [string, unknown][] = []
     for (const info of tools) {
       const tool = yield* (info as Tool.Info).init()
       const parameters = ToolJsonSchema.fromSchema(tool.parameters as never)
-      found.push([info.id, { description: tool.description, parameters }])
+      const description = tool.description.replace(`year is ${new Date().getFullYear()}`, "year is {{year}}")
+      found.push([info.id, { description, parameters }])
     }
     return Object.fromEntries(found)
   }).pipe(Effect.scoped, Effect.provide(layer), (effect) => Effect.runPromise(effect as Effect.Effect<object>))

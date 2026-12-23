@@ -1,3 +1,4 @@
+pub mod html;
 pub mod ids;
 pub mod instructions;
 pub mod permission;

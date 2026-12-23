@@ -142,7 +142,7 @@ global file, the project's `AGENTS.md`, `CLAUDE.md` or `CONTEXT.md`, the files,
 patterns and web addresses in the `instructions` setting, and the files near one
 that `read` opens.
 
-- Gate: `agent/tests/fixtures/instruction-steps.jsonl` (100 folders, 400 steps),
+- Gate: `agent/tests/fixtures/instruction-steps.jsonl` (140 folders, 440 steps),
   checked by `tenon/test/session/instruction-parity.test.ts` and the agent's
   tests. Regenerate it with `UPDATE_INSTRUCTION_STEPS=true bun test
   test/session/instruction-parity.test.ts` in `packages/tenon`. 20,000 generated
@@ -153,6 +153,25 @@ that `read` opens.
   is another name for the same file (through a link, or only a change of case),
   both sides write it again if removing the old name removed it.
 - Not checked on Windows, where the shared test is skipped.
+
+`tools/webfetch.rs` and `tools/websearch.rs` are the web tools. `html` turns a
+fetched page into Markdown (a port of Turndown's rules over a tree built by
+`html5ever`) or into plain text (a port of the looser `htmlparser2` reading).
+
+- Gate: `agent/tests/fixtures/html-cases.jsonl` (475 pages) and
+  `web-cases.jsonl` (61 calls against a local server, comparing the requests
+  sent as well as the results), checked by `tenon/test/tool/html-parity.test.ts`
+  and `web-parity.test.ts` and the agent's tests. Regenerate them with
+  `UPDATE_HTML_CASES=true` and `UPDATE_WEB_CASES=true`.
+- 60,000 generated pages gave the same plain text. The Markdown differed for
+  242 of them when stray `</p>` and `</br>` tags inside SVG or MathML were
+  included, and for 6 without those. The remaining differences are also inside
+  SVG or MathML, where the old parser doesn't follow the current HTML standard.
+- A page nested more than 2,000 levels deep is refused. TypeScript fails with a
+  stack error somewhere between 5,000 and 10,000 levels.
+- Search keys are read by the caller and passed in. Errors name the service's
+  address without the key. No real search service was called in the checks, and
+  the requests with a key set aren't in the shared cases.
 
 ## Order of the remaining server work
 

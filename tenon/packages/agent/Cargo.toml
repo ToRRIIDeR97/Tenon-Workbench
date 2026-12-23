@@ -7,6 +7,7 @@ description = "Tenon Workbench agent runtime for the desktop host."
 publish = false
 
 [dependencies]
+html5ever = "0.40"
 rand = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream", "gzip"] }
 rusqlite = { version = "0.37", features = ["bundled"] }

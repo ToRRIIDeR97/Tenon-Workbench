@@ -221,7 +221,20 @@ const run = Effect.fnUntraced(function* (input: Case) {
   }).pipe(Effect.provide(layer), Effect.provideService(InstanceRef, { directory, worktree, project: {} as never }))
 }, Effect.scoped)
 
+function single(pattern: string): Case {
+  const files = Object.fromEntries([...rules, "work/app/AGENTS.md"].map((rule) => [rule, rule]))
+  return {
+    directory: "$ROOT/work",
+    worktree: "$ROOT/work",
+    claude: true,
+    project: true,
+    instructions: [pattern],
+    steps: [{ files }],
+  }
+}
+
 export async function instructionCases(seed: number, count: number, length: number, write: (line: string) => void) {
+  for (const pattern of patterns) write(JSON.stringify(await Effect.runPromise(run(single(pattern)))))
   for (let index = 0; index < count; index++)
     write(JSON.stringify(await Effect.runPromise(run(generate(seed + index, length)))))
 }

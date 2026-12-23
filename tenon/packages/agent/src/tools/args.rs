@@ -7,6 +7,8 @@ pub enum Kind {
     Text,
     Flag,
     Count,
+    Number,
+    Choice(&'static [&'static str]),
     List(&'static [Field]),
 }
 
@@ -71,6 +73,17 @@ fn check(value: Value, kind: Kind, required: bool) -> Result<Value, Problem> {
             _ => Ok(number.into()),
         },
         (Kind::Count, _) => wrong("number"),
+        (Kind::Number, value @ Value::Number(_)) => Ok(value),
+        (Kind::Number, _) => wrong("number"),
+        (Kind::Choice(names), value) => {
+            let names_text: Vec<_> = names.iter().map(|name| format!("\"{name}\"")).collect();
+            let names_text = names_text.join(" | ");
+            match value.as_str() {
+                Some(name) if names.contains(&name) => Ok(value),
+                Some(_) => Err(expected(&names_text)),
+                None => wrong(&names_text),
+            }
+        }
         (Kind::List(fields), Value::Array(items)) => {
             let items = items.into_iter().enumerate().map(|(index, item)| {
                 let item =

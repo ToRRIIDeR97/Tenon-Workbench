@@ -156,8 +156,11 @@ pub async fn run<H: Host>(host: &H, folder: &Folder<'_>, args: Value) -> Result<
         "additions": result.additions,
         "deletions": result.deletions,
     });
-    host.progress(json!({ "diff": diff, "filediff": filediff, "diagnostics": {} }))
-        .await;
+    host.progress(
+        None,
+        json!({ "diff": diff, "filediff": filediff, "diagnostics": {} }),
+    )
+    .await;
 
     let mut output = "Edit applied successfully.".to_owned();
     host.touch(&file).await;
