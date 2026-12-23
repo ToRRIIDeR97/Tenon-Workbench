@@ -241,7 +241,7 @@ impl Decoder {
     }
 }
 
-fn parse(source: &str) -> Option<Value> {
+pub fn parse(source: &str) -> Option<Value> {
     serde_json::from_str(source)
         .or_else(|error| match replace_lone_surrogates(source) {
             Cow::Owned(source) => serde_json::from_str(&source),

@@ -217,6 +217,21 @@ finds programs and starts them without the server's credentials.
 - Difference: a `package.json` or `composer.json` that isn't valid JSON means
   "no formatter"; on the server it makes the edit report an error.
 
+`lsp` starts and talks to language servers, and `tools/lsp.rs` is the `lsp`
+tool. `rpc.rs` carries JSON-RPC over a program's input and output, for language
+servers now and local MCP servers next. Servers that come from npm, and
+downloads, go through the `Toolbox` trait.
+
+- `agent/tests/fixtures/lsp-cases.jsonl` holds 40 generated projects (which
+  servers apply, from which folder, and the exact command and settings,
+  including installs and downloads) and 48 generated conversations with a
+  scripted server. `tenon/test/lsp/lsp-parity.test.ts` writes it;
+  `UPDATE_LSP_CASES=true` refreshes it. It is made and checked on 64-bit Intel
+  Linux only, because download names depend on the machine.
+- Difference: a server that exits while starting is given up on at once; the
+  current code waits 45 seconds. A release whose name contains a path separator
+  is not unpacked.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.

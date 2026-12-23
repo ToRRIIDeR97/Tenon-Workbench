@@ -2,7 +2,7 @@ use std::env;
 use std::path::Path;
 use std::process::Stdio;
 
-use tokio::process::Command;
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 const SERVER_CREDENTIALS: [&str; 10] = [
     "TENON_SERVER_PASSWORD",
@@ -83,4 +83,51 @@ pub fn command(program: &str, args: &[String], cwd: &str) -> Command {
     let mut command = Command::from(command);
     command.kill_on_drop(true);
     command
+}
+
+#[cfg(windows)]
+pub fn kill_tree(id: u32) {
+    let mut command = std::process::Command::new("taskkill");
+    command.args(["/pid", &id.to_string(), "/T", "/F"]);
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    hide_window(&mut command);
+    let _ = command.status();
+}
+
+fn end(child: &mut Child) {
+    #[cfg(windows)]
+    if let Some(id) = child.id() {
+        kill_tree(id);
+    }
+    #[cfg(unix)]
+    if let Some(id) = child.id().and_then(|id| i32::try_from(id).ok()) {
+        unsafe {
+            libc::kill(id, libc::SIGTERM);
+        }
+        return;
+    }
+    let _ = child.start_kill();
+}
+
+#[derive(Debug)]
+pub struct Running(Child);
+
+impl Running {
+    pub fn new(child: Child) -> Self {
+        Self(child)
+    }
+
+    pub fn id(&self) -> Option<u32> {
+        self.0.id()
+    }
+
+    pub fn pipes(&mut self) -> Option<(ChildStdout, ChildStdin)> {
+        Some((self.0.stdout.take()?, self.0.stdin.take()?))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        end(&mut self.0);
+    }
 }

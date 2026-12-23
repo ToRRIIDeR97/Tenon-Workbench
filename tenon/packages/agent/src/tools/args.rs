@@ -6,7 +6,7 @@ use super::ToolError;
 pub enum Kind {
     Text,
     Flag,
-    Count,
+    AtLeast(u32),
     Number,
     Positive,
     Choice(&'static [&'static str]),
@@ -66,14 +66,18 @@ fn check(value: Value, kind: Kind, required: bool) -> Result<Value, Problem> {
         (Kind::Text, value @ Value::String(_)) | (Kind::Flag, value @ Value::Bool(_)) => Ok(value),
         (Kind::Text, _) => wrong("string"),
         (Kind::Flag, _) => wrong("boolean"),
-        (Kind::Count, Value::Number(number)) => match number.as_f64().unwrap_or(f64::NAN) {
-            value if value.fract() != 0.0 || value.abs() > SAFE_INTEGER => {
-                Err(expected("an integer"))
+        (Kind::AtLeast(least), Value::Number(number)) => {
+            match number.as_f64().unwrap_or(f64::NAN) {
+                value if value.fract() != 0.0 || value.abs() > SAFE_INTEGER => {
+                    Err(expected("an integer"))
+                }
+                value if value < f64::from(least) => Err(expected(&format!(
+                    "a value greater than or equal to {least}"
+                ))),
+                _ => Ok(number.into()),
             }
-            value if value < 0.0 => Err(expected("a value greater than or equal to 0")),
-            _ => Ok(number.into()),
-        },
-        (Kind::Count, _) => wrong("number"),
+        }
+        (Kind::AtLeast(_), _) => wrong("number"),
         (Kind::Number, value @ Value::Number(_)) => Ok(value),
         (Kind::Number, _) => wrong("number"),
         (Kind::Positive, Value::Number(number)) => match number.as_f64().unwrap_or(f64::NAN) {

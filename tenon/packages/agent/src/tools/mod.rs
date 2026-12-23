@@ -3,6 +3,7 @@ pub mod edit;
 pub mod files;
 pub mod glob;
 pub mod grep;
+pub mod lsp;
 pub mod patch;
 pub mod paths;
 pub mod question;

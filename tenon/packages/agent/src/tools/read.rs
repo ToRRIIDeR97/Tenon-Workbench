@@ -12,8 +12,8 @@ use super::{allow_outside, ask_any, failed, files, Attachment, Host, Output, Res
 
 const FIELDS: [Field; 3] = [
     need("filePath", Kind::Text),
-    maybe("offset", Kind::Count),
-    maybe("limit", Kind::Count),
+    maybe("offset", Kind::AtLeast(0)),
+    maybe("limit", Kind::AtLeast(0)),
 ];
 const DEFAULT_LIMIT: usize = 2000;
 const SAMPLE_BYTES: u64 = 4096;

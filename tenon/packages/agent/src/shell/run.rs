@@ -196,11 +196,7 @@ impl Group {
         let Some(id) = self.id else {
             return;
         };
-        let mut command = std::process::Command::new("taskkill");
-        command.args(["/pid", &id.to_string(), "/T", "/F"]);
-        command.stdout(Stdio::null()).stderr(Stdio::null());
-        hide_window(&mut command);
-        let _ = command.status();
+        crate::process::kill_tree(id);
     }
 }
 

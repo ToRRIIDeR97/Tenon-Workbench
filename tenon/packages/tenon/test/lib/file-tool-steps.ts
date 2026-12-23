@@ -30,6 +30,7 @@ import { ToolJsonSchema } from "@/tool/json-schema"
 import { QuestionTool } from "@/tool/question"
 import { ReadTool } from "@/tool/read"
 import { TodoWriteTool } from "@/tool/todo"
+import { LspTool } from "@/tool/lsp"
 import { SkillTool } from "@/tool/skill"
 import { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncate"
@@ -730,6 +731,7 @@ export async function toolDefinitions() {
       yield* WebFetchTool,
       yield* WebSearchTool,
       yield* SkillTool,
+      yield* LspTool,
     ]
     const found: [string, unknown][] = []
     for (const info of tools) {
