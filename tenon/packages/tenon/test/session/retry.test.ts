@@ -358,7 +358,7 @@ describe("session.message-v2.fromError", () => {
     async () => {
       using server = Bun.serve({
         port: 0,
-        idleTimeout: 8,
+        idleTimeout: 2,
         async fetch(_req) {
           return new Response(
             new ReadableStream({
