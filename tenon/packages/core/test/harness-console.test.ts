@@ -6,6 +6,8 @@ import path from "path"
 import { HarnessConsole } from "../src/harness/console"
 import { harnessEnvironment } from "../src/harness/env"
 
+const noPreload = ""
+
 function loadPreload() {
   const calls: unknown[][] = []
   const record =
@@ -59,8 +61,8 @@ describe("HarnessConsole.nodeOptions", () => {
   })
 
   test("adds nothing until a preload is written", () => {
-    expect(HarnessConsole.nodeOptions("--inspect", undefined)).toBe("--inspect")
-    expect(HarnessConsole.nodeOptions(undefined, undefined)).toBeUndefined()
+    expect(HarnessConsole.nodeOptions("--inspect", noPreload)).toBe("--inspect")
+    expect(HarnessConsole.nodeOptions(undefined, noPreload)).toBeUndefined()
   })
 
   test("is added to the harness environment only when a preload exists", () => {
@@ -68,7 +70,7 @@ describe("HarnessConsole.nodeOptions", () => {
       PATH: "C:\\bin",
       NODE_OPTIONS: '--require "C:/state/keep.cjs"',
     })
-    expect(harnessEnvironment({ NODE_OPTIONS: "--inspect" }, { NODE_OPTIONS: "--leak" })).toEqual({
+    expect(harnessEnvironment({ NODE_OPTIONS: "--inspect" }, { NODE_OPTIONS: "--leak" }, noPreload)).toEqual({
       NODE_OPTIONS: "--inspect",
     })
   })
