@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Stdio;
 
@@ -34,11 +35,15 @@ fn runs(file: &Path) -> bool {
 }
 
 pub fn which(command: &str, extra_folder: &Path) -> Option<String> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    which_on(command, &path, Some(extra_folder))
+}
+
+pub fn which_on(command: &str, path: &OsStr, extra_folder: Option<&Path>) -> Option<String> {
     if command.contains('/') || (cfg!(windows) && command.contains(['\\', ':'])) {
         return runs(Path::new(command)).then(|| command.to_owned());
     }
-    let path = env::var_os("PATH").unwrap_or_default();
-    let folders = env::split_paths(&path).chain([extra_folder.to_owned()]);
+    let folders = env::split_paths(path).chain(extra_folder.map(Path::to_owned));
     let folders = folders.filter(|folder| !cfg!(windows) || folder.is_absolute());
     let extensions = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
     let mut names = Vec::new();
@@ -94,7 +99,7 @@ pub fn kill_tree(id: u32) {
     let _ = command.status();
 }
 
-fn end(child: &mut Child) {
+pub(crate) fn end(child: &mut Child) {
     #[cfg(windows)]
     if let Some(id) = child.id() {
         kill_tree(id);
@@ -108,6 +113,34 @@ fn end(child: &mut Child) {
     }
     let _ = child.start_kill();
 }
+
+#[cfg(unix)]
+pub async fn end_descendants(id: u32) {
+    let mut found = vec![id];
+    let mut at = 0;
+    while let Some(id) = found.get(at) {
+        at += 1;
+        let mut command = Command::new("pgrep");
+        command.args(["-P", &id.to_string()]).stdin(Stdio::null());
+        let Ok(listed) = command.output().await else {
+            break;
+        };
+        let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+        let listed = listed.lines().filter_map(|line| line.trim().parse().ok());
+        let new: Vec<u32> = listed.filter(|id| !found.contains(id)).collect();
+        found.extend(new);
+    }
+    for id in found.iter().skip(1) {
+        if let Ok(id) = i32::try_from(*id) {
+            unsafe {
+                libc::kill(id, libc::SIGTERM);
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub async fn end_descendants(_id: u32) {}
 
 #[derive(Debug)]
 pub struct Running(Child);

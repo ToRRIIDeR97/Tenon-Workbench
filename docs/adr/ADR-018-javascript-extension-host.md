@@ -218,8 +218,8 @@ finds programs and starts them without the server's credentials.
   "no formatter"; on the server it makes the edit report an error.
 
 `lsp` starts and talks to language servers, and `tools/lsp.rs` is the `lsp`
-tool. `rpc.rs` carries JSON-RPC over a program's input and output, for language
-servers now and local MCP servers next. Servers that come from npm, and
+tool. `rpc.rs` carries JSON-RPC over a program's input and output for language
+servers. Servers that come from npm, and
 downloads, go through the `Toolbox` trait.
 
 - `agent/tests/fixtures/lsp-cases.jsonl` holds 40 generated projects (which
@@ -231,6 +231,38 @@ downloads, go through the `Toolbox` trait.
 - Difference: a server that exits while starting is given up on at once; the
   current code waits 45 seconds. A release whose name contains a path separator
   is not unpacked.
+
+`mcp` connects to MCP servers: local programs, remote servers over Streamable
+HTTP, and the older event-stream transport as a fallback. `session.rs` is the
+protocol, `oauth.rs`, `probe.rs`, `callback.rs` and `store.rs` handle signing in
+and `mcp-auth.json`, and `mod.rs` keeps the state of each configured server. A
+result from a tool with an output schema is checked by `schema.rs`, which gives
+the same messages as Ajv.
+
+- Gate: `agent/tests/fixtures/mcp-cases.jsonl` holds 29 generated cases (tools,
+  prompts, resources, lost sessions, output schemas and sign-in) against
+  scripted servers. They compare results, events, stored tokens and every request
+  sent. `tenon/test/mcp/mcp-parity.test.ts` writes it on Linux;
+  `UPDATE_MCP_CASES=true` refreshes it. 620 more
+  generated cases, with about 16,000 output-schema checks, differed only in when
+  the event stream of a closing or restarting server was reopened, and in the
+  points below.
+- A server that keeps refusing a token on the older transport gets one more
+  sign-in attempt. TypeScript repeats it until the connection times out, about
+  5,000 refreshes in 30 seconds in one test.
+- An output schema with a bad pattern or an unknown type doesn't stop the
+  server's other tools from loading. TypeScript drops the whole server.
+- An answer that doesn't fit the protocol gives a one-line error, not the
+  validator's JSON.
+- `mcp-auth.json` is locked with an operating system lock, where TypeScript uses
+  a lock folder. The two must not write it at the same time.
+- When a sign-in server gives an error code without a description, the code is
+  shown. TypeScript treats that sign-in as finished and connects again.
+- Not checked with a real MCP server, or on Windows or macOS.
+
+Code mode (`tenon/src/tool/code-mode.ts`, off unless its experimental flag is
+set) runs scripts in a JavaScript interpreter written in TypeScript
+(`packages/codemode`). It stays JavaScript and moves to the extension host.
 
 ## Order of the remaining server work
 

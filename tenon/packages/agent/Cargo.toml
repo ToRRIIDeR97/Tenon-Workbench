@@ -13,8 +13,9 @@ regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream", "gzip"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 tenon-engine = { path = "../engine" }
-tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tree-sitter = "=0.25.10"
 tree-sitter-bash = "=0.25.1"
 tree-sitter-powershell = "=0.25.10"

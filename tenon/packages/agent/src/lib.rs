@@ -5,6 +5,7 @@ pub mod ids;
 pub mod instructions;
 pub mod lsp;
 pub mod markdown;
+pub mod mcp;
 pub mod permission;
 pub mod process;
 pub mod provider;

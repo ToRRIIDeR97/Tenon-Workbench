@@ -60,7 +60,7 @@ and a coverage index are in [the UML architecture views](uml.md).
   requests to model providers and streams their events, and has the event log,
   the thread tables and the system context (`store`), permissions
   (`permission.rs`), questions (`question.rs`), instruction files (`instructions.rs`), web page
-  conversion (`html`), shell commands (`shell`), skills (`skills`), code formatters (`format`), language servers (`lsp`) and the file, search, web, shell, skill and code-lookup tools (`tools`). The app doesn't use it yet; the server still
+  conversion (`html`), shell commands (`shell`), skills (`skills`), code formatters (`format`), language servers (`lsp`), MCP servers and their sign-in (`mcp`) and the file, search, web, shell, skill and code-lookup tools (`tools`). The app doesn't use it yet; the server still
   writes threads.
 - The same addon carries the Rust domain engine (`tenon/packages/engine`,
   [ADR-015](../adr/ADR-015-rust-domain-engine.md)), which has no fallback. The

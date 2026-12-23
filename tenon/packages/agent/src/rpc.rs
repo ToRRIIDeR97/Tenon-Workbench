@@ -67,11 +67,14 @@ impl Drop for Pending<'_> {
     }
 }
 
-async fn read_line(input: &mut (impl AsyncBufReadExt + Unpin)) -> Option<Vec<u8>> {
+pub(crate) async fn read_line(
+    input: &mut (impl AsyncBufReadExt + Unpin),
+    limit: usize,
+) -> Option<Vec<u8>> {
     let mut line = Vec::new();
-    let mut limited = input.take(MAX_MESSAGE_BYTES as u64);
+    let mut limited = input.take(limit as u64);
     let size = limited.read_until(b'\n', &mut line).await.ok()?;
-    (size > 0 && size < MAX_MESSAGE_BYTES).then_some(line)
+    (size > 0 && size < limit).then_some(line)
 }
 
 async fn read_message(
@@ -79,11 +82,11 @@ async fn read_message(
     framing: Framing,
 ) -> Option<Vec<u8>> {
     if framing == Framing::Lines {
-        return read_line(input).await;
+        return read_line(input, MAX_MESSAGE_BYTES).await;
     }
     let mut length = None;
     loop {
-        let line = read_line(input).await?;
+        let line = read_line(input, MAX_MESSAGE_BYTES).await?;
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end();
         if line.is_empty() {

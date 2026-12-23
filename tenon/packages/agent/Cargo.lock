@@ -1611,6 +1611,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tenon-engine",
  "tokio",
  "tree-sitter",
