@@ -13,6 +13,7 @@ part of this repository.
 | handy-recorder | Microphone capture | MIT | https://github.com/handy-computer/handy-recorder |
 | earshot | Voice activity detection | MIT OR Apache-2.0 | https://github.com/pykeio/earshot |
 | ripgrep crates (`ignore`, `grep-matcher`, `grep-regex`, `grep-searcher`, `grep-printer`) | File and text search in the engine and the native addon (not part of the dictation engine) | Unlicense OR MIT | https://github.com/BurntSushi/ripgrep |
+| tree-sitter crates (`tree-sitter`, `tree-sitter-bash`, `tree-sitter-powershell`) | Reading shell commands before asking for permission, in the agent crate (not part of the dictation engine) | MIT | https://github.com/tree-sitter/tree-sitter |
 | ggml (vendored by transcribe-cpp-sys) | Tensor runtime | MIT | https://github.com/ggml-org/ggml |
 
 ## Handy
@@ -105,6 +106,13 @@ The `ignore`, `grep-matcher`, `grep-regex`, `grep-searcher` and `grep-printer` c
 https://github.com/BurntSushi/ripgrep, by Andrew Gallant, compiled unmodified into the native
 addon and used under the MIT licence of their `Unlicense OR MIT` dual licence. The MIT terms are the permission notice reproduced above,
 with copyright held by Andrew Gallant.
+
+## tree-sitter
+
+The `tree-sitter` 0.25 and `tree-sitter-bash` 0.25 crates (Copyright (c) 2017-2018 Max Brunsfeld)
+and the `tree-sitter-powershell` 0.25 crate (Copyright (c) 2023 Airbus CERT), compiled unmodified
+into the agent crate. All are under the MIT licence; its terms are the permission notice reproduced
+above.
 
 ## earshot
 

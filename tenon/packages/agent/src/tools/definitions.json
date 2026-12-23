@@ -305,5 +305,30 @@
         "query"
       ]
     }
+  },
+  "bash": {
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "The command to execute"
+        },
+        "timeout": {
+          "type": "integer",
+          "maximum": 9007199254740991,
+          "exclusiveMinimum": 0,
+          "description": "Optional timeout in milliseconds"
+        },
+        "workdir": {
+          "type": "string",
+          "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands."
+        }
+      },
+      "required": [
+        "command"
+      ]
+    }
   }
 }

@@ -4,5 +4,6 @@ pub mod instructions;
 pub mod permission;
 pub mod provider;
 pub mod question;
+pub mod shell;
 pub mod store;
 pub mod tools;

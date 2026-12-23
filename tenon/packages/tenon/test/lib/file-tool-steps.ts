@@ -31,6 +31,8 @@ import { ReadTool } from "@/tool/read"
 import { TodoWriteTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncate"
+import { ShellID } from "@/tool/shell/id"
+import { ShellPrompt } from "@/tool/shell/prompt"
 import { WebFetchTool } from "@/tool/webfetch"
 import { WebSearchTool } from "@/tool/websearch"
 import { WriteTool } from "@/tool/write"
@@ -733,6 +735,7 @@ export async function toolDefinitions() {
       const description = tool.description.replace(`year is ${new Date().getFullYear()}`, "year is {{year}}")
       found.push([info.id, { description, parameters }])
     }
+    found.push([ShellID.ToolID, { parameters: ToolJsonSchema.fromSchema(ShellPrompt.Parameters as never) }])
     return Object.fromEntries(found)
   }).pipe(Effect.scoped, Effect.provide(layer), (effect) => Effect.runPromise(effect as Effect.Effect<object>))
   return JSON.stringify(definitions, null, 2) + "\n"

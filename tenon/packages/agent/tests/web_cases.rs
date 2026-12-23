@@ -56,6 +56,10 @@ impl Host for Desk {
         Ok(())
     }
 
+    async fn shell_env(&self, _cwd: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     async fn question(&self, _questions: Value) -> Result<Vec<Vec<String>>, ToolError> {
         Ok(Vec::new())
     }

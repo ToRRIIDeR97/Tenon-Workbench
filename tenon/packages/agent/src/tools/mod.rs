@@ -7,6 +7,7 @@ pub mod patch;
 pub mod paths;
 pub mod question;
 pub mod read;
+pub mod shell;
 pub mod todo;
 pub mod truncate;
 pub mod webfetch;
@@ -36,6 +37,7 @@ pub trait Host: Sync {
     fn warm(&self, file: &str);
     fn nearby_instructions(&self, file: &str) -> impl Future<Output = Vec<File>> + Send;
     fn save_todos(&self, todos: Value) -> impl Future<Output = Result<()>> + Send;
+    fn shell_env(&self, cwd: &str) -> impl Future<Output = Vec<(String, String)>> + Send;
     fn question(&self, questions: Value) -> impl Future<Output = Result<Vec<Vec<String>>>> + Send;
 }
 

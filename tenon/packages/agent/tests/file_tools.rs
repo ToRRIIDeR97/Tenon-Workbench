@@ -240,6 +240,10 @@ impl Host for Desk<'_> {
         Ok(())
     }
 
+    async fn shell_env(&self, _cwd: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     async fn question(&self, questions: Value) -> Result<Vec<Vec<String>>, ToolError> {
         self.log.lock().unwrap().questions.push(questions);
         let answers = self.step.answers.clone();

@@ -98,6 +98,10 @@ pub fn parent_of(path: &str) -> String {
     }
 }
 
+pub fn all_in(folder: &str) -> String {
+    text(normalize(Path::new(&system_path(folder))).join("*"))
+}
+
 pub fn glob_in(folder: &str) -> String {
     let pattern = text(normalize(Path::new(folder)).join("*"));
     if cfg!(windows) {
@@ -112,6 +116,10 @@ impl Folder<'_> {
         contains(directory, path) || (worktree != "/" && contains(worktree, path))
     }
 
+    pub fn has(&self, path: &str) -> bool {
+        Self::holds(self.directory, self.worktree, path)
+    }
+
     pub fn outside(&self, target: &str, directory: bool) -> Option<(String, String)> {
         let written = system_path(target);
         let found = real(&written);
@@ -122,11 +130,7 @@ impl Folder<'_> {
         if Self::holds(&real(self.directory), &worktree, &found) {
             return None;
         }
-        let file = if Self::holds(self.directory, self.worktree, &written) {
-            found
-        } else {
-            written
-        };
+        let file = if self.has(&written) { found } else { written };
         let parent = if directory {
             file.clone()
         } else {

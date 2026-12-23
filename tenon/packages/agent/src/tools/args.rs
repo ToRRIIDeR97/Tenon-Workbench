@@ -8,6 +8,7 @@ pub enum Kind {
     Flag,
     Count,
     Number,
+    Positive,
     Choice(&'static [&'static str]),
     List(&'static [Field]),
 }
@@ -75,6 +76,14 @@ fn check(value: Value, kind: Kind, required: bool) -> Result<Value, Problem> {
         (Kind::Count, _) => wrong("number"),
         (Kind::Number, value @ Value::Number(_)) => Ok(value),
         (Kind::Number, _) => wrong("number"),
+        (Kind::Positive, Value::Number(number)) => match number.as_f64().unwrap_or(f64::NAN) {
+            value if value.fract() != 0.0 || value.abs() > SAFE_INTEGER => {
+                Err(expected("an integer"))
+            }
+            value if value <= 0.0 => Err(expected("a value greater than 0")),
+            _ => Ok(number.into()),
+        },
+        (Kind::Positive, _) => wrong("number"),
         (Kind::Choice(names), value) => {
             let names_text: Vec<_> = names.iter().map(|name| format!("\"{name}\"")).collect();
             let names_text = names_text.join(" | ");

@@ -173,6 +173,25 @@ fetched page into Markdown (a port of Turndown's rules over a tree built by
   address without the key. No real search service was called in the checks, and
   the requests with a key set aren't in the shared cases.
 
+`tools/shell.rs` runs shell commands. `shell/scan.rs` reads a command with
+tree-sitter to find the commands and outside folders to ask about,
+`shell/run.rs` starts it and collects its output, `shell/choose.rs` picks the
+shell, and `shell/descriptions.json` holds the text sent to models for each
+shell. A caller stops a run with a future; dropping the run ends its whole
+process group.
+
+- Gate: `agent/tests/fixtures/shell-scans.jsonl` (606 commands for bash,
+  PowerShell and cmd) and `shell-runs.jsonl` (47 commands), checked on Linux by
+  `tenon/test/tool/shell-parity.test.ts` and the agent's tests. Regenerate them
+  with `UPDATE_SHELL_CASES=true`. The scan cases never start a process: the
+  TypeScript side has a launcher that refuses, and the Rust side only calls the
+  permission check. Commands that do run are a fixed list of harmless ones.
+- 40,100 commands gave the same permission questions. The crates are pinned to
+  the versions of the web grammars the server uses, and the text is parsed as
+  UTF-16 like there, because both affect how broken commands are read.
+- Not checked on Windows or macOS: starting PowerShell and cmd, `taskkill`, Git
+  Bash paths and the default shell.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.
