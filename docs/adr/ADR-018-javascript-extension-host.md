@@ -264,6 +264,27 @@ Code mode (`tenon/src/tool/code-mode.ts`, off unless its experimental flag is
 set) runs scripts in a JavaScript interpreter written in TypeScript
 (`packages/codemode`). It stays JavaScript and moves to the extension host.
 
+### Agent loop
+
+`engine/src/turn` holds the rules for one turn, as plain functions without I/O:
+turning a stored thread into model messages (`messages`), per-provider changes
+to them (`transform`), model settings and reasoning variants (`options`,
+`variants`), tool schemas (`schema`), system prompts (`system`), request headers
+(`request`), compacted history and context limits (`history`), and provider
+errors and retries (`failure`, `retry`). `prompts/` copies the prompt files in
+`tenon/src/session/prompt` until TypeScript goes.
+`engine/tests/fixtures/turn-cases.jsonl` holds the cases checked by both sides
+(`tenon/test/session/turn-parity.test.ts`; `UPDATE_TURN_CASES=true` refreshes
+them and the prompts). About 62,000 generated cases matched.
+
+- The app sends requests through the AI SDK packages. The Rust request formats
+  from step 1 follow Tenon's own `packages/llm`, which is off by default and
+  leaves out some settings the AI SDK sends, such as provider-specific fields
+  for OpenAI-compatible servers and the `max` reasoning effort. This has to be
+  closed before the switch.
+- Text with half of a surrogate pair is repaired by TypeScript in this step. A
+  Rust string can't hold one, so it is repaired when the thread is read.
+
 ## Order of the remaining server work
 
 1. Model providers: the built-in request and streaming formats.

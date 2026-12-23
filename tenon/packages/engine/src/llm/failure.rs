@@ -163,7 +163,7 @@ fn to_number(text: &str) -> Option<f64> {
     Some(digits.into_iter().fold(0.0, add))
 }
 
-fn http_date(text: &str) -> Option<f64> {
+pub(crate) fn http_date(text: &str) -> Option<f64> {
     const MONTHS: &str = "JanFebMarAprMayJunJulAugSepOctNovDec";
     let parts: Vec<&str> = text.split_whitespace().collect();
     let [_, day, month, year, clock, "GMT"] = parts[..] else {
