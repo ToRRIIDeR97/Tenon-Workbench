@@ -9,6 +9,7 @@ pub mod schema;
 pub mod system;
 pub mod transform;
 pub mod variants;
+pub mod wire;
 
 pub use model::Model;
 

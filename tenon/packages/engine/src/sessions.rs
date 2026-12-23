@@ -28,6 +28,12 @@ pub enum Shape {
 
 pub struct Field(&'static str, bool, Shape);
 
+impl Field {
+    pub fn name(&self) -> &'static str {
+        self.0
+    }
+}
+
 pub const fn need(name: &'static str, shape: Shape) -> Field {
     Field(name, true, shape)
 }

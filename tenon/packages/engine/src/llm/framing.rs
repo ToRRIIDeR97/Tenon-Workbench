@@ -30,6 +30,7 @@ fn fault(message: String, raw: Option<String>) -> Fault {
 
 #[derive(Default)]
 pub struct Sse {
+    plain: bool,
     line: Vec<u8>,
     data: String,
     started: bool,
@@ -38,6 +39,13 @@ pub struct Sse {
 }
 
 impl Sse {
+    pub fn plain() -> Sse {
+        Sse {
+            plain: true,
+            ..Sse::default()
+        }
+    }
+
     fn feed(&mut self, chunk: &[u8]) -> Result<Vec<String>, Fault> {
         let mut frames = Vec::new();
         if self.ended {
@@ -81,8 +89,8 @@ impl Sse {
         }
         if line.is_empty() {
             let mut data = std::mem::take(&mut self.data);
-            data.pop();
-            if !data.is_empty() && data != "[DONE]" {
+            let sent = data.pop().is_some() && self.plain;
+            if (sent || !data.is_empty()) && data != "[DONE]" {
                 frames.push(data);
             }
             return;
@@ -94,7 +102,7 @@ impl Sse {
                 self.data.push_str(value);
                 self.data.push('\n');
             }
-            "retry" => {
+            "retry" if !self.plain => {
                 self.ended |= !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
             }
             _ => {}

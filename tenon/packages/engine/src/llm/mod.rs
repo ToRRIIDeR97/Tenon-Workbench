@@ -110,6 +110,11 @@ pub enum Event {
         provider_executed: bool,
         provider_metadata: Value,
     },
+    ToolError {
+        id: String,
+        name: String,
+        message: String,
+    },
     StepFinish {
         index: u32,
         reason: FinishReason,

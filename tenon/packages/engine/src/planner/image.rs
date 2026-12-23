@@ -111,6 +111,34 @@ fn base64_decode(encoded: &str) -> Vec<u8> {
     out
 }
 
+pub fn base64_text(encoded: &str) -> Option<String> {
+    let mut text: String = encoded
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{c}'))
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            c => c,
+        })
+        .collect();
+    if text.len().is_multiple_of(4) {
+        for _ in 0..2 {
+            if text.ends_with('=') {
+                text.pop();
+            }
+        }
+    }
+    let digits = text
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'));
+    if !digits || text.len() % 4 == 1 {
+        return None;
+    }
+    let bytes = base64_decode(&text);
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+    Some(String::from_utf8_lossy(bytes).into_owned())
+}
+
 pub fn base64_encode(bytes: &[u8]) -> String {
     let mut out = Vec::with_capacity(bytes.len().div_ceil(3) * 4);
     let mut chunks = bytes.chunks_exact(3);

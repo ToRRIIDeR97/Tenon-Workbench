@@ -15,9 +15,9 @@ import { isOverflow, usable } from "@/session/overflow"
 import { SessionRetry } from "@/session/retry"
 import { randomFrom } from "../../../core/test/lib/generate-thread-steps"
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
-type Fields = { [key: string]: Json }
-type Random = ReturnType<typeof tools>
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+export type Fields = { [key: string]: Json }
+export type Random = ReturnType<typeof tools>
 
 const kinds = [
   "@ai-sdk/github-copilot",
@@ -147,10 +147,10 @@ const ids = [
   "amazon/nova",
   "/odd",
 ]
-const words = ["", " ", "\n\t", "plain", 'quote " \\', "é漢字 🧵", "two\nlines", "x".repeat(40)]
+export const words = ["", " ", "\n\t", "plain", 'quote " \\', "é漢字 🧵", "two\nlines", "x".repeat(40)]
 const calls = ["call_1", "call:2|fc_é🧵", "toolu_01ABCDEFGH", "a", "call.long-id_1234567890"]
 
-function tools(seed: number) {
+export function tools(seed: number) {
   const random = randomFrom(seed)
   const chance = (part: number) => random() < part
   const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!
@@ -160,9 +160,9 @@ function tools(seed: number) {
   return { chance, pick, count, some, list }
 }
 
-const tidy = <T = Fields>(value: unknown) => JSON.parse(JSON.stringify(value)) as T
+export const tidy = <T = Fields>(value: unknown) => JSON.parse(JSON.stringify(value)) as T
 
-function modelOf(r: Random): Provider.Model {
+export function modelOf(r: Random, npm?: string): Provider.Model {
   const id = r.pick(ids)
   const apiID = r.chance(0.8) ? id : r.pick(ids)
   const modalities = () => ({
@@ -178,7 +178,7 @@ function modelOf(r: Random): Provider.Model {
     api: {
       id: apiID,
       url: r.pick(["", "https://api.example.com/v1", "https://API.kimi.com/coding", "https://api.moonshot.cn/v1"]),
-      npm: r.pick(r.chance(0.4) ? common : kinds),
+      npm: npm ?? r.pick(r.chance(0.4) ? common : kinds),
     },
     name: "Model",
     capabilities: {
@@ -270,7 +270,7 @@ function toolState(r: Random) {
   }
 }
 
-function thread(r: Random, model: Provider.Model) {
+export function thread(r: Random, model: Provider.Model) {
   let step = 0
   const next = (prefix: string) => `${prefix}_${String(step++).padStart(4, "0")}`
   const known: string[] = []

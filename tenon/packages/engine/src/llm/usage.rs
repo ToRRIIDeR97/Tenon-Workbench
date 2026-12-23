@@ -20,6 +20,7 @@ pub struct Usage {
     pub reasoning_tokens: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_tokens: Option<f64>,
+    #[serde(skip_serializing_if = "Value::is_null")]
     pub provider_metadata: Value,
 }
 
