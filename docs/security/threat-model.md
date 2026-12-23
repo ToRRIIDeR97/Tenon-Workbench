@@ -293,7 +293,10 @@ RunAsNode.
   tags and paths only. The response still tells the caller what was wrong,
   which can quote its own payload.
 - **Body size.** The server rejects a declared request body over 32 MiB with
-  413. Effect's `MaxBodySize` stops a streamed body at the same cap. The cap
+  413. Up to 128 MiB it first reads and discards the body, for at most 10
+  seconds and without buffering, so the client sees the 413 instead of a reset
+  connection. Larger bodies are cut off at once. Effect's `MaxBodySize` stops a
+  streamed body at the 32 MiB cap. The cap
   matches the session export limit and leaves room for base64 image
   attachments. `POST /log` truncates messages and drops oversized metadata.
 - **CodeMode.** The `execute` tool runs with a 10 minute timeout, 100 child

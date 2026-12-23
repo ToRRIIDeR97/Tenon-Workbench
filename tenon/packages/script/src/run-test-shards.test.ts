@@ -24,6 +24,8 @@ test("parseShardCount uses the core count for auto and missing values", () => {
   expect(parseShardCount("3", 8)).toBe(3)
   expect(parseShardCount("nope", 8)).toBe(1)
   expect(parseShardCount("auto", 0)).toBe(1)
+  expect(parseShardCount("half", 20)).toBe(10)
+  expect(parseShardCount("half", 1)).toBe(1)
 })
 
 test("parseJunitTimings reads per-file suite durations", () => {

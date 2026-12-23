@@ -260,6 +260,15 @@ describe("cross-spawn spawner", () => {
     )
 
     fx.effect(
+      "killing a process that already exited succeeds",
+      Effect.gen(function* () {
+        const handle = yield* js("process.exit(3)")
+        expect(yield* handle.exitCode).toBe(ChildProcessSpawner.ExitCode(3))
+        yield* handle.kill({ forceKillAfter: "3 seconds" })
+      }),
+    )
+
+    fx.effect(
       "kills a child when scope exits",
       Effect.gen(function* () {
         const pid = yield* Effect.scoped(
