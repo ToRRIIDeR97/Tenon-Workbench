@@ -4,36 +4,39 @@ import { existsSync } from "node:fs"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { electronMock } from "./electron-mock"
 
 const bytes = Buffer.from("fake custom speech model")
 const sha256 = createHash("sha256").update(bytes).digest("hex")
 
-mock.module("electron", () => ({
-  app: {
-    getPath: () => process.env.TENON_TEST_USERDATA ?? tmpdir(),
-    getAppPath: () => join(process.env.TENON_TEST_USERDATA ?? tmpdir(), "resources"),
-    isPackaged: false,
-    once: () => {},
-    on: () => {},
-  },
-  net: {
-    fetch: async (url: string, _init?: RequestInit) => {
-      if (url.startsWith("https://huggingface.co/api/models/")) {
-        return new Response(
-          JSON.stringify({
-            sha: "abc123",
-            siblings: [{ rfilename: "custom-q8.gguf", lfs: { size: bytes.length, sha256 } }],
-          }),
-          { headers: { "content-type": "application/json" } },
-        )
-      }
-      return new Response(bytes)
+mock.module("electron", () =>
+  electronMock({
+    app: {
+      getPath: () => process.env.TENON_TEST_USERDATA ?? tmpdir(),
+      getAppPath: () => join(process.env.TENON_TEST_USERDATA ?? tmpdir(), "resources"),
+      isPackaged: false,
+      once: () => {},
+      on: () => {},
     },
-  },
-  shell: { openExternal: async () => {} },
-  crashReporter: { start: () => {}, getLastCrashReport: () => null },
-  systemPreferences: { getMediaAccessStatus: () => "granted", askForMediaAccess: async () => true },
-}))
+    net: {
+      fetch: async (url: string, _init?: RequestInit) => {
+        if (url.startsWith("https://huggingface.co/api/models/")) {
+          return new Response(
+            JSON.stringify({
+              sha: "abc123",
+              siblings: [{ rfilename: "custom-q8.gguf", lfs: { size: bytes.length, sha256 } }],
+            }),
+            { headers: { "content-type": "application/json" } },
+          )
+        }
+        return new Response(bytes)
+      },
+    },
+    shell: { openExternal: async () => {} },
+    crashReporter: { start: () => {}, getLastCrashReport: () => null },
+    systemPreferences: { getMediaAccessStatus: () => "granted", askForMediaAccess: async () => true },
+  }),
+)
 mock.module("electron-log/main.js", () => ({
   default: {
     scope: () => ({ info: () => {}, warn: () => {}, error: () => {} }),

@@ -21,6 +21,7 @@ export function partitionFiles(files: readonly string[], shardCount: number, wei
 
 export function parseShardCount(value: string | undefined, cores = os.availableParallelism()): number {
   if (value === undefined || value === "auto") return Math.max(1, cores)
+  if (value === "half") return Math.max(1, Math.floor(cores / 2))
   return Math.max(1, Math.floor(Number(value)) || 1)
 }
 

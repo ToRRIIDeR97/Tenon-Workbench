@@ -1,15 +1,8 @@
 import { describe, expect, mock, test } from "bun:test"
 import { join } from "node:path"
+import { electronMock } from "./electron-mock"
 
-mock.module("electron", () => ({
-  default: {},
-  net: {},
-  protocol: {},
-  app: { getPath: () => "", isPackaged: false, on: () => {}, off: () => {} },
-  crashReporter: {},
-  shell: {},
-  utilityProcess: {},
-}))
+mock.module("electron", () => electronMock())
 const { codetonomyResourceEnv, createSidecarEnv } = await import("./server")
 
 describe("createSidecarEnv", () => {

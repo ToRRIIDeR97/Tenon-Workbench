@@ -344,6 +344,15 @@ export const make = Effect.gen(function* () {
       return Effect.fail(toPlatformError("kill", new Error("Failed to kill child process"), command))
     })
 
+  const killUnlessExited = (
+    command: ChildProcess.StandardCommand,
+    proc: NodeChildProcess.ChildProcess,
+    signal: NodeJS.Signals,
+  ) =>
+    Effect.catch(killGroup(command, proc, signal), () => killOne(command, proc, signal)).pipe(
+      Effect.catch((error) => (proc.exitCode !== null || proc.signalCode !== null ? Effect.void : Effect.fail(error))),
+    )
+
   const timeout =
     (
       proc: NodeChildProcess.ChildProcess,
@@ -411,12 +420,7 @@ export const make = Effect.gen(function* () {
                 if (code !== 0 && Predicate.isNotNull(code)) return yield* Effect.ignore(kill(killGroup))
                 return yield* Effect.void
               }
-              const send = (s: NodeJS.Signals) =>
-                Effect.catch(killGroup(command, proc, s), () => killOne(command, proc, s)).pipe(
-                  Effect.catch((error) =>
-                    proc.exitCode !== null || proc.signalCode !== null ? Effect.void : Effect.fail(error),
-                  ),
-                )
+              const send = (s: NodeJS.Signals) => killUnlessExited(command, proc, s)
               const sig = command.options.killSignal ?? "SIGTERM"
               const attempt = send(sig).pipe(Effect.andThen(Deferred.await(signal)), Effect.asVoid)
               const escalated = command.options.forceKillAfter
@@ -453,8 +457,7 @@ export const make = Effect.gen(function* () {
             }),
             kill: (opts?: ChildProcess.KillOptions) => {
               const sig = opts?.killSignal ?? "SIGTERM"
-              const send = (s: NodeJS.Signals) =>
-                Effect.catch(killGroup(command, proc, s), () => killOne(command, proc, s))
+              const send = (s: NodeJS.Signals) => killUnlessExited(command, proc, s)
               const attempt = send(sig).pipe(Effect.andThen(Deferred.await(signal)), Effect.asVoid)
               if (!opts?.forceKillAfter) return attempt
               return Effect.timeoutOrElse(attempt, {

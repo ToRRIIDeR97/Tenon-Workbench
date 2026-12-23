@@ -82,4 +82,11 @@ initProjectors()
 
 const { Global } = await import("@tenon/core/global")
 const { ConfigTrust } = await import("@tenon/core/config/trust")
+const installedPlugin = { dependencies: { "@opencode-ai/plugin": "*" } }
+await fs.mkdir(path.join(Global.Path.config, "node_modules"), { recursive: true })
+await fs.writeFile(path.join(Global.Path.config, "package.json"), JSON.stringify(installedPlugin))
+await fs.writeFile(
+  path.join(Global.Path.config, "package-lock.json"),
+  JSON.stringify({ lockfileVersion: 3, packages: { "": installedPlugin } }),
+)
 await fs.writeFile(ConfigTrust.file(Global.Path.data), JSON.stringify([await fs.realpath(os.tmpdir())]))
