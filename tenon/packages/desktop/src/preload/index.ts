@@ -131,11 +131,11 @@ const api: ElectronAPI = {
   openLocalFile: (url) => ipcRenderer.send("open-local-file", url),
   fileViewerURL: (directory, path) => ipcRenderer.invoke("file-viewer-url", directory, path),
   browser: {
-    show: (bounds) => ipcRenderer.invoke("browser-show", bounds),
-    navigate: (url) => ipcRenderer.invoke("browser-navigate", url),
-    history: (direction) => ipcRenderer.invoke("browser-history", direction),
-    capture: (rect) => ipcRenderer.invoke("browser-capture", rect),
-    pick: () => ipcRenderer.invoke("browser-pick"),
+    show: (bounds, scope) => ipcRenderer.invoke("browser-show", bounds, scope),
+    navigate: (url, scope) => ipcRenderer.invoke("browser-navigate", url, scope),
+    history: (direction, scope) => ipcRenderer.invoke("browser-history", direction, scope),
+    capture: (rect, scope) => ipcRenderer.invoke("browser-capture", rect, scope),
+    pick: (scope) => ipcRenderer.invoke("browser-pick", scope),
     onState: (cb) => {
       const handler = (_: unknown, state: Parameters<typeof cb>[0]) => cb(state)
       ipcRenderer.on("browser-state", handler)

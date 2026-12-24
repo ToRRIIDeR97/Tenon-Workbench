@@ -10,7 +10,7 @@ import {
 
 const MAX_FRAMES = 12
 
-export function useThreadFindTarget(input: {
+export function createThreadFindTarget(input: {
   root: () => HTMLElement | undefined
   messages: () => ReadonlyArray<ThreadFindMessage>
   parts: () => Readonly<Record<string, ReadonlyArray<ThreadFindPart> | undefined>>
@@ -43,22 +43,27 @@ export function useThreadFindTarget(input: {
     revealRange(ranges[current])
   }
 
-  useFindTarget({
+  return {
     id: "thread",
     layer: 0,
     root: input.root,
     revision: () => input.messages().length,
-    search: (next) => {
+    search: (next: string) => {
       query = next
       matches = threadFindMatches(threadFindTurns(input.messages(), input.parts()), next)
       if (next.trim() && input.more()) input.loadOlder()
       return matches.length
     },
-    select: (index) => {
+    select: (index: number, options?: { scroll?: boolean }) => {
       const match = matches[index]
       if (!match) return
       request += 1
       const ticket = request
+      if (options?.scroll === false) {
+        const ranges = turnRanges(match.turnID)
+        if (ranges.length > 0) paintRanges(ranges, Math.min(match.occurrence, ranges.length - 1))
+        return
+      }
       input.reveal(match.turnID)
       requestAnimationFrame(() => show(match, ticket))
     },
@@ -67,5 +72,9 @@ export function useThreadFindTarget(input: {
       matches = []
       clearPaint()
     },
-  })
+  }
+}
+
+export function useThreadFindTarget(input: Parameters<typeof createThreadFindTarget>[0]) {
+  useFindTarget(createThreadFindTarget(input))
 }

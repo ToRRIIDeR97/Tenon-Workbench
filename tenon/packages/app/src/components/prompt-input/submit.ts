@@ -47,8 +47,9 @@ export function followupPreference(input: {
   preference: PromptDelivery
   external: boolean
   runningSubagents: number
+  runningBackground?: number
 }): PromptDelivery {
-  return input.external && input.runningSubagents > 0 ? "queue" : input.preference
+  return input.external && input.runningSubagents + (input.runningBackground ?? 0) > 0 ? "queue" : input.preference
 }
 
 export function promptDelivery(input: { working: boolean; preference: PromptDelivery; opposite?: boolean }) {

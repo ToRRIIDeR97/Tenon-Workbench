@@ -7,6 +7,9 @@ import { SessionContextUsage } from "@/components/session-context-usage"
 import { useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
+import { useSDK } from "@/context/sdk"
+import { useSync } from "@/context/sync"
+import { matchesBrowserAgent } from "@/pages/session/browser-scope"
 import { sectionAttention, setSectionAttention, type PanelSection } from "@/pages/session/helpers"
 import { useSessionLayout } from "@/pages/session/session-layout"
 
@@ -30,10 +33,20 @@ export function SessionSideRail(props: {
   const command = useCommand()
   const language = useLanguage()
   const platform = usePlatform()
-  const { sessionKey, view } = useSessionLayout()
+  const sdk = useSDK()
+  const sync = useSync()
+  const { params, sessionKey, view } = useSessionLayout()
 
   onMount(() => {
-    const offBrowser = platform.browser?.onAgent(() => {
+    const offBrowser = platform.browser?.onAgent((event) => {
+      if (
+        !matchesBrowserAgent(event, {
+          directory: sdk().directory,
+          sessionID: params.id,
+          isChildSession: (sessionID) => !!params.id && sync().session.get(sessionID)?.parentID === params.id,
+        })
+      )
+        return
       if (props.section !== "browser") setSectionAttention(sessionKey(), "browser", true)
     })
     const offDevice = platform.device?.onAgent(() => {

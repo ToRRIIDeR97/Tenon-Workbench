@@ -158,3 +158,96 @@ it.live("closing the runtime mid-turn cancels the turn on the agent instead of a
     expect(yield* Effect.promise(() => fs.readFile(cancelled, "utf8"))).toBe("s1")
   }).pipe(Effect.scoped),
 )
+
+const backgroundAgent = `
+let buffer = ""
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n")
+let prompt
+process.stdin.on("data", (chunk) => {
+  buffer += chunk
+  const lines = buffer.split("\\n")
+  buffer = lines.pop()
+  for (const line of lines.filter(Boolean)) {
+    const message = JSON.parse(line)
+    if (message.method === "initialize") send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+    if (message.method === "session/new") send({ id: message.id, result: { sessionId: "s1" } })
+    if (message.method === "session/prompt") {
+      prompt = message.id
+      send({
+        method: "session/update",
+        params: {
+          sessionId: "s1",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "toolu_bg",
+            kind: "execute",
+            title: "bun run dev",
+            status: "pending",
+            rawInput: { command: "bun run dev", run_in_background: true },
+            content: [{ type: "terminal", terminalId: "toolu_bg" }],
+            _meta: { terminal_info: { terminal_id: "toolu_bg" } },
+          },
+        },
+      })
+      send({
+        method: "session/update",
+        params: {
+          sessionId: "s1",
+          update: {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "toolu_bg",
+            status: "completed",
+            content: [{ type: "terminal", terminalId: "toolu_bg" }],
+            _meta: { terminal_info: { terminal_id: "toolu_bg" } },
+          },
+        },
+      })
+      setTimeout(() => {
+        send({
+          method: "session/update",
+          params: { sessionId: "s1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done" } } },
+        })
+        send({ id: prompt, result: { stopReason: "end_turn" } })
+      }, 300)
+    }
+    if (message.method === "session/cancel") {
+      if (process.argv[2]) require("fs").writeFileSync(process.argv[2], "cancelled")
+      send({ id: prompt, result: { stopReason: "cancelled" } })
+    }
+  }
+})
+`
+
+it.live("steering while an ACP background command is running does not send session/cancel", () =>
+  Effect.gen(function* () {
+    const dir = yield* Effect.promise(() => fs.mkdtemp(path.join(os.tmpdir(), "tenon-acp-steer-bg-")))
+    const script = path.join(dir, "agent.cjs")
+    const cancelled = path.join(dir, "cancelled.txt")
+    yield* Effect.promise(() => Bun.write(script, backgroundAgent))
+    const process = yield* AppProcess.Service
+    const session = yield* AcpHarness.open(process, {
+      settings: { command: globalThis.process.execPath, args: [script, cancelled], env: {}, models: [] },
+      directory: dir,
+      approve: () => Effect.succeed(false),
+    })
+    const steer = yield* Deferred.make<void>()
+    const turn = yield* session
+      .turn({ text: "Start dev server", steer: Deferred.await(steer) })
+      .pipe(Stream.runCollect, Effect.forkChild)
+
+    yield* Effect.sleep("120 millis")
+    expect(session.backgroundWorking()).toBe(true)
+    yield* Deferred.succeed(steer, undefined)
+
+    const events = yield* Fiber.join(turn).pipe(Effect.timeout("5 seconds"))
+    expect(events.flatMap((event) => (event.type === "text-delta" ? [event.text] : []))).toEqual(["Done"])
+    expect(
+      yield* Effect.promise(() =>
+        fs.access(cancelled).then(
+          () => true,
+          () => false,
+        ),
+      ),
+    ).toBe(false)
+  }).pipe(Effect.scoped),
+)

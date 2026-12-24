@@ -117,6 +117,7 @@ import { ReviewPanelV2 } from "@/pages/session/v2/review-panel-v2"
 import { createReviewPanelV2State } from "@/pages/session/v2/review-panel-v2-state"
 import { reviewDiffDirectory, reviewDiffNeedsLoad, reviewRootDirectory } from "@/pages/session/v2/review-diff-kinds"
 import { TerminalPanelV2 } from "@/pages/session/terminal-panel-v2"
+import { matchesBrowserAgent } from "@/pages/session/browser-scope"
 import "@/pages/session/thread.css"
 import { useComposerCommands } from "@/pages/session/use-composer-commands"
 import { useSessionCommands } from "@/pages/session/use-session-commands"
@@ -716,7 +717,17 @@ export default function Page() {
     tabs().setActive(SECTION_TAB[section])
   }
   onMount(() => {
-    const offBrowser = platform.browser?.onAgent(() => agentUsed("browser"))
+    const offBrowser = platform.browser?.onAgent((event) => {
+      if (
+        !matchesBrowserAgent(event, {
+          directory: sdk().directory,
+          sessionID: params.id,
+          isChildSession: (sessionID) => !!params.id && sync().session.get(sessionID)?.parentID === params.id,
+        })
+      )
+        return
+      agentUsed("browser")
+    })
     const offDevice = platform.device?.onAgent(() => agentUsed("device"))
     onCleanup(() => {
       offBrowser?.()
@@ -1139,18 +1150,6 @@ export default function Page() {
     if (document.visibilityState !== "visible" || !id) return
     void sync().session.todo(id, { force: true })
   })
-
-  createEffect(
-    on(
-      () => visibleUserMessages().at(-1)?.id,
-      (lastId, prevLastId) => {
-        if (lastId && prevLastId && lastId > prevLastId) {
-          setStore("messageId", undefined)
-        }
-      },
-      { defer: true },
-    ),
-  )
 
   createEffect(
     on(
@@ -1775,6 +1774,7 @@ export default function Page() {
 
   const markUserScroll = () => {
     scrollMark += 1
+    clearMessageHash()
   }
 
   createResizeObserver(
@@ -2093,6 +2093,19 @@ export default function Page() {
     scheduleScrollState,
     consumePendingMessage: layout.pendingMessage.consume,
   })
+
+  createEffect(
+    on(
+      () => visibleUserMessages().at(-1)?.id,
+      (lastId, prevLastId) => {
+        if (lastId && prevLastId && lastId > prevLastId) {
+          setStore("messageId", undefined)
+          clearMessageHash()
+        }
+      },
+      { defer: true },
+    ),
+  )
 
   createEffect(
     on(

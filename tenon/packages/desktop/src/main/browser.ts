@@ -3,30 +3,41 @@ import { createServer, type IncomingMessage } from "node:http"
 import { BrowserWindow, dialog, nativeTheme, session, WebContentsView } from "electron"
 import { isBlockedRequest, isLocal, needsAgentConsent } from "./browser-policy"
 import { browserCertificateFailure, browserCrash, browserLoadFailure, type BrowserFailure } from "./browser-failure"
+import { browserPartition, browserScopeKey, pickEvictableScope } from "./browser-scope"
 import { nativeT } from "./native-translations"
 import { renderSvg } from "./svg-render"
 import { indicate, watch } from "./computer-indicator"
 import { deviceInput, deviceLogs, deviceScreenshot, deviceStatus, installApp, launchApp } from "./device"
 
-const PARTITION = "persist:tenon-browser"
 const MAX_LOG = 100
+const MAX_PROJECT_BROWSERS = 8
 const AGENT_SETTLE_MS = 1000
 
 type Bounds = { x: number; y: number; width: number; height: number }
 type LogEntry = { level: string; text: string }
 
+type BrowserEntry = {
+  scope: string
+  partition: string
+  view: WebContentsView | undefined
+  window: BrowserWindow | undefined
+  bounds: Bounds | undefined
+  visible: boolean
+  failure: BrowserFailure | undefined
+  committed: boolean
+  log: LogEntry[]
+  agentCalls: number
+  allowedHosts: Set<string>
+  askingHosts: Set<string>
+  lastUsed: number
+}
+
 const state = {
-  view: undefined as WebContentsView | undefined,
-  window: undefined as BrowserWindow | undefined,
-  bounds: undefined as Bounds | undefined,
-  visible: false,
-  failure: undefined as BrowserFailure | undefined,
-  committed: false,
-  log: [] as LogEntry[],
+  entries: new Map<string, BrowserEntry>(),
+  activeWindow: undefined as BrowserWindow | undefined,
+  visibleByWindow: new WeakMap<BrowserWindow, string>(),
+  wiredSessions: new WeakSet<Electron.Session>(),
   blocked: new Set<string>(),
-  agentCalls: 0,
-  allowedHosts: new Set<string>(),
-  askingHosts: new Set<string>(),
   threadSync: undefined as ((route: "sync_key" | "sync_token") => Promise<{ text: string }>) | undefined,
 }
 
@@ -34,37 +45,96 @@ export function answerThreadSyncBridge(handler: (route: "sync_key" | "sync_token
   state.threadSync = handler
 }
 
-function push(entry: LogEntry) {
-  state.log.push(entry)
-  if (state.log.length > MAX_LOG) state.log.shift()
+function push(entry: BrowserEntry, item: LogEntry) {
+  entry.log.push(item)
+  if (entry.log.length > MAX_LOG) entry.log.shift()
 }
 
-function ensureView() {
-  if (state.view && !state.view.webContents.isDestroyed()) return state.view
-  const browserSession = session.fromPartition(PARTITION)
-  browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  browserSession.setPermissionCheckHandler(() => false)
-  browserSession.webRequest.onBeforeRequest((details, callback) => {
-    callback({ cancel: URL.canParse(details.url) && isBlockedRequest(new URL(details.url), state.blocked) })
-  })
-  browserSession.webRequest.onErrorOccurred((details) => {
-    if (details.error !== "net::ERR_ABORTED") push({ level: "network", text: `${details.error} ${details.url}` })
-  })
+function getOrCreateEntry(scope?: string) {
+  const key = browserScopeKey(scope)
+  const existing = state.entries.get(key)
+  if (existing) {
+    existing.lastUsed = Date.now()
+    return existing
+  }
+  const entry: BrowserEntry = {
+    scope: key,
+    partition: browserPartition(key),
+    view: undefined,
+    window: undefined,
+    bounds: undefined,
+    visible: false,
+    failure: undefined,
+    committed: false,
+    log: [],
+    agentCalls: 0,
+    allowedHosts: new Set<string>(),
+    askingHosts: new Set<string>(),
+    lastUsed: Date.now(),
+  }
+  state.entries.set(key, entry)
+  evictOverflow(key)
+  return entry
+}
+
+function evictOverflow(keepScope: string) {
+  while (state.entries.size > MAX_PROJECT_BROWSERS) {
+    const candidates = [...state.entries.values()].filter((item) => item.scope !== keepScope)
+    const victimScope = pickEvictableScope(candidates, MAX_PROJECT_BROWSERS - 1)
+    if (!victimScope) return
+    const victim = state.entries.get(victimScope)
+    if (!victim) return
+    destroyEntry(victim)
+    state.entries.delete(victimScope)
+  }
+}
+
+function destroyEntry(entry: BrowserEntry) {
+  if (entry.view) {
+    if (entry.window && !entry.window.isDestroyed()) {
+      try {
+        entry.window.contentView.removeChildView(entry.view)
+      } catch {}
+    }
+    if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()
+    entry.view = undefined
+  }
+  entry.window = undefined
+  entry.visible = false
+}
+
+function ensureView(entry: BrowserEntry) {
+  if (entry.view && !entry.view.webContents.isDestroyed()) return entry.view
+  const browserSession = session.fromPartition(entry.partition)
+  if (!state.wiredSessions.has(browserSession)) {
+    state.wiredSessions.add(browserSession)
+    browserSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    browserSession.setPermissionCheckHandler(() => false)
+    browserSession.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: URL.canParse(details.url) && isBlockedRequest(new URL(details.url), state.blocked) })
+    })
+    browserSession.webRequest.onErrorOccurred((details) => {
+      if (details.error === "net::ERR_ABORTED") return
+      const target = state.entries.get(entry.scope)
+      if (target) push(target, { level: "network", text: `${details.error} ${details.url}` })
+    })
+  }
   const view = new WebContentsView({
-    webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { partition: entry.partition, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
+  view.setVisible(false)
   const contents = view.webContents
   const holdForConsent = (url: string) => {
-    const window = state.window
-    if (!window || !URL.canParse(url) || !needsAgentConsent(new URL(url), state.agentCalls, state.allowedHosts))
+    const window = entry.window ?? state.activeWindow
+    if (!window || !URL.canParse(url) || !needsAgentConsent(new URL(url), entry.agentCalls, entry.allowedHosts))
       return false
     const host = new URL(url).host
-    if (state.askingHosts.has(host)) return true
-    state.askingHosts.add(host)
-    void askAgentHost(window, host)
+    if (entry.askingHosts.has(host)) return true
+    entry.askingHosts.add(host)
+    void askAgentHost(window, entry, host)
       .then((allowed) => (allowed ? contents.loadURL(url) : undefined))
       .catch(() => undefined)
-      .finally(() => state.askingHosts.delete(host))
+      .finally(() => entry.askingHosts.delete(host))
     return true
   }
   contents.setWindowOpenHandler(({ url }) => {
@@ -77,37 +147,37 @@ function ensureView() {
   contents.on("will-redirect", (event) => {
     if (event.isMainFrame && holdForConsent(event.url)) event.preventDefault()
   })
-  contents.on("console-message", (event) => push({ level: event.level, text: event.message }))
+  contents.on("console-message", (event) => push(entry, { level: event.level, text: event.message }))
   contents.on("did-start-navigation", (event) => {
     if (!event.isMainFrame || event.isSameDocument) return
-    state.committed = false
-    state.failure = undefined
-    sendState()
+    entry.committed = false
+    entry.failure = undefined
+    sendState(entry)
   })
   contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
-    if (isMainFrame) state.committed = true
+    if (isMainFrame) entry.committed = true
   })
   contents.on("did-navigate", () => {
-    state.committed = true
+    entry.committed = true
   })
   contents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     const failure = browserLoadFailure({ errorCode, errorDescription, validatedURL, isMainFrame })
     if (!failure) return
-    state.failure = failure
-    sendState()
+    entry.failure = failure
+    sendState(entry)
   })
   contents.on("render-process-gone", (_event, details) => {
     const failure = browserCrash(details, contents.getURL())
     if (!failure) return
-    state.failure = failure
-    sendState()
+    entry.failure = failure
+    sendState(entry)
   })
   contents.on("certificate-error", (event, url, error, _certificate, callback, isMainFrame) => {
     event.preventDefault()
     callback(false)
     if (!isMainFrame) return
-    state.failure = browserCertificateFailure(url, error)
-    sendState()
+    entry.failure = browserCertificateFailure(url, error)
+    sendState(entry)
   })
   for (const name of [
     "did-navigate",
@@ -116,47 +186,96 @@ function ensureView() {
     "did-start-loading",
     "did-stop-loading",
   ] as const)
-    contents.on(name as "did-navigate", () => sendState())
-  state.view = view
+    contents.on(name as "did-navigate", () => sendState(entry))
+  entry.view = view
   return view
 }
 
-function sendState() {
-  const contents = state.view?.webContents
-  if (!contents || !state.window || state.window.isDestroyed()) return
-  state.window.webContents.send("browser-state", {
-    url: contents.getURL(),
-    title: contents.getTitle(),
-    loading: contents.isLoading(),
-    canGoBack: contents.navigationHistory.canGoBack(),
-    canGoForward: contents.navigationHistory.canGoForward(),
-    error: state.failure,
-    committed: state.committed,
+function sendState(entry: BrowserEntry, targetWindow?: BrowserWindow) {
+  const window = targetWindow ?? entry.window ?? state.activeWindow
+  if (!window || window.isDestroyed()) return
+  const contents = entry.view && !entry.view.webContents.isDestroyed() ? entry.view.webContents : undefined
+  window.webContents.send("browser-state", {
+    scope: entry.scope,
+    url: contents?.getURL() ?? "",
+    title: contents?.getTitle() ?? "",
+    loading: contents?.isLoading() ?? false,
+    canGoBack: contents?.navigationHistory.canGoBack() ?? false,
+    canGoForward: contents?.navigationHistory.canGoForward() ?? false,
+    error: entry.failure,
+    committed: entry.committed,
   })
 }
 
-function attach(window: BrowserWindow) {
-  const view = ensureView()
-  if (state.window !== window) {
-    if (state.window && !state.window.isDestroyed()) state.window.contentView.removeChildView(view)
+function hideWindowViews(window: BrowserWindow, exceptScope?: string) {
+  for (const entry of state.entries.values()) {
+    if (entry.scope === exceptScope) continue
+    if (entry.window !== window) continue
+    entry.visible = false
+    if (entry.view && !entry.view.webContents.isDestroyed()) entry.view.setVisible(false)
+  }
+}
+
+function attach(entry: BrowserEntry, window: BrowserWindow) {
+  const view = ensureView(entry)
+  if (entry.window !== window) {
+    if (entry.window && !entry.window.isDestroyed()) {
+      try {
+        entry.window.contentView.removeChildView(view)
+      } catch {}
+    }
     window.contentView.addChildView(view)
-    state.window = window
+    entry.window = window
+    if (state.visibleByWindow.get(window) !== entry.scope) {
+      entry.visible = false
+      view.setVisible(false)
+    }
     window.once("closed", () => {
-      if (state.window === window) state.window = undefined
+      if (entry.window === window) {
+        entry.window = undefined
+        entry.visible = false
+      }
+      if (state.activeWindow === window) state.activeWindow = undefined
     })
   }
   return view
 }
 
-export function showBrowser(window: BrowserWindow, bounds: Bounds | undefined) {
-  const view = attach(window)
-  state.visible = !!bounds
+export function showBrowser(window: BrowserWindow, bounds: Bounds | undefined, scope?: string) {
+  const key = browserScopeKey(scope)
+  state.activeWindow = window
   if (bounds) {
-    state.bounds = bounds
+    hideWindowViews(window, key)
+    const entry = getOrCreateEntry(key)
+    const view = attach(entry, window)
+    entry.visible = true
+    entry.bounds = bounds
+    entry.lastUsed = Date.now()
+    state.visibleByWindow.set(window, key)
     view.setBounds(roundBounds(bounds, window))
+    view.setVisible(true)
+    sendState(entry, window)
+    return
   }
-  view.setVisible(!!bounds)
-  sendState()
+  hideWindowViews(window)
+  state.visibleByWindow.delete(window)
+  const existing = state.entries.get(key)
+  if (existing) {
+    existing.visible = false
+    if (existing.view && !existing.view.webContents.isDestroyed()) existing.view.setVisible(false)
+    sendState(existing, window)
+    return
+  }
+  window.webContents.send("browser-state", {
+    scope: key,
+    url: "",
+    title: "",
+    loading: false,
+    canGoBack: false,
+    canGoForward: false,
+    error: undefined,
+    committed: false,
+  })
 }
 
 function roundBounds(bounds: Bounds, window: BrowserWindow) {
@@ -169,12 +288,14 @@ function roundBounds(bounds: Bounds, window: BrowserWindow) {
   }
 }
 
-export async function navigateBrowser(window: BrowserWindow, input: string) {
-  const view = attach(window)
+export async function navigateBrowser(window: BrowserWindow, input: string, scope?: string) {
+  state.activeWindow = window
+  const entry = getOrCreateEntry(scope)
+  const view = attach(entry, window)
   const url = normalizeURL(input)
   if (!url) throw new Error("Enter a web address.")
   await view.webContents.loadURL(url).catch(() => undefined)
-  sendState()
+  sendState(entry, window)
 }
 
 export function normalizeURL(input: string) {
@@ -186,17 +307,19 @@ export function normalizeURL(input: string) {
   return `https://duckduckgo.com/?q=${encodeURIComponent(value)}`
 }
 
-export function browserHistory(direction: "back" | "forward" | "reload") {
-  const contents = state.view?.webContents
-  if (!contents) return
+export function browserHistory(direction: "back" | "forward" | "reload", scope?: string) {
+  const entry = state.entries.get(browserScopeKey(scope))
+  const contents = entry?.view?.webContents
+  if (!contents || contents.isDestroyed()) return
   if (direction === "back") contents.navigationHistory.goBack()
   if (direction === "forward") contents.navigationHistory.goForward()
   if (direction === "reload") contents.reload()
 }
 
-export async function captureBrowser(rect?: Bounds) {
-  const contents = state.view?.webContents
-  if (!contents) return
+export async function captureBrowser(rect?: Bounds, scope?: string) {
+  const entry = state.entries.get(browserScopeKey(scope))
+  const contents = entry?.view?.webContents
+  if (!contents || contents.isDestroyed()) return
   const image = await contents.capturePage(rect)
   return image.isEmpty() ? undefined : image.toDataURL()
 }
@@ -228,9 +351,10 @@ const PICKER = `new Promise((resolve) => {
   addEventListener("mousemove", move, true); addEventListener("click", click, true); addEventListener("keydown", key, true)
 })`
 
-export async function pickElement() {
-  const contents = state.view?.webContents
-  if (!contents) return null
+export async function pickElement(scope?: string) {
+  const entry = state.entries.get(browserScopeKey(scope))
+  const contents = entry?.view?.webContents
+  if (!contents || contents.isDestroyed()) return null
   contents.focus()
   return contents.executeJavaScriptInIsolatedWorld(1001, [{ code: PICKER }], true).catch(() => null)
 }
@@ -256,7 +380,7 @@ const SNAPSHOT = `(() => {
   return { url: location.href, title: document.title, headings, elements, text: (document.body?.innerText || "").slice(0, 8000) }
 })()`
 
-async function askAgentHost(window: BrowserWindow, host: string, signal?: AbortSignal) {
+async function askAgentHost(window: BrowserWindow, entry: BrowserEntry, host: string, signal?: AbortSignal) {
   const choice = await dialog.showMessageBox(window, {
     type: "question",
     title: nativeT("secondBrain.desktop.browser.agentNavigate.title"),
@@ -270,8 +394,15 @@ async function askAgentHost(window: BrowserWindow, host: string, signal?: AbortS
     signal,
   })
   const allowed = choice.response === 0 && !signal?.aborted
-  if (allowed) state.allowedHosts.add(host)
+  if (allowed) entry.allowedHosts.add(host)
   return allowed
+}
+
+function broadcastAgentEvent(payload: { tool: string; scope: string; sessionID?: string }) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue
+    win.webContents.send("browser-agent", payload)
+  }
 }
 
 async function runTool(
@@ -287,19 +418,23 @@ async function runTool(
   if (name === "computer_indicator") return indicate(args, nativeTheme.shouldUseDarkColors)
   if (name === "computer_watch") return watch(signal)
   if (name === "render_svg") return renderSvg(String(args.svg ?? ""))
-  const window = state.window ?? BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  const scope = browserScopeKey(typeof args.directory === "string" ? args.directory : undefined)
+  const sessionID = typeof args.sessionID === "string" ? args.sessionID : undefined
+  const entry = getOrCreateEntry(scope)
+  const window =
+    entry.window ?? state.activeWindow ?? BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
   if (!window) throw new Error("Open Tenon Workbench to use its browser.")
-  const view = attach(window)
+  const view = attach(entry, window)
   const contents = view.webContents
-  window.webContents.send("browser-agent", { tool: name })
+  broadcastAgentEvent({ tool: name, scope, ...(sessionID ? { sessionID } : {}) })
   if (name === "browser_navigate") {
     const url = normalizeURL(String(args.url ?? ""))
     if (!url) throw new Error("browser_navigate needs an http(s) URL.")
     const parsed = new URL(url)
-    if (!isLocal(parsed) && !(await askAgentHost(window, parsed.host, signal)))
+    if (!isLocal(parsed) && !(await askAgentHost(window, entry, parsed.host, signal)))
       throw new Error(`The user didn't allow opening ${parsed.host}.`)
     await contents.loadURL(url).catch(() => undefined)
-    sendState()
+    sendState(entry, window)
     return { text: JSON.stringify({ url: contents.getURL(), title: contents.getTitle() }) }
   }
   if (!contents.getURL()) throw new Error("No page is open. Call browser_navigate first.")
@@ -332,7 +467,7 @@ async function runTool(
     return { image: image.toPNG().toString("base64") }
   }
   if (name === "browser_console")
-    return { text: state.log.map((entry) => `[${entry.level}] ${entry.text}`).join("\n") || "No messages." }
+    return { text: entry.log.map((item) => `[${item.level}] ${item.text}`).join("\n") || "No messages." }
   throw new Error(`Unknown tool: ${name}`)
 }
 
@@ -361,9 +496,12 @@ export function startBrowserBridge() {
         .then((args) => {
           const name = (request.url ?? "").replace(/^\//, "")
           if (!name.startsWith("browser_")) return runTool(name, args, abandoned.signal)
-          state.agentCalls++
+          const entry = getOrCreateEntry(typeof args.directory === "string" ? args.directory : undefined)
+          entry.agentCalls++
           return runTool(name, args, abandoned.signal).finally(() =>
-            setTimeout(() => state.agentCalls--, AGENT_SETTLE_MS),
+            setTimeout(() => {
+              entry.agentCalls = Math.max(0, entry.agentCalls - 1)
+            }, AGENT_SETTLE_MS),
           )
         })
         .then(

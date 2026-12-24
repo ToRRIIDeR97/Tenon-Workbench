@@ -142,10 +142,14 @@ describe("AcpBackground tracker", () => {
 
   test("AC-4 stops every claimed command that is still running when the harness closes", () => {
     const tracker = AcpBackground.make()
+    expect(tracker.active()).toBe(false)
     tracker.claim("toolu_1")
     tracker.claim("toolu_2")
+    expect(tracker.active()).toBe(true)
     tracker.observe({ ...exited(0), toolCallId: "toolu_2" })
+    expect(tracker.active()).toBe(true)
     expect(tracker.close()).toEqual([{ callID: "toolu_1", outcome: { state: "stopped" } }])
+    expect(tracker.active()).toBe(false)
     expect(tracker.close()).toEqual([])
   })
 })

@@ -254,11 +254,11 @@ type PlatformBase = {
   openLocalFile?(url: string): void
   fileViewerURL?(directory: string, path: string): Promise<string | undefined>
   browser?: {
-    show(bounds?: { x: number; y: number; width: number; height: number }): Promise<void>
-    navigate(url: string): Promise<void>
-    history(direction: "back" | "forward" | "reload"): Promise<void>
-    capture(rect?: { x: number; y: number; width: number; height: number }): Promise<string | undefined>
-    pick(): Promise<{
+    show(bounds?: { x: number; y: number; width: number; height: number }, scope?: string): Promise<void>
+    navigate(url: string, scope?: string): Promise<void>
+    history(direction: "back" | "forward" | "reload", scope?: string): Promise<void>
+    capture(rect?: { x: number; y: number; width: number; height: number }, scope?: string): Promise<string | undefined>
+    pick(scope?: string): Promise<{
       selector: string
       tag: string
       text: string
@@ -268,6 +268,7 @@ type PlatformBase = {
     } | null>
     onState(
       cb: (state: {
+        scope?: string
         url: string
         title: string
         loading: boolean
@@ -277,7 +278,7 @@ type PlatformBase = {
         error?: BrowserFailure
       }) => void,
     ): () => void
-    onAgent(cb: (event: { tool: string }) => void): () => void
+    onAgent(cb: (event: { tool: string; scope?: string; sessionID?: string }) => void): () => void
   }
   device?: {
     status(): Promise<{

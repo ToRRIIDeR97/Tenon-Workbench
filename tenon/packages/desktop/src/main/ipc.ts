@@ -484,24 +484,35 @@ export function registerIpcHandlers(deps: Deps) {
 
   trustedHandle(
     "browser-show",
-    (event: IpcMainInvokeEvent, bounds?: { x: number; y: number; width: number; height: number }) => {
+    (event: IpcMainInvokeEvent, bounds?: { x: number; y: number; width: number; height: number }, scope?: string) => {
       const window = BrowserWindow.fromWebContents(event.sender)
-      if (window) showBrowser(window, bounds && Number.isFinite(bounds.width) ? bounds : undefined)
+      if (window)
+        showBrowser(
+          window,
+          bounds && Number.isFinite(bounds.width) ? bounds : undefined,
+          typeof scope === "string" ? scope : undefined,
+        )
     },
   )
-  trustedHandle("browser-navigate", (event: IpcMainInvokeEvent, url: string) => {
+  trustedHandle("browser-navigate", (event: IpcMainInvokeEvent, url: string, scope?: string) => {
     const window = BrowserWindow.fromWebContents(event.sender)
-    return window && typeof url === "string" ? navigateBrowser(window, url) : undefined
+    return window && typeof url === "string"
+      ? navigateBrowser(window, url, typeof scope === "string" ? scope : undefined)
+      : undefined
   })
-  trustedHandle("browser-history", (_event: IpcMainInvokeEvent, direction: "back" | "forward" | "reload") =>
-    browserHistory(direction),
+  trustedHandle(
+    "browser-history",
+    (_event: IpcMainInvokeEvent, direction: "back" | "forward" | "reload", scope?: string) =>
+      browserHistory(direction, typeof scope === "string" ? scope : undefined),
   )
   trustedHandle(
     "browser-capture",
-    (_event: IpcMainInvokeEvent, rect?: { x: number; y: number; width: number; height: number }) =>
-      captureBrowser(rect),
+    (_event: IpcMainInvokeEvent, rect?: { x: number; y: number; width: number; height: number }, scope?: string) =>
+      captureBrowser(rect, typeof scope === "string" ? scope : undefined),
   )
-  trustedHandle("browser-pick", () => pickElement())
+  trustedHandle("browser-pick", (_event: IpcMainInvokeEvent, scope?: string) =>
+    pickElement(typeof scope === "string" ? scope : undefined),
+  )
 
   trustedHandle("device-status", () => deviceStatus())
   trustedHandle("device-boot", (_event: IpcMainInvokeEvent, platform: DevicePlatform, id: string) =>
