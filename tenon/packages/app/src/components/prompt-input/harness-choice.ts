@@ -4,12 +4,6 @@ import type { PromptInputHarnessController } from "./harness-controls"
 
 export const searchableModelCount = 8
 
-/**
- * The harness a new thread should use when the user has no saved preference:
- * CodeTonomy — shown as `Default agent (CodeTonomy)` — whenever it is
- * available, then any other available harness. Availability comes from the
- * server probe.
- */
 export function preferredDefaultHarness<T extends { readonly id: Harness.InstanceID; readonly status: string }>(
   instances: ReadonlyArray<T>,
 ): T | undefined {

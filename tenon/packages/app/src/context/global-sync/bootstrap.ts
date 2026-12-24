@@ -316,8 +316,6 @@ export const loadSkillsQuery = (
 ) =>
   queryOptions({
     queryKey: [scope, directory, "skills"] as const,
-    // One request for both: the catalog lists what the "/" menu offers, and the skills carry the instructions a
-    // chosen chip sends. Settings reads the same key, so a refresh or a switch updates both places at once.
     queryFn: () =>
       retry(async () => {
         const [catalog, skills] = await Promise.all([listSkillCatalog(input, directory), listSkills(input, directory)])

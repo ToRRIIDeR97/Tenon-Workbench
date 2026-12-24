@@ -112,8 +112,6 @@ describe("SkillV2", () => {
             await write(folder, "second", "Added later")
           })
 
-          // Settings → Skills and the "/" menu both read this, so a skill dropped into the folder must appear
-          // without restarting the server.
           expect((yield* skill.list()).map((item) => item.name)).toEqual(["first", "second"])
         }),
       ),

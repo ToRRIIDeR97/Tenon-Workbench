@@ -77,7 +77,6 @@ describe("preferredDefaultHarness", () => {
 
   test("falls back to the first other available harness when CodeTonomy is unavailable", () => {
     expect(preferredDefaultHarness([codetonomy("unavailable"), codex, claude])?.id).toBe(Harness.Codex)
-    // Lists may not contain CodeTonomy at all.
     expect(preferredDefaultHarness([codex])?.id).toBe(Harness.Codex)
   })
 

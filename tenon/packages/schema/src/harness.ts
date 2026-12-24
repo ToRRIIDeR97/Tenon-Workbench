@@ -180,17 +180,7 @@ export const RefreshInput = Schema.Struct({
 }).annotate({ identifier: "Harness.RefreshInput" })
 export interface RefreshInput extends Schema.Schema.Type<typeof RefreshInput> {}
 
-/**
- * Display name for `Harness.CodeTonomy`, Tenon's Default agent (PR B4).
- * The bracketed suffix keeps both built-in agents recognisable as "Default
- * agent" while making clear they are different drivers.
- */
 export const DefaultAgentName = "Default agent (CodeTonomy)"
-/**
- * Display name for the legacy built-in loop (`Harness.OpenCode`). The loop is
- * no longer offered in any harness list or picker; the name is kept only so
- * historical `opencode` sessions still open/resume untouched internally.
- */
 export const LegacyDefaultAgentName = "Default agent (Legacy)"
 export const OpenCode = InstanceID.make("opencode")
 export const OpenCodeAcp = InstanceID.make("opencode-acp")

@@ -27,10 +27,6 @@ export function createComposerHarness(input: {
   const server = useServer()
   const serverSDK = useServerSDK()
   const [state, setState] = createStore({
-    // PR B4: new threads default to the Default agent (CodeTonomy). The effect
-    // below swaps to the legacy built-in loop (or any available harness) when
-    // CodeTonomy reports unavailable, e.g. before its binary is staged. An
-    // explicit saved preference arrives via `initial()` and wins.
     harnessInstanceID: Harness.CodeTonomy as Harness.InstanceID,
     harnessModel: undefined as Harness.ModelSelection | undefined,
     builtInModel: undefined as PromptModel | undefined,

@@ -21,7 +21,6 @@ import { InstanceStore } from "../../src/project/instance-store"
 import { TestLLMServer } from "../lib/llm-server"
 
 const noopBootstrap = Layer.succeed(InstanceBootstrap.Service, InstanceBootstrap.Service.of({ run: Effect.void }))
-// Windows only creates symlinks with Developer Mode or elevation, so symlink tests skip without it.
 export const canSymlink = (() => {
   if (process.platform !== "win32") return true
   const dir = mkdtempSync(path.join(os.tmpdir(), "opencode-symlink-"))
@@ -65,7 +64,6 @@ export async function disposeAllInstances() {
   await InstanceRuntime.disposeAllInstances()
 }
 
-// Strip null bytes from paths (defensive fix for CI environment issues)
 function sanitizePath(p: string): string {
   return p.replace(/\0/g, "")
 }

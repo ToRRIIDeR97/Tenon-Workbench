@@ -71,9 +71,6 @@ const cuaDriverResources = existsSync(path.join(packageDir, "resources", "cua-dr
   ? [{ from: "resources/cua-driver", to: "cua-driver", filter: ["**/*", "!.version"] }]
   : (console.warn("Cua Driver not found in resources/cua-driver; the package will have no computer use driver"), [])
 
-// CodeTonomy is staged into resources/codetonomy by scripts/stage-codetonomy.ts
-// for release builds. Absent staged binary => no extraResources entry, so local
-// dev packages still build and the harness falls back to Codetonomy on PATH.
 const codetonomyDir = path.join(packageDir, "resources", "codetonomy")
 const codetonomyBinary = process.platform === "win32" ? "Codetonomy.exe" : "Codetonomy"
 const codetonomyResources = existsSync(path.join(codetonomyDir, codetonomyBinary))

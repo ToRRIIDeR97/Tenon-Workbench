@@ -796,7 +796,6 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
     refreshProviders,
     updateConfig: updateConfigMutation.mutateAsync,
     reloadConfig: () => queryClient.refetchQueries({ queryKey: [serverSDK.scope, "config"] }),
-    /** Re-reads the folders whose skills are on screen, so a skill added on disk reaches the "/" menu and Settings. */
     refreshSkills: () =>
       queryClient.refetchQueries({
         type: "active",

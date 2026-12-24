@@ -20,7 +20,6 @@ describe("fallbackHarnesses", () => {
       id: Harness.CodeTonomy,
       driver: Harness.AcpDriver,
       name: "Default agent (CodeTonomy)",
-      // No server to probe, so availability is unknown for every harness.
       status: "unavailable",
     })
     expect(harnesses.map((item) => item.id)).toEqual([

@@ -325,8 +325,6 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
               const instances = yield* harnesses(session)
               return instances.map((instance) => ({
                 id: instance.id,
-                // Instance names already carry the PR B4 labels
-                // (`Default agent (CodeTonomy)` / `(Legacy)`); use them as-is.
                 name: instance.name,
                 status: instance.status,
                 current: instance.id === session.harnessInstanceID,

@@ -188,7 +188,6 @@ test("custom Hugging Face and local models persist across a reload", async () =>
   await persistCustomModels(file, models)
   expect(await loadCustomModels(file)).toEqual(models)
 
-  // Removing a custom model drops its entry (the service also deletes the file).
   const remaining = models.filter((model) => model.id !== local.id)
   await persistCustomModels(file, remaining)
   expect((await loadCustomModels(file)).map((model) => model.id)).toEqual([hf.id])

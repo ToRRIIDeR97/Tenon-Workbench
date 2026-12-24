@@ -198,8 +198,6 @@ describe("configuredInstances wiring", () => {
       driver: Harness.AcpDriver,
       name: Harness.DefaultAgentName,
     })
-    // The legacy built-in loop is no longer a configured instance, so it never
-    // appears in user-facing lists; its ID stays reserved (see registry).
     expect(instances.map((item) => item.id)).toEqual([
       Harness.CodeTonomy,
       Harness.Codex,

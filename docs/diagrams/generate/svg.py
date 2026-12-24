@@ -1,4 +1,3 @@
-"""Tiny SVG builder for the docs/diagrams set. Script-free, theme-aware output."""
 from xml.sax.saxutils import escape
 
 STYLE = """
