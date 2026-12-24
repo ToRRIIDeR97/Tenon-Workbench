@@ -27,14 +27,10 @@ export function SettingsCommandCentreV2() {
   const [instances] = createResource(directory, (dir) =>
     listHarnessesForServer({ server: serverSDK().server.http, fetch: platform.fetch }, dir).catch(() => []),
   )
-  // A stored legacy (`opencode`) choice migrates to the CodeTonomy Default agent.
   const harnessID = () => {
     const stored = current().harnessID
     return !stored || stored === Harness.OpenCode ? Harness.CodeTonomy : stored
   }
-  // The Default agent (CodeTonomy) lists first, then the remaining harnesses.
-  // The legacy built-in loop is never offered (also filtered out defensively
-  // in case an older server still lists it).
   const harnessOptions = createMemo(() => [
     {
       value: Harness.CodeTonomy as string,

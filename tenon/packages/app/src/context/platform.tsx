@@ -35,7 +35,6 @@ export type DeviceInput =
   | { kind: "key"; key: "home" | "back" | "enter" }
 
 export type DictationFailure = { code: string; help?: { key: string; url: string } }
-// Built-in ids plus generated `custom:` ids for user-added models.
 export type DictationModelID = string
 export type DictationModelEntry = {
   id: DictationModelID

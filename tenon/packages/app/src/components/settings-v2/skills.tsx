@@ -43,8 +43,6 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
     () => props.directory() || layout.home.workspace() || serverSync().data.path.home || undefined,
   )
   const server = () => ({ server: serverSdk().server.http, fetch: platform.fetch })
-  // The same query the "/" menu reads, so a skill added on disk, a refresh here, or a switch made in either place
-  // updates both at once.
   const catalog = createQuery(() => ({
     ...serverSync().queryOptions.skills(pathKey(directory() ?? "")),
     enabled: !!directory(),
@@ -54,7 +52,6 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
     setSaved({})
     void serverSync().refreshSkills()
   }
-  // One switch at a time per skill, so a slow save can't be overtaken by a second click.
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set())
   const [saved, setSaved] = createSignal<Readonly<Record<string, boolean>>>({})
   const [filter, setFilter] = createStore({ query: "", section: "all" })
@@ -71,8 +68,6 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
     void setSkillEnabled(server(), dir, name, enabled, harness)
       .then((result) => {
         setSaved((current) => ({ ...current, [key]: result.enabled }))
-        // A switched-off Tenon skill must leave the "/" menu, and a renamed SKILL.md moves its path while a shared
-        // file changes other harnesses' rows. Either way the shared query is what both pages read.
         void serverSync().refreshSkills()
       })
       .catch((error: unknown) =>
@@ -108,8 +103,6 @@ export const SettingsSkillsV2: Component<{ directory: Accessor<string | undefine
               {language.t("secondBrain.skills.noLocation")}
             </div>
           </Match>
-          {/* The query is shared, so a failed refetch from the "/" menu must not replace a list that is still
-              usable; the error page is only for a first load that never succeeded. */}
           <Match when={catalog.error && !catalog.data}>
             <PageEmpty
               error

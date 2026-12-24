@@ -1,22 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Stage a built CodeTonomy binary into `resources/codetonomy/` so
- * electron-builder ships it as an extraResource for release builds
- * (PR B3: users must not need Rust/Node toolchains for the Default agent).
- *
- * Usage:
- *   bun ./scripts/stage-codetonomy.ts [<Codetonomy[.exe] file | dir containing it>] [<sandbox-windows dir>]
- *   TENON_CODETONOMY_BIN_SOURCE=... TENON_CODETONOMY_SANDBOX_WINDOWS=... bun ./scripts/stage-codetonomy.ts
- *
- * With no argument it looks for a sibling `codetonomy` checkout's release
- * build (`../codetonomy/target/release/Codetonomy[.exe]`, then `debug/`).
- * With nothing to stage it warns and exits 0, so local dev builds without a
- * staged binary never break; an explicit source that does not exist is a
- * hard error. On Windows a `sandbox-windows/` bundle found next to the
- * binary (or given explicitly) is staged beside it — CodeTonomy then finds
- * `sandbox-windows/bin/codetonomy-sandbox.exe` under the worker root that
- * the desktop main process advertises via `TENON_CODETONOMY_WORKER_ROOT`.
- */
 import { existsSync } from "node:fs"
 import { chmod, copyFile, cp, mkdir, stat } from "node:fs/promises"
 import path from "node:path"

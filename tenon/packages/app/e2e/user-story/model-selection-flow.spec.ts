@@ -4,7 +4,6 @@ import { expectAppVisible } from "../utils/waits"
 import { openFolderFromWorkspaceMenu } from "../utils/sidebar"
 
 const directory = "C:/OpenCode/NewProject"
-// A folder opened without a saved workspace name is labelled with its own name.
 const directoryLabel = "NewProject"
 
 test("opens a project from the sidebar, connects OpenCode Go, and selects its model in a new thread", async ({

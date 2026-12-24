@@ -1420,9 +1420,6 @@ function withCodeTonomyBridge(instances: ReadonlyArray<InstanceConfig>, env: Rec
   return instances.map((instance) => {
     if (instance.id !== Harness.CodeTonomy) return instance
     const current = isRecord(instance.config.env) ? instance.config.env : {}
-    // Bundled Windows sandbox worker root (when detected) is scoped launch
-    // config, independent of whether a credentials bridge was synthesized.
-    // Explicit instance env wins over it; the bridge wins over current env.
     const binary = HarnessCodeTonomyBinary.resolveCodeTonomyBinary({
       command: typeof instance.config.command === "string" ? instance.config.command : undefined,
     })
@@ -1462,14 +1459,7 @@ export function configuredInstances(
   registry: Readonly<Record<string, ConfigHarness.Instance>>,
   globalConfig: string,
 ) {
-  // Bundled binary wins over PATH in packaged builds; no env in dev mode, so
-  // the built-in config (and Settings display) is unchanged there.
   const codetonomy = HarnessCodeTonomyBinary.resolveCodeTonomyBinary()
-  // CodeTonomy is Tenon's Default agent and is listed first so pickers and
-  // first-available fallbacks prefer it. The legacy built-in loop
-  // (`Harness.OpenCode`) is intentionally not listed: it no longer appears in
-  // any user-facing harness list, while its ID stays reserved and its driver
-  // stays wired up internally so historical `opencode` sessions still resolve.
   const instances = new Map<Harness.InstanceID, InstanceConfig>([
     [
       Harness.CodeTonomy,

@@ -26,10 +26,8 @@ describe("createSidecarEnv", () => {
       TENON_CODETONOMY_BIN: join(dir, "Codetonomy.exe"),
       TENON_CODETONOMY_WORKER_ROOT: dir,
     })
-    // Nothing staged (dev): no env, PATH fallback downstream.
     expect(codetonomyResourceEnv("/res", "win32", () => false)).toEqual({})
     expect(codetonomyResourceEnv(undefined, "win32", () => true)).toEqual({})
-    // The sandbox worker root is only advertised on Windows.
     expect(codetonomyResourceEnv("/res", "darwin", (candidate) => candidate === join(dir, "Codetonomy"))).toEqual({
       TENON_CODETONOMY_BIN: join(dir, "Codetonomy"),
     })

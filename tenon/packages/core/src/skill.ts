@@ -107,9 +107,6 @@ const layer = Layer.effect(
       return skills
     })
 
-    // Folder sources are re-read on every call: a skill added or edited on disk shows up in the next "/" menu,
-    // Settings refresh and agent turn without restarting the server. Only URL sources are cached, since pulling
-    // one re-downloads its files and a failed pull must not retry on every lookup.
     const cache = new Map<string, Info[]>()
     const all = Effect.fn("SkillV2.all")(function* () {
       const skills = new Map<string, Info>()

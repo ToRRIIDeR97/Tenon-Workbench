@@ -182,10 +182,6 @@ export function createPromptHarnessController(selection: HarnessSelection) {
     if (!available) return
     const current = available.find((item) => item.id === selection.current())
     if (current?.status !== "available" && loaded.state !== "ready") return
-    // PR B4: an unavailable/missing current harness falls back to the Default
-    // agent (CodeTonomy) when available, else the legacy built-in loop. A
-    // current harness that is available (including a legacy `opencode`
-    // session's) is kept untouched above.
     const selected =
       current?.status === "available"
         ? current

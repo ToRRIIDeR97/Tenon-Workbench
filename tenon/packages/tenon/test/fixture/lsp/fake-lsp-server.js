@@ -1,5 +1,3 @@
-// Simple JSON-RPC 2.0 LSP-like fake server over stdio
-
 let nextId = 1
 let readBuffer = Buffer.alloc(0)
 let lastChange = null

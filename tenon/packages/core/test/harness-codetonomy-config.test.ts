@@ -13,7 +13,6 @@ const key = (integrationID: string, value: string): HarnessCodeTonomyConfig.Stor
 })
 
 const oauth = (integrationID: string, secret: string): HarnessCodeTonomyConfig.StoredCredential =>
-  // Real OAuth rows also carry access/refresh tokens; the bridge must never read or leak them.
   ({
     integrationID,
     value: { type: "oauth", access: secret, refresh: secret },
@@ -115,7 +114,6 @@ describe("CodeTonomy credentials bridge", () => {
     }
     if (process.platform !== "win32") expect((await fs.stat(file)).mode & 0o777).toBe(0o600)
 
-    // Unchanged content is not rewritten on the next load.
     const again = await Effect.runPromise(HarnessCodeTonomyConfig.write(dataDir, { credentials: connected }))
     expect(again.wrote).toBe(false)
     expect(again.env).toEqual(written.env)
@@ -149,7 +147,6 @@ describe("CodeTonomy credentials bridge", () => {
     expect(Object.keys(bridge.env).some((name) => name.startsWith("TENON_"))).toBe(false)
     expect(bridge.skippedUnsupportedProviders).toEqual(["groq"])
 
-    // The managed CODETONOMY_HOME wins over the inherited one, and nothing else leaks through.
     const env = harnessEnvironment(bridge.env, {
       PATH: "/usr/bin",
       CODETONOMY_HOME: "/standalone/.codetonomy",

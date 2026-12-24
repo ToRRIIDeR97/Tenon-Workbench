@@ -66,7 +66,6 @@ export const DICTATION_MODELS = [
 
 export type BuiltinDictationModel = (typeof DICTATION_MODELS)[number]
 export type DictationModel = BuiltinDictationModel
-// Built-in ids plus generated `custom:` ids for user-added models; validated against the known list at runtime.
 export type DictationModelID = string
 
 export function dictationModelURL(model: { repository: string; revision: string; file: string }) {

@@ -216,7 +216,6 @@ describe("ACP subagent shapes", () => {
       name: "acp_subagent",
       input: { description: "child1", subagent_type: "child1" },
     })
-    // The child tool never surfaces as a top-level call; it nests under the card.
     expect(events.filter((event) => event.type === "tool-call")).toHaveLength(1)
     expect([...state.tools.get(card)!.steps.values()]).toEqual([
       { tool: "acp_read", title: "notes.txt", status: "completed" },
@@ -261,10 +260,8 @@ describe("ACP subagent shapes", () => {
         },
       }),
     ).toEqual({ used: 4, inputTokens: 3, outputTokens: 2, cachedReadTokens: 1, cost: 0.5 })
-    // No childId / no usage: not a CodeTonomy card usage.
     expect(AcpHarness.codetonomySubagentUsage({ _meta: { usage: { inputTokens: 3 } } })).toBeUndefined()
     expect(AcpHarness.codetonomySubagentUsage({ _meta: { childId: "child1" } })).toBeUndefined()
-    // Claude's parser is unchanged.
     expect(
       AcpHarness.claudeSubagentUsage({
         _meta: { claudeCode: { toolResponse: { usage: { input_tokens: 10, output_tokens: 5 } } } },

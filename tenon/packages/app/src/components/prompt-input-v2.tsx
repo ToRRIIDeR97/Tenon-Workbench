@@ -228,21 +228,16 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
     }, [])
   })
   const info = createMemo(() => (props.controls.session.id ? sync().session.get(props.controls.session.id) : undefined))
-  // Tenon's switched-on skills, then the active harness's own. Only Tenon skills carry their instructions.
-  // This is the same query Settings → Skills reads, so a refresh there, a switch, or a skill added on disk is
-  // seen here too instead of a list frozen when the composer mounted.
   const skillsQuery = useQuery(() => ({
     ...serverSync().queryOptions.skills(pathKey(sdk().directory)),
     placeholderData: (previous) => previous,
   }))
-  // Opening the "/" menu re-reads the folders: a skill added since the last look shows up without a restart.
   const refreshSkills = () => void skillsQuery.refetch()
   const skillData = createMemo<[Skill.Catalog, Skill.Info[]] | undefined>(() => {
     if (skillsQuery.status !== "success") return
     const data = skillsQuery.data
     return data && [data.catalog, [...data.skills]]
   })
-  // The inline "/" popover opens either by typing a slash or from the composer menu; either way the list is fresh.
   createEffect(
     on(
       () => interaction[0].popover.type,
