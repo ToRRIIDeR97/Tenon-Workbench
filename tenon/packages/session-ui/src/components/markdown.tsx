@@ -565,6 +565,7 @@ export function Markdown(
     }
     const viewLabels = {
       open: i18n.t("secondBrain.message.view.open"),
+      expand: i18n.t("secondBrain.message.view.expand"),
       pin: i18n.t("secondBrain.message.view.pin"),
       pinned: i18n.t("secondBrain.message.view.pinned"),
       unsupported: i18n.t("secondBrain.message.view.unsupported"),

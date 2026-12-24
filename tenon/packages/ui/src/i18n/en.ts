@@ -242,6 +242,7 @@ export const dict: Record<string, string> = {
   "secondBrain.fileReference.items.one": "{{count}} item",
   "secondBrain.fileReference.items.other": "{{count}} items",
   "secondBrain.message.view.open": "Open",
+  "secondBrain.message.view.expand": "Expand",
   "secondBrain.message.view.pin": "Pin to Project",
   "secondBrain.message.view.pinned": "Pinned",
   "secondBrain.message.view.unsupported": "No preview for this file type. Open it to see it.",

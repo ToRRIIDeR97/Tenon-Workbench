@@ -99,7 +99,9 @@ export function ComposerBox(props: {
         fallback={
           <>
             {props.controls}
-            {actions}
+            <div data-slot="composer-compact-actions" class="flex h-8 shrink-0 items-center gap-[inherit]">
+              {actions}
+            </div>
           </>
         }
       >
