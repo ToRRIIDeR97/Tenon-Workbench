@@ -757,6 +757,70 @@ describe("ACP harness", () => {
     ])
   })
 
+  test("prefers configOptions models over flattened legacy models such as Antigravity", () => {
+    const parsed = AcpHarness.sessionModels({
+      models: {
+        currentModelId: "gemini-4-neon-high",
+        availableModels: [
+          { modelId: "gemini-4-neon-high", name: "Gemini Neon (High)" },
+          { modelId: "gemini-4-neon-medium", name: "Gemini Neon (Medium)" },
+          { modelId: "gemini-4-neon-low", name: "Gemini Neon (Low)" },
+          { modelId: "claude-opus-5-5-medium", name: "Claude Opus 5.5 (Medium)" },
+        ],
+      },
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          type: "select",
+          currentValue: "gemini-4-neon",
+          options: [
+            { value: "gemini-4-neon", name: "Gemini Neon" },
+            { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+            { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+          ],
+        },
+        {
+          id: "thought_level",
+          category: "thought_level",
+          type: "select",
+          currentValue: "high",
+          options: [
+            { value: "low", name: "Low" },
+            { value: "medium", name: "Medium" },
+            { value: "high", name: "High" },
+            { value: "xhigh", name: "Extra" },
+          ],
+        },
+      ],
+    })
+    expect(parsed.configId).toBe("model")
+    expect(parsed.current).toBe("gemini-4-neon")
+    expect(parsed.effort).toEqual({
+      configId: "thought_level",
+      current: "high",
+      values: ["low", "medium", "high", "xhigh"],
+    })
+    expect(parsed.models.map((model) => [model.id, model.name, model.reasoningEfforts, model.isDefault])).toEqual([
+      ["gemini-4-neon", "Gemini Neon", ["low", "medium", "high", "xhigh"], true],
+      ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)", [], false],
+      ["claude-opus-5-5", "Claude Opus 5.5", [], false],
+    ])
+  })
+
+  test("falls back to legacy models when the configOptions model select has no options", () => {
+    const parsed = AcpHarness.sessionModels({
+      models: {
+        currentModelId: "openai/gpt",
+        availableModels: [{ modelId: "openai/gpt", name: "GPT" }],
+      },
+      configOptions: [{ id: "model", category: "model", type: "select", currentValue: "openai/gpt", options: [] }],
+    })
+    expect(parsed.configId).toBe("model")
+    expect(parsed.current).toBe("openai/gpt")
+    expect(parsed.models.map((model) => [model.id, model.name, model.isDefault])).toEqual([["openai/gpt", "GPT", true]])
+  })
+
   test("maps tool kinds to permission actions", () => {
     expect(["execute", "edit", "move", "search", "fetch", "think", undefined].map(AcpHarness.permissionAction)).toEqual(
       ["bash", "edit", "edit", "read", "webfetch", "acp_tool", "acp_tool"],
