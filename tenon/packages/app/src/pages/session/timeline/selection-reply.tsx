@@ -187,10 +187,14 @@ function ReplyCard(props: { card: Card; onClose: () => void; onFallback: (quote:
   let element: HTMLDivElement | undefined
   let field: HTMLTextAreaElement | undefined
   let focusFrame = 0
+  let focusAttempts = 0
   let leaving = false
   const focusField = () => {
     if (!field || leaving) return
     field.focus({ preventScroll: true })
+    if (document.activeElement === field || focusAttempts >= 6) return
+    focusAttempts += 1
+    focusFrame = requestAnimationFrame(focusField)
   }
   const controller = createComposerController({
     send: (text) => {
@@ -235,9 +239,9 @@ function ReplyCard(props: { card: Card; onClose: () => void; onFallback: (quote:
 
   onMount(() => {
     if (element && !reducedMotion()) grow(element, props.card)
+    focusAttempts = 0
     focusField()
     queueMicrotask(focusField)
-    focusFrame = requestAnimationFrame(focusField)
     const resize = () => setPlacement(place())
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && element?.contains(event.target)) return
@@ -284,35 +288,47 @@ function ReplyCard(props: { card: Card; onClose: () => void; onFallback: (quote:
           sendLabel={language.t("secondBrain.quote.send")}
           ref={(textarea) => {
             field = textarea
+            focusAttempts = 0
             focusField()
             queueMicrotask(focusField)
           }}
           onKeyDown={keyDown}
-          class="!flex-wrap !items-end !gap-0.5 !rounded-[20px] !p-1 !bg-v2-background-bg-floating !shadow-[var(--v2-elevation-floating)]"
+          autofocus
+          class="!flex-wrap !items-end !gap-0 !rounded-[20px] !p-1 !bg-v2-background-bg-floating !shadow-[var(--v2-elevation-floating)] focus-within:!shadow-[0_0_0_2px_var(--v2-border-border-focus),var(--v2-elevation-floating)]"
           header={
-            <div data-slot="reply-header" class="flex min-w-0 basis-full items-center gap-0.5">
+            <div
+              data-slot="reply-header"
+              class="grid min-w-0 basis-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-0.5 p-0.5"
+            >
               <span
                 data-slot="reply-label"
-                class="flex h-8 shrink-0 items-center gap-1.5 px-3 text-[13px] font-[500] text-v2-text-text-muted"
+                class="col-start-1 row-start-1 flex h-8 min-w-0 shrink-0 items-center gap-1.5 px-3 text-[13px] font-[500] text-v2-text-text-muted"
               >
                 <IconV2 name="reply" class="shrink-0" />
                 {language.t("secondBrain.quote.reply")}
               </span>
-              <blockquote
-                data-slot="reply-passage"
-                title={props.card.text}
-                class="m-0 min-w-0 flex-1 truncate text-[12.5px] text-v2-text-text-faint"
-              >
-                {props.card.text}
-              </blockquote>
               <IconButtonV2
                 type="button"
                 variant="ghost-muted"
                 size="normal"
+                class="col-start-2 row-start-1"
                 aria-label={language.t("secondBrain.quote.close")}
                 icon={<IconV2 name="close" size="small" />}
                 onClick={() => dismiss("closed")}
               />
+              <blockquote
+                data-slot="reply-passage"
+                title={props.card.text}
+                class="col-span-2 row-start-2 m-0 flex min-w-0 items-start gap-2 rounded-[13px] bg-v2-background-bg-layer-02 px-3 py-2 text-[12.5px] leading-[1.45] text-v2-text-text-muted"
+              >
+                <span
+                  aria-hidden="true"
+                  class="my-[3px] w-[2px] shrink-0 self-stretch rounded-full bg-v2-icon-icon-accent"
+                />
+                <span data-slot="reply-passage-text" class="line-clamp-2 min-w-0 break-words">
+                  {props.card.text}
+                </span>
+              </blockquote>
             </div>
           }
         />
