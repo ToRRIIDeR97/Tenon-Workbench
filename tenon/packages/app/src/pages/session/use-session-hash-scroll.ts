@@ -21,14 +21,18 @@ export const useSessionHashScroll = (input: {
   revealMessage?: (id: string) => void
   scheduleScrollState: (el: HTMLDivElement) => void
   consumePendingMessage: (key: string) => string | undefined
+  router?: {
+    location: { pathname: string; search: string; hash: string }
+    navigate: (to: string, options?: { replace?: boolean }) => void
+  }
 }) => {
   const visibleUserMessages = createMemo(() => input.visibleUserMessages())
   const messageById = createMemo(() => new Map(visibleUserMessages().map((m) => [m.id, m])))
   let pendingKey = ""
   let clearing = false
 
-  const location = useLocation()
-  const navigate = useNavigate()
+  const location = input.router?.location ?? useLocation()
+  const navigate = input.router?.navigate ?? useNavigate()
 
   const frames = new Set<number>()
   const queue = (fn: () => void) => {
@@ -132,7 +136,11 @@ export const useSessionHashScroll = (input: {
 
   createEffect(() => {
     const hash = location.hash
-    if (!hash) clearing = false
+    if (!hash) {
+      const wasClearing = clearing
+      clearing = false
+      if (wasClearing) return
+    }
     if (!input.sessionID() || !input.messagesReady()) return
     cancel()
     queue(() => applyHash("auto"))

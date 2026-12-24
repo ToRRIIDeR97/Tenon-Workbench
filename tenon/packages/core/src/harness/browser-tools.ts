@@ -167,6 +167,7 @@ export async function call(
   args: Record<string, unknown>,
   sessionID: string,
   seconds = TIMEOUT_SECONDS[name] ?? 60,
+  directory?: string,
 ): Promise<Result> {
   const url = process.env[URL_ENV]
   const token = process.env[TOKEN_ENV]
@@ -175,7 +176,7 @@ export async function call(
   const response = await fetch(`${url}/${name}`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...args, sessionID }),
+    body: JSON.stringify({ ...args, sessionID, ...(directory ? { directory } : {}) }),
     signal,
   }).catch((cause: unknown) => {
     throw signal.aborted ? new Error(`${name} is still running after ${seconds} seconds.`) : cause

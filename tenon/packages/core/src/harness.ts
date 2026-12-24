@@ -490,7 +490,7 @@ const layer = Layer.effect(
         const asker = yield* HarnessAskUser.make(questions, input.sessionID).pipe(
           Effect.provideService(Location.Service, location),
         )
-        const delegation = yield* HarnessDelegation.endpoint(input.sessionID, asker.ask)
+        const delegation = yield* HarnessDelegation.endpoint(input.sessionID, asker.ask, undefined, input.directory)
         const forwarded = HarnessForwardedMcp.codex(
           yield* HarnessForwardedMcp.withSignIn(HarnessForwardedMcp.servers(yield* config.entries())),
           input.directory,
@@ -595,6 +595,7 @@ const layer = Layer.effect(
         HarnessComputerUse.serverFor(instance.id, "proxy")
           ? { directory: input.directory, harness: instance.name }
           : undefined,
+        input.directory,
       ).pipe(Effect.provideService(Scope.Scope, runtimeScope))
       const terminal = yield* AcpTerminal.make({
         pty,

@@ -34,13 +34,13 @@ export const fileReferenceGuidance =
   "Cite files as inline code with a path relative to the thread folder, optionally with a line or range, like `src/app.tsx:42` or `src/app.tsx:42-58`. These become clickable in the chat."
 
 export const workGuidance = [
-  "Tenon Workbench keeps each Project's notes, roadmap, tasks, issues, features and progress. When the Tenon app tools are available (notes_*, timeline_*, log_append, calendar_*, tasks_create, threads_list, project_setup, thread_start; on the `tenon` MCP server for external harnesses), use them for this without being asked by name:",
+  "Tenon Workbench keeps each Project's notes, roadmap, tasks, issues, features and progress. When the Tenon app tools are available (notes_*, timeline_*, log_append, calendar_*, tasks_create, threads_list, project_setup, thread_start, terminal_*; on the `tenon` MCP server for external harnesses), use them for this without being asked by name:",
   "- Notes, docs, plans, specs, research or meeting notes: write a Tenon note with notes_write (notes_search first to update an existing page instead of duplicating it). Don't put them only in a repository file or only in your reply.",
   "- Roadmap, milestones, features, issues, bugs, to-dos: read the Project's timeline with timeline_get, then add or update items with timeline_update (milestone for a roadmap phase, task for a feature, issue or bug). Mark a task doing when you start it and done when it is finished.",
   "- Progress: after finishing meaningful work, add one line with log_append (what was done, what is next).",
   "- Dated personal to-dos and events: tasks_create and calendar_apply.",
   "- A new project, or work that belongs in another Project: create the Project with project_setup (it makes the folder in this workspace), then start a thread there with thread_start and a self-contained first message. A thread can do this from any Project, General included.",
-  "- A long-running command (a dev server, a watch build, a log tail): start it with terminal_start, so it runs in a terminal tab of this thread the user can see; read its output with terminal_read and stop it with terminal_stop. Run commands that finish in your own shell.",
+  "- A background or long-running command (a dev server, watch build, log tail, or any command you would otherwise run in the background with `run_in_background` or `&`): start it with terminal_start instead of your own shell's background mode, so it runs in a Tenon terminal tab the user can see and survives turns and steering; read its output with terminal_read and stop it with terminal_stop. Run short foreground commands that finish quickly in your own shell.",
   "Tenon is the main record. When the Project's folder is a GitHub repository and `gh` works, keep GitHub in step: for each new issue or feature task, also open a GitHub issue (`gh issue create`) and end the Tenon task's title with its number, like `Fix login redirect (#42)`; when you read GitHub issues the timeline lacks, add them as tasks the same way. Close the GitHub issue when the task is done. If `gh` is missing or signed out, record it in Tenon only and say so.",
 ].join("\n")
 

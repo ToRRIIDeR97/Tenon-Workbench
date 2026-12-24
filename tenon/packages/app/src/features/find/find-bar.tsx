@@ -36,7 +36,7 @@ export type FindTarget = {
   revision?: () => unknown
   placement?: "inside" | "above"
   search: (query: string) => number
-  select: (index: number) => void
+  select: (index: number, options?: { scroll?: boolean }) => void
   clear: () => void
 }
 
@@ -101,7 +101,7 @@ export function FindProvider(props: ParentProps) {
           : 0
     setState({ query, count, index })
     if (index < 0) current.clear()
-    else current.select(index)
+    else current.select(index, { scroll: !keep })
   }
 
   const open = (targetID?: string) => {
@@ -330,14 +330,15 @@ export function createDomFindTarget(input: {
       ranges = root ? domRanges(root, query) : []
       return ranges.length
     },
-    select: (index) => {
+    select: (index, options) => {
+      const scroll = options?.scroll !== false
       const area = editor()
       if (area && spans.length) {
-        revealInTextarea(area, spans[index])
+        if (scroll) revealInTextarea(area, spans[index])
         return
       }
       paintRanges(ranges, index)
-      revealRange(ranges[index])
+      if (scroll) revealRange(ranges[index])
     },
     clear: () => {
       ranges = []
