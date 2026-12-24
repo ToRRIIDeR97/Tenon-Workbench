@@ -429,9 +429,12 @@ Use `[font-weight:N]` when a weight must differ from the role.
   500 for the task in progress, a hollow ring for tasks to come, struck through
   when cancelled. An update that repeats the previous list shows nothing.
 - **Reply to a passage** (`selection-reply.tsx`): the selection pill grows
-  into a 400px floating card (radius 20px, floating elevation, ~74px tall):
-  the pill's own "↩ Reply" label, one faint truncated line of the passage and
-  Close on top; the text box with the mic and Send on the line below. The
+  into a 400px floating card (radius 20px, floating elevation): the pill's own
+  "↩ Reply" label and Close on top; the quoted passage on its own inset well
+  (radius 13px, layer-02 fill, a 2px accent rule on the left, muted text up to
+  two lines) below them; then the reply text box with the mic and Send on its
+  own line on the card surface. The card focuses the text box as soon as it
+  opens, and while it has focus the card edge becomes a 2px focus ring. The
   placeholder names the keys: Enter adds the reply to the composer as a
   two-line chip, Ctrl/⌘+Enter sends it now. The card opens from the pill's
   corner (upward from a pill above the selection, so the passage stays in

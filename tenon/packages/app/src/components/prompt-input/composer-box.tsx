@@ -16,6 +16,7 @@ export function ComposerBox(props: {
   controls?: JSX.Element
   onExpand?: (text: string) => void
   expandLabel?: string
+  autofocus?: boolean
   ref?: (element: HTMLTextAreaElement) => void
   onKeyDown?: (event: KeyboardEvent) => boolean
   class?: string
@@ -70,6 +71,7 @@ export function ComposerBox(props: {
           props.ref?.(element)
         }}
         rows={size() === "large" ? 2 : 1}
+        autofocus={props.autofocus}
         aria-label={props.label}
         placeholder={props.placeholder}
         value={props.controller.value()}
