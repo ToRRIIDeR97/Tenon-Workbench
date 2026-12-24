@@ -181,6 +181,14 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         success: described(BrainProject.Info, "Project updated"),
         error: errors,
       }),
+      HttpApiEndpoint.delete("removeProject", SecondBrainPaths.project, {
+        query: Schema.Struct({ ...ProjectQuery.fields, files: Schema.optional(Schema.Literals(["true", "false"])) }),
+        success: described(
+          BrainProject.Removed,
+          "The Project's card, and its folder when files is true, were moved to the system trash",
+        ),
+        error: errors,
+      }),
       HttpApiEndpoint.get("readProjectCover", SecondBrainPaths.projectCover, {
         query: ProjectQuery,
         success: described(BrainProject.Cover, "The Project's cover image as a data URL, or null"),

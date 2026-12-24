@@ -19,6 +19,7 @@ import { AgentAppTools } from "@/agents/app-tools"
 import { PlannerCalendar } from "@/planner/calendar"
 import { PlannerCalendarStore } from "@/planner/calendar-store"
 import { BrainProject } from "@/project/brain"
+import { Trash } from "@/util/trash"
 import { Project } from "@/project/project"
 import { Database } from "@tenon/core/database/database"
 import { HarnessRuntime } from "@tenon/core/harness"
@@ -30,6 +31,9 @@ import { LocationMutation } from "@tenon/core/location-mutation"
 import { LocationServiceMap, locationServiceMapLayer } from "@tenon/core/location-services"
 import { AbsolutePath } from "@tenon/core/schema"
 import { ProjectV2 } from "@tenon/core/project"
+import { SessionV2 } from "@tenon/core/session"
+import { SessionTable } from "@tenon/core/session/sql"
+import { isNull } from "drizzle-orm"
 import { Effect, Layer } from "effect"
 import { PlatformError } from "effect/PlatformError"
 import path from "node:path"
@@ -51,6 +55,7 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
     const projectService = yield* Project.Service
     const database = yield* Database.Service
     const sessions = yield* Session.Service
+    const execution = yield* SessionV2.Service
     const prompts = yield* SessionPrompt.Service
     const instances = yield* InstanceStore.Service
     const llm = yield* LLM.Service
@@ -218,6 +223,62 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       return yield* serialized(filesystem(BrainProject.update(ctx.query.id, ctx.payload))).pipe(
         failure("updateProject", ctx.query.id),
       )
+    })
+
+    const threadsWithin = Effect.fn("SecondBrain.threadsWithin")(function* (targets: ReadonlyArray<string>) {
+      const rows = yield* database.db
+        .select({ id: SessionTable.id, directory: SessionTable.directory })
+        .from(SessionTable)
+        .where(isNull(SessionTable.time_archived))
+        .all()
+        .pipe(Effect.orDie)
+      return rows.filter((row) => targets.some((target) => BrainProject.isWithin(target, row.directory)))
+    })
+
+    const removeProject = Effect.fn("SecondBrain.removeProject")(function* (ctx: {
+      query: { id: string; files?: "true" | "false" }
+    }) {
+      const known = yield* workspaces()
+      return yield* serialized(
+        Effect.gen(function* () {
+          const affected: Array<{ id: Session.Info["id"]; directory: string }> = []
+          const removed = yield* filesystem(
+            BrainProject.remove(ctx.query.id, {
+              files: ctx.query.files === "true",
+              workspaces: known,
+              prepare: (targets) =>
+                Effect.gen(function* () {
+                  affected.push(...(yield* threadsWithin(targets)))
+                  const active = yield* execution.active
+                  if (affected.some((thread) => active.has(thread.id)))
+                    return yield* new BrainProject.InvalidError({ reason: "threads_running" })
+                  yield* Effect.forEach(
+                    new Set([...targets, ...affected.map((thread) => thread.directory)]),
+                    (directory) =>
+                      instances
+                        .disposeDirectory(directory)
+                        .pipe(
+                          Effect.andThen(
+                            locations.invalidate(Location.Ref.make({ directory: AbsolutePath.make(directory) })),
+                          ),
+                        ),
+                    { discard: true },
+                  )
+                }),
+              trash: (target) =>
+                Effect.tryPromise({
+                  try: () => Trash.move(target),
+                  catch: () => new BrainProject.InvalidError({ reason: "trash_failed" }),
+                }),
+            }).pipe(Effect.provideService(Global.Service, Global.make())),
+          )
+          const archived = Date.now()
+          yield* Effect.forEach(affected, (thread) => sessions.setArchived({ sessionID: thread.id, time: archived }), {
+            discard: true,
+          })
+          return removed
+        }),
+      ).pipe(failure("removeProject", ctx.query.id))
     })
 
     const readProjectCover = Effect.fn("SecondBrain.readProjectCover")(function* (ctx: { query: { id: string } }) {
@@ -491,6 +552,7 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       .handle("removeInstructions", removeInstructions)
       .handle("readProject", readProject)
       .handle("updateProject", updateProject)
+      .handle("removeProject", removeProject)
       .handle("readProjectCover", readProjectCover)
       .handle("writeProjectCover", writeProjectCover)
       .handle("removeProjectCover", removeProjectCover)

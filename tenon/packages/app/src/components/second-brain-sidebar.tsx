@@ -979,7 +979,13 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
                         dialog.show(() => (
                           <DialogRemoveProject
                             name={props.project.name}
+                            path={
+                              props.project.entry.threadDirectoryKind === "folder"
+                                ? undefined
+                                : props.project.threadDirectory
+                            }
                             onRemove={() => props.ctrl.removeProject(props.project)}
+                            onDelete={(files) => props.ctrl.deleteProject(props.project, files)}
                           />
                         ))
                       }

@@ -181,6 +181,26 @@ describe("second brain project folders HttpApi", () => {
 })
 
 describe("second brain errors and recovery HttpApi", () => {
+  it.instance("refuses to delete an unknown Project or files Tenon may not touch", () =>
+    Effect.gen(function* () {
+      const test = yield* TestInstance
+      const headers = { "x-opencode-directory": test.directory, "content-type": "application/json" }
+      const project = yield* request("/second-brain/projects", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: "Alpha", outcome: "Ship", location: { displayPath: ".tenon", path: ".tenon" } }),
+      }).pipe(Effect.flatMap(json<BrainProject.Info>))
+      const remove = (id: string) => request(`/second-brain/project?id=${id}&files=true`, { method: "DELETE", headers })
+      expect((yield* remove("project_01MISSING")).status).toBe(404)
+      const refused = yield* remove(project.id)
+      expect(refused.status).toBe(400)
+      expect(yield* refused.json).toMatchObject({ data: { message: "protected_folder" } })
+      expect(yield* Effect.promise(() => readdir(path.join(test.directory, ".tenon", "projects")))).toEqual([
+        project.id,
+      ])
+    }),
+  )
+
   it.instance("returns the domain reason for rejected requests and lists past stray Project files", () =>
     Effect.gen(function* () {
       const test = yield* TestInstance

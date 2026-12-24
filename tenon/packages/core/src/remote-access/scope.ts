@@ -214,6 +214,7 @@ export const denied: ReadonlyArray<Route> = [
   ["POST", "/second-brain/projects/unlink"],
   ["GET", "/second-brain/project"],
   ["PATCH", "/second-brain/project"],
+  ["DELETE", "/second-brain/project"],
   ["GET", "/second-brain/project/cover"],
   ["PUT", "/second-brain/project/cover"],
   ["DELETE", "/second-brain/project/cover"],

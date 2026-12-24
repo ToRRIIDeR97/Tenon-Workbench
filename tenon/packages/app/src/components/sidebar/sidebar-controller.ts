@@ -25,6 +25,7 @@ import { useServerSync } from "@/context/server-sync"
 import {
   adoptProjectFolders,
   ignoreProjectFolders,
+  deleteProject,
   linkProjectFolder,
   listProjectThreads,
   scanProjects,
@@ -290,6 +291,21 @@ export function createSidebarController() {
 
   const removeProject = (project: SidebarProjectItem) =>
     isLinked(project) ? unlinkProject(project) : archiveProject(project)
+
+  const deleteProjectCard = async (project: SidebarProjectItem, files: boolean) => {
+    const directory = brainDirectory()
+    if (!directory) return
+    const wasOpen = activeProjectID() === project.id
+    await deleteProject(client(directory), project.id, files)
+    if (wasOpen && files) navigate("/")
+    await refreshProjects()
+    showToast({
+      title: language.t(
+        files ? "secondBrain.sidebar.projectDeleted.withFiles" : "secondBrain.sidebar.projectDeleted.keepFiles",
+      ),
+      description: project.name,
+    })
+  }
 
   const relocateProject = async (project: SidebarProjectItem, folder: string) => {
     const directory = brainDirectory()
@@ -960,6 +976,7 @@ export function createSidebarController() {
     addProject,
     isLinked,
     removeProject,
+    deleteProject: deleteProjectCard,
     relocateProject,
     refreshFolders,
     pendingFolders: () => local.pendingFolders,

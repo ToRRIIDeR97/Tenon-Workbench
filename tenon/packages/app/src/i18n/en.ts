@@ -1632,9 +1632,31 @@ export const dict = {
     "That folder is or contains your home folder or the app data folder, so it cannot be a project.",
   "secondBrain.sidebar.removeProject": "Remove from workspace…",
   "secondBrain.sidebar.removeProject.title": "Remove {{name}} from this workspace?",
-  "secondBrain.sidebar.removeProject.description":
-    "The project leaves this workspace's list and its card is archived. Its folder and files stay on disk.",
-  "secondBrain.sidebar.removeProject.confirm": "Remove",
+  "secondBrain.sidebar.removeProject.choice": "What to do with the project",
+  "secondBrain.sidebar.removeProject.archive": "Archive project",
+  "secondBrain.sidebar.removeProject.archive.description":
+    "Hide it from the sidebar. You can restore it from Projects, and its files stay on disk.",
+  "secondBrain.sidebar.removeProject.keepFiles": "Delete project, keep files",
+  "secondBrain.sidebar.removeProject.keepFiles.description":
+    "Its card, picture and settings go to the {{trash}}. Its folder stays on disk.",
+  "secondBrain.sidebar.removeProject.withFiles": "Delete project and files",
+  "secondBrain.sidebar.removeProject.withFiles.description":
+    "The project and everything in its folder go to the {{trash}}, and its threads are archived.",
+  "secondBrain.sidebar.removeProject.trash.windows": "Recycle Bin",
+  "secondBrain.sidebar.removeProject.trash.other": "Trash",
+  "secondBrain.sidebar.removeProject.delete": "Delete project",
+  "secondBrain.sidebar.removeProject.deleteWithFiles": "Delete project and files",
+  "secondBrain.sidebar.removeProject.error.threadsRunning":
+    "A thread in this project is still working. Stop it, then try again.",
+  "secondBrain.sidebar.removeProject.error.containsProject":
+    "Another project lives inside this folder, so its files can't be deleted here.",
+  "secondBrain.sidebar.removeProject.error.protectedFolder":
+    "This folder is protected or is a link to another place, so Tenon won't delete its files. You can still delete the project and keep them.",
+  "secondBrain.sidebar.removeProject.error.trashFailed":
+    "Some of the project couldn't be moved to the trash. Close any apps or terminals using its folder, then try again.",
+  "secondBrain.sidebar.projectDeleted.keepFiles": "Project deleted, files kept",
+  "secondBrain.sidebar.projectDeleted.withFiles": "Project and files deleted",
+  "secondBrain.sidebar.removeProject.confirm": "Archive",
   "secondBrain.sidebar.missingProject.resolve": "Resolve",
   "secondBrain.sidebar.missingProject.title": "Resolve {{name}}",
   "secondBrain.sidebar.missingProject.path": "Missing: {{path}}",
