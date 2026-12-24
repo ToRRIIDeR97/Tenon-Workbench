@@ -22,14 +22,16 @@ describe("view blocks", () => {
 
   test("kinds cover media, documents and models, else a plain file", () => {
     expect(
-      ["a.mp4", "a.mp3", "a.pdf", "a.gltf", "a.md", "a.csv", "a.json", "a.xlsx", "a.docx", "a.zip"].map(viewKind),
-    ).toEqual(["video", "audio", "pdf", "model", "markdown", "csv", "json", "sheet", "doc", "file"])
+      ["a.mp4", "a.mp3", "a.pdf", "a.gltf", "a.md", "a.csv", "a.json", "a.xlsx", "a.docx", "a.html", "a.zip"].map(
+        viewKind,
+      ),
+    ).toEqual(["video", "audio", "pdf", "model", "markdown", "csv", "json", "sheet", "doc", "html", "file"])
   })
 })
 
 describe.skipIf(typeof document === "undefined")("view windows", () => {
   test("the Pin button follows a list that loads after the window is drawn, and stops when replaced", () => {
-    const labels = { open: "Open", pin: "Pin", pinned: "Pinned", unsupported: "No viewer" }
+    const labels = { open: "Open", expand: "Expand", pin: "Pin", pinned: "Pinned", unsupported: "No viewer" }
     let pinned = false
     let change: ((pinned: boolean) => void) | undefined
     let watching = 0

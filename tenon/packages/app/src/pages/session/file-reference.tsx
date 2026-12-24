@@ -1,6 +1,8 @@
 import { createEffect, createRoot, createSignal, on, onCleanup, type ParentProps } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
 import { useDialog } from "@tenon/ui/context/dialog"
+import { DocumentPreview } from "@/features/artifacts/document-preview"
+import { ImagePreview } from "@tenon/ui/image-preview"
 import { motionDuration, prefersReducedMotion } from "@tenon/ui/v2/motion"
 import {
   FileReferenceProvider,
@@ -280,13 +282,15 @@ export function SessionFileReferences(props: ParentProps) {
     }
     return undefined
   }
+  const readView = async (directory: string, path: string) =>
+    directory === sdk().directory
+      ? (file.get(path)?.content ?? (await sdk().client.file.read({ path })).data)
+      : (await serverSDK().createClient({ directory, throwOnError: true }).file.read({ path })).data
   const renderView = createViewRenderer({
+    preview: (media) => dialog.show(() => <ImagePreview src={media.src} alt={media.name} video={media.video} />),
     locate: locateView,
     fileURL: platform.fileViewerURL ? (directory, path) => platform.fileViewerURL!(directory, path) : undefined,
-    read: async (directory, path) =>
-      directory === sdk().directory
-        ? (file.get(path)?.content ?? (await sdk().client.file.read({ path })).data)
-        : (await serverSDK().createClient({ directory, throwOnError: true }).file.read({ path })).data,
+    read: readView,
     labels: () => ({
       loading: language.t("secondBrain.view.loading"),
       loadFrom: (host) => language.t("secondBrain.view.loadFrom", { host }),
@@ -309,6 +313,11 @@ export function SessionFileReferences(props: ParentProps) {
           path: `${found.directory.replaceAll("\\", "/").replace(/\/+$/, "")}/${found.path}`,
           outside: true,
         })
+      }}
+      expand={(item) => {
+        const found = locateView(item.src)
+        if (!found) return
+        dialog.show(() => <DocumentPreview item={item} directory={found.directory} path={found.path} read={readView} />)
       }}
       pin={(item) => {
         const found = locateView(item.src)

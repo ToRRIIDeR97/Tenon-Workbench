@@ -1,3 +1,4 @@
+import { DESIGN_SANDBOX, designDocument } from "@tenon/session-ui/design-fence"
 import type { ViewItem } from "@tenon/session-ui/view-window"
 
 type Content = { content: string; encoding?: string; mimeType?: string; type?: string } | undefined
@@ -11,6 +12,10 @@ export type ViewRendererLabels = {
   modelFailed: string
 }
 
+export type ViewPreview = { src: string; name: string; video?: { start: number } }
+
+const CONTROLS_HEIGHT = 56
+
 const TEXT_TYPES: Partial<Record<ViewItem["kind"], string>> = { model: "model/gltf+json", pdf: "application/pdf" }
 
 const EXCERPT_LINES = 40
@@ -20,6 +25,7 @@ export function createViewRenderer(input: {
   fileURL?: (directory: string, path: string) => Promise<string | undefined>
   read: (directory: string, path: string) => Promise<Content>
   labels: () => ViewRendererLabels
+  preview: (media: ViewPreview) => void
 }) {
   const urlFor = async (directory: string, path: string, kind: ViewItem["kind"]) => {
     const url = await input.fileURL?.(directory, path).catch(() => undefined)
@@ -29,6 +35,28 @@ export function createViewRenderer(input: {
     if (read.encoding === "base64") return { url: `data:${read.mimeType ?? ""};base64,${read.content}` }
     const blob = URL.createObjectURL(new Blob([read.content], { type: read.mimeType || TEXT_TYPES[kind] || "" }))
     return { url: blob, revoke: () => URL.revokeObjectURL(blob) }
+  }
+
+  const enlargeable = (kind: "img" | "video", src: string, name: string) => {
+    const el = media(kind, src, name)
+    el.tabIndex = 0
+    el.dataset.enlarge = ""
+    const open = () => {
+      if (!(el instanceof HTMLVideoElement)) return input.preview({ src, name })
+      el.pause()
+      input.preview({ src, name, video: { start: el.currentTime } })
+    }
+    el.addEventListener("click", (event) => {
+      if (kind === "video" && (event as MouseEvent).offsetY > el.clientHeight - CONTROLS_HEIGHT) return
+      event.preventDefault()
+      open()
+    })
+    el.addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key !== "Enter") return
+      event.preventDefault()
+      open()
+    })
+    return el
   }
 
   return (host: HTMLElement, item: ViewItem) => {
@@ -47,7 +75,9 @@ export function createViewRenderer(input: {
         load.textContent = labels.loadFrom(new URL(item.src).host)
         load.addEventListener("click", () =>
           host.replaceChildren(
-            item.kind === "image" ? media("img", item.src, item.name) : media(item.kind as "video" | "audio", item.src),
+            item.kind === "audio"
+              ? media("audio", item.src)
+              : enlargeable(item.kind === "image" ? "img" : "video", item.src, item.name),
           ),
         )
         const wrap = element("div", { "data-slot": "view-window-notice" })
@@ -67,6 +97,13 @@ export function createViewRenderer(input: {
           element("pre", { "data-slot": "view-text" }, lines.slice(0, EXCERPT_LINES).join("\n") + more),
         )
       }
+      if (item.kind === "html") {
+        const content = await input.read(directory, path).catch(() => undefined)
+        if (disposed) return
+        if (!content) return notice(labels.missing)
+        if (content.encoding === "base64" || content.type === "binary") return notice(labels.noPreview)
+        return host.replaceChildren(htmlFrame(content.content, item.name))
+      }
       if (item.kind === "sheet" || item.kind === "doc") return notice(labels.noPreview)
       const found = await urlFor(directory, path, item.kind)
       if (disposed) return found?.revoke?.()
@@ -74,8 +111,9 @@ export function createViewRenderer(input: {
       const revoke = found.revoke
       if (revoke) cleanup = revoke
       const url = found.url
-      if (item.kind === "image") return host.replaceChildren(media("img", url, item.name))
-      if (item.kind === "video" || item.kind === "audio") return host.replaceChildren(media(item.kind, url))
+      if (item.kind === "image") return host.replaceChildren(enlargeable("img", url, item.name))
+      if (item.kind === "video") return host.replaceChildren(enlargeable("video", url, item.name))
+      if (item.kind === "audio") return host.replaceChildren(media("audio", url))
       if (item.kind === "pdf") return host.replaceChildren(element("iframe", { src: url, title: item.name }))
       if (item.kind === "model") {
         const stage = element("div", { "data-slot": "view-model" })
@@ -99,6 +137,12 @@ export function createViewRenderer(input: {
   }
 }
 
+export function htmlFrame(source: string, title: string) {
+  const el = element("iframe", { sandbox: DESIGN_SANDBOX, referrerpolicy: "no-referrer", title })
+  el.setAttribute("srcdoc", designDocument(source))
+  return el
+}
+
 function media(tag: "img" | "video" | "audio", src: string, alt?: string) {
   const el = document.createElement(tag)
   el.src = src
@@ -120,7 +164,7 @@ function element(tag: string, attrs: Record<string, string>, text?: string) {
   return el
 }
 
-async function renderModel(stage: HTMLElement, url: string) {
+export async function renderModel(stage: HTMLElement, url: string) {
   const [THREE, { GLTFLoader }, { OrbitControls }] = await Promise.all([
     import("three"),
     import("three/examples/jsm/loaders/GLTFLoader.js"),

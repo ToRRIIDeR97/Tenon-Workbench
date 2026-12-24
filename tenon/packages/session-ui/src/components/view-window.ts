@@ -4,6 +4,7 @@ export type ViewKind =
   | "audio"
   | "pdf"
   | "model"
+  | "html"
   | "markdown"
   | "csv"
   | "json"
@@ -20,6 +21,7 @@ export type ViewItem = {
 
 export type ViewWindowLabels = {
   open: string
+  expand: string
   pin: string
   pinned: string
   unsupported: string
@@ -29,12 +31,17 @@ export type ViewSpace = {
   render: (host: HTMLElement, item: ViewItem) => void | (() => void)
   available?: (item: ViewItem) => boolean
   open?: (item: ViewItem) => void
+  expand?: (item: ViewItem) => void
   pin?: (item: ViewItem) => void
   pinned?: (item: ViewItem) => boolean
   watchPinned?: (item: ViewItem, change: (pinned: boolean) => void) => () => void
 }
 
 export const MAX_VIEW_ITEMS = 12
+
+export function expandable(kind: ViewKind) {
+  return kind !== "image" && kind !== "video" && kind !== "audio"
+}
 
 const kinds: Record<string, ViewKind> = {
   png: "image",
@@ -59,6 +66,8 @@ const kinds: Record<string, ViewKind> = {
   aac: "audio",
   opus: "audio",
   pdf: "pdf",
+  html: "html",
+  htm: "html",
   glb: "model",
   gltf: "model",
   md: "markdown",
@@ -144,6 +153,8 @@ function frame(item: ViewItem, labels: ViewWindowLabels, space: ViewSpace) {
   title.title = item.src
   bar.appendChild(title)
   const usable = !item.remote && (space.available?.(item) ?? true)
+  const expand = space.expand && usable && expandable(item.kind) ? () => space.expand?.(item) : undefined
+  if (expand) bar.appendChild(button(labels.expand, "expand", expand))
   if (space.open && usable) bar.appendChild(button(labels.open, "open", () => space.open?.(item)))
   let unwatch = () => {}
   if (space.pin && usable) {
@@ -163,6 +174,13 @@ function frame(item: ViewItem, labels: ViewWindowLabels, space: ViewSpace) {
   const body = document.createElement("div")
   body.dataset.slot = "view-window-body"
   element.appendChild(body)
+  if (expand)
+    body.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return
+      if (!event.target.closest('[data-slot="view-text"], [data-slot="view-window-notice"]')) return
+      if (!window.getSelection()?.isCollapsed) return
+      expand()
+    })
   const cleanup = space.render(body, item)
   return {
     element,
