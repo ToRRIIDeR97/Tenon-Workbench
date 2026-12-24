@@ -116,8 +116,8 @@
 <text class="lbl" x="215.0" y="253" text-anchor="middle">spawnLocalServer · after shell env</text>
 <rect class="lblbg" x="318.8" y="271.0" width="212.5" height="13" rx="2"/>
 <text class="lbl" x="425.0" y="281" text-anchor="middle">utilityProcess.fork · {type: start}</text>
-<rect class="lblbg" x="573.0" y="307.0" width="194.8" height="13" rx="2"/>
-<text class="lbl" x="576" y="317" text-anchor="start">Server.listen (Basic auth, CORS)</text>
+<rect class="lblbg" x="573.0" y="307.0" width="306.9" height="13" rx="2"/>
+<text class="lbl" x="576" y="317" text-anchor="start">server.js + saved code · Server.listen (auth, CORS)</text>
 <rect class="lblbg" x="407.2" y="329.0" width="35.5" height="13" rx="2"/>
 <text class="lbl" x="425.0" y="339" text-anchor="middle">ready</text>
 <rect class="lblbg" x="392.5" y="384.0" width="65.0" height="13" rx="2"/>

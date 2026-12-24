@@ -172,7 +172,10 @@ credentials (`auth.json`, `mcp-auth.json`) and the session database
 `~/.local/share/tenon-workbench/`), outside Electron `userData`. `userData` holds
 drafts, electron-store files, logs, server state, and the sidecar's V8 compile
 cache (`compile-cache/`). That cache is code the server runs and sits outside the
-asar integrity check, but writing to it already takes the user's own account.
+asar integrity check, but writing to it already takes the user's own account;
+its file is owner-only on macOS and Linux. Compressed thread history
+(`thread_pack` in `tenon.db`) is not encrypted: it is as sensitive as the
+messages it holds, and deleting a thread deletes it.
 Treat both locations as sensitive and exclude them from source control and
 release artifacts. Outside
 Windows, the server sets the data directory to `0700` and `tenon.db`, its

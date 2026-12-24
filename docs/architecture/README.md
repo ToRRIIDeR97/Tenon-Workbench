@@ -1029,7 +1029,8 @@ cached a minute per folder. Each PR also names the thread that produced it:
 `core/src/github/threads.ts` reads the folder's threads' stored messages (v2
 `session_message`, v1 `part`) for `github.com/<repo>/pull/<n>` and takes the
 earliest thread to carry each URL (`gh pr create` prints it), read fresh on
-every request; the row's "From <thread>" button opens it. A PR that closes none
+every request (a packed row's pointer says whether its text holds such a link,
+so only those packs are opened); the row's "From <thread>" button opens it. A PR that closes none
 of the listed issues is a row of its own (open ones always, merged and closed
 under All for two weeks, like done issues). Rows open on GitHub;
 without `gh`, signed out, or without a GitHub origin, the block says so. `gh`
@@ -1169,9 +1170,12 @@ or workspace (`{ error: "inside_workspace" }`).
 - `GET /second-brain/search?q=` (2+ characters) answers pages (title and body),
   this workspace's tasks and events, and threads (`core/src/thread-search.ts`):
   a query of 3+ characters matches the SQLite FTS5 trigram indexes
-  `thread_search_v1_session_message` and `thread_search_v1_part` (substring,
+  `thread_search_v2_session_message` and `thread_search_v2_part` (substring,
   case-insensitive), takes the 2,000 most recently indexed matches per store
-  and keeps the 400 newest live ones; a 2-character query, or a database whose
+  and keeps the 400 newest live ones. The indexes store which rows hold each
+  trigram but not where (`detail = none`), so the query asks for rows holding
+  all of its trigrams and the text check below drops the false matches; a
+  2-character query, or a database whose
   SQLite lacks FTS5 trigram or contentless delete (3.43+), falls back to
   bounded `LIKE` scans over `session_message.data` and `part.data`. Either way
   a row is kept only when the user's or assistant's visible text holds the
@@ -1179,7 +1183,7 @@ or workspace (`{ error: "inside_workspace" }`).
   (`core/src/database/thread-search-index.ts`) holds only visible text: user
   and assistant `session_message` text and v1 `text` parts that are neither
   synthetic nor ignored. Its FTS tables are contentless (the text is not stored
-  twice), `thread_search_v1_doc` maps each indexed row id to an FTS row id, and
+  twice), `thread_search_v2_doc` maps each indexed row id to an FTS row id, and
   insert, update and delete triggers on both tables keep it current (text
   deltas are not stored, so streaming does not fire them; a write costs about
   0.1 ms more). A running step is indexed when it ends; until then search
@@ -1187,8 +1191,9 @@ or workspace (`{ error: "inside_workspace" }`).
   database creates it and backfills it when any of its tables or triggers is
   missing, for example after a migration rebuilt `session_message` or `part`
   (about 5 s per 100k messages, once); a failure to build it is logged and
-  search keeps the scan. On disk it takes roughly 0.8 times the size of the
-  message rows it covers.
+  search keeps the scan. Moving a message into a pack
+  ([Thread packs](#thread-packs)) changes no text and leaves the index alone;
+  a rebuild reads packed messages back through their pack.
   The three sources run concurrently. Page search and backlinks read pages
   through the vault's page cache (`knowledge/vault.ts`), which keeps each
   page's parsed info and body keyed by its modification time and size and is
@@ -2042,8 +2047,23 @@ with the pill.
 
 Main-process startup stays small: mail, debug-log export, interactive WSL and
 the auto-updater import their heavy dependencies on first use, and the first
-update check runs after the server start plus five seconds. The sidecar keeps
-Node's compile cache for the server bundle in `<userData>/compile-cache`.
+update check runs after the server start plus five seconds. The server is built
+as one classic script (`out/main/chunks/server.js`, Rollup's `system` format)
+instead of an ES module, because only a script can save the code V8 compiled
+while it ran: `desktop/src/main/server-script.ts` runs it and, ten seconds
+after a start without a usable cache, writes that code to
+`<userData>/compile-cache/server-<arch>-<crc32>.bin`. Later starts reuse it; V8
+rejects it after an Electron update and a changed bundle has another name, and
+either way the server compiles as usual and saves a new file.
+
+The sidecar runs with a 4 MB V8 semi-space, which holds back its idle memory.
+`Provider.fromModelsDev` shares one models.dev catalogue across folders and
+builds a provider's models the first time something reads them, so providers
+nobody connected cost no more than their name and key variables.
+
+Resting the pointer on a sidebar thread for 60 ms, focusing it or pressing it
+loads its messages and prepares their Markdown (`app/src/utils/warm-thread.ts`),
+as Home does for its two newest threads, so the click has only to draw.
 
 The packaged desktop disables embedded web UI fallback. The server serves only
 a UI bundled into its binary; without one, and for missing `/api` routes, it
@@ -3578,6 +3598,36 @@ Every reader of message content goes through `MessageItems.hydrate`
 a projection of the event log and roll back with their event; deleting the
 message removes them. `core/test/session-live-items.bench.ts` measures the cost
 per event.
+
+### Thread packs
+
+A finished turn is stored several times over: every durable event in `event`,
+and the message it built in `session_message` (v2) or `message` and `part`
+(v1). `EventArchive` (`core/src/event/archive.ts`) moves that history into
+`thread_pack` rows of up to about 1 MB, compressed with zstd, which takes about
+a tenth of the space. It looks 30 seconds after start and then every two
+minutes, and only at threads that have had no event for a minute and no run in
+progress. A running step, shell rows and rows under 256 bytes stay as they are.
+
+- A pack has two frames. `data` holds the message rows; `events` holds the
+  events, compressed against the rows because they repeat them. Opening a
+  thread reads only `data`.
+- A packed row keeps its place, id and columns. Its `data` becomes a 15-byte
+  pointer (`TNPK`, pack id, index and a flag for GitHub pull request links),
+  and both SQLite clients put the text back into result rows
+  (`ThreadPackCodec.expander`), so queries that select `data` need no change.
+  SQL that looks inside `data` (`json_extract`, `LIKE`) sees the pointer and
+  must guard with `typeof(data) = 'text'` or read through `EventStore`.
+- Writing to a packed row stores plain text again. Usage and search triggers
+  ignore the change to a pointer.
+- Compression happens before the transaction, which then checks that the
+  events are still there. Rows change only if their text is what was packed.
+- `EventStore` (`core/src/event/store.ts`) is the one way to read events: it
+  joins packs and unpacked rows in sequence for replay, sync, transfer and
+  `tenon debug events`. Deleting a thread deletes its packs.
+
+`core/script/bench-thread-storage.ts` builds a sample database and reports its
+size with and without packs, and the time to open a thread and publish an event.
 
 Archive, unarchive, and pin go through the legacy
 `PATCH /session/:sessionID` route. `time.archived: <ms>` archives and

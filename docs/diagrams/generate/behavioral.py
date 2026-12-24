@@ -43,7 +43,8 @@ def classes():
             "permission types, HarnessInstance) and Second Brain types (Location, BrainProject, VaultPage, calendar).")
     s.heading("Class view", "UML 2.5.1 class diagram · filled diamond = composition · schema/src, core/src, tenon/src · fields abridged")
     klass(s, 20, 84, 230, "Project", ["id", "worktree", "directories[]"], "core table")
-    klass(s, 280, 84, 230, "Event", ["aggregate_id = sessionID", "seq (unique per aggregate)", "type (versioned)"], "durable")
+    klass(s, 280, 84, 230, "Event", ["aggregate_id = sessionID", "seq (unique per aggregate)", "type (versioned)",
+                                     "settled runs: thread_pack rows"], "durable")
     klass(s, 540, 84, 230, "PermissionRule", ["action, resource (wildcards)", "effect: allow | ask | deny", "saved rows: allow only"])
     klass(s, 800, 84, 240, "Location", ["directory: AbsolutePath", "workspaceID?", "project {id, directory}"], "schema")
     klass(s, 20, 240, 230, "Session", ["id, projectID, workspaceID?", "directory, parentID?", "harnessInstanceID, harnessModel?",
@@ -67,7 +68,7 @@ def classes():
     assoc(s, [(135, 179), (135, 240)], "1", "*", comp=True)
     assoc(s, [(250, 300), (280, 300)], "1", "*", comp=True)
     assoc(s, [(135, 351), (135, 470)], "1", "*", comp=True)
-    assoc(s, [(215, 240), (215, 215), (395, 215), (395, 179)], "1", "*", "aggregate")
+    assoc(s, [(215, 240), (215, 215), (395, 215), (395, 194)], "1", "*", "aggregate")
     assoc(s, [(395, 350), (395, 470)], "1", "*", comp=True)
     assoc(s, [(620, 335), (620, 420), (265, 420), (265, 335), (250, 335)], "*", "1")
     assoc(s, [(240, 351), (240, 445), (700, 445), (700, 470)], "*", "1", "bound via metadata")

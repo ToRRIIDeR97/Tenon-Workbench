@@ -1,8 +1,8 @@
 import "./legacy-env"
 import * as http from "node:http"
-import { constants, enableCompileCache, flushCompileCache } from "node:module"
 import { join } from "node:path"
 import * as tls from "node:tls"
+import { loadServerScript, type LoadedScript } from "./server-script"
 
 type NodeHttpWithEnvProxy = typeof http & {
   setGlobalProxyFromEnv: () => void
@@ -38,6 +38,8 @@ type Listener = {
   stop(close?: boolean): void | Promise<void>
 }
 
+const SAVE_CODE_DELAY = 10_000
+
 const parentPort = getParentPort()
 let listener: Listener | undefined
 
@@ -57,10 +59,12 @@ async function start(command: StartCommand) {
     ensureLoopbackNoProxy()
     useSystemCertificates()
     useEnvProxy()
-    useCompileCache(command.userDataPath)
-    const { Server } = await import("virtual:tenon-server")
+    const script = await loadServerScript<typeof import("virtual:tenon-server")>(
+      join(import.meta.dirname, "chunks", "server.js"),
+      join(command.userDataPath, "compile-cache"),
+    )
 
-    listener = await Server.listen({
+    listener = await script.exports.Server.listen({
       port: command.port,
       hostname: command.hostname,
       username: "opencode",
@@ -68,7 +72,7 @@ async function start(command: StartCommand) {
       cors: ["oc://renderer"],
     })
     parentPort.postMessage({ type: "ready" })
-    saveCompileCache()
+    saveCodeLater(script)
   } catch (error) {
     parentPort.postMessage({ type: "error", error: serializeError(error) })
     setImmediate(() => process.exit(1))
@@ -132,22 +136,11 @@ function useEnvProxy() {
   }
 }
 
-function useCompileCache(userDataPath: string) {
-  try {
-    const result = enableCompileCache(join(userDataPath, "compile-cache"))
-    const enabled = result.status === constants.compileCacheStatus.ENABLED
-    if (!enabled) console.warn("compile cache not enabled", result.status, result.message)
-  } catch (error) {
-    console.warn("failed to enable compile cache", error)
-  }
-}
-
-function saveCompileCache() {
-  try {
-    flushCompileCache()
-  } catch (error) {
-    console.warn("failed to save compile cache", error)
-  }
+function saveCodeLater(script: LoadedScript<unknown>) {
+  if (script.reusedCode) return
+  setTimeout(() => {
+    script.saveCode().catch((error) => console.warn("failed to save compiled server code", error))
+  }, SAVE_CODE_DELAY).unref()
 }
 
 function parseCommand(value: unknown): SidecarCommand | undefined {

@@ -111,12 +111,15 @@ export async function preferAppEnv(userDataPath: string) {
   return shellEnv
 }
 
+const SIDECAR_HEAP_FLAGS = "--js-flags=--max-semi-space-size=4"
+
 export function spawnLocalServer(hostname: string, port: number, password: string, options: SpawnLocalServerOptions) {
   const sidecar = join(dirname(fileURLToPath(import.meta.url)), "sidecar.js")
   const child = utilityProcess.fork(sidecar, [], {
     cwd: homedir(),
     env: createSidecarEnv(process.env, options.env),
     serviceName: SIDECAR_SERVICE_NAME,
+    execArgv: [SIDECAR_HEAP_FLAGS],
     stdio: "pipe",
   })
   let exited = false

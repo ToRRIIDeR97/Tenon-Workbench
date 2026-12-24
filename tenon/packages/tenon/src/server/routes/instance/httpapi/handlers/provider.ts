@@ -5,6 +5,7 @@ import { Provider } from "@/provider/provider"
 import { Auth } from "@/auth"
 
 import { Effect, Schema } from "effect"
+import { mapValues } from "remeda"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { InstanceHttpApi } from "../api"
@@ -47,7 +48,7 @@ const encodedWithoutModels = new WeakMap<Provider.Info, unknown>()
 function encodeWithoutModels(info: Provider.Info) {
   const cached = encodedWithoutModels.get(info)
   if (cached) return cached
-  const encoded = encodeInfo({ ...info, models: {} })
+  const encoded = encodeInfo(Provider.toPublicInfoWithoutModels(info))
   encodedWithoutModels.set(info, encoded)
   return encoded
 }
@@ -104,10 +105,13 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
         for (const [key, value] of Object.entries(shared.catalog)) {
           if ((enabled ? enabled.has(key) : true) && !disabled.has(key)) filtered[key] = value
         }
-        const providers: Record<string, Provider.Info> = Object.assign(filtered, connected)
+        const providers: Record<string, Provider.Info> = { ...filtered, ...connected }
         const head = encodeListResult({
           all: [],
-          default: Provider.defaultModelIDs(providers),
+          default: {
+            ...mapValues(filtered, (_, id) => (id in connected ? "" : shared.defaultModelID(id))),
+            ...Provider.defaultModelIDs(connected),
+          },
           connected: Object.keys(providers).filter((id) => id in connected || credentials[id]),
         })
         const usable = new Set(head.connected)
