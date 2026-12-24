@@ -1086,14 +1086,14 @@ function harnessUsage(state: AcpState) {
 
 function openText(state: AcpState, messageId: string | undefined): ReadonlyArray<LLMEvent> {
   if (state.text && (messageId === undefined || messageId === state.text.messageId)) return []
-  const closed = closeBlocks(state)
+  const closed = state.text ? [LLMEvent.textEnd({ id: state.text.id })] : []
   state.text = { id: `acp-text-${++state.blocks}`, messageId }
   return [...closed, LLMEvent.textStart({ id: state.text.id })]
 }
 
 function openReasoning(state: AcpState, messageId: string | undefined): ReadonlyArray<LLMEvent> {
   if (state.reasoning && (messageId === undefined || messageId === state.reasoning.messageId)) return []
-  const closed = closeBlocks(state)
+  const closed = state.reasoning ? [LLMEvent.reasoningEnd({ id: state.reasoning.id })] : []
   state.reasoning = { id: `acp-reasoning-${++state.blocks}`, messageId }
   return [...closed, LLMEvent.reasoningStart({ id: state.reasoning.id })]
 }
