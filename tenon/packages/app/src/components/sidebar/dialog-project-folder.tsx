@@ -1,6 +1,7 @@
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitle } from "@tenon/ui/v2/dialog-v2"
 import { Icon } from "@tenon/ui/v2/icon"
+import { RadioGroupV2, RadioItemV2 } from "@tenon/ui/v2/radio-v2"
 import { TextInputV2 } from "@tenon/ui/v2/text-input-v2"
 import { PathTooltip } from "@tenon/ui/v2/tooltip-v2"
 import { useDialog } from "@tenon/ui/context/dialog"
@@ -15,7 +16,7 @@ import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import type { ServerConnection } from "@/context/server"
 import { homeProjectDirectories } from "@/pages/layout/helpers"
-import { linkFolderErrorKey } from "./project-folder-error"
+import { deleteProjectErrorKey, linkFolderErrorKey } from "./project-folder-error"
 
 export function DialogAddProject(props: { server: ServerConnection.Any; onAdd: (folder: string) => Promise<unknown> }) {
   const dialog = useDialog()
@@ -131,15 +132,30 @@ export function DialogAddProject(props: { server: ServerConnection.Any; onAdd: (
   )
 }
 
-export function DialogRemoveProject(props: { name: string; onRemove: () => Promise<unknown> }) {
+type RemoveChoice = "archive" | "keepFiles" | "withFiles"
+
+export function DialogRemoveProject(props: {
+  name: string
+  path?: string
+  onRemove: () => Promise<unknown>
+  onDelete: (files: boolean) => Promise<unknown>
+}) {
   const dialog = useDialog()
   const language = useLanguage()
-  const [state, setState] = createStore({ busy: false })
-  const remove = () => {
-    setState("busy", true)
-    void props
-      .onRemove()
+  const platform = usePlatform()
+  const [state, setState] = createStore({ choice: "archive" as RemoveChoice, busy: false, error: "" })
+  const trash = () =>
+    language.t(
+      platform.os === "windows"
+        ? "secondBrain.sidebar.removeProject.trash.windows"
+        : "secondBrain.sidebar.removeProject.trash.other",
+    )
+  const submit = () => {
+    if (state.busy) return
+    setState({ busy: true, error: "" })
+    void (state.choice === "archive" ? props.onRemove() : props.onDelete(state.choice === "withFiles"))
       .then(() => dialog.close())
+      .catch((cause: unknown) => setState("error", language.t(deleteProjectErrorKey(cause))))
       .finally(() => setState("busy", false))
   }
 
@@ -149,14 +165,52 @@ export function DialogRemoveProject(props: { name: string; onRemove: () => Promi
         <DialogTitle>{language.t("secondBrain.sidebar.removeProject.title", { name: props.name })}</DialogTitle>
       </DialogHeader>
       <DialogBody class="flex w-[min(440px,calc(100vw-32px))] flex-col gap-3 px-4 pb-2">
-        <p class="text-[13px] text-v2-text-text-muted">{language.t("secondBrain.sidebar.removeProject.description")}</p>
+        <RadioGroupV2
+          hideLabel
+          label={language.t("secondBrain.sidebar.removeProject.choice")}
+          value={state.choice}
+          disabled={state.busy}
+          onChange={(choice) => setState({ choice: choice as RemoveChoice, error: "" })}
+        >
+          <RadioItemV2
+            value="archive"
+            label={language.t("secondBrain.sidebar.removeProject.archive")}
+            description={language.t("secondBrain.sidebar.removeProject.archive.description")}
+          />
+          <Show when={props.path}>
+            <RadioItemV2
+              value="keepFiles"
+              label={language.t("secondBrain.sidebar.removeProject.keepFiles")}
+              description={language.t("secondBrain.sidebar.removeProject.keepFiles.description", { trash: trash() })}
+            />
+          </Show>
+          <RadioItemV2
+            value="withFiles"
+            label={language.t("secondBrain.sidebar.removeProject.withFiles")}
+            description={language.t("secondBrain.sidebar.removeProject.withFiles.description", { trash: trash() })}
+          />
+        </RadioGroupV2>
+        <Show when={state.choice === "withFiles" && props.path}>
+          <p class="break-all font-mono text-[11px] text-v2-text-text-muted">{props.path}</p>
+        </Show>
+        <Show when={state.error}>
+          <p role="alert" class="text-[12px] text-v2-text-text-critical">
+            {state.error}
+          </p>
+        </Show>
       </DialogBody>
       <DialogFooter>
         <ButtonV2 variant="neutral" disabled={state.busy} onClick={() => dialog.close()}>
           {language.t("common.cancel")}
         </ButtonV2>
-        <ButtonV2 variant="contrast" disabled={state.busy} onClick={remove}>
-          {language.t("secondBrain.sidebar.removeProject.confirm")}
+        <ButtonV2 variant={state.choice === "archive" ? "contrast" : "danger"} disabled={state.busy} onClick={submit}>
+          {language.t(
+            state.choice === "archive"
+              ? "secondBrain.sidebar.removeProject.confirm"
+              : state.choice === "withFiles"
+                ? "secondBrain.sidebar.removeProject.deleteWithFiles"
+                : "secondBrain.sidebar.removeProject.delete",
+          )}
         </ButtonV2>
       </DialogFooter>
     </Dialog>

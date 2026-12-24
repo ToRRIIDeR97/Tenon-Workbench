@@ -567,6 +567,85 @@ export const unlink = Effect.fn("BrainProject.unlink")(function* (input: LinkInp
   return yield* scan()
 })
 
+export const Removed = Schema.Struct({ removed: Schema.Literal(true) })
+export type Removed = typeof Removed.Type
+
+export const remove = Effect.fn("BrainProject.remove")(function* <E, R>(
+  id: string,
+  input: {
+    readonly files: boolean
+    readonly workspaces: ReadonlyArray<Workspace>
+    readonly prepare: (targets: ReadonlyArray<string>) => Effect.Effect<void, E, R>
+    readonly trash: (target: string) => Effect.Effect<void, E, R>
+  },
+) {
+  const location = yield* Location.Service
+  const fs = yield* FSUtil.Service
+  const mutation = yield* LocationMutation.Service
+  const root = location.directory
+  const project = yield* get(id)
+  const manifest = yield* readManifest()
+  const folder = input.files ? yield* deletableFolder(project, input.workspaces) : undefined
+  const cards = yield* Effect.forEach(
+    [managedFolder(id), `${legacyDirectory}/${id}`, `${legacyDirectory}/${id}.md`],
+    (item) => mutation.resolve({ path: item, kind: item.endsWith(".md") ? "file" : "directory" }),
+  )
+  const targets = [
+    ...(folder ? [folder] : []),
+    ...(yield* Effect.filter(
+      cards.map((card) => card.canonical),
+      (card) => fs.existsSafe(card),
+    )),
+  ]
+  yield* input.prepare(targets)
+  const configured = project.location?.path
+  if (configured) {
+    const key = folderKey(root, configured)
+    const linkedFolders = manifest.value.linkedFolders.filter((item) => folderKey(root, item) !== key)
+    const local = (yield* projectFolders(root)).filter((item) => !input.files && folderKey(root, item) === key)
+    const ignored = (manifest.value.ignoredFolders ?? []).filter((item) => folderKey(root, item) !== key)
+    yield* Effect.forEach(targets, input.trash, { discard: true })
+    yield* writeManifest({ ...manifest.value, linkedFolders, ignoredFolders: [...ignored, ...local] })
+    yield* scan()
+    return { removed: true as const }
+  }
+  yield* Effect.forEach(targets, input.trash, { discard: true })
+  return { removed: true as const }
+})
+
+const deletableFolder = Effect.fnUntraced(function* (project: Info, workspaces: ReadonlyArray<Workspace>) {
+  const location = yield* Location.Service
+  const fs = yield* FSUtil.Service
+  const root = path.resolve(location.directory)
+  const thread = yield* threadDirectory(project, workspaces, yield* linkedFolders())
+  if (yield* isFolderMissing(project, thread)) return undefined
+  if (thread.kind === "folder") {
+    if (project.location) return yield* new InvalidError({ reason: "protected_folder" })
+    return undefined
+  }
+  const folder = path.resolve(thread.directory)
+  if (isWithin(root, folder)) {
+    const relative = path.relative(root, folder).toLowerCase()
+    if (relative === "" || relative === legacyDirectory || relative.startsWith("."))
+      return yield* new InvalidError({ reason: "protected_folder" })
+  } else {
+    const reason = path.dirname(folder) === folder ? "protected_folder" : yield* linkableFolder(root, folder)
+    if (reason) return yield* new InvalidError({ reason })
+  }
+  const parent = yield* fs.realPath(path.dirname(folder))
+  const real = yield* fs.realPath(folder)
+  if (real.toLowerCase() !== path.join(parent, path.basename(folder)).toLowerCase())
+    return yield* new InvalidError({ reason: "protected_folder" })
+  const shared = (yield* all()).some((other) => {
+    if (other.id === project.id) return false
+    const directory =
+      other.location?.path ?? workspaces.find((workspace) => workspace.id === other.location?.workspaceId)?.worktree
+    return directory !== undefined && isWithin(folder, path.resolve(root, directory))
+  })
+  if (shared) return yield* new InvalidError({ reason: "contains_project" })
+  return folder
+})
+
 export const Instructions = Schema.Struct({
   path: Schema.String,
   content: Schema.NullOr(Schema.String),
@@ -764,7 +843,7 @@ const linkableFolder = Effect.fnUntraced(function* (root: string, folder: string
   return undefined
 })
 
-function isWithin(parent: string, child: string) {
+export function isWithin(parent: string, child: string) {
   const fold = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value)
   const relative = path.relative(fold(parent), fold(child))
   return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))

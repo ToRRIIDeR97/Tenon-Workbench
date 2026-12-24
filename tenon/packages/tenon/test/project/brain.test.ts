@@ -620,6 +620,107 @@ describe("BrainProject project folders", () => {
     expect(tools[0]?.status).toBe("active")
   })
 
+  const deletion = (files: boolean) => {
+    const prepared: string[] = []
+    const trashed: string[] = []
+    return {
+      prepared,
+      trashed,
+      input: {
+        files,
+        workspaces: [],
+        prepare: (targets: ReadonlyArray<string>) => Effect.sync(() => void prepared.push(...targets)),
+        trash: (target: string) =>
+          Effect.sync(() => {
+            trashed.push(target)
+            rmSync(target, { recursive: true })
+          }),
+      },
+    }
+  }
+  const named = async (root: string, data: string, name: string) =>
+    (await run(root, data, BrainProject.list())).find((project) => project.name === name)!
+
+  test("deleting a Project but not its files keeps the folder and does not offer it again", async () => {
+    await using tmp = await tmpdir()
+    const root = path.join(tmp.path, "Brain")
+    const data = path.join(tmp.path, "data")
+    workspace(root)
+    await run(root, data, BrainProject.scan())
+    const alpha = await named(root, data, "Alpha")
+    const work = deletion(false)
+    await run(root, data, BrainProject.remove(alpha.id, work.input))
+    expect(work.trashed).toEqual([path.join(root, ".tenon", "projects", alpha.id)])
+    expect(existsSync(path.join(root, "Projects", "Alpha"))).toBe(true)
+    expect((await run(root, data, BrainProject.list())).map((project) => project.name)).toEqual(["Beta"])
+    expect(await run(root, data, BrainProject.scan())).toMatchObject({ created: 0, pending: [] })
+  })
+
+  test("deleting a Project with its files trashes the folder first, inside or outside the workspace", async () => {
+    await using tmp = await tmpdir()
+    const root = path.join(tmp.path, "Brain")
+    const data = path.join(tmp.path, "data")
+    const outside = path.join(tmp.path, "repos", "tool")
+    workspace(root)
+    mkdirSync(outside, { recursive: true })
+    await run(root, data, BrainProject.link({ folder: outside }))
+    for (const [name, folder] of [
+      ["Alpha", path.join(root, "Projects", "Alpha")],
+      ["tool", outside],
+    ] as const) {
+      const project = await named(root, data, name)
+      const work = deletion(true)
+      await run(root, data, BrainProject.remove(project.id, work.input))
+      expect(work.trashed).toEqual([folder, path.join(root, ".tenon", "projects", project.id)])
+      expect(work.prepared).toEqual(work.trashed)
+      expect(existsSync(folder)).toBe(false)
+    }
+    expect((await run(root, data, BrainProject.list())).map((project) => project.name)).toEqual(["Beta"])
+    const manifest = JSON.parse(readFileSync(path.join(root, ".tenon", "workspace.json"), "utf8"))
+    expect(manifest.linkedFolders).toEqual([])
+  })
+
+  test("refuses to delete files outside the Project, of another Project, or before threads stop", async () => {
+    await using tmp = await tmpdir()
+    const root = path.join(tmp.path, "Brain")
+    const data = path.join(tmp.path, "data")
+    workspace(root)
+    mkdirSync(path.join(root, "Projects", "Alpha", "nested"), { recursive: true })
+    await run(root, data, BrainProject.scan())
+    const alpha = await named(root, data, "Alpha")
+    const beta = await named(root, data, "Beta")
+    const refused = async (location: string, reason: string) => {
+      await run(root, data, BrainProject.update(beta.id, { location: { displayPath: location, path: location } }))
+      const work = deletion(true)
+      const exit = await runExit(root, data, BrainProject.remove(beta.id, work.input))
+      expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toMatchObject({ reason })
+      expect(work.trashed).toEqual([])
+    }
+    await refused(".tenon", "protected_folder")
+    await refused("Projects", "protected_folder")
+    await refused(".", "protected_folder")
+    await refused("..", "protected_folder")
+    await refused(tmp.path, "protected_folder")
+    await refused("Projects/Alpha", "contains_project")
+    if (canSymlink) {
+      symlinkSync(path.join(root, "development"), path.join(root, "Projects", "Linked"), "junction")
+      await refused("Projects/Linked", "protected_folder")
+    }
+
+    const work = deletion(true)
+    const stopped = await runExit(
+      root,
+      data,
+      BrainProject.remove(alpha.id, {
+        ...work.input,
+        prepare: () => Effect.fail(new BrainProject.InvalidError({ reason: "threads_running" })),
+      }),
+    )
+    expect(Exit.isFailure(stopped)).toBe(true)
+    expect(work.trashed).toEqual([])
+    expect(await named(root, data, "Alpha")).toMatchObject({ id: alpha.id })
+  })
+
   test("a manifest that cannot be read is never overwritten", async () => {
     await using tmp = await tmpdir()
     const root = path.join(tmp.path, "Brain")

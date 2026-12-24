@@ -199,6 +199,11 @@ export const updateProject = (client: Client, id: string, input: ProjectUpdate) 
     body: JSON.stringify(input),
   })
 
+export const deleteProject = (client: Client, id: string, files: boolean) =>
+  request<{ removed: true }>(client, `/second-brain/project?id=${encodeURIComponent(id)}&files=${files}`, {
+    method: "DELETE",
+  })
+
 const imagePath = (kind: ProjectImageKind, id: string) => `/second-brain/project/${kind}?id=${encodeURIComponent(id)}`
 
 export const readProjectImage = (client: Client, kind: ProjectImageKind, id: string) =>

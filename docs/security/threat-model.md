@@ -2060,6 +2060,7 @@ managed in Settings › Servers › Phone access.
 | `POST` | `/second-brain/projects/unlink` | denied |
 | `GET` | `/second-brain/project` | denied |
 | `PATCH` | `/second-brain/project` | denied |
+| `DELETE` | `/second-brain/project` | denied |
 | `GET` | `/second-brain/project/cover` | denied |
 | `PUT` | `/second-brain/project/cover` | denied |
 | `DELETE` | `/second-brain/project/cover` | denied |
