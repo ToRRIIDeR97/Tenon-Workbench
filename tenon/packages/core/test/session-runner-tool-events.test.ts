@@ -12,7 +12,7 @@ import { createLLMEventPublisher } from "@tenon/core/session/runner/publish-llm-
 const sessionID = SessionV2.ID.make("ses_tool_event_test")
 const base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"
 
-const capture = () => {
+const capture = (input: { modelContextWindow?: number } = {}) => {
   const published: Array<{ readonly type: string; readonly data: unknown }> = []
   const events = EventV2.Service.of({
     publish: (definition, data) =>
@@ -45,6 +45,7 @@ const capture = () => {
         id: ModelV2.ID.make("model"),
         providerID: ProviderV2.ID.make("provider"),
       },
+      ...input,
     }),
   }
 }
@@ -133,4 +134,10 @@ test("step finish records settlement without publishing step ended", async () =>
 
   expect(published.some((event) => event.type === "session.next.step.ended.2")).toBe(false)
   expect(publisher.stepSettlement()).toMatchObject({ finish: "stop" })
+})
+
+test("a host step falls back to the model context window when the provider reports none", async () => {
+  const { publisher } = capture({ modelContextWindow: 200_000 })
+  await Effect.runPromise(publisher.publish(LLMEvent.stepFinish({ index: 0, reason: "stop" })))
+  expect(publisher.stepSettlement()).toMatchObject({ contextWindow: 200_000 })
 })

@@ -43,6 +43,19 @@ export function effectiveAutoCompactLimit(setting: AutoCompactSetting | undefine
   return undefined
 }
 
+export function autoCompactThreshold(limit: AutoCompactLimit | undefined, window: number | undefined) {
+  if (!limit || "off" in limit) return undefined
+  if ("tokens" in limit) return limit.tokens
+  if (!window || window <= 0) return undefined
+  return Math.round((window * limit.percent) / 100)
+}
+
+export function autoCompactModelID(harness: string, message: { providerID?: string; modelID?: string }) {
+  if (!message.modelID) return undefined
+  if (harness === Harness.OpenCode && message.providerID) return `${message.providerID}/${message.modelID}`
+  return message.modelID
+}
+
 export function autoCompactDue(limit: AutoCompactLimit | undefined, usage: AutoCompactUsage) {
   if (!limit || "off" in limit || usage.used <= 0) return false
   if ("tokens" in limit) return usage.used >= limit.tokens
@@ -73,7 +86,7 @@ type Started = {
   sessionID?: string
   harnessInstanceID?: string
   harnessModel?: { id?: string }
-  model?: { providerID?: string; modelID?: string }
+  model?: { providerID?: string; id?: string; modelID?: string }
 }
 
 type Ended = {
@@ -86,9 +99,9 @@ type Ended = {
 
 export function stepTarget(step: Started) {
   const harness = step.harnessInstanceID ?? Harness.OpenCode
+  const modelID = step.model?.id ?? step.model?.modelID
   const model =
-    step.harnessModel?.id ??
-    (step.model?.providerID && step.model.modelID ? `${step.model.providerID}/${step.model.modelID}` : undefined)
+    step.harnessModel?.id ?? (step.model?.providerID && modelID ? `${step.model.providerID}/${modelID}` : undefined)
   return { harness, model }
 }
 

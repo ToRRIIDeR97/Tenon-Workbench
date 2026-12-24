@@ -271,7 +271,10 @@ Use `[font-weight:N]` when a weight must differ from the role.
   `Reveal`) into a row per visible model with the same select, whose first
   option, Harness value, uses the harness value. Rows enter with a 40ms stagger; under reduced motion they
   show at once. An invalid value replaces the row's description with the
-  error in critical text.
+  error in critical text. The composer's context menu resolves the same
+  effective limit for the latest reply's harness and model and shows it as
+  Compacts at beside Window size; the context ring measures against that
+  threshold when one is set.
 - **Model profiles:** folding rows like Harnesses (chevron, model id, rule
   count, switch). An open profile has the Built-in harness segmented control:
   Rules lists each rule as a settings row with a remove button and an "Add a
