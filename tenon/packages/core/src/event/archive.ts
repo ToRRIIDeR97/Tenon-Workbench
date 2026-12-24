@@ -57,12 +57,14 @@ export const layer = Layer.effect(
       return packs
     })
 
+    const attempt = (minimumBytes: number) =>
+      sweep({ minimumBytes }).pipe(
+        Effect.catchDefect((defect) => Effect.logWarning("thread packing skipped", { cause: String(defect) })),
+      )
+
     yield* Effect.sleep(FIRST_SWEEP_DELAY).pipe(
-      Effect.andThen(sweep({ minimumBytes: FIRST_SWEEP_BYTES })),
-      Effect.andThen(
-        Effect.sleep(SWEEP_INTERVAL).pipe(Effect.andThen(sweep({ minimumBytes: SWEEP_BYTES })), Effect.forever),
-      ),
-      Effect.catchCause((cause) => Effect.logWarning("thread packing stopped", { cause: String(cause) })),
+      Effect.andThen(attempt(FIRST_SWEEP_BYTES)),
+      Effect.andThen(Effect.sleep(SWEEP_INTERVAL).pipe(Effect.andThen(attempt(SWEEP_BYTES)), Effect.forever)),
       Effect.forkScoped,
     )
 

@@ -169,37 +169,35 @@ export const packNext = Effect.fn("EventStore.packNext")(function* (db: Database
   const first = events[0]!.seq
   const last = events.at(-1)!.seq
   const ids = events.map((event) => event.id).sort()
-  return yield* db
-    .transaction(
-      () =>
-        Effect.gen(function* () {
-          const current = yield* db.get<{ total: number }>(
-            sql`SELECT count(*) AS total FROM event WHERE aggregate_id = ${aggregateID} AND seq BETWEEN ${first} AND ${last}`,
+  return yield* db.transaction(
+    () =>
+      Effect.gen(function* () {
+        const current = yield* db.get<{ total: number }>(
+          sql`SELECT count(*) AS total FROM event WHERE aggregate_id = ${aggregateID} AND seq BETWEEN ${first} AND ${last}`,
+        )
+        if (current?.total !== events.length) return false
+        const pack = yield* db
+          .insert(ThreadPackTable)
+          .values({
+            aggregate_id: aggregateID,
+            first_seq: first,
+            last_seq: last,
+            first_event_id: ids[0],
+            last_event_id: ids.at(-1),
+            ...encoded,
+          })
+          .returning({ id: ThreadPackTable.id })
+          .get()
+        for (const [index, row] of rows.entries())
+          yield* db.run(
+            sql`UPDATE ${sql.identifier(row.table)} SET data = ${ThreadPackCodec.pointer(pack.id, index, row.data)} WHERE id = ${row.id} AND data = ${row.data}`,
           )
-          if (current?.total !== events.length) return false
-          const pack = yield* db
-            .insert(ThreadPackTable)
-            .values({
-              aggregate_id: aggregateID,
-              first_seq: first,
-              last_seq: last,
-              first_event_id: ids[0],
-              last_event_id: ids.at(-1),
-              ...encoded,
-            })
-            .returning({ id: ThreadPackTable.id })
-            .get()
-          for (const [index, row] of rows.entries())
-            yield* db.run(
-              sql`UPDATE ${sql.identifier(row.table)} SET data = ${ThreadPackCodec.pointer(pack.id, index, row.data)} WHERE id = ${row.id} AND data = ${row.data}`,
-            )
-          yield* db.run(sql`DELETE FROM event WHERE aggregate_id = ${aggregateID} AND seq BETWEEN ${first} AND ${last}`)
-          return true
-        }),
-      { behavior: "immediate" },
-    )
-    .pipe(Effect.orDie)
-})
+        yield* db.run(sql`DELETE FROM event WHERE aggregate_id = ${aggregateID} AND seq BETWEEN ${first} AND ${last}`)
+        return true
+      }),
+    { behavior: "immediate" },
+  )
+}, Effect.orDie)
 
 const nextEvents = Effect.fnUntraced(function* (db: DatabaseService, aggregateID: string) {
   const sizes = yield* db.all<{ seq: number; bytes: number }>(

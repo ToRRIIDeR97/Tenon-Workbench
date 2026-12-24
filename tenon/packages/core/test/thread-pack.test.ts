@@ -243,7 +243,8 @@ describe("thread packs", () => {
       const encoded = yield* Effect.promise(() => ThreadPackCodec.encode({ events: [], rows: ["one", "żółw"] }))
       const packs = ThreadPackCodec.expander(() => encoded.data)
       const other = Buffer.from("TNPK-not-a-pointer")
-      expect(packs.rows([{ a: ThreadPackCodec.pointer(1, 1, ""), b: other }])).toEqual([{ a: "żółw", b: other }])
+      const rows: Record<string, unknown>[] = [{ a: ThreadPackCodec.pointer(1, 1, ""), b: other }]
+      expect(packs.rows(rows)).toEqual([{ a: "żółw", b: other }])
     }),
   )
 })
