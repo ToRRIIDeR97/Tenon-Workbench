@@ -23,7 +23,7 @@ export const isTerminalTask = (part: ToolPart) =>
 const kindOf = (part: Part): TaskKind | undefined => {
   if (part.type !== "tool") return undefined
   if (isSubagentPart(part)) return "agent"
-  return isTerminalTask(part) || stepOf(part).kind === "run" ? "command" : undefined
+  return isTerminalTask(part) ? "command" : undefined
 }
 
 const record = (value: unknown): Record<string, unknown> | undefined =>

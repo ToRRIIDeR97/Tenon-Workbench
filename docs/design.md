@@ -271,7 +271,10 @@ Use `[font-weight:N]` when a weight must differ from the role.
   `Reveal`) into a row per visible model with the same select, whose first
   option, Harness value, uses the harness value. Rows enter with a 40ms stagger; under reduced motion they
   show at once. An invalid value replaces the row's description with the
-  error in critical text.
+  error in critical text. The composer's context menu resolves the same
+  effective limit for the latest reply's harness and model and shows it as
+  Compacts at beside Window size; the context ring measures against that
+  threshold when one is set.
 - **Model profiles:** folding rows like Harnesses (chevron, model id, rule
   count, switch). An open profile has the Built-in harness segmented control:
   Rules lists each rule as a settings row with a remove button and an "Add a
@@ -415,11 +418,16 @@ Use `[font-weight:N]` when a weight must differ from the role.
   muted check that draws itself for a finished task, a 7px accent dot
   otherwise), what changed ("Completed **task**", "Planned 5 tasks",
   "Started **task**"; the task in weight 500 and base text, the verb muted,
-  12.5px), "N of M" in tabular figures and a chevron. Clicking the line unfolds
-  the whole list as it stood then (the steps card's grid reveal): a muted check
-  and dimmed text for done, the accent dot and weight 500 for the task in
-  progress, a hollow ring for tasks to come, struck through when cancelled. An
-  update that repeats the previous list shows nothing.
+  12.5px) and "N of M" in tabular figures. A line that reports a finished task
+  ("Completed …") is a plain row, not a control: no chevron, cursor default,
+  and it never opens. Its task name is muted and a 1.5px slash sweeps left to
+  right through it as the check draws (instant under reduced motion); when it
+  names no single task ("Completed 2 tasks") the slash runs through the whole
+  label. Every other line (planned, started, updated) ends in a chevron and
+  clicking it unfolds the whole list as it stood then (the steps card's grid
+  reveal): a muted check and dimmed text for done, the accent dot and weight
+  500 for the task in progress, a hollow ring for tasks to come, struck through
+  when cancelled. An update that repeats the previous list shows nothing.
 - **Reply to a passage** (`selection-reply.tsx`): the selection pill grows
   into a 400px floating card (radius 20px, floating elevation, ~74px tall):
   the pill's own "↩ Reply" label, one faint truncated line of the passage and
@@ -507,13 +515,16 @@ Use `[font-weight:N]` when a weight must differ from the role.
   the foot (the light composer's raised pill, 560px): focusing it opens a 24px
   floating sheet above it with the latest exchange and Open thread. Views
   fade through (`ViewSwitch`); panels and the sheet use `Presence`.
-- **Command Centre threads** (`command-thread-chrome.tsx`): a Command Centre
-  thread is the ordinary thread view, never a second chat UI. Its extras sit
-  around it: the page's title, thread menu and views in the thread's header,
-  the Mission board as a side panel, and each turn's actions as one
-  Done-for-you list under the reply. The Ctrl+J card briefs before it
-  converses: counts, then what needs you (answered in place), then what's
-  running with its checklist step, then the latest exchange and composer.
+- **Command Centre threads & Ctrl+J popover** (`command-thread-chrome.tsx`,
+  `command-strip.tsx`): `/command` remains the full agent dashboard. From any
+  other page, a recessed bottom-center slit (52×4px, glowing accent blue while
+  working, expanding on hover to `Command · Ctrl+J`) opens a minimal floating
+  prompt bar upward (24px corners, `bg-floating`, floating elevation) with
+  built-in dictation mic and a persisted TTS speaker toggle (`speechSynthesis`).
+  It opens as the bare bar by default and progressively expands upward into a
+  scrollable history drawer of the single continuous Command Centre conversation
+  when the user sends a message, toggles History, or clicks a proactive nudge
+  (`command.nudge`) popped above the slit, with a direct link to `/command`.
 - **Started by Command Centre:** a thread the Command Centre started (a task
   it delegated into a Project, or `thread_start`) shows the Command Centre's
   rail icon (`console`, muted, small) in its sidebar row before the status

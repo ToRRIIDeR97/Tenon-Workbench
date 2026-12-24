@@ -6,7 +6,7 @@ import { Effect, Option, Schema, Semaphore } from "effect"
 import { Harness } from "@tenon/schema/harness"
 import { Hash } from "../util/hash"
 
-export const fileName = "harness-models.v3.json"
+export const fileName = "harness-models.v5.json"
 export const probeFileName = "harness-probes.json"
 
 const Entry = Schema.Struct({ models: Schema.Array(Harness.Model), checked: Schema.Number })

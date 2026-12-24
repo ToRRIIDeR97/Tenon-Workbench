@@ -168,11 +168,23 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`session_message_item\` (
+          \`message_id\` text NOT NULL,
+          \`ordinal\` integer NOT NULL,
+          \`type\` text NOT NULL,
+          \`item_id\` text NOT NULL,
+          \`data\` text NOT NULL,
+          CONSTRAINT \`session_message_item_pk\` PRIMARY KEY(\`message_id\`, \`ordinal\`),
+          CONSTRAINT \`fk_session_message_item_message_id_session_message_id_fk\` FOREIGN KEY (\`message_id\`) REFERENCES \`session_message\`(\`id\`) ON DELETE CASCADE
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`session_message\` (
           \`id\` text PRIMARY KEY,
           \`session_id\` text NOT NULL,
           \`type\` text NOT NULL,
           \`seq\` integer NOT NULL,
+          \`live\` integer DEFAULT 0 NOT NULL,
           \`time_created\` integer NOT NULL,
           \`time_updated\` integer NOT NULL,
           \`data\` text NOT NULL,
@@ -244,6 +256,7 @@ export default {
       yield* tx.run(
         `CREATE INDEX \`message_session_time_created_id_idx\` ON \`message\` (\`session_id\`,\`time_created\`,\`id\`);`,
       )
+      yield* tx.run(`CREATE INDEX \`message_time_created_idx\` ON \`message\` (\`time_created\`);`)
       yield* tx.run(`CREATE INDEX \`part_message_id_id_idx\` ON \`part\` (\`message_id\`,\`id\`);`)
       yield* tx.run(
         `CREATE INDEX \`session_input_session_pending_delivery_seq_idx\` ON \`session_input\` (\`session_id\`,\`promoted_seq\`,\`delivery\`,\`admitted_seq\`);`,
@@ -255,10 +268,16 @@ export default {
         `CREATE UNIQUE INDEX \`session_input_session_promoted_seq_idx\` ON \`session_input\` (\`session_id\`,\`promoted_seq\`);`,
       )
       yield* tx.run(
+        `CREATE INDEX \`session_message_item_message_item_idx\` ON \`session_message_item\` (\`message_id\`,\`item_id\`,\`ordinal\`);`,
+      )
+      yield* tx.run(
         `CREATE UNIQUE INDEX \`session_message_session_seq_idx\` ON \`session_message\` (\`session_id\`,\`seq\`);`,
       )
       yield* tx.run(
         `CREATE INDEX \`session_message_session_type_seq_idx\` ON \`session_message\` (\`session_id\`,\`type\`,\`seq\`);`,
+      )
+      yield* tx.run(
+        `CREATE INDEX \`session_message_type_time_created_idx\` ON \`session_message\` (\`type\`,\`time_created\`);`,
       )
       yield* tx.run(
         `CREATE INDEX \`session_project_time_updated_idx\` ON \`session\` (\`project_id\`,\`time_updated\`);`,

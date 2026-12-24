@@ -24,6 +24,7 @@ import { useAgentWrites, type AgentWrite } from "@/features/agent-writes/store"
 import { Identifier } from "@/utils/id"
 import { settled } from "@/utils/resource"
 import { normalizeSessionInfo } from "@/utils/session"
+import { playSoundById } from "@/utils/sound"
 import { promptRoute } from "./command-strip-target"
 
 export type CommandThread = {
@@ -34,10 +35,38 @@ export type CommandThread = {
   session: ReturnType<typeof normalizeSessionInfo>
 }
 export type CommandMessage = { id: string; role: "user" | "assistant"; text: string; done: boolean }
+export type CommandNudgeUrgency = "info" | "attention" | "error"
+export type CommandNudge = {
+  id: string
+  sessionID: string
+  summary: string
+  urgency: CommandNudgeUrgency
+  projectId?: string
+  at: number
+}
 export type CommandChoice = {
   harnessID: Harness.InstanceID
   harnessModel?: Harness.ModelSelection
   model?: { providerID: string; modelID: string; variant?: string | null }
+}
+
+export function parseCommandNudge(event: { type?: unknown; properties?: unknown }): CommandNudge | undefined {
+  if (event.type !== "command.nudge" || !event.properties || typeof event.properties !== "object") return undefined
+  const value = event.properties as Record<string, unknown>
+  if (typeof value.id !== "string" || typeof value.sessionID !== "string" || typeof value.summary !== "string")
+    return undefined
+  const summary = value.summary.trim()
+  if (!summary) return undefined
+  const urgency: CommandNudgeUrgency =
+    value.urgency === "attention" || value.urgency === "error" ? value.urgency : "info"
+  return {
+    id: value.id,
+    sessionID: value.sessionID,
+    summary,
+    urgency,
+    ...(typeof value.projectId === "string" ? { projectId: value.projectId } : {}),
+    at: typeof value.at === "number" ? value.at : Date.now(),
+  }
 }
 
 const DAY = 24 * 60 * 60 * 1000
@@ -147,7 +176,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
     const serverSDK = useServerSDK()
     const serverSync = useServerSync()
     const settings = useSettings()
-    const [state, setState] = createStore({ sending: false, error: "" })
+    const [state, setState] = createStore({ sending: false, error: "", nudge: undefined as CommandNudge | undefined })
     const workspace = () => layout.home.workspace() ?? undefined
     const client = (directory: string) => ({
       server: serverSDK().server,
@@ -202,10 +231,26 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
     onCleanup(() => refresh.clear())
     createEffect(() => {
       const unsubscribe = serverSDK().event.listen((e) => {
-        const event = e.details
+        const event = e.details as { type?: string; properties?: Record<string, unknown> }
+        const nudge = parseCommandNudge(event)
+        if (nudge) {
+          setState("nudge", nudge)
+          sync(nudge.sessionID)
+          if (nudge.urgency === "error") {
+            if (settings.sounds.errorsEnabled()) void playSoundById(settings.sounds.errors())
+          } else if (nudge.urgency === "attention") {
+            if (settings.sounds.permissionsEnabled()) void playSoundById(settings.sounds.permissions())
+          } else if (settings.sounds.agentEnabled()) {
+            void playSoundById(settings.sounds.agent())
+          } else if (settings.sounds.permissionsEnabled()) {
+            void playSoundById(settings.sounds.permissions())
+          }
+          return
+        }
         if (event.type !== "session.created" && event.type !== "session.updated" && event.type !== "session.deleted")
           return
-        if (sameDirectory(event.properties.info.directory, directory())) refresh()
+        const info = event.properties?.info as { directory?: string } | undefined
+        if (sameDirectory(info?.directory, directory())) refresh()
       })
       onCleanup(unsubscribe)
     })
@@ -294,6 +339,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
           thread: thread ? { harnessID: thread.session.harnessInstanceID ?? Harness.OpenCode } : undefined,
         })
         const id = existing ?? (await createThread(folder, target, choice))
+        if (existing) await commandDirectory(client(target)).catch(() => undefined)
         await serverSDK()
           .ensureDirSdkContext(folder)
           .api.session.prompt({
@@ -341,6 +387,8 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       sending: () => state.sending,
       error: () => state.error,
       clearError: () => setState("error", ""),
+      nudge: () => state.nudge,
+      dismissNudge: () => setState("nudge", undefined),
       send,
       create: async () => {
         const folder = directory()

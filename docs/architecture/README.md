@@ -935,7 +935,8 @@ Auto-compact runs in the renderer. `components/auto-compact-watcher.tsx`
 (mounted once in `app.tsx`) feeds every event of the server's stream to
 `createAutoCompactTracker` (`context/auto-compact.ts`). A
 `session.next.step.started` names the thread's harness (`harnessInstanceID`, else
-the Default agent) and model (`harnessModel.id`, else `providerID/modelID`); a
+the Default agent) and model (`harnessModel.id`, else the step model's
+`providerID/model.id`); a
 following `session.next.step.ended` that isn't a tool call and whose usage
 (`contextUsed`, else the token sum, against `contextWindow`) reaches the limit
 calls `POST /api/session/:id/compact` once, and not again until a step starts
@@ -957,7 +958,11 @@ cleaned up. The limit comes from Settings
 (`harnesses.autoCompact[harnessID] = { default?, models? }`, a model's value
 wins over the harness value): a share of the window (`80%`), a token count
 (`150k`), `off`, or nothing, which leaves the harness to its own behaviour. A
-failed compact shows a toast.
+failed compact shows a toast. The composer context ring and menu resolve the
+same effective limit for the latest reply's harness and model: when one is set,
+the ring and the menu's Used share measure against its token threshold and the
+menu shows Compacts at beside the model's Window size; Off leaves the ring on
+the model window.
 
 Both caches also survive a restart. `utils/durable-cache.ts` keeps a bounded
 copy in the renderer's `localStorage`: one key per cache (`tenon.page-cache` for
@@ -1177,7 +1182,8 @@ or workspace (`{ error: "inside_workspace" }`).
   twice), `thread_search_v1_doc` maps each indexed row id to an FTS row id, and
   insert, update and delete triggers on both tables keep it current (text
   deltas are not stored, so streaming does not fire them; a write costs about
-  0.1 ms more). It is a rebuildable cache: after migrations, opening the
+  0.1 ms more). A running step is indexed when it ends; until then search
+  matches its text items in `session_message_item` with `LIKE`. It is a rebuildable cache: after migrations, opening the
   database creates it and backfills it when any of its tables or triggers is
   missing, for example after a migration rebuilt `session_message` or `part`
   (about 5 s per 100k messages, once); a failure to build it is logged and
@@ -1733,7 +1739,8 @@ database without writing to it and folds three sources:
   `session_message` (harness threads) and `message` (older built-in threads).
   The session table's `tokens_*` columns are not used: harness turns never
   update them.
-- **Harness subagents.** Each `acp_subagent` tool in an assistant row carries
+- **Harness subagents.** Each `acp_subagent` tool in an assistant row (counted
+  once its step ends) carries
   the subagent's usage in `provider.resultMetadata.acp.usage` (Claude Code
   reports it on the result; for `opencode acp` Tenon reads the child session
   with `opencode api GET /api/session/<id>`).
@@ -2097,9 +2104,10 @@ Harness Sync (`packages/desktop/src/main/harness-sync/tools.ts`) maps
 The legacy built-in loop (`Harness.OpenCode`, driver `Harness.OpenCodeDriver`)
 is no longer listed in `configuredInstances()` and no longer appears in any
 user-facing harness list or picker. Its ID stays in the reserved set
-(`HarnessRegistry.reserved`) so user config cannot hijack it, and the driver
-stays wired up internally so historical `opencode` sessions still resolve and
-resume with no migration. `Harness.OpenCodeAcp` in
+(`HarnessRegistry.reserved`) so user config cannot hijack it. Running a turn
+looks instances up through `runnableInstance()`, which adds the legacy loop to
+the listed ones, so historical `opencode` sessions and sessions stored without a
+harness still resolve and resume with no migration. `Harness.OpenCodeAcp` in
 `packages/schema/src/harness.ts` names the OpenCode ACP instance, and the
 app's fallback list (`fallbackHarnesses` in `app/src/utils/server.ts`) lists
 CodeTonomy first and shows every harness as unavailable (since with no server
@@ -2297,8 +2305,9 @@ Other harness output is mapped onto the built-in views:
   shows each plan call as one task-update line, not as a step: the timeline
   reads every plan call of the session in order (`planOf`, which mirrors
   `planFromToolCall`), compares it with the one before (`planChange`) and draws
-  what finished, started or was planned, with "N of M" and the full list on
-  click. There is no task list above the composer.
+  what finished, started or was planned, with "N of M". A completed line stays
+  closed and slashes through the finished task; the other lines unfold the full
+  list on click. There is no task list above the composer.
   `todo.updated` is live-only (not durable), so an update sent while the app's
   event stream was down is never replayed. The app therefore re-reads the
   checklist instead of trusting the stream alone: the reconnect resync calls
@@ -3552,6 +3561,19 @@ models.dev models out of providers that are not connected; the renderer's v2
 bootstrap sends it. The ETag includes that scope. Catalog reads
 (`/api/provider`, `/api/model`) wait until the internal plugin boot that fills
 the catalog has finished (`Catalog.booting`).
+
+While an assistant step runs, its text, reasoning and tool items live in
+`session_message_item`, one row each, and its `session_message` row carries
+`live = 1` with empty `content`. An event writes only the item it concerns, so
+its cost does not grow with the message (`core/src/session/projector.ts`). When
+the step ends, fails, or the next one starts, the same transaction folds the
+items into `session_message.data` in order, sets `live = 0` and deletes them.
+Later events, and open steps written by older builds, use the whole-row path.
+Every reader of message content goes through `MessageItems.hydrate`
+(`core/src/session/message-items.ts`), which fills in live rows. The items are
+a projection of the event log and roll back with their event; deleting the
+message removes them. `core/test/session-live-items.bench.ts` measures the cost
+per event.
 
 Archive, unarchive, and pin go through the legacy
 `PATCH /session/:sessionID` route. `time.archived: <ms>` archives and

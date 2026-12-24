@@ -1,4 +1,30 @@
+import type { AutoCompactLimit } from "@/context/auto-compact"
 import { pathKey } from "@/utils/path-key"
+
+export function applyAutoCompactLimit<
+  T extends {
+    total: number
+    limit: number | undefined
+    usage: number | null
+    reported: boolean
+  },
+>(context: T, threshold: number | undefined): T {
+  if (!threshold || !context.reported) return context
+  return { ...context, limit: threshold, usage: Math.round((context.total / threshold) * 100) }
+}
+
+export function formatAutoCompactPoint(
+  limit: AutoCompactLimit | undefined,
+  threshold: number | undefined,
+  number: (value: number) => string,
+  off: string,
+) {
+  if (!limit) return undefined
+  if ("off" in limit) return off
+  if ("percent" in limit)
+    return threshold === undefined ? `${limit.percent}%` : `${number(threshold)} (${limit.percent}%)`
+  return number(threshold ?? limit.tokens)
+}
 
 export function threadWorktree(input: {
   directory: string | undefined

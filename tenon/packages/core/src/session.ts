@@ -9,6 +9,7 @@ import { WorkspaceV2 } from "./workspace"
 import { ModelV2 } from "./model"
 import { Location } from "./location"
 import { SessionMessage } from "./session/message"
+import { MessageItems } from "./session/message-items"
 import { Prompt } from "./session/prompt"
 import { PromptInput } from "@tenon/schema/prompt-input"
 import { EventV2 } from "./event"
@@ -233,7 +234,7 @@ const layer = Layer.effect(
     const compacting = new Set<string>()
     const decodeMessage = Schema.decodeUnknownEffect(SessionMessage.Message)
     const isDurableSessionEvent = Schema.is(SessionEvent.Durable)
-    const decode = (row: typeof SessionMessageTable.$inferSelect) =>
+    const decode = (row: MessageItems.Hydrated) =>
       decodeMessage({ ...row.data, id: row.id, type: row.type }).pipe(
         Effect.mapError(
           () =>
@@ -448,7 +449,8 @@ const layer = Layer.effect(
         const rows = yield* (input.limit === undefined ? query.all() : query.limit(input.limit).all()).pipe(
           Effect.orDie,
         )
-        return yield* Effect.forEach(direction === "previous" ? rows.toReversed() : rows, decode)
+        const hydrated = yield* MessageItems.hydrate(db, rows, (row) => row.id)
+        return yield* Effect.forEach(direction === "previous" ? hydrated.toReversed() : hydrated, decode)
       }),
       message: Effect.fn("V2Session.message")(function* (input) {
         const stored = yield* store.message(input.messageID)

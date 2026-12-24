@@ -2,16 +2,9 @@ import { afterAll, describe, expect, mock, test } from "bun:test"
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { electronMock } from "./electron-mock"
 
-mock.module("electron", () => ({
-  default: {},
-  net: {},
-  protocol: {},
-  app: { getPath: () => "", isPackaged: false, on: () => {}, off: () => {} },
-  crashReporter: {},
-  shell: {},
-  utilityProcess: {},
-}))
+mock.module("electron", () => electronMock())
 const { fileViewerURL, isInside, resolveInside } = await import("./file-viewer")
 
 describe("resolveInside", () => {

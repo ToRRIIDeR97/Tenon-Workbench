@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import { Harness } from "@tenon/schema/harness"
 import {
   LLMClient,
   LLMError,
@@ -607,6 +608,29 @@ describe("SessionRunnerLLM", () => {
             },
           ],
         },
+      ])
+    }),
+  )
+
+  it.effect("runs a turn on a thread stored with the legacy built-in agent", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const { db } = yield* Database.Service
+      yield* db
+        .update(SessionTable)
+        .set({ metadata: { harnessInstanceID: Harness.OpenCode } })
+        .where(eq(SessionTable.id, sessionID))
+        .run()
+        .pipe(Effect.orDie)
+      const session = yield* SessionV2.Service
+      response = fragmentFixture("text", "legacy", ["Hello"]).completeEvents
+      yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "Resume" }), resume: false })
+
+      yield* session.resume(sessionID)
+
+      expect(yield* session.context(sessionID)).toMatchObject([
+        { type: "user", text: "Resume" },
+        { type: "assistant", finish: "stop", content: [{ type: "text", text: "Hello" }] },
       ])
     }),
   )

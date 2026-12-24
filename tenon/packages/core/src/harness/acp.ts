@@ -1295,7 +1295,7 @@ function toolName(update: Record<string, unknown>) {
 }
 
 const TENON_SERVERS = "(?:tenon|second_brain_os)"
-const TENON_PREFIXED = new RegExp(`^(?:mcp__${TENON_SERVERS}__|${TENON_SERVERS}[_-])([a-z][a-z0-9_]*)$`)
+const TENON_PREFIXED = new RegExp(`^(?:mcp__${TENON_SERVERS}__|${TENON_SERVERS}[_/:.-]\\s*)([a-z][a-z0-9_]*)$`)
 const TENON_LABELLED = new RegExp(`^([a-z][a-z0-9_]*) \\(${TENON_SERVERS} MCP Server\\)$`, "i")
 
 function tenonToolName(value: unknown) {
@@ -2054,28 +2054,36 @@ export function sessionModels(response: unknown): {
   const value = isRecord(response) ? response : {}
   const configOptions = Array.isArray(value.configOptions) ? value.configOptions.filter(isRecord) : []
   const effort = effortOption(configOptions)
+  const modelOption = configOptions.find(
+    (item) => item.category === "model" && item.type === "select" && typeof item.id === "string",
+  )
+  const modelConfigId = string(modelOption?.id)
   const entry = (id: string | undefined, name: unknown, description: unknown, current: string | undefined) =>
     modelEntry(id, name, description, current, id === current ? (effort?.values ?? []) : [])
+  if (modelOption) {
+    const current = string(modelOption.currentValue)
+    const options = Array.isArray(modelOption.options) ? modelOption.options.filter(isRecord) : []
+    const models = options.flatMap((item) => entry(string(item.value), item.name, item.description, current))
+    if (models.length > 0) {
+      return {
+        configId: modelConfigId,
+        effort,
+        ...foldDefault(models, current),
+      }
+    }
+  }
   if (isRecord(value.models)) {
     const current = string(value.models.currentModelId)
     const available = Array.isArray(value.models.availableModels) ? value.models.availableModels.filter(isRecord) : []
     const models = available.flatMap((model) => entry(string(model.modelId), model.name, model.description, current))
-    return { current, effort, ...(effort ? { models } : foldVariants(models, current)) }
-  }
-  const option = configOptions.find(
-    (item) => item.category === "model" && item.type === "select" && typeof item.id === "string",
-  )
-  if (!option) return { models: [], effort }
-  const current = string(option.currentValue)
-  const options = Array.isArray(option.options) ? option.options.filter(isRecord) : []
-  return {
-    configId: string(option.id),
-    effort,
-    ...foldDefault(
-      options.flatMap((item) => entry(string(item.value), item.name, item.description, current)),
+    return {
       current,
-    ),
+      ...(modelConfigId ? { configId: modelConfigId } : {}),
+      effort,
+      ...(effort ? { models } : foldVariants(models, current)),
+    }
   }
+  return { models: [], effort }
 }
 
 function foldDefault(models: ReadonlyArray<Harness.Model>, current: string | undefined) {
