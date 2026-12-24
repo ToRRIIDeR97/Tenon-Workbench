@@ -2050,6 +2050,18 @@ export function sessionModels(response: unknown): {
   const modelConfigId = string(modelOption?.id)
   const entry = (id: string | undefined, name: unknown, description: unknown, current: string | undefined) =>
     modelEntry(id, name, description, current, id === current ? (effort?.values ?? []) : [])
+  if (modelOption) {
+    const current = string(modelOption.currentValue)
+    const options = Array.isArray(modelOption.options) ? modelOption.options.filter(isRecord) : []
+    const models = options.flatMap((item) => entry(string(item.value), item.name, item.description, current))
+    if (models.length > 0) {
+      return {
+        configId: modelConfigId,
+        effort,
+        ...foldDefault(models, current),
+      }
+    }
+  }
   if (isRecord(value.models)) {
     const current = string(value.models.currentModelId)
     const available = Array.isArray(value.models.availableModels) ? value.models.availableModels.filter(isRecord) : []
@@ -2061,17 +2073,7 @@ export function sessionModels(response: unknown): {
       ...(effort ? { models } : foldVariants(models, current)),
     }
   }
-  if (!modelOption) return { models: [], effort }
-  const current = string(modelOption.currentValue)
-  const options = Array.isArray(modelOption.options) ? modelOption.options.filter(isRecord) : []
-  return {
-    configId: modelConfigId,
-    effort,
-    ...foldDefault(
-      options.flatMap((item) => entry(string(item.value), item.name, item.description, current)),
-      current,
-    ),
-  }
+  return { models: [], effort }
 }
 
 function foldDefault(models: ReadonlyArray<Harness.Model>, current: string | undefined) {
