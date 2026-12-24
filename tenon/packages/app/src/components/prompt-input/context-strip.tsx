@@ -22,14 +22,27 @@ import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useSDK } from "@/context/sdk"
 import { useServerSDK } from "@/context/server-sdk"
+import { useSettings } from "@/context/settings"
 import { useSync } from "@/context/sync"
+import {
+  autoCompactModelID,
+  autoCompactThreshold,
+  effectiveAutoCompactLimit,
+  type AutoCompactLimit,
+} from "@/context/auto-compact"
 import { useProviders } from "@/hooks/use-providers"
 import { AGENTS_TAB } from "@/pages/session/helpers"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { listHarnessUsage } from "@/utils/server"
 import { cachedUsage, rememberUsage } from "@/components/harness-usage"
 import { PromptBranchPicker } from "@/components/prompt-workspace-selector"
-import { formatResetIn, threadUsage, threadWorktree } from "./context-strip-model"
+import {
+  applyAutoCompactLimit,
+  formatAutoCompactPoint,
+  formatResetIn,
+  threadUsage,
+  threadWorktree,
+} from "./context-strip-model"
 
 type ComposerHarness = {
   current: () => Harness.InstanceID
@@ -39,6 +52,11 @@ type ComposerHarness = {
 const USAGE_REFRESH_MS = 60_000
 
 export type ComposerContext = ReturnType<typeof createComposerContext>
+
+type ComposerCompaction = {
+  limit: AutoCompactLimit
+  threshold: number | undefined
+}
 
 export function createComposerContext() {
   const sync = useSync()
@@ -68,11 +86,25 @@ export function createComposerContext() {
 
 export function ComposerContextRing(props: { context: ComposerContext; harness?: ComposerHarness }) {
   const language = useLanguage()
+  const settings = useSettings()
   const { params } = useSessionLayout()
   const [state, setState] = createStore({ open: false })
   const usage = createPlanUsage(() => state.open)
   const formatter = createMemo(() => createSessionContextFormatter(language.intl()))
-  const readout = createMemo(() => contextReadout(props.context.context()))
+  const compaction = createMemo((): ComposerCompaction | undefined => {
+    const context = props.context.context()
+    if (!context) return undefined
+    const harness = (context.message as { harnessInstanceID?: string }).harnessInstanceID ?? Harness.OpenCode
+    const model = autoCompactModelID(harness, context.message)
+    const effective = effectiveAutoCompactLimit(settings.harnesses.autoCompact(harness), model)
+    if (!effective) return undefined
+    return { limit: effective.limit, threshold: autoCompactThreshold(effective.limit, context.limit) }
+  })
+  const displayed = createMemo(() => {
+    const context = props.context.context()
+    return context ? applyAutoCompactLimit(context, compaction()?.threshold) : undefined
+  })
+  const readout = createMemo(() => contextReadout(displayed()))
   const label = () => {
     const value = readout()
     if (value.kind === "none") return ""
@@ -121,6 +153,7 @@ export function ComposerContextRing(props: { context: ComposerContext; harness?:
             subagents={props.context.subagents()}
             agents={props.context.agents()}
             harness={props.harness}
+            compaction={compaction()}
             usage={usage}
             onView={() => setState("open", false)}
           />
@@ -174,6 +207,7 @@ function ContextMenu(props: {
   subagents: ReturnType<ComposerContext["subagents"]>
   agents: ReturnType<ComposerContext["agents"]>
   harness?: ComposerHarness
+  compaction?: ComposerCompaction
   usage: PlanUsage
   onView: () => void
 }) {
@@ -184,7 +218,8 @@ function ContextMenu(props: {
   const usd = createMemo(() => new Intl.NumberFormat(language.intl(), { style: "currency", currency: "USD" }))
   const turn = createMemo(() => getTurnUsage(props.messages))
   const limit = () => props.context.limit || undefined
-  const readout = createMemo(() => contextReadout(props.context))
+  const displayed = createMemo(() => applyAutoCompactLimit(props.context, props.compaction?.threshold))
+  const readout = createMemo(() => contextReadout(displayed()))
   const share = () => {
     const value = readout()
     return value.kind === "share" ? value : undefined
@@ -256,6 +291,18 @@ function ContextMenu(props: {
               </Row>
             )}
           </Show>
+        </Show>
+        <Show when={props.compaction}>
+          {(compaction) => (
+            <Row label={language.t("secondBrain.contextMenu.compactAt")}>
+              {formatAutoCompactPoint(
+                compaction().limit,
+                compaction().threshold,
+                (value) => formatter().number(value),
+                language.t("harness.settings.autoCompact.off"),
+              )}
+            </Row>
+          )}
         </Show>
       </Group>
 

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import {
   autoCompactDue,
+  autoCompactModelID,
+  autoCompactThreshold,
   createAutoCompactTracker,
   effectiveAutoCompactLimit,
   formatAutoCompactLimit,
@@ -70,6 +72,16 @@ describe("AC-3 due", () => {
     expect(autoCompactDue({ off: true }, { used: 999_999, window: 1_000 })).toBe(false)
     expect(autoCompactDue({ tokens: 1_000 }, { used: 0, window: 1_000 })).toBe(false)
   })
+
+  test("resolves thresholds and model keys for settings and the composer", () => {
+    expect(autoCompactThreshold({ percent: 80 }, 200_000)).toBe(160_000)
+    expect(autoCompactThreshold({ tokens: 150_000 }, 1_000_000)).toBe(150_000)
+    expect(autoCompactThreshold({ off: true }, 200_000)).toBeUndefined()
+    expect(autoCompactThreshold({ percent: 80 }, undefined)).toBeUndefined()
+    expect(autoCompactModelID("opencode", { providerID: "openai", modelID: "gpt-6" })).toBe("openai/gpt-6")
+    expect(autoCompactModelID("claude-code", { providerID: "claude-code", modelID: "opus" })).toBe("opus")
+    expect(autoCompactModelID("codex", { providerID: "codex", modelID: undefined })).toBeUndefined()
+  })
 })
 
 const started = (sessionID: string, extra: Record<string, unknown> = {}) => ({
@@ -113,7 +125,7 @@ describe("AC-4 tracker", () => {
       },
       compact: async (sessionID) => void compacted.push(sessionID),
     })
-    tracker.observe(started("ses_b"))
+    tracker.observe(started("ses_b", { model: { providerID: "anthropic", id: "claude" } }))
     tracker.observe(
       ended("ses_b", { tokens: { input: 90_000, output: 5_000, reasoning: 0, cache: { read: 6_000, write: 0 } } }),
     )

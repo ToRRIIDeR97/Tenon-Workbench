@@ -935,7 +935,8 @@ Auto-compact runs in the renderer. `components/auto-compact-watcher.tsx`
 (mounted once in `app.tsx`) feeds every event of the server's stream to
 `createAutoCompactTracker` (`context/auto-compact.ts`). A
 `session.next.step.started` names the thread's harness (`harnessInstanceID`, else
-the Default agent) and model (`harnessModel.id`, else `providerID/modelID`); a
+the Default agent) and model (`harnessModel.id`, else the step model's
+`providerID/model.id`); a
 following `session.next.step.ended` that isn't a tool call and whose usage
 (`contextUsed`, else the token sum, against `contextWindow`) reaches the limit
 calls `POST /api/session/:id/compact` once, and not again until a step starts
@@ -957,7 +958,11 @@ cleaned up. The limit comes from Settings
 (`harnesses.autoCompact[harnessID] = { default?, models? }`, a model's value
 wins over the harness value): a share of the window (`80%`), a token count
 (`150k`), `off`, or nothing, which leaves the harness to its own behaviour. A
-failed compact shows a toast.
+failed compact shows a toast. The composer context ring and menu resolve the
+same effective limit for the latest reply's harness and model: when one is set,
+the ring and the menu's Used share measure against its token threshold and the
+menu shows Compacts at beside the model's Window size; Off leaves the ring on
+the model window.
 
 Both caches also survive a restart. `utils/durable-cache.ts` keeps a bounded
 copy in the renderer's `localStorage`: one key per cache (`tenon.page-cache` for

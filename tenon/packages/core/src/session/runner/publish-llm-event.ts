@@ -15,6 +15,7 @@ type Input = {
   readonly harnessModel?: Harness.ModelSelection
   readonly snapshot?: string
   readonly pricing?: ReadonlyArray<typeof ModelV2.Cost.Type>
+  readonly modelContextWindow?: number
 }
 
 const safe = (value: number | undefined) => Math.max(0, Number.isFinite(value) ? (value ?? 0) : 0)
@@ -121,10 +122,14 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
     assistantMessageID = SessionMessage.ID.create()
     assistantActive = true
     yield* events.publish(SessionEvent.Step.Started, {
-      ...input,
+      sessionID: input.sessionID,
+      agent: input.agent,
+      model: input.model,
+      ...(input.harnessInstanceID === undefined ? {} : { harnessInstanceID: input.harnessInstanceID }),
+      ...(input.harnessModel === undefined ? {} : { harnessModel: input.harnessModel }),
       assistantMessageID,
       timestamp: yield* timestamp,
-      snapshot: input.snapshot,
+      ...(input.snapshot === undefined ? {} : { snapshot: input.snapshot }),
     })
     return assistantMessageID
   })
@@ -459,7 +464,7 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
           finish: event.reason,
           tokens: tokens(event.usage),
           cost: harnessCost(event.usage) ?? pricedCost(input.pricing, tokens(event.usage)),
-          contextWindow: harnessContextWindow(event.usage),
+          contextWindow: harnessContextWindow(event.usage) ?? input.modelContextWindow,
           contextUsed: harnessContextUsed(event.usage),
         }
         return
@@ -471,7 +476,7 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
           sessionID: input.sessionID,
           timestamp: yield* timestamp,
           assistantMessageID,
-          contextWindow: harnessContextWindow(event.usage),
+          contextWindow: harnessContextWindow(event.usage) ?? input.modelContextWindow,
           contextUsed,
         })
         return

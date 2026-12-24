@@ -3256,6 +3256,7 @@ export const dict = {
   "secondBrain.contextMenu.used": "Used",
   "secondBrain.contextMenu.usedTokens": "{{count}} tokens",
   "secondBrain.contextMenu.windowSize": "Window size",
+  "secondBrain.contextMenu.compactAt": "Compacts at",
   "secondBrain.contextMenu.notReported": "Not reported",
   "secondBrain.contextMenu.cacheHit": "Cache hit",
   "secondBrain.contextMenu.tokens": "Tokens",

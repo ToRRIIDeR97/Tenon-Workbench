@@ -297,7 +297,12 @@ const layer = Layer.effect(
         harnessInstanceID: session.harnessInstanceID,
         harnessModel: session.harnessModel,
         snapshot: startSnapshot,
-        ...(usesHostModel ? { pricing: SessionRunnerModel.pricing(model) } : {}),
+        ...(usesHostModel
+          ? {
+              pricing: SessionRunnerModel.pricing(model),
+              modelContextWindow: model.route.defaults.limits?.context,
+            }
+          : {}),
       })
       const withPublication = Semaphore.makeUnsafe(1).withPermit
       const publish = (event: LLMEvent, outputPaths: ReadonlyArray<string> = []) =>

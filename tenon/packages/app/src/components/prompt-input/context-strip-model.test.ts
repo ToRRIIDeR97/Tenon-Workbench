@@ -1,7 +1,32 @@
 import { describe, expect, test } from "bun:test"
 import type { Message, Part } from "@opencode-ai/sdk/v2/client"
 import { getSessionTotals, getSubagentUsage, getTurnUsage } from "@/components/session/session-usage"
-import { formatResetIn, threadUsage, threadWorktree } from "./context-strip-model"
+import {
+  applyAutoCompactLimit,
+  formatAutoCompactPoint,
+  formatResetIn,
+  threadUsage,
+  threadWorktree,
+} from "./context-strip-model"
+
+describe("composer auto-compact limit", () => {
+  const base = { total: 120_000, limit: 200_000, usage: 60, reported: true }
+
+  test("uses the compaction threshold as the composer share limit", () => {
+    expect(applyAutoCompactLimit(base, 150_000)).toEqual({ total: 120_000, limit: 150_000, usage: 80, reported: true })
+    expect(applyAutoCompactLimit({ ...base, reported: false }, 150_000).limit).toBe(200_000)
+    expect(applyAutoCompactLimit(base, undefined)).toBe(base)
+  })
+
+  test("formats token, percent, off and unset limits", () => {
+    const number = (value: number) => value.toLocaleString("en-US")
+    expect(formatAutoCompactPoint({ tokens: 150_000 }, 150_000, number, "Off")).toBe("150,000")
+    expect(formatAutoCompactPoint({ percent: 80 }, 160_000, number, "Off")).toBe("160,000 (80%)")
+    expect(formatAutoCompactPoint({ percent: 80 }, undefined, number, "Off")).toBe("80%")
+    expect(formatAutoCompactPoint({ off: true }, undefined, number, "Off")).toBe("Off")
+    expect(formatAutoCompactPoint(undefined, undefined, number, "Off")).toBeUndefined()
+  })
+})
 
 describe("usage limits", () => {
   test("shows only the thread's own harness, and nothing for one that doesn't report usage", () => {
