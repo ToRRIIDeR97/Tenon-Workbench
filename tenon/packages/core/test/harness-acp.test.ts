@@ -36,16 +36,50 @@ describe("ACP harness", () => {
     expect(events.map((event) => event.type)).toEqual([
       "reasoning-start",
       "reasoning-delta",
-      "reasoning-end",
       "text-start",
       "text-delta",
       "text-end",
+      "reasoning-end",
       "tool-call",
       "tool-result",
     ])
     expect(events[7]).toMatchObject({ result: { type: "error", value: '"denied"' } })
     expect(finish.map((event) => event.type)).toEqual(["step-finish", "finish"])
     expect(finish[1]).toMatchObject({ reason: "length" })
+  })
+
+  test("keeps text and reasoning in single blocks when a late thought chunk interleaves with text", () => {
+    const state = AcpHarness.acpState()
+    const events = [
+      update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Let me check" } }),
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I" } }),
+      update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: " search." } }),
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "'ll start by finding the reply UI code." },
+      }),
+    ].flatMap((notification) => AcpHarness.parseAcpNotification(notification, "s1", state))
+    const finish = AcpHarness.finishAcpTurn(Exit.succeed({ stopReason: "end_turn" }), state)
+
+    expect(events.map((event) => event.type)).toEqual([
+      "reasoning-start",
+      "reasoning-delta",
+      "text-start",
+      "text-delta",
+      "reasoning-delta",
+      "text-delta",
+    ])
+    const textDeltas = events.filter((event) => event.type === "text-delta")
+    expect(textDeltas).toHaveLength(2)
+    expect(textDeltas[0].id).toBe(textDeltas[1].id)
+    expect(textDeltas.map((event) => event.text).join("")).toBe("I'll start by finding the reply UI code.")
+
+    const reasoningDeltas = events.filter((event) => event.type === "reasoning-delta")
+    expect(reasoningDeltas).toHaveLength(2)
+    expect(reasoningDeltas[0].id).toBe(reasoningDeltas[1].id)
+    expect(reasoningDeltas.map((event) => event.text).join("")).toBe("Let me check search.")
+
+    expect(finish.map((event) => event.type)).toEqual(["text-end", "reasoning-end", "step-finish", "finish"])
   })
 
   test("keeps subagent updates out of the parent turn and waits for tool input", () => {
