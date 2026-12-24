@@ -75,6 +75,7 @@ import { dismissToast, showToast } from "@/utils/toast"
 import { createUndoQueue } from "@/utils/undo-action"
 import { createVisibleInterval } from "@/utils/visible-interval"
 import { useQueryValue } from "@/utils/query-value"
+import { createThreadWarmer, warmThread } from "@/utils/warm-thread"
 import { isCommandThread } from "@/features/command-centre/command-centre"
 import { sessionOrigin } from "@/features/command-centre/hub-model"
 import { folderName, NEW_FOLDER_CHECK_MS, newFolderPrompts } from "@/components/sidebar/new-folders"
@@ -522,6 +523,8 @@ export function createSidebarController() {
   )
 
   const openThread = (session: Pick<Session, "id">) => navigate(sessionHref(server.key, session.id))
+  const threadWarmer = createThreadWarmer((sessionID) => warmThread(serverSync().session, sessionID))
+  onCleanup(threadWarmer.cancel)
 
   const childLoads = new Set<string>()
   const loadChildren = (session: Pick<Session, "id" | "directory">) => {
@@ -1001,6 +1004,7 @@ export function createSidebarController() {
     expanded,
     toggleExpanded,
     openThread,
+    threadWarmer,
     hasChildren,
     childrenOpen,
     toggleChildren,
