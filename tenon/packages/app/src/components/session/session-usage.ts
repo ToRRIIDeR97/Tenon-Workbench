@@ -5,8 +5,10 @@ import { subagentDetail } from "./subagent-detail"
 type Tokens = NonNullable<Session["tokens"]>
 
 export function getTurnUsage(messages: Message[]) {
-  const start = messages.findLastIndex((message) => message.role === "user")
-  return getSessionUsage(messages.slice(start + 1))
+  const reported = messages.findLastIndex((message) => getSessionUsage([message]).total > 0)
+  const start = messages.slice(0, reported + 1).findLastIndex((message) => message.role === "user")
+  const end = messages.findIndex((message, index) => index > reported && message.role === "user")
+  return getSessionUsage(messages.slice(start + 1, end === -1 ? undefined : end))
 }
 
 export function getSessionUsage(messages: Message[], options?: { harness?: string }) {

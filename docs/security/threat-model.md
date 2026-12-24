@@ -2261,6 +2261,11 @@ A ```view block names files for the user to look at. The agent's text is untrust
 - A remote URL loads only when the user clicks "Load from <host>", and only as an image, video or audio element,
   never a frame, so a thread can't make its host see that it was opened (the beacon the renderer's report-only
   `img-src`/`media-src` policy is headed to block) and can't run script.
+- A local `.html` or `.htm` file renders, scripts included, in a `srcdoc` frame built like a design preview
+  (`DESIGN_SANDBOX`, `DESIGN_CSP` and the WebRTC guard, see above). The 512 KB design limit does not apply to
+  files. Remote HTML is never loaded.
+- The app window is granted the `fullscreen` permission so the video player's full screen button works; frames
+  and the browser session are not.
 - PDFs open in a frame of the local file (blob, data or `tenon-file:` URL). 3D models are parsed by three.js's glTF
   loader in the renderer; a malformed model fails to a notice.
 - A Project's pinned files are stored on its vault page `Artifacts.md` (paths and names only) and are data to

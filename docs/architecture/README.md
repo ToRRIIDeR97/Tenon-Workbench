@@ -3445,7 +3445,11 @@ keeps the `language-view` class (`aliases`). The app draws each file through
 and then in every Project's thread folder (`locateView`), so a Command Centre
 thread can show and pin a Project's files. Images, video and audio play inline,
 PDFs open in a reader frame, `.glb`/`.gltf` models turn on a three.js stage
-loaded only when one is shown, and markdown, CSV and JSON show an excerpt. Files
+loaded only when one is shown, HTML files render in a sandboxed frame, and
+markdown, CSV, JSON and other text files show an excerpt. Clicking an image or
+video opens it in a pop-up (`ImagePreview`); every other local file has Expand,
+which opens `features/artifacts/document-preview.tsx` with the Files tab's
+`FileViewer` for documents. Files
 load through the desktop's `tenon-file://` URL when it serves them, else from the
 server's file read for that folder (base64, or a typed blob URL for text). A
 remote URL shows only as image, video or audio, and only after the user clicks
@@ -3676,24 +3680,24 @@ thread's messages and context metrics.
 
 The popover is a list in grouped rows, label left and value right:
 
-- Context window: tokens used of the limit with a small meter and the
-  percentage. When the limit is unknown it shows the token count and "Window
+- Context window: tokens used of the limit (the auto-compact point when one is
+  set) with a small ring and the percentage. When the limit is unknown it shows the token count and "Window
   size: Not reported". Tokens left are not shown.
-- This turn: cache hit (cache reads over all input-side tokens) with a meter,
-  the turn's tokens, both summed by `getTurnUsage` over the assistant messages
-  since the last user message and hidden until the turn has a reply; the
+- This turn: cache hit (cache reads over all input-side tokens) with a ring,
+  the turn's tokens, both summed by `getTurnUsage` over the latest turn that has
+  reported usage, so they stay up while a new prompt is processing; the
   session cost (hidden when no response reported one); and the model id. The
   per-kind token breakdown (input, output, reasoning, cache read, cache write)
   lives in the sidebar's Context tab.
 - Plan limits · <harness> (`PlanLimits`): the thread's own harness only, one row
-  per window with "resets in …" (`Intl.RelativeTimeFormat`), a meter and the
+  per window with "resets in …" (`Intl.RelativeTimeFormat`), a ring and the
   percentage. A harness that doesn't report usage (OpenCode or the built-in
   agent without an OpenCode Go key, other ACP agents) hides the group. The ring
   (`createPlanUsage`) calls `GET /api/harness/usage` (`listHarnessUsage` in
   `app/src/utils/server.ts`) as soon as it shows, keeps the answer between
   openings, and asks again when the menu opens a minute or more after the last
   check and once a minute while it stays open. There is no loading line: until
-  the first answer for the harness the group stays out, and meters ease to new
+  the first answer for the harness the group stays out, and rings ease to new
   values. The last
   answer is kept in the browser's local storage (`cachedUsage` and
   `rememberUsage` in `harness-usage.tsx`), so the menu and Settings draw it at

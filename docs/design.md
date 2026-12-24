@@ -400,7 +400,8 @@ Use `[font-weight:N]` when a weight must differ from the role.
   icon buttons are circular.
 - **View switches and filters:** segmented look (`SegmentedControlV2`,
   `TabsV2` pill variant). Underlined tabs are for the sidebar's Group by only.
-- **Progress and usage:** `Meter`. Spinner: `LoaderV2` (loading, not a running
+- **Progress and usage:** `Meter`; the composer's context popover uses 16px
+  `ProgressCircleV2` rings instead. Spinner: `LoaderV2` (loading, not a running
   agent). Running: the blue dot that breathes in and out, `.running-pulse`
   (2 s ease-in-out, scale 0.8–1 and a soft halo). Under reduced motion it is a
   steady blue dot; its label still says Running.

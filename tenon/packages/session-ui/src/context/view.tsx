@@ -12,6 +12,9 @@ export function ViewSpaceProvider(props: ParentProps<ViewSpace>) {
     get open() {
       return props.open
     },
+    get expand() {
+      return props.expand
+    },
     get pin() {
       return props.pin
     },

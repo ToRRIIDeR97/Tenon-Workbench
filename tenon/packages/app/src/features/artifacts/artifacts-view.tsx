@@ -2,6 +2,7 @@ import { For, Show, createMemo, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useFileReferences } from "@tenon/session-ui/context"
 import { useViewSpace } from "@tenon/session-ui/context/view"
+import { expandable, viewKind } from "@tenon/session-ui/view-window"
 import { resolveFileReferencePath } from "@tenon/session-ui/markdown-file-reference"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
@@ -218,7 +219,7 @@ function ArtifactCard(props: { artifact: Artifact; base: string; note: string; o
     const cleanup = space?.render(host, {
       src: full(),
       name: props.artifact.name,
-      kind: props.artifact.kind,
+      kind: viewKind(props.artifact.path),
       remote: false,
     })
     onCleanup(() => typeof cleanup === "function" && cleanup())
@@ -236,6 +237,22 @@ function ArtifactCard(props: { artifact: Artifact; base: string; note: string; o
         >
           {props.artifact.name}
         </span>
+        <Show when={space?.expand && expandable(viewKind(props.artifact.path))}>
+          <ButtonV2
+            size="small"
+            variant="ghost"
+            onClick={() =>
+              space?.expand?.({
+                src: full(),
+                name: props.artifact.name,
+                kind: viewKind(props.artifact.path),
+                remote: false,
+              })
+            }
+          >
+            {language.t("secondBrain.message.view.expand")}
+          </ButtonV2>
+        </Show>
         <ButtonV2 size="small" variant="ghost" disabled={!opener.can()} onClick={() => opener.open(full())}>
           {language.t("secondBrain.message.view.open")}
         </ButtonV2>

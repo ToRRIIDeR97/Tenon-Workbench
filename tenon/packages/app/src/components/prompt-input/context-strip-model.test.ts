@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { Message, Part } from "@opencode-ai/sdk/v2/client"
 import { getSessionTotals, getSubagentUsage, getTurnUsage } from "@/components/session/session-usage"
-import {
-  applyAutoCompactLimit,
-  formatAutoCompactPoint,
-  formatResetIn,
-  threadUsage,
-  threadWorktree,
-} from "./context-strip-model"
+import { applyAutoCompactLimit, formatResetIn, threadUsage, threadWorktree } from "./context-strip-model"
 
 describe("composer auto-compact limit", () => {
   const base = { total: 120_000, limit: 200_000, usage: 60, reported: true }
@@ -16,15 +10,6 @@ describe("composer auto-compact limit", () => {
     expect(applyAutoCompactLimit(base, 150_000)).toEqual({ total: 120_000, limit: 150_000, usage: 80, reported: true })
     expect(applyAutoCompactLimit({ ...base, reported: false }, 150_000).limit).toBe(200_000)
     expect(applyAutoCompactLimit(base, undefined)).toBe(base)
-  })
-
-  test("formats token, percent, off and unset limits", () => {
-    const number = (value: number) => value.toLocaleString("en-US")
-    expect(formatAutoCompactPoint({ tokens: 150_000 }, 150_000, number, "Off")).toBe("150,000")
-    expect(formatAutoCompactPoint({ percent: 80 }, 160_000, number, "Off")).toBe("160,000 (80%)")
-    expect(formatAutoCompactPoint({ percent: 80 }, undefined, number, "Off")).toBe("80%")
-    expect(formatAutoCompactPoint({ off: true }, undefined, number, "Off")).toBe("Off")
-    expect(formatAutoCompactPoint(undefined, undefined, number, "Off")).toBeUndefined()
   })
 })
 
@@ -77,7 +62,7 @@ describe("turn usage", () => {
     ({ role: "assistant", tokens: { input, output, reasoning: 0, cache: { read, write: 0 } } }) as Message
   const user = { role: "user" } as Message
 
-  test("counts only the messages since the last user message", () => {
+  test("counts only the messages of the latest turn", () => {
     const usage = getTurnUsage([
       user,
       assistant(9000, 1000, 100),
@@ -89,8 +74,16 @@ describe("turn usage", () => {
     expect(usage.total).toBe(8100)
   })
 
-  test("reports no hit rate before the turn has a reply", () => {
-    expect(getTurnUsage([assistant(9000, 1000, 100), user]).cacheHit).toBeUndefined()
+  test("keeps the previous turn's usage until the new turn reports its own", () => {
+    const previous = [user, assistant(3000, 1000, 50), assistant(3600, 400, 50)]
+    expect(getTurnUsage([...previous, user]).total).toBe(8100)
+    expect(getTurnUsage([...previous, user, assistant(0, 0, 0)]).total).toBe(8100)
+    expect(getTurnUsage([...previous, user, assistant(900, 100, 10)]).total).toBe(1010)
+  })
+
+  test("reports nothing before any reply", () => {
+    expect(getTurnUsage([user, assistant(0, 0, 0)]).total).toBe(0)
+    expect(getTurnUsage([user]).cacheHit).toBeUndefined()
   })
 })
 
