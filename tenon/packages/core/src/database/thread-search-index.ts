@@ -3,10 +3,12 @@ export * as ThreadSearchIndex from "./thread-search-index"
 import { sql } from "drizzle-orm"
 import { Effect, Semaphore } from "effect"
 import type { EffectDrizzleSqlite } from "@tenon/effect-drizzle-sqlite"
+import { rowText } from "../session/row-text"
 
 type Database = EffectDrizzleSqlite.EffectSQLiteDatabase
 
-export const PREFIX = "thread_search_v1"
+export const PREFIX = "thread_search_v2"
+const RETIRED_PREFIX = "thread_search_v1"
 export const DOC_TABLE = `${PREFIX}_doc`
 export const MESSAGE_TEXT_TABLE = `${PREFIX}_session_message`
 export const PART_TEXT_TABLE = `${PREFIX}_part`
@@ -39,8 +41,8 @@ function partText(row: string) {
   END END`
 }
 
-function triggerNames(table: string) {
-  return ["ai", "au", "ad"].map((suffix) => `${PREFIX}_${table}_${suffix}`)
+function triggerNames(table: string, prefix = PREFIX) {
+  return ["ai", "au", "ad"].map((suffix) => `${prefix}_${table}_${suffix}`)
 }
 
 const lock = Semaphore.makeUnsafe(1)
@@ -59,20 +61,20 @@ function remember(fts: string, text: string) {
 }
 
 export function statements() {
-  const drop = [
-    ...sources.flatMap((source) => triggerNames(source.table).map((name) => `DROP TRIGGER IF EXISTS ${name}`)),
-    ...sources.map((source) => `DROP TABLE IF EXISTS ${source.fts}`),
-    `DROP TABLE IF EXISTS ${DOC_TABLE}`,
-  ]
+  const drop = [RETIRED_PREFIX, PREFIX].flatMap((prefix) => [
+    ...sources.flatMap((source) => triggerNames(source.table, prefix).map((name) => `DROP TRIGGER IF EXISTS ${name}`)),
+    ...sources.map((source) => `DROP TABLE IF EXISTS ${prefix}_${source.table}`),
+    `DROP TABLE IF EXISTS ${prefix}_doc`,
+  ])
   const create = [
     `CREATE TABLE ${DOC_TABLE} (docid INTEGER PRIMARY KEY, source_id TEXT NOT NULL UNIQUE)`,
     ...sources.flatMap((source) => {
       const [insert, update, remove] = triggerNames(source.table)
       const text = source.text("new")
       return [
-        `CREATE VIRTUAL TABLE ${source.fts} USING fts5(text, content = '', contentless_delete = 1, tokenize = 'trigram')`,
+        `CREATE VIRTUAL TABLE ${source.fts} USING fts5(text, content = '', contentless_delete = 1, detail = none, tokenize = 'trigram')`,
         `CREATE TRIGGER ${insert} AFTER INSERT ON ${source.table} BEGIN ${forget(source.fts, "new.id")} ${remember(source.fts, text)} END`,
-        `CREATE TRIGGER ${update} AFTER UPDATE ON ${source.table} BEGIN ${forget(source.fts, "old.id")} ${forget(source.fts, "new.id")} ${remember(source.fts, text)} END`,
+        `CREATE TRIGGER ${update} AFTER UPDATE ON ${source.table} WHEN typeof(new.data) = 'text' BEGIN ${forget(source.fts, "old.id")} ${forget(source.fts, "new.id")} ${remember(source.fts, text)} END`,
         `CREATE TRIGGER ${remove} AFTER DELETE ON ${source.table} BEGIN ${forget(source.fts, "old.id")} END`,
       ]
     }),
@@ -80,8 +82,8 @@ export function statements() {
   const backfill = sources.flatMap((source) => {
     const text = source.text("row")
     return [
-      `INSERT INTO ${DOC_TABLE} (source_id) SELECT row.id FROM ${source.table} AS row WHERE coalesce(${text}, '') <> '' ORDER BY row.rowid`,
-      `INSERT INTO ${source.fts} (rowid, text) SELECT doc.docid, ${text} FROM ${DOC_TABLE} AS doc JOIN ${source.table} AS row ON row.id = doc.source_id`,
+      `INSERT INTO ${DOC_TABLE} (source_id) SELECT row.id FROM ${source.table} AS row WHERE typeof(row.data) = 'text' AND coalesce(${text}, '') <> '' ORDER BY row.rowid`,
+      `INSERT INTO ${source.fts} (rowid, text) SELECT doc.docid, ${text} FROM ${DOC_TABLE} AS doc JOIN ${source.table} AS row ON row.id = doc.source_id WHERE typeof(row.data) = 'text'`,
     ]
   })
   return { drop, create, backfill }
@@ -116,10 +118,39 @@ function build(db: Database) {
         Effect.gen(function* () {
           if (yield* complete(tx)) return
           for (const statement of [...drop, ...create, ...backfill]) yield* tx.run(statement)
+          yield* backfillPacked(tx)
         }),
       { behavior: "immediate" },
     )
     return true
+  })
+}
+
+const PACKED_PAGE = 50
+
+function backfillPacked(tx: Pick<Database, "all" | "run">) {
+  return Effect.gen(function* () {
+    for (const source of sources) {
+      const type = source.table === "session_message" ? "type" : "NULL"
+      let after = 0
+      while (true) {
+        const rows = yield* tx.all<{ position: number; id: string; type: string | null; data: string }>(
+          `SELECT rowid AS position, id, ${type} AS type, data FROM ${source.table}
+            WHERE typeof(data) = 'blob' AND rowid > ${after} ORDER BY rowid LIMIT ${PACKED_PAGE}`,
+        )
+        if (rows.length === 0) break
+        after = rows.at(-1)!.position
+        for (const row of rows) {
+          const data: unknown = JSON.parse(row.data)
+          const text = rowText(row.type === null ? { store: "v1", data } : { store: "v2", type: row.type, data })
+          if (!text) continue
+          yield* tx.run(sql`INSERT INTO ${sql.identifier(DOC_TABLE)} (source_id) VALUES (${row.id})`)
+          yield* tx.run(
+            sql`INSERT INTO ${sql.identifier(source.fts)} (rowid, text) SELECT docid, ${text} FROM ${sql.identifier(DOC_TABLE)} WHERE source_id = ${row.id}`,
+          )
+        }
+      }
+    }
   })
 }
 
@@ -135,5 +166,7 @@ export function available(db: Database) {
 }
 
 function matchQuery(query: string) {
-  return `"${query.replaceAll('"', '""')}"`
+  const characters = [...query]
+  const trigrams = characters.slice(2).map((_, index) => characters.slice(index, index + 3).join(""))
+  return [...new Set(trigrams)].map((trigram) => `"${trigram.replaceAll('"', '""')}"`).join(" AND ")
 }

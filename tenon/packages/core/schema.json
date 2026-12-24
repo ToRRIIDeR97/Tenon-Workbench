@@ -1,8 +1,10 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "ec5b3396-25d9-4072-a1ce-bc34647960e6",
-  "prevIds": ["d067c4bb-8488-49dc-b977-9cb0f4cbd42a"],
+  "id": "f91603de-bfbe-40f6-b2b6-c4e848478141",
+  "prevIds": [
+    "ec5b3396-25d9-4072-a1ce-bc34647960e6"
+  ],
   "ddl": [
     {
       "name": "workspace",
@@ -34,6 +36,10 @@
     },
     {
       "name": "event",
+      "entityType": "tables"
+    },
+    {
+      "name": "thread_pack",
       "entityType": "tables"
     },
     {
@@ -538,6 +544,86 @@
       "table": "event",
       "name": "data",
       "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "id",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": true,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "aggregate_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "first_seq",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "last_seq",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "first_event_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "last_event_id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "data",
+      "type": "blob",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "thread_pack",
+      "name": "events",
+      "type": "blob",
       "notNull": true,
       "autoincrement": false,
       "default": null,
@@ -1563,6 +1649,42 @@
       "entityType": "indexes"
     },
     {
+      "table": "thread_pack",
+      "name": "thread_pack_aggregate_seq_idx",
+      "columns": [
+        {
+          "value": "aggregate_id",
+          "isExpression": false
+        },
+        {
+          "value": "last_seq",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "thread_pack",
+      "name": "thread_pack_event_id_idx",
+      "columns": [
+        {
+          "value": "last_event_id",
+          "isExpression": false
+        },
+        {
+          "value": "first_event_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "permission",
       "name": "permission_project_action_resource_idx",
       "columns": [
@@ -1909,9 +2031,13 @@
     {
       "table": "workspace",
       "name": "fk_workspace_project_id_project_id_fk",
-      "columns": ["project_id"],
+      "columns": [
+        "project_id"
+      ],
       "tableTo": "project",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -1920,9 +2046,13 @@
     {
       "table": "account_state",
       "name": "fk_account_state_active_account_id_account_id_fk",
-      "columns": ["active_account_id"],
+      "columns": [
+        "active_account_id"
+      ],
       "tableTo": "account",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "SET NULL",
       "nameExplicit": false,
@@ -1931,9 +2061,28 @@
     {
       "table": "event",
       "name": "fk_event_aggregate_id_event_sequence_aggregate_id_fk",
-      "columns": ["aggregate_id"],
+      "columns": [
+        "aggregate_id"
+      ],
       "tableTo": "event_sequence",
-      "columnsTo": ["aggregate_id"],
+      "columnsTo": [
+        "aggregate_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
+      "table": "thread_pack",
+      "name": "fk_thread_pack_aggregate_id_event_sequence_aggregate_id_fk",
+      "columns": [
+        "aggregate_id"
+      ],
+      "tableTo": "event_sequence",
+      "columnsTo": [
+        "aggregate_id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -1942,9 +2091,13 @@
     {
       "table": "permission",
       "name": "fk_permission_project_id_project_id_fk",
-      "columns": ["project_id"],
+      "columns": [
+        "project_id"
+      ],
       "tableTo": "project",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -1953,9 +2106,13 @@
     {
       "table": "project_directory",
       "name": "fk_project_directory_project_id_project_id_fk",
-      "columns": ["project_id"],
+      "columns": [
+        "project_id"
+      ],
       "tableTo": "project",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -1964,9 +2121,13 @@
     {
       "table": "message",
       "name": "fk_message_session_id_session_id_fk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "tableTo": "session",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -1975,9 +2136,13 @@
     {
       "table": "part",
       "name": "fk_part_message_id_message_id_fk",
-      "columns": ["message_id"],
+      "columns": [
+        "message_id"
+      ],
       "tableTo": "message",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -1986,9 +2151,13 @@
     {
       "table": "session_context_epoch",
       "name": "fk_session_context_epoch_session_id_session_id_fk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "tableTo": "session",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -1997,9 +2166,13 @@
     {
       "table": "session_input",
       "name": "fk_session_input_session_id_session_id_fk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "tableTo": "session",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -2008,9 +2181,13 @@
     {
       "table": "session_message_item",
       "name": "fk_session_message_item_message_id_session_message_id_fk",
-      "columns": ["message_id"],
+      "columns": [
+        "message_id"
+      ],
       "tableTo": "session_message",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -2019,9 +2196,13 @@
     {
       "table": "session_message",
       "name": "fk_session_message_session_id_session_id_fk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "tableTo": "session",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -2030,9 +2211,13 @@
     {
       "table": "session",
       "name": "fk_session_project_id_project_id_fk",
-      "columns": ["project_id"],
+      "columns": [
+        "project_id"
+      ],
       "tableTo": "project",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -2041,9 +2226,13 @@
     {
       "table": "todo",
       "name": "fk_todo_session_id_session_id_fk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "tableTo": "session",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -2052,9 +2241,13 @@
     {
       "table": "session_share",
       "name": "fk_session_share_session_id_session_id_fk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "tableTo": "session",
-      "columnsTo": ["id"],
+      "columnsTo": [
+        "id"
+      ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
@@ -2063,140 +2256,193 @@
     {
       "table": "control_account",
       "name": "control_account_pk",
-      "columns": ["email", "url"],
+      "columns": [
+        "email",
+        "url"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "project_directory",
       "name": "project_directory_pk",
-      "columns": ["project_id", "directory"],
+      "columns": [
+        "project_id",
+        "directory"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "session_message_item",
       "name": "session_message_item_pk",
-      "columns": ["message_id", "ordinal"],
+      "columns": [
+        "message_id",
+        "ordinal"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "todo",
       "name": "todo_pk",
-      "columns": ["session_id", "position"],
+      "columns": [
+        "session_id",
+        "position"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "workspace",
       "name": "workspace_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "data_migration",
       "name": "data_migration_pk",
-      "columns": ["name"],
+      "columns": [
+        "name"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "account_state",
       "name": "account_state_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "account",
       "name": "account_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "credential",
       "name": "credential_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "event_sequence",
       "name": "event_sequence_pk",
-      "columns": ["aggregate_id"],
+      "columns": [
+        "aggregate_id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "event",
       "name": "event_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "thread_pack",
+      "name": "thread_pack_pk",
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "permission",
       "name": "permission_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "project",
       "name": "project_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "message",
       "name": "message_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "part",
       "name": "part_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "session_context_epoch",
       "name": "session_context_epoch_pk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "session_input",
       "name": "session_input_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "session_message",
       "name": "session_message_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "session",
       "name": "session_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "session_share",
       "name": "session_share_pk",
-      "columns": ["session_id"],
+      "columns": [
+        "session_id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
     }

@@ -3,6 +3,7 @@ export * as GithubThreads from "./threads"
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import { Database } from "../database/database"
+import { ThreadPackCodec } from "../database/thread-pack-codec"
 import { MessageItems } from "../session/message-items"
 import { PartTable, SessionMessageItemTable, SessionMessageTable, SessionTable } from "../session/sql"
 
@@ -38,6 +39,8 @@ export function attach<P extends { number: number }>(
 export const mentions = Effect.fn("GithubThreads.mentions")(function* (directory: string, repo: string) {
   const db = (yield* Database.Service).db
   const needle = `%github.com/${repo}/pull/%`
+  const packed = (data: typeof SessionMessageTable.data | typeof PartTable.data) =>
+    sql`(typeof(${data}) = 'blob' AND ${ThreadPackCodec.linked(data)})`
   const v2 = yield* db
     .select({
       sessionID: SessionTable.id,
@@ -53,6 +56,7 @@ export const mentions = Effect.fn("GithubThreads.mentions")(function* (directory
       and(
         eq(SessionTable.directory, directory),
         or(
+          packed(SessionMessageTable.data),
           sql`${SessionMessageTable.data} LIKE ${needle}`,
           inArray(
             SessionMessageTable.id,
@@ -76,16 +80,21 @@ export const mentions = Effect.fn("GithubThreads.mentions")(function* (directory
     })
     .from(PartTable)
     .innerJoin(SessionTable, eq(SessionTable.id, PartTable.session_id))
-    .where(and(eq(SessionTable.directory, directory), sql`${PartTable.data} LIKE ${needle}`))
+    .where(
+      and(eq(SessionTable.directory, directory), or(packed(PartTable.data), sql`${PartTable.data} LIKE ${needle}`)),
+    )
     .orderBy(asc(PartTable.time_created))
     .limit(ROW_LIMIT)
     .all()
-  return [...(yield* MessageItems.hydrate(db, v2, (row) => row.messageID)), ...v1].map(
-    (row): Mention => ({
-      sessionID: row.sessionID,
-      title: row.title,
-      time: row.time,
-      text: typeof row.data === "string" ? row.data : JSON.stringify(row.data),
-    }),
-  )
+  const link = `github.com/${repo}/pull/`.toLowerCase()
+  return [...(yield* MessageItems.hydrate(db, v2, (row) => row.messageID)), ...v1]
+    .map(
+      (row): Mention => ({
+        sessionID: row.sessionID,
+        title: row.title,
+        time: row.time,
+        text: typeof row.data === "string" ? row.data : JSON.stringify(row.data),
+      }),
+    )
+    .filter((mention) => mention.text.toLowerCase().includes(link))
 })

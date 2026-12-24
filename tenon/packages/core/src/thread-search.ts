@@ -5,37 +5,19 @@ import { Effect } from "effect"
 import { Database } from "./database/database"
 import { ThreadSearchIndex } from "./database/thread-search-index"
 import { MessageItems } from "./session/message-items"
+import { rowText } from "./session/row-text"
 import { PartTable, SessionMessageItemTable, SessionMessageTable, SessionTable } from "./session/sql"
 
-export type Hit = { id: string; title: string; directory: string; snippet: string; updated: number }
+export { rowText } from "./session/row-text"
+export type { Row } from "./session/row-text"
 
-export type Row = { store: "v2"; type: string; data: unknown } | { store: "v1"; data: unknown }
+export type Hit = { id: string; title: string; directory: string; snippet: string; updated: number }
 
 const ROW_LIMIT = 400
 const MIN_QUERY = 2
 
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
-
 export function validQuery(query: string) {
   return query.trim().length >= MIN_QUERY
-}
-
-export function rowText(row: Row) {
-  const data = record(row.data)
-  if (!data) return ""
-  if (row.store === "v1") {
-    if (data.type !== "text" || data.synthetic === true || data.ignored === true) return ""
-    return typeof data.text === "string" ? data.text : ""
-  }
-  if (row.type === "user") return typeof data.text === "string" ? data.text : ""
-  if (row.type !== "assistant" || !Array.isArray(data.content)) return ""
-  return data.content
-    .flatMap((item) => {
-      const part = record(item)
-      return part?.type === "text" && typeof part.text === "string" ? [part.text] : []
-    })
-    .join("\n")
 }
 
 export function snippet(text: string, index: number, length: number, radius = 60) {
@@ -44,6 +26,19 @@ export function snippet(text: string, index: number, length: number, radius = 60
   const middle = text.slice(start, end).replace(/\s+/g, " ").trim()
   return `${start > 0 ? "…" : ""}${middle}${end < text.length ? "…" : ""}`
 }
+
+const collect = Effect.fnUntraced(function* <Row, E, R>(
+  page: (offset: number) => Effect.Effect<readonly Row[], E, R>,
+  matches: (row: Row) => boolean,
+) {
+  const found: Row[] = []
+  for (let offset = 0; found.length < ROW_LIMIT; offset += ROW_LIMIT) {
+    const rows = yield* page(offset)
+    found.push(...rows.filter(matches))
+    if (rows.length < ROW_LIMIT) break
+  }
+  return found.slice(0, ROW_LIMIT)
+})
 
 const likePattern = (query: string) => `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`
 
@@ -77,46 +72,54 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
         sql`json_extract(${SessionMessageItemTable.data}, '$.text') LIKE ${pattern} ESCAPE '\\'`,
       ),
     )
-  const v2 = yield* db
-    .select({
-      ...sessionFields,
-      messageID: SessionMessageTable.id,
-      type: SessionMessageTable.type,
-      live: SessionMessageTable.live,
-      data: SessionMessageTable.data,
-    })
-    .from(SessionMessageTable)
-    .innerJoin(SessionTable, eq(SessionTable.id, SessionMessageTable.session_id))
-    .where(
-      and(
-        live,
-        inArray(SessionMessageTable.type, ["user", "assistant"] as never[]),
-        or(
-          indexed
-            ? sql`${SessionMessageTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.MESSAGE_TEXT_TABLE, needle)})`
-            : sql`${SessionMessageTable.data} LIKE ${pattern} ESCAPE '\\'`,
-          inArray(SessionMessageTable.id, liveText),
+  const contains = (text: string) => text.toLowerCase().includes(lower)
+  const v2Page = (offset: number) =>
+    db
+      .select({
+        ...sessionFields,
+        messageID: SessionMessageTable.id,
+        type: SessionMessageTable.type,
+        live: SessionMessageTable.live,
+        data: SessionMessageTable.data,
+      })
+      .from(SessionMessageTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, SessionMessageTable.session_id))
+      .where(
+        and(
+          live,
+          inArray(SessionMessageTable.type, ["user", "assistant"] as never[]),
+          or(
+            indexed
+              ? sql`${SessionMessageTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.MESSAGE_TEXT_TABLE, needle)})`
+              : sql`(typeof(${SessionMessageTable.data}) = 'blob' OR ${SessionMessageTable.data} LIKE ${pattern} ESCAPE '\\')`,
+            inArray(SessionMessageTable.id, liveText),
+          ),
         ),
-      ),
-    )
-    .orderBy(desc(SessionMessageTable.time_created))
-    .limit(ROW_LIMIT)
-    .all()
-  const v1 = yield* db
-    .select({ ...sessionFields, data: PartTable.data })
-    .from(PartTable)
-    .innerJoin(SessionTable, eq(SessionTable.id, PartTable.session_id))
-    .where(
-      and(
-        live,
-        indexed
-          ? sql`${PartTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.PART_TEXT_TABLE, needle)})`
-          : sql`${PartTable.data} LIKE ${pattern} ESCAPE '\\'`,
-      ),
-    )
-    .orderBy(desc(PartTable.time_created))
-    .limit(ROW_LIMIT)
-    .all()
+      )
+      .orderBy(desc(SessionMessageTable.time_created), desc(SessionMessageTable.id))
+      .limit(ROW_LIMIT)
+      .offset(offset)
+      .all()
+      .pipe(Effect.flatMap((rows) => MessageItems.hydrate(db, rows, (row) => row.messageID)))
+  const v2 = yield* collect(v2Page, (row) => contains(rowText({ store: "v2", type: row.type, data: row.data })))
+  const v1Page = (offset: number) =>
+    db
+      .select({ ...sessionFields, data: PartTable.data })
+      .from(PartTable)
+      .innerJoin(SessionTable, eq(SessionTable.id, PartTable.session_id))
+      .where(
+        and(
+          live,
+          indexed
+            ? sql`${PartTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.PART_TEXT_TABLE, needle)})`
+            : sql`(typeof(${PartTable.data}) = 'blob' OR ${PartTable.data} LIKE ${pattern} ESCAPE '\\')`,
+        ),
+      )
+      .orderBy(desc(PartTable.time_created), desc(PartTable.id))
+      .limit(ROW_LIMIT)
+      .offset(offset)
+      .all()
+  const v1 = yield* collect(v1Page, (row) => contains(rowText({ store: "v1", data: row.data })))
   const hits = new Map<string, Hit>()
   const take = (row: { id: string; title: string; directory: string; updated: number }, text: string) => {
     if (hits.has(row.id)) return
@@ -130,8 +133,7 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
       updated: row.updated,
     })
   }
-  for (const row of yield* MessageItems.hydrate(db, v2, (row) => row.messageID))
-    take(row, rowText({ store: "v2", type: row.type, data: row.data }))
+  for (const row of v2) take(row, rowText({ store: "v2", type: row.type, data: row.data }))
   for (const row of v1) take(row, rowText({ store: "v1", data: row.data }))
   for (const row of titled) take(row, row.title)
   return [...hits.values()].sort((left, right) => right.updated - left.updated).slice(0, Math.max(0, limit))
