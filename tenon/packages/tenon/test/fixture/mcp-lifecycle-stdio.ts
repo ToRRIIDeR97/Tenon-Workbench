@@ -1,6 +1,6 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
-import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js"
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 
 if (process.argv.includes("--hang")) {
   const pidFile = process.env.MCP_LIFECYCLE_PID_FILE
@@ -21,6 +21,10 @@ server.setRequestHandler(ListToolsRequestSchema, () =>
       },
     ],
   }),
+)
+
+server.setRequestHandler(CallToolRequestSchema, () =>
+  Promise.resolve({ content: [{ type: "text", text: String(process.pid) }] }),
 )
 
 await server.connect(new StdioServerTransport())

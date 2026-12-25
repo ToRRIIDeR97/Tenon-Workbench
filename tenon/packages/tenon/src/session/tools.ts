@@ -3,6 +3,7 @@ import { SessionV1 } from "@tenon/core/v1/session"
 import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { MCP } from "@/mcp"
+import { McpSwitchTools } from "@/mcp/switch-tools"
 import { McpCatalog } from "@/mcp/catalog"
 import { Permission } from "@/permission"
 import { Tool } from "@/tool/tool"
@@ -132,6 +133,12 @@ export const resolve = Effect.fn("SessionTools.resolve")(function* (input: {
       },
     })
   }
+
+  const ruleset = Permission.merge(input.agent.permission, input.session.permission ?? [])
+  const servers = (yield* mcp.options()).filter(
+    (item) => Permission.evaluate("mcp", item.name, ruleset).action !== "deny",
+  )
+  if (servers.length > 0) Object.assign(tools, McpSwitchTools.make({ mcp, servers, run: run.promise }))
 
   const hasMcpResourceServer = Object.values(yield* mcp.clients()).some(
     (client) => !!client.getServerCapabilities()?.resources,
@@ -406,7 +413,7 @@ export const resolve = Effect.fn("SessionTools.resolve")(function* (input: {
           )
           const result: Awaited<ReturnType<NonNullable<typeof execute>>> = yield* Effect.gen(function* () {
             yield* ctx.ask(MCP.permission(entry))
-            return yield* Effect.promise(() => execute(args, opts))
+            return yield* Effect.promise(() => McpSwitchTools.whileRunning(entry.client, () => execute(args, opts)))
           }).pipe(
             Effect.withSpan("Tool.execute", {
               attributes: {

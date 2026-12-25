@@ -21,6 +21,9 @@ import { McpOAuthCallback } from "./oauth-callback"
 import { McpAuth } from "./auth"
 import { McpAuthProbe } from "./auth-probe"
 import { HarnessForwardedMcp } from "@tenon/core/harness/forwarded-mcp"
+import { HarnessMcpGateway } from "@tenon/core/harness/mcp-gateway"
+import { McpGatewayClient } from "./gateway-client"
+import { RuntimeFlags } from "@/effect/runtime-flags"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 import { Cause, Effect, Exit, Layer, Context, Schema, Stream } from "effect"
@@ -172,6 +175,7 @@ export interface Interface {
   readonly clients: () => Effect.Effect<Record<string, MCPClient>>
   readonly instructions: () => Effect.Effect<ServerInstructions[]>
   readonly tools: () => Effect.Effect<Record<string, McpTool>>
+  readonly options: () => Effect.Effect<ReadonlyArray<{ readonly name: string; readonly on: boolean }>>
   readonly toolNames: () => Effect.Effect<Record<string, string[]>>
   readonly prompts: () => Effect.Effect<Record<string, PromptInfo & { client: string }>>
   readonly resources: (clientName?: string) => Effect.Effect<Record<string, ResourceInfo & { client: string }>>
@@ -215,6 +219,7 @@ const layer = Layer.effect(
     const auth = yield* McpAuth.Service
     const events = yield* EventV2Bridge.Service
     const browser = yield* McpBrowser.Service
+    const agentControlled = (yield* RuntimeFlags.Service).client === "desktop"
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
 
@@ -548,6 +553,16 @@ const layer = Layer.effect(
                 return
               }
 
+              if (agentControlled) {
+                s.status[key] = { status: "disabled" }
+                if (mcp.type === "local") return
+                const checked = yield* create(key, mcp)
+                const client = checked.mcpClient
+                if (client) yield* Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
+                else s.status[key] = checked.status
+                return
+              }
+
               const result = yield* create(key, mcp)
               s.status[key] = result.status
               if (result.mcpClient) {
@@ -681,6 +696,7 @@ const layer = Layer.effect(
     const connect = Effect.fn("MCP.connect")(function* (name: string) {
       const mcp = yield* requireMcpConfig(name)
       yield* createAndStore(name, { ...mcp, enabled: true })
+      yield* events.publish(ToolsChanged, { server: name }).pipe(Effect.ignore)
     })
 
     const disconnect = Effect.fn("MCP.disconnect")(function* (name: string) {
@@ -689,6 +705,7 @@ const layer = Layer.effect(
       yield* closeClient(s, name)
       delete s.clients[name]
       s.status[name] = { status: "disabled" }
+      yield* events.publish(ToolsChanged, { server: name }).pipe(Effect.ignore)
     })
 
     function requestTimeout(s: State, name: string, configured: McpEntry | undefined, fallback?: number) {
@@ -718,6 +735,15 @@ const layer = Layer.effect(
         }
       }
       return result
+    })
+
+    const options = Effect.fn("MCP.options")(function* () {
+      if (!agentControlled) return []
+      const s = yield* InstanceState.get(state)
+      const configured = { ...(yield* cfgSvc.get()).mcp, ...s.config }
+      return Object.entries(configured)
+        .filter(([, mcp]) => isMcpConfigured(mcp) && mcp.enabled !== false)
+        .map(([name]) => ({ name, on: s.status[name]?.status === "connected" }))
     })
 
     const toolNames = Effect.fn("MCP.toolNames")(function* () {
@@ -1046,6 +1072,7 @@ const layer = Layer.effect(
       return refreshed ? { Authorization: `Bearer ${refreshed.access_token}` } : undefined
     }
     HarnessForwardedMcp.provideAuthHeaders(forwardedSignIn)
+    HarnessMcpGateway.provideConnect(McpGatewayClient.connect)
 
     return Service.of({
       status,
@@ -1058,6 +1085,7 @@ const layer = Layer.effect(
       add,
       connect,
       disconnect,
+      options,
       getPrompt,
       readResource,
       startAuth,
@@ -1077,7 +1105,7 @@ export type AuthStatus = "authenticated" | "expired" | "not_authenticated"
 export const node = LayerNode.make({
   service: Service,
   layer: layer,
-  deps: [CrossSpawnSpawner.node, McpAuth.node, EventV2Bridge.node, Config.node, McpBrowser.node],
+  deps: [CrossSpawnSpawner.node, McpAuth.node, EventV2Bridge.node, Config.node, McpBrowser.node, RuntimeFlags.node],
 })
 
 export * as MCP from "."

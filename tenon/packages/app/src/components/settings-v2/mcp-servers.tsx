@@ -572,7 +572,9 @@ export const SettingsMcpServersV2: Component = () => {
                               {row.name}
                             </span>
                             <span data-slot="settings-v2-row-description" class="break-words">
-                              {stateLine(language, state(), toolNames.latest?.[row.name]?.length) ?? row.detail}
+                              {row.enabled && state().kind === "off"
+                                ? language.t("secondBrain.mcp.state.ready")
+                                : (stateLine(language, state(), toolNames.latest?.[row.name]?.length) ?? row.detail)}
                             </span>
                             <span data-slot="settings-v2-row-description">{reachLine(language, reach())}</span>
                           </div>
