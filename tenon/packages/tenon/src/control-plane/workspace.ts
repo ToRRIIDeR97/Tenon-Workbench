@@ -4,7 +4,6 @@ import { Context, Effect, FiberMap, Iterable, Layer, Schema, Stream } from "effe
 import { serviceUse } from "@tenon/core/effect/service-use"
 import { FetchHttpClient, HttpBody, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import { Database } from "@tenon/core/database/database"
-import { asc } from "drizzle-orm"
 import { eq } from "drizzle-orm"
 import { inArray } from "drizzle-orm"
 import { Project } from "@/project/project"
@@ -12,7 +11,8 @@ import { GlobalBus } from "@/bus/global"
 import { Auth } from "@/auth"
 import { EventV2 } from "@tenon/core/event"
 import { EventV2Bridge } from "@/event-v2-bridge"
-import { EventSequenceTable, EventTable } from "@tenon/core/event/sql"
+import { EventSequenceTable } from "@tenon/core/event/sql"
+import { EventStore } from "@tenon/core/event/store"
 import { FSUtil } from "@tenon/core/fs-util"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { ProjectV2 } from "@tenon/core/project"
@@ -627,19 +627,13 @@ const layer = Layer.effect(
           return
         }
 
-        const rows = yield* db
-          .select({
-            id: EventTable.id,
-            aggregateID: EventTable.aggregate_id,
-            seq: EventTable.seq,
-            type: EventTable.type,
-            data: EventTable.data,
-          })
-          .from(EventTable)
-          .where(eq(EventTable.aggregate_id, input.sessionID))
-          .orderBy(asc(EventTable.seq))
-          .all()
-          .pipe(Effect.orDie)
+        const rows = (yield* EventStore.read(db, { aggregateID: input.sessionID })).map((row) => ({
+          id: row.id,
+          aggregateID: row.aggregate_id,
+          seq: row.seq,
+          type: row.type,
+          data: row.data,
+        }))
         if (rows.length === 0)
           return yield* new SessionEventsNotFoundError({
             message: `No events found for session: ${input.sessionID}`,

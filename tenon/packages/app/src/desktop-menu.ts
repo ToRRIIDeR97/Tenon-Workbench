@@ -5,6 +5,7 @@ export type DesktopMenuPlatform = "macos" | "windows"
 export type DesktopMenuAction =
   | "app.checkForUpdates"
   | "app.relaunch"
+  | "app.prepareOlderVersion"
   | "edit.undo"
   | "edit.redo"
   | "edit.cut"
@@ -88,6 +89,7 @@ export const DESKTOP_MENU: DesktopMenu[] = [
       { type: "item", labelKey: "desktop.menu.reloadWebview", action: "view.reload" },
       { type: "item", labelKey: "desktop.menu.restart", action: "app.relaunch" },
       { type: "item", labelKey: "desktop.menu.exportLogs", command: "logs.export" },
+      { type: "item", labelKey: "desktop.menu.prepareOlderVersion", action: "app.prepareOlderVersion" },
       { type: "separator" },
       { type: "item", role: "hide" },
       { type: "item", role: "hideOthers" },
@@ -278,7 +280,15 @@ export const DESKTOP_MENU: DesktopMenu[] = [
   {
     id: "help",
     labelKey: "desktop.menu.help",
-    items: [{ type: "item", labelKey: "desktop.menu.exportLogs", command: "logs.export" }],
+    items: [
+      { type: "item", labelKey: "desktop.menu.exportLogs", command: "logs.export" },
+      {
+        type: "item",
+        labelKey: "desktop.menu.prepareOlderVersion",
+        action: "app.prepareOlderVersion",
+        platforms: ["windows"],
+      },
+    ],
   },
 ]
 

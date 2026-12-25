@@ -66,6 +66,7 @@ import { Ripgrep } from "@tenon/core/ripgrep"
 import { SessionProjector } from "@tenon/core/session/projector"
 import { SessionV2 } from "@tenon/core/session"
 import { HarnessDelegationTasks } from "@tenon/core/harness/delegation-tasks"
+import { EventArchive } from "@tenon/core/event/archive"
 import { ThreadSync } from "@tenon/core/thread-sync"
 import { AgentAppTools } from "@/agents/app-tools"
 import { RoutinesScheduler } from "@/agents/routines-scheduler"
@@ -272,6 +273,7 @@ const app = LayerNode.group([
   PtyTicket.node,
   RemoteAccessService.node,
   ThreadSync.node,
+  EventArchive.node,
 ])
 
 export function createRoutes(

@@ -154,7 +154,7 @@ def seq_startup():
     s.msg(R, M, 228, "invoke await-initialization (waits)")
     s.msg(M, L, 258, "spawnLocalServer · after shell env")
     s.msg(L, S, 286, "utilityProcess.fork · {type: start}")
-    s.msg(S, S, 306, "Server.listen (Basic auth, CORS)")
+    s.msg(S, S, 306, "server.js + saved code · Server.listen (auth, CORS)")
     s.msg(S, L, 344, "ready", reply=True)
     s.frag(40, 360, 820, 92, "alt", "[error · exit before ready · 60 s stall]")
     s.msg(L, S, 399, "kill child")

@@ -12,6 +12,7 @@ import type { Connection } from "effect/sql/SqlConnection"
 import { classifySqliteError, SqlError } from "effect/sql/SqlError"
 import * as Statement from "effect/sql/Statement"
 import { Sqlite } from "./sqlite"
+import { ThreadPackCodec } from "./thread-pack-codec"
 
 const ATTR_DB_SYSTEM_NAME = "db.system.name"
 const STATEMENT_CACHE_SIZE = 200
@@ -66,13 +67,22 @@ const make = (options: Config) =>
       return statement
     }
 
+    const packs = ThreadPackCodec.expander((id) => {
+      const statement = prepare("SELECT data FROM thread_pack WHERE id = ?")
+      statement.setReadBigInts(false)
+      statement.setReturnArrays(false)
+      return statement.get(id)?.data as Uint8Array | undefined
+    })
+
     const run = (query: string, params: ReadonlyArray<unknown> = []) =>
       Effect.withFiber<Array<Record<string, unknown>>, SqlError>((fiber) => {
         const statement = prepare(query)
         statement.setReadBigInts(Context.get(fiber.context, Client.SafeIntegers))
         statement.setReturnArrays(false)
         try {
-          return Effect.succeed(statement.all(...(params as SQLInputValue[])) as Array<Record<string, unknown>>)
+          return Effect.succeed(
+            packs.rows(statement.all(...(params as SQLInputValue[])) as Array<Record<string, unknown>>),
+          )
         } catch (cause) {
           return Effect.fail(
             new SqlError({
@@ -91,9 +101,7 @@ const make = (options: Config) =>
         statement.setReadBigInts(Context.get(fiber.context, Client.SafeIntegers))
         statement.setReturnArrays(true)
         try {
-          return Effect.succeed(
-            statement.all(...(params as SQLInputValue[])) as unknown as ReadonlyArray<ReadonlyArray<unknown>>,
-          )
+          return Effect.succeed(packs.rows(statement.all(...(params as SQLInputValue[])) as unknown as unknown[][]))
         } catch (cause) {
           return Effect.fail(
             new SqlError({

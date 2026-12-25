@@ -58,7 +58,7 @@ export async function status(input: {
   const grant = (name: string) => {
     const line = lines.find((item) => item.includes(name))
     if (!line) return undefined
-    return !/\b(not|missing|denied|no|false|off)\b|✗|❌/.test(line)
+    return !/\b(not|missing|denied|no|false|off)\b|\u2717|\u274c/.test(line)
   }
   const accessibility = grant("accessibility")
   const screen = grant("screen")

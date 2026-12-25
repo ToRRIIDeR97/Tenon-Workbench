@@ -2,6 +2,7 @@ import { sentryVitePlugin } from "@sentry/vite-plugin"
 import { defineConfig } from "electron-vite"
 import appPlugin from "@tenon/app/vite"
 import * as fs from "node:fs/promises"
+import { build, type Plugin } from "vite"
 import { parseChannel } from "./scripts/channel"
 
 const TENON_SERVER_DIST = "../tenon/dist/node"
@@ -27,12 +28,50 @@ const sentry =
       })
     : false
 
+const readableStacks = {
+  charset: "ascii",
+  minifyIdentifiers: false,
+  minifySyntax: true,
+  minifyWhitespace: true,
+} as const
+
+const nodePtyNarrower: Plugin = {
+  name: "opencode:node-pty-narrower",
+  enforce: "pre",
+  resolveId(s) {
+    if (s === "@lydell/node-pty") return { id: nodePtyPkg, external: true }
+  },
+}
+
+async function buildServerScript() {
+  await build({
+    configFile: false,
+    logLevel: "warn",
+    plugins: [nodePtyNarrower],
+    esbuild: { charset: "ascii" },
+    ssr: { noExternal: true },
+    build: {
+      ssr: `${TENON_SERVER_DIST}/node.js`,
+      outDir: "out/main/chunks",
+      emptyOutDir: false,
+      copyPublicDir: false,
+      minify: "esbuild",
+      target: "node24",
+      rollupOptions: {
+        output: { format: "system", entryFileNames: "server.js", inlineDynamicImports: true },
+      },
+    },
+  })
+}
+
 export default defineConfig({
   main: {
     define: {
       "import.meta.env.TENON_CHANNEL": JSON.stringify(channel),
     },
+    esbuild: { keepNames: true, charset: "ascii" },
     build: {
+      minify: "esbuild",
       rollupOptions: {
         input: { index: "src/main/index.ts", sidecar: "src/main/sidecar.ts" },
         output: {
@@ -45,28 +84,19 @@ const require = __cjs_mod__.createRequire(import.meta.url);
 `,
         },
       },
-      externalizeDeps: { include: [nodePtyPkg], exclude: ["effect"] },
+      externalizeDeps: { include: [nodePtyPkg] },
     },
     plugins: [
+      nodePtyNarrower,
       {
-        name: "opencode:node-pty-narrower",
-        enforce: "pre",
-        resolveId(s) {
-          if (s === "@lydell/node-pty") return nodePtyPkg
-        },
-      },
-      {
-        name: "opencode:virtual-server-module",
-        enforce: "pre",
-        resolveId(id) {
-          if (id === "virtual:tenon-server") return this.resolve(`${TENON_SERVER_DIST}/node.js`)
-        },
+        name: "tenon:server-script",
+        writeBundle: buildServerScript,
       },
       {
         name: "opencode:copy-server-assets",
         async writeBundle() {
           for (const l of await fs.readdir(TENON_SERVER_DIST)) {
-            if (!l.endsWith(".wasm") && l !== "models-snapshot.json") continue
+            if (!l.endsWith(".wasm") && l !== "models-snapshot.json.zst") continue
             await fs.writeFile(`./out/main/chunks/${l}`, await fs.readFile(`${TENON_SERVER_DIST}/${l}`))
           }
         },
@@ -88,7 +118,7 @@ const require = __cjs_mod__.createRequire(import.meta.url);
     plugins: [appPlugin, sentry],
     publicDir: "../../../app/public",
     root: "src/renderer",
-    esbuild: { keepNames: true },
+    esbuild: readableStacks,
     build: {
       minify: "esbuild",
       sourcemap: "hidden",

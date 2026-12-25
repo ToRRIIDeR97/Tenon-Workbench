@@ -3,9 +3,10 @@ export * as EventV2 from "./event"
 import { Cause, Context, Effect, Layer, Option, PubSub, Queue, Schema, Stream } from "effect"
 import { Event } from "@tenon/schema/event"
 import type { Data, Definition, Payload } from "@tenon/schema/event"
-import { and, asc, eq, gt, inArray } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { Database } from "./database/database"
 import { EventSequenceTable, EventTable } from "./event/sql"
+import { EventStore } from "./event/store"
 import { Location } from "./location"
 import { makeGlobalNode } from "./effect/app-node"
 import { isDeepStrictEqual } from "node:util"
@@ -73,20 +74,12 @@ export const readAggregate = Effect.fn("EventV2.readAggregate")(function* <A>(
   },
 ) {
   const after = input.after ?? -1
-  const rows = yield* db
-    .select()
-    .from(EventTable)
-    .where(
-      and(
-        eq(EventTable.aggregate_id, input.aggregateID),
-        gt(EventTable.seq, after),
-        inArray(EventTable.type, Array.from(input.manifest.definitions.keys())),
-      ),
-    )
-    .orderBy(asc(EventTable.seq))
-    .limit(input.limit + 1)
-    .all()
-    .pipe(Effect.orDie)
+  const rows = yield* EventStore.read(db, {
+    aggregateID: input.aggregateID,
+    after,
+    limit: input.limit + 1,
+    types: Array.from(input.manifest.definitions.keys()),
+  })
   const page = rows.slice(0, input.limit)
   const decode = Schema.decodeUnknownSync(input.manifest.schema)
   const events = page.map((event) =>
@@ -257,12 +250,7 @@ export const layerWith = (options?: LayerOptions) =>
                             )
                           }
                           if (input && input.seq <= latest) {
-                            const stored = yield* db
-                              .select()
-                              .from(EventTable)
-                              .where(and(eq(EventTable.aggregate_id, aggregateID), eq(EventTable.seq, input.seq)))
-                              .get()
-                              .pipe(Effect.orDie)
+                            const stored = yield* EventStore.at(db, aggregateID, input.seq)
                             if (
                               stored?.id === event.id &&
                               stored.type === versionedType(definition.type, durable.version) &&
@@ -297,12 +285,7 @@ export const layerWith = (options?: LayerOptions) =>
                               }),
                             )
                           }
-                          const stored = yield* db
-                            .select({ aggregateID: EventTable.aggregate_id, seq: EventTable.seq })
-                            .from(EventTable)
-                            .where(eq(EventTable.id, event.id))
-                            .get()
-                            .pipe(Effect.orDie)
+                          const stored = yield* EventStore.locate(db, event.id)
                           if (stored)
                             yield* Effect.die(
                               new InvalidDurableEventError({
@@ -505,6 +488,7 @@ export const layerWith = (options?: LayerOptions) =>
         return db
           .transaction(() =>
             Effect.gen(function* () {
+              yield* EventStore.discard(db, aggregateID)
               yield* db.delete(EventSequenceTable).where(eq(EventSequenceTable.aggregate_id, aggregateID)).run()
               yield* db.delete(EventTable).where(eq(EventTable.aggregate_id, aggregateID)).run()
             }),
@@ -530,14 +514,7 @@ export const layerWith = (options?: LayerOptions) =>
 
       const readAfter = (aggregateID: string, after: number) =>
         (options?.beforeAggregateRead?.(aggregateID) ?? Effect.void).pipe(
-          Effect.andThen(
-            db
-              .select()
-              .from(EventTable)
-              .where(and(eq(EventTable.aggregate_id, aggregateID), gt(EventTable.seq, after)))
-              .orderBy(asc(EventTable.seq))
-              .all(),
-          ),
+          Effect.andThen(EventStore.read(db, { aggregateID, after })),
           Effect.orDie,
           Effect.map((rows) =>
             rows.map((event) =>

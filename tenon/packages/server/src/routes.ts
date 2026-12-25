@@ -11,6 +11,7 @@ import { SessionV2 } from "@tenon/core/session"
 import { SessionExecution } from "@tenon/core/session/execution"
 import { LocationServiceMap } from "@tenon/core/location-service-map"
 import { SessionExecutionLocal } from "@tenon/core/session/execution/local"
+import { EventArchive } from "@tenon/core/event/archive"
 import { ThreadSync } from "@tenon/core/thread-sync"
 import { ToolOutputStore } from "@tenon/core/tool-output-store"
 import { HttpRouter, HttpServer } from "effect/http"
@@ -38,6 +39,7 @@ const applicationServices = LayerNode.group([
   PtyEnvironment.node,
   LocationServiceMap.node,
   ThreadSync.node,
+  EventArchive.node,
 ])
 
 export function createRoutes(password?: string) {

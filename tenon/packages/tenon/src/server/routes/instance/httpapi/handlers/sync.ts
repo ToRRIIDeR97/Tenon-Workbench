@@ -4,13 +4,7 @@ import { Session } from "@/session/session"
 import { Database } from "@tenon/core/database/database"
 import { EventV2 } from "@tenon/core/event"
 import { EventV2Bridge } from "@/event-v2-bridge"
-import { EventTable } from "@tenon/core/event/sql"
-import { asc } from "drizzle-orm"
-import { and } from "drizzle-orm"
-import { eq } from "drizzle-orm"
-import { lte } from "drizzle-orm"
-import { not } from "drizzle-orm"
-import { or } from "drizzle-orm"
+import { EventStore } from "@tenon/core/event/store"
 import { Effect, Scope } from "effect"
 import { HttpApiBuilder, HttpApiError } from "effect/http-api"
 import { InstanceHttpApi } from "../api"
@@ -70,18 +64,11 @@ export const syncHandlers = HttpApiBuilder.group(InstanceHttpApi, "sync", (handl
     })
 
     const history = Effect.fn("SyncHttpApi.history")(function* (ctx: { payload: typeof HistoryPayload.Type }) {
-      const exclude = Object.entries(ctx.payload)
-      return yield* db
-        .select()
-        .from(EventTable)
-        .where(
-          exclude.length > 0
-            ? not(or(...exclude.map(([id, seq]) => and(eq(EventTable.aggregate_id, id), lte(EventTable.seq, seq))))!)
-            : undefined,
-        )
-        .orderBy(asc(EventTable.seq))
-        .all()
-        .pipe(Effect.orDie)
+      const known = ctx.payload
+      const events = yield* Effect.forEach(yield* EventStore.aggregates(db), (aggregateID) =>
+        EventStore.read(db, { aggregateID, after: Object.hasOwn(known, aggregateID) ? known[aggregateID] : undefined }),
+      )
+      return events.flat().sort((left, right) => left.seq - right.seq)
     })
 
     return handlers.handle("start", start).handle("replay", replay).handle("steal", steal).handle("history", history)

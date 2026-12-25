@@ -1622,6 +1622,46 @@ test("renderer provider info carries no key, token or header values", () => {
   expect(Provider.toPublicInfo(provider).key).toBe("sk-secret")
 })
 
+test("the catalog builds a provider's models only when they are read", () => {
+  let reads = 0
+  const model = (id: string, extra: object = {}) => ({
+    id,
+    name: id,
+    limit: { context: 128_000, output: 16_000 },
+    ...extra,
+  })
+  const provider = {
+    id: "test",
+    name: "Test",
+    env: ["TEST_KEY"],
+    get models() {
+      reads += 1
+      return {
+        "a-latest": model("a-latest"),
+        "gpt-5": model("gpt-5", { experimental: { modes: { fast: {} } } }),
+        b: model("b"),
+      }
+    },
+  } as unknown as ModelsDev.Provider
+  const derived = Provider.fromModelsDev({ test: provider })
+
+  expect(derived.database.test.env).toEqual(["TEST_KEY"])
+  expect(Provider.toPublicInfoWithoutModels(derived.catalog.test).models).toEqual({})
+  expect(reads).toBe(0)
+
+  const id = derived.defaultModelID("test")
+  expect(reads).toBe(1)
+  expect(id).toBe("gpt-5-fast")
+  expect(id).toBe(Provider.defaultModelIDs({ test: derived.catalog.test }).test)
+  expect(Object.keys(derived.database.test.models)).toEqual(["a-latest", "gpt-5", "gpt-5-fast", "b"])
+  expect(derived.database.test.models).toBe(derived.database.test.models)
+  expect(reads).toBe(2)
+
+  derived.database.test.models = {}
+  expect(derived.database.test.models).toEqual({})
+  expect(Object.keys(derived.catalog.test.models)).toHaveLength(4)
+})
+
 test("models.dev catalog is derived once per snapshot", () => {
   const snapshot = () =>
     ({

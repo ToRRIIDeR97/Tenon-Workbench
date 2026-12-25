@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { Script } from "@tenon/script"
+import { rm } from "fs/promises"
 import path from "path"
+import { constants, zstdCompressSync } from "zlib"
 import { fileURLToPath } from "url"
 
 const __filename = fileURLToPath(import.meta.url)
@@ -11,7 +13,9 @@ process.chdir(dir)
 
 const generated = await import("./generate.ts")
 
-const MODELS_SNAPSHOT_FILE = "models-snapshot.json"
+const MODELS_SNAPSHOT_FILE = "models-snapshot.json.zst"
+
+await rm("./dist/node", { recursive: true, force: true })
 
 await Bun.build({
   target: "node",
@@ -19,6 +23,7 @@ await Bun.build({
   outdir: "./dist/node",
   format: "esm",
   sourcemap: "linked",
+  minify: { whitespace: true, syntax: true, identifiers: true, keepNames: true },
   external: ["jsonc-parser", "@lydell/node-pty"],
   define: {
     TENON_MODELS_DEV_FILE: JSON.stringify(MODELS_SNAPSHOT_FILE),
@@ -30,6 +35,9 @@ await Bun.build({
   },
 })
 
-await Bun.write(path.join("./dist/node", MODELS_SNAPSHOT_FILE), generated.modelsData)
+await Bun.write(
+  path.join("./dist/node", MODELS_SNAPSHOT_FILE),
+  zstdCompressSync(generated.modelsData, { params: { [constants.ZSTD_c_compressionLevel]: 19 } }),
+)
 
 console.log("Build complete")

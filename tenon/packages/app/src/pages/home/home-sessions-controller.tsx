@@ -1,5 +1,5 @@
 import type { Session } from "@opencode-ai/sdk/v2/client"
-import { preloadMarkdown } from "@tenon/session-ui/markdown-cache"
+import { warmThread } from "@/utils/warm-thread"
 import { useDialog } from "@tenon/ui/context/dialog"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useQueryValue } from "@/utils/query-value"
@@ -103,18 +103,7 @@ export function createHomeSessionsController(home: HomeController) {
         prefetched.add(key)
         createRoot((dispose) => {
           try {
-            void ctx.sync.session
-              .sync(record.session.id)
-              .then(() =>
-                Promise.all(
-                  (ctx.sync.session.data.message[record.session.id] ?? []).flatMap((message) =>
-                    (ctx.sync.session.data.part[message.id] ?? []).flatMap((part) => {
-                      if (part.type !== "text" || !part.text) return []
-                      return preloadMarkdown(part.text, part.id)
-                    }),
-                  ),
-                ),
-              )
+            void warmThread(ctx.sync.session, record.session.id)
               .catch(() => {})
               .finally(dispose)
           } catch {

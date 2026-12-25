@@ -404,7 +404,7 @@ const layer = Layer.effectDiscard(
         const row = yield* db
           .select({
             session_id: PartTable.session_id,
-            data: sql`CASE WHEN json_extract(${PartTable.data}, '$.type') = 'step-finish' THEN ${PartTable.data} END`.mapWith(
+            data: sql`CASE WHEN typeof(${PartTable.data}) = 'text' THEN CASE WHEN json_extract(${PartTable.data}, '$.type') = 'step-finish' THEN ${PartTable.data} END END`.mapWith(
               PartTable.data,
             ),
           })

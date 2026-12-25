@@ -766,6 +766,7 @@ function InboxCards(props: { ctrl: SidebarController; threads: ThreadNode<Sessio
       <For each={props.threads}>
         {(node) => {
           const enter = fresh(node.session.id)
+          const approach = warmOnApproach(props.ctrl, () => node.session.id)
           const state = () => props.ctrl.subtreeState(node)
           const folder = () => {
             const brain = props.ctrl.brainDirectory()
@@ -785,6 +786,10 @@ function InboxCards(props: { ctrl: SidebarController; threads: ThreadNode<Sessio
               data-selected={props.ctrl.activeSessionID() === node.session.id ? "" : undefined}
               aria-current={props.ctrl.activeSessionID() === node.session.id ? "page" : undefined}
               class={`relative flex w-full min-w-0 flex-col gap-0.5 overflow-hidden rounded-[12px] bg-v2-background-bg-layer-01 px-3 py-2 text-left shadow-[0_0_0_1px_var(--v2-border-border-muted)] transition-[background-color,box-shadow] duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover data-[selected]:shadow-[0_0_0_1px_var(--v2-border-border-focus)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none ${enter ? "animate-enter" : ""}`}
+              onPointerEnter={approach.onPointerEnter}
+              onPointerLeave={approach.onPointerLeave}
+              onPointerDown={approach.onPointerDown}
+              onFocus={approach.onFocus}
               onClick={() => props.ctrl.openThread(node.session)}
             >
               <Show when={state() === "running"}>
@@ -808,6 +813,16 @@ function InboxCards(props: { ctrl: SidebarController; threads: ThreadNode<Sessio
       </For>
     </div>
   )
+}
+
+function warmOnApproach(ctrl: SidebarController, sessionID: () => string) {
+  const open = () => ctrl.activeSessionID() === sessionID()
+  return {
+    onPointerEnter: () => void (open() || ctrl.threadWarmer.hover(sessionID())),
+    onPointerLeave: () => ctrl.threadWarmer.cancel(),
+    onPointerDown: () => void (open() || ctrl.threadWarmer.start(sessionID())),
+    onFocus: () => void (open() || ctrl.threadWarmer.hover(sessionID())),
+  }
 }
 
 function openRowMenu(event: MouseEvent, open: (value: true) => void) {
@@ -1122,6 +1137,7 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
   const language = useLanguage()
   const [editing, setEditing] = createSignal(false)
   const session = () => props.node.session
+  const approach = warmOnApproach(props.ctrl, () => session().id)
   const active = () => props.ctrl.activeSessionID() === session().id
   const title = () => sessionTitle(session().title) || session().id
   const untitled = () => !session().title || sessionTitle(session().title) !== session().title
@@ -1190,6 +1206,10 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
                 event.dataTransfer?.setData("text/plain", `${THREAD_DRAG_PREFIX}${session().id}\n${title()}`)
                 if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy"
               }}
+              onPointerEnter={approach.onPointerEnter}
+              onPointerLeave={approach.onPointerLeave}
+              onPointerDown={approach.onPointerDown}
+              onFocus={approach.onFocus}
               onClick={() => props.ctrl.openThread(session())}
               onDblClick={() => {
                 renameFromMenu = false
