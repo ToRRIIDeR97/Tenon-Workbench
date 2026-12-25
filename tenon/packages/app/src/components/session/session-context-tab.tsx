@@ -20,7 +20,9 @@ import { usePlatform } from "@/context/platform"
 import { useLanguage } from "@/context/language"
 import { useProviders } from "@/hooks/use-providers"
 import { useSDK } from "@/context/sdk"
+import { useSettings } from "@/context/settings"
 import { useSessionLayout } from "@/pages/session/session-layout"
+import { applyAutoCompactLimit, contextCompactAt } from "@/components/prompt-input/context-strip-model"
 import { contextReadout, getSessionContext, getSessionHarnesses } from "./session-context-metrics"
 import { estimateSessionContextBreakdown, type SessionContextBreakdownKey } from "./session-context-breakdown"
 import { createSessionContextFormatter } from "./session-context-format"
@@ -159,7 +161,12 @@ export function SessionContextTab() {
   const ctx = createMemo(() =>
     getSessionContext(messages(), [...providers.all().values()], selectedHarness(), (id) => sync().data.part[id]),
   )
-  const readout = createMemo(() => contextReadout(ctx()))
+  const settings = useSettings()
+  const compactAt = createMemo(() => contextCompactAt(ctx(), settings.harnesses.autoCompact))
+  const readout = createMemo(() => {
+    const context = ctx()
+    return contextReadout(context && applyAutoCompactLimit(context, compactAt()))
+  })
   const share = () => {
     const value = readout()
     return value.kind === "share" ? value : undefined
@@ -319,12 +326,18 @@ export function SessionContextTab() {
         label: "secondBrain.sessionTab.contextWindow",
         value: c?.compacted
           ? language.t("secondBrain.contextMenu.compacted")
-          : share()
-            ? language.t("secondBrain.sessionTab.contextUsed", {
-                used: formatter().number(share()!.tokens),
-                limit: formatter().number(share()!.limit),
-              })
-            : undefined,
+          : compactAt()
+            ? formatter().number(c?.limit)
+            : share()
+              ? language.t("secondBrain.sessionTab.contextUsed", {
+                  used: formatter().number(share()!.tokens),
+                  limit: formatter().number(share()!.limit),
+                })
+              : undefined,
+      },
+      {
+        label: "secondBrain.contextMenu.compactsAt",
+        value: compactAt() ? formatter().number(compactAt()!) : undefined,
       },
       { label: "secondBrain.sessionTab.input", value: u.input > 0 ? formatter().number(u.input) : undefined },
       { label: "secondBrain.sessionTab.output", value: u.output > 0 ? formatter().number(u.output) : undefined },
