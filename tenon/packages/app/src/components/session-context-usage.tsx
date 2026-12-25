@@ -12,6 +12,8 @@ import { useSync } from "@/context/sync"
 import { useLanguage } from "@/context/language"
 import { useProviders } from "@/hooks/use-providers"
 import { useSDK } from "@/context/sdk"
+import { useSettings } from "@/context/settings"
+import { applyAutoCompactLimit, contextCompactAt } from "@/components/prompt-input/context-strip-model"
 import { getSessionContext } from "@/components/session/session-context-metrics"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { createSessionTabs } from "@/pages/session/helpers"
@@ -70,9 +72,11 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
       }),
   )
 
-  const context = createMemo(() =>
-    getSessionContext(messages(), [...providers.all().values()], undefined, (id) => sync().data.part[id]),
-  )
+  const settings = useSettings()
+  const context = createMemo(() => {
+    const value = getSessionContext(messages(), [...providers.all().values()], undefined, (id) => sync().data.part[id])
+    return value && applyAutoCompactLimit(value, contextCompactAt(value, settings.harnesses.autoCompact))
+  })
   const percent = () => (context()?.compacted ? 0 : (context()?.usage ?? 0))
   const cost = createMemo(() => {
     return usd().format(info()?.cost ?? 0)

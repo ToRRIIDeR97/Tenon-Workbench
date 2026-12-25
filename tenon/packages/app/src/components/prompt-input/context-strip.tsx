@@ -24,14 +24,19 @@ import { useSDK } from "@/context/sdk"
 import { useServerSDK } from "@/context/server-sdk"
 import { useSettings } from "@/context/settings"
 import { useSync } from "@/context/sync"
-import { autoCompactModelID, autoCompactThreshold, effectiveAutoCompactLimit } from "@/context/auto-compact"
 import { useProviders } from "@/hooks/use-providers"
 import { AGENTS_TAB } from "@/pages/session/helpers"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { listHarnessUsage } from "@/utils/server"
 import { cachedUsage, rememberUsage } from "@/components/harness-usage"
 import { PromptBranchPicker } from "@/components/prompt-workspace-selector"
-import { applyAutoCompactLimit, formatResetIn, threadUsage, threadWorktree } from "./context-strip-model"
+import {
+  applyAutoCompactLimit,
+  contextCompactAt,
+  formatResetIn,
+  threadUsage,
+  threadWorktree,
+} from "./context-strip-model"
 
 type ComposerHarness = {
   current: () => Harness.InstanceID
@@ -75,14 +80,7 @@ export function ComposerContextRing(props: { context: ComposerContext; harness?:
   const [state, setState] = createStore({ open: false })
   const usage = createPlanUsage(() => state.open)
   const formatter = createMemo(() => createSessionContextFormatter(language.intl()))
-  const compactAt = createMemo(() => {
-    const context = props.context.context()
-    if (!context) return undefined
-    const harness = (context.message as { harnessInstanceID?: string }).harnessInstanceID ?? Harness.OpenCode
-    const model = autoCompactModelID(harness, context.message)
-    const effective = effectiveAutoCompactLimit(settings.harnesses.autoCompact(harness), model)
-    return effective && autoCompactThreshold(effective.limit, context.limit)
-  })
+  const compactAt = createMemo(() => contextCompactAt(props.context.context(), settings.harnesses.autoCompact))
   const displayed = createMemo(() => {
     const context = props.context.context()
     return context ? applyAutoCompactLimit(context, compactAt()) : undefined
@@ -262,16 +260,28 @@ function ContextMenu(props: {
             }
           >
             {(value) => (
-              <Row label={language.t("secondBrain.contextMenu.used")}>
-                <span class="truncate text-[12px] [font-weight:400] text-v2-text-text-muted">
-                  {language.t("secondBrain.sessionTab.contextUsed", {
-                    used: formatter().number(value().tokens),
-                    limit: formatter().number(value().limit),
-                  })}
-                </span>
-                <Meter value={value().percent} />
-                <span class="w-[34px] text-right">{percent(value().percent)}</span>
-              </Row>
+              <>
+                <Row label={language.t("secondBrain.contextMenu.used")}>
+                  <span class="truncate text-[12px] [font-weight:400] text-v2-text-text-muted">
+                    {language.t("secondBrain.sessionTab.contextUsed", {
+                      used: formatter().number(value().tokens),
+                      limit: formatter().number(value().limit),
+                    })}
+                  </span>
+                  <Meter value={value().percent} />
+                  <span class="w-[34px] text-right">{percent(value().percent)}</span>
+                </Row>
+                <Show when={props.compactAt}>
+                  {(at) => (
+                    <Row label={language.t("secondBrain.contextMenu.compactsAt")}>{formatter().number(at())}</Row>
+                  )}
+                </Show>
+                <Show when={props.compactAt ? limit() : undefined}>
+                  {(max) => (
+                    <Row label={language.t("secondBrain.contextMenu.windowSize")}>{formatter().number(max())}</Row>
+                  )}
+                </Show>
+              </>
             )}
           </Show>
         </Show>

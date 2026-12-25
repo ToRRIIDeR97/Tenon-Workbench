@@ -1,4 +1,26 @@
+import { Harness } from "@tenon/schema/harness"
+import {
+  autoCompactModelID,
+  autoCompactThreshold,
+  effectiveAutoCompactLimit,
+  type AutoCompactSetting,
+} from "@/context/auto-compact"
 import { pathKey } from "@/utils/path-key"
+
+export function contextCompactAt(
+  context:
+    | {
+        message: { harnessInstanceID?: string; providerID?: string; modelID?: string }
+        limit: number | undefined
+      }
+    | undefined,
+  settingFor: (harness: string) => AutoCompactSetting | undefined,
+) {
+  if (!context) return undefined
+  const harness = context.message.harnessInstanceID ?? Harness.OpenCode
+  const effective = effectiveAutoCompactLimit(settingFor(harness), autoCompactModelID(harness, context.message))
+  return autoCompactThreshold(effective?.limit, context.limit)
+}
 
 export function applyAutoCompactLimit<
   T extends {
