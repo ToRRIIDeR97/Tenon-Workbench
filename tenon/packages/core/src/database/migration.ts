@@ -13,7 +13,7 @@ type Database = EffectDrizzleSqlite.EffectSQLiteDatabase
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0]
 const lock = Semaphore.makeUnsafe(1)
 
-export const BACKUPS_KEPT = 3
+export const BACKUPS_KEPT = 1
 const MIGRATION_BUSY_TIMEOUT = 60_000
 const STALE_BACKUP_TEMP = 60 * 60_000
 
