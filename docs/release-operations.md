@@ -461,9 +461,9 @@ up again.
 The database (`tenon.db`) cannot be rebuilt. When a build has schema migrations that an
 existing database has not applied yet, the server first writes a consistent
 snapshot (`VACUUM INTO`) next to it, named
-`tenon.db.pre-<first pending migration id>.bak` (mode `0600`). It keeps the
-newest three backups and deletes older ones. In-memory and new databases are
-not backed up.
+`tenon.db.pre-<first pending migration id>.bak` (mode `0600`). It keeps only
+the newest backup, deleting older ones once the new one is written. In-memory
+and new databases are not backed up.
 
 Each migration runs in its own `immediate` transaction with foreign keys off.
 A migration that fails, including one that adds a foreign key violation, rolls

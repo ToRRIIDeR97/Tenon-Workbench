@@ -849,7 +849,7 @@ describe("DatabaseMigration safety", () => {
     )
   })
 
-  test("backs up a file database before pending migrations and keeps the newest backups", async () => {
+  test("backs up a file database before pending migrations and keeps only the newest backup", async () => {
     await using tmp = await tmpdir()
     const filename = path.join(tmp.path, "opencode.db")
     const stale = ["20000101000000_a", "20000101000001_b", "20000101000002_c"]
@@ -878,8 +878,6 @@ describe("DatabaseMigration safety", () => {
     )
     expect(restored).toEqual([{ name: "migration" }, { name: "session" }])
     expect((await fs.readdir(tmp.path)).filter((name) => name.endsWith(".bak")).toSorted()).toEqual([
-      "opencode.db.pre-20000101000001_b.bak",
-      "opencode.db.pre-20000101000002_c.bak",
       "opencode.db.pre-20990101000000_add_note.bak",
     ])
     expect((await fs.readdir(tmp.path)).filter((name) => name.endsWith(".tmp"))).toEqual([path.basename(writing)])
