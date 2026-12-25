@@ -76,6 +76,29 @@ describe("Config", () => {
     }),
   )
 
+  it.effect("reads MCP servers listed directly under mcp without losing the rest of the file", () =>
+    Effect.gen(function* () {
+      const lab = { type: "local", command: ["node", "server.mjs"] }
+      const decode = (input: unknown) =>
+        Schema.decodeUnknownEffect(Config.Info)(ConfigMigrateV1.withServerList(input), { errors: "all" })
+      const plain = yield* decode({ $schema: "https://opencode.ai/config.json", mcp: { lab } })
+      expect(plain.mcp?.servers?.lab).toMatchObject(lab)
+      const mixed = yield* decode({
+        default_agent: "build",
+        agents: {},
+        experimental: { mcp_timeout: 900 },
+        mcp: { off: { ...lab, enabled: false }, override: { enabled: false }, servers: { kept: lab } },
+      })
+      expect(Object.keys(mixed.mcp?.servers ?? {}).sort()).toEqual(["kept", "off"])
+      expect(mixed.mcp?.servers?.off?.disabled).toBe(true)
+      expect(mixed.mcp?.timeout?.request).toBe(900)
+      expect(mixed.default_agent).toBe("build")
+      expect(mixed.agents).toEqual({})
+      const current = { mcp: { timeout: { request: 5 }, servers: { type: lab, enabled: lab } } }
+      expect(ConfigMigrateV1.withServerList(current)).toBe(current)
+    }),
+  )
+
   it.effect("migrates arbitrary v1 configuration into valid v2 configuration", () =>
     Effect.gen(function* () {
       const result = yield* Arbitrary.checkEffect(
@@ -207,6 +230,27 @@ describe("Config", () => {
                 .map((document) => document.info.$schema),
             ).toEqual(["base", "last"])
           }).pipe(Effect.provide(testLayer(tmp.path)))
+        }),
+      ),
+    ),
+  )
+
+  it.live("loads a project file that holds only MCP servers", () =>
+    Effect.acquireRelease(
+      Effect.promise(() => tmpdir()),
+      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+    ).pipe(
+      Effect.flatMap((tmp) =>
+        Effect.gen(function* () {
+          const lab = { type: "local", command: ["node", "server.mjs"] }
+          const file = path.join(tmp.path, "global", "opencode.json")
+          yield* Effect.promise(() => fs.mkdir(path.dirname(file), { recursive: true }))
+          yield* Effect.promise(() => fs.writeFile(file, JSON.stringify({ $schema: "s", mcp: { lab } })))
+          const entries = yield* Config.Service.pipe(
+            Effect.flatMap((config) => config.entries()),
+            Effect.provide(testLayer(tmp.path)),
+          )
+          expect(Config.latest(entries, "mcp")?.servers?.lab).toMatchObject(lab)
         }),
       ),
     ),

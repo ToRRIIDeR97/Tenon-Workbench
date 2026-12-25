@@ -55,6 +55,47 @@ const question = {
   ],
 }
 
+describe("list_agents", () => {
+  const model = (id: string, extra: object = {}) => ({ id, name: id, isDefault: false, reasoningEfforts: [], ...extra })
+  const many = Array.from({ length: 700 }, (_, index) =>
+    model(`provider/model-${index}`, { reasoningEfforts: ["low", "medium", "high"], isDefault: index === 650 }),
+  )
+  const agents: HarnessDelegation.Agent[] = [
+    { id: "opencode-acp", name: "OpenCode", status: "available", current: true, models: many },
+    { id: "codex", name: "Codex", status: "available", current: false, models: [model("gpt", { name: "GPT" })] },
+  ]
+
+  test("stays small with hundreds of models and leads with the default", () => {
+    const listed = HarnessDelegation.describeAgents(agents)
+    expect(JSON.stringify(listed, null, 2).length).toBeLessThan(4_000)
+    expect(listed.map((agent) => [agent.id, agent.modelCount])).toEqual([
+      ["opencode-acp", 700],
+      ["codex", 1],
+    ])
+    expect(listed[0].models[0]).toMatchObject({ id: "provider/model-650", isDefault: true })
+    expect(listed[0]).toHaveProperty("more")
+    expect(listed[1]).toEqual({
+      id: "codex",
+      name: "Codex",
+      status: "available",
+      current: false,
+      modelCount: 1,
+      models: [{ id: "gpt", name: "GPT" }],
+    })
+  })
+
+  test("lists one agent's models and searches them", () => {
+    const [agent, ...others] = HarnessDelegation.describeAgents(agents, { agent: "opencode-acp" })
+    expect(others).toEqual([])
+    expect(agent.models).toHaveLength(60)
+    expect(agent).toHaveProperty("more")
+    const [found] = HarnessDelegation.describeAgents(agents, { agent: "opencode-acp", query: "MODEL-699" })
+    expect(found.models.map((item) => item.id)).toEqual(["provider/model-699"])
+    expect(found).not.toHaveProperty("more")
+    expect(() => HarnessDelegation.describeAgents(agents, { agent: "nope" })).toThrow("opencode-acp, codex")
+  })
+})
+
 describe("harness delegation MCP protocol", () => {
   test("negotiates a supported protocol version and lists the tools", async () => {
     const init = await HarnessDelegation.handleMessage(

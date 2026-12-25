@@ -2,6 +2,7 @@ export * as HarnessCapabilities from "./capabilities"
 
 import path from "path"
 import { Harness } from "@tenon/schema/harness"
+import { isCommandCode } from "./usage"
 
 export interface CapabilitySet {
   readonly askUserLongWait: boolean
@@ -71,6 +72,10 @@ function commandName(command: string | undefined) {
 
 export function compactCommandIsNoop(harness: { readonly id: string; readonly command?: string }) {
   return harness.id === COMMAND_CODE || commandName(harness.command).startsWith(COMMAND_CODE)
+}
+
+export function connectsHttpMcp(harness: { readonly command?: string }, advertised: boolean) {
+  return advertised && isCommandCode(harness.command)
 }
 
 export function withoutNoopCompact<T extends { readonly name: string }>(

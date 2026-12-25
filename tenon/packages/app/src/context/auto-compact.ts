@@ -82,6 +82,8 @@ export function withAutoCompactLimit(
 
 type StepEvent = { type: string; properties?: unknown }
 
+type Prompted = { sessionID?: string; prompt?: { text?: string } }
+
 type Started = {
   sessionID?: string
   harnessInstanceID?: string
@@ -123,6 +125,7 @@ type SessionState = {
   target?: { harness: string; model?: string }
   phase: "ready" | "compacting" | "due" | "settled"
   retries: number
+  compactTurn?: boolean
   timer?: ReturnType<typeof setTimeout>
 }
 
@@ -151,6 +154,11 @@ export function createAutoCompactTracker(input: {
     return created
   }
 
+  const prompted = (properties: Prompted) => {
+    if (!properties.sessionID) return
+    state(properties.sessionID).compactTurn = /^\/compact(\s|$)/.test(properties.prompt?.text?.trim() ?? "")
+  }
+
   const started = (properties: Started) => {
     if (!properties.sessionID) return
     const session = state(properties.sessionID)
@@ -162,6 +170,10 @@ export function createAutoCompactTracker(input: {
     const sessionID = properties.sessionID
     if (!sessionID || properties.finish === "tool-calls" || properties.finish === "steer") return
     const session = sessions.get(sessionID)
+    if (session?.compactTurn) {
+      session.compactTurn = false
+      return
+    }
     if (!session?.target || session.phase !== "ready") return
     const limit = input.limitFor(session.target.harness, session.target.model)
     if (!autoCompactDue(limit, stepUsage(properties))) return
@@ -222,7 +234,8 @@ export function createAutoCompactTracker(input: {
 
   return {
     observe(event: StepEvent) {
-      const properties = (event.properties ?? {}) as Started & Ended & { status?: { type?: string } }
+      const properties = (event.properties ?? {}) as Prompted & Started & Ended & { status?: { type?: string } }
+      if (event.type === "session.next.prompted") return prompted(properties)
       if (event.type === "session.next.step.started") return started(properties)
       if (event.type === "session.next.step.ended") return ended(properties)
       if (event.type === "session.idle") return idle(properties.sessionID)

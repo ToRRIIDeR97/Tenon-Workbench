@@ -887,7 +887,7 @@ describe("ACP harness", () => {
       enabled: true,
       config: {
         command: "Codetonomy",
-        args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+        args: ["acp", "--permission-mode", "ask", "--agents", "--auto-approve-mcp", "tenon"],
       },
     })
   })
@@ -930,7 +930,7 @@ describe("ACP harness", () => {
     })
     expect(instances.find((instance) => instance.id === "codetonomy")?.config).toEqual({
       command: "Codetonomy",
-      args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+      args: ["acp", "--permission-mode", "ask", "--agents", "--auto-approve-mcp", "tenon"],
     })
   })
 
@@ -1065,6 +1065,26 @@ describe("ACP harness", () => {
   })
 })
 
+describe("isTenonToolRequest", () => {
+  const request = (title: string, kind = "other") => ({ action: "acp_tool", resources: [title], title, kind })
+
+  test("recognises Tenon's own tools, also when a subagent calls them", () => {
+    expect(AcpHarness.isTenonToolRequest(request("mcp__tenon__list_agents"))).toBe(true)
+    expect(AcpHarness.isTenonToolRequest(request("Agent reader: mcp__tenon__list_agents"))).toBe(true)
+  })
+
+  test("still asks for edits, commands, other servers and lookalikes", () => {
+    for (const asked of [
+      request("Write c.txt", "edit"),
+      request("mcp__tenon__list_agents", "execute"),
+      request("mcp__lab__lab_code"),
+      request("mcp__tenon__list_agents; rm -rf ."),
+      request("spawn_agent"),
+    ])
+      expect(AcpHarness.isTenonToolRequest(asked)).toBe(false)
+  })
+})
+
 describe("safeAcpMode", () => {
   const catalog = (current: string) => ({
     currentModeId: current,
@@ -1079,6 +1099,16 @@ describe("safeAcpMode", () => {
   test("leaves default and plan alone", () => {
     expect(AcpHarness.safeAcpMode(catalog("default"))).toBeUndefined()
     expect(AcpHarness.safeAcpMode(catalog("plan"))).toBeUndefined()
+  })
+
+  test("moves CodeTonomy's auto mode to ask, and leaves ask and plan alone", () => {
+    const codetonomy = (current: string) => ({
+      currentModeId: current,
+      availableModes: ["ask", "auto", "plan"].map((id) => ({ id, name: id })),
+    })
+    expect(AcpHarness.safeAcpMode(codetonomy("auto"))).toBe("ask")
+    expect(AcpHarness.safeAcpMode(codetonomy("ask"))).toBeUndefined()
+    expect(AcpHarness.safeAcpMode(codetonomy("plan"))).toBeUndefined()
   })
 
   test("does nothing when the agent offers no default mode or no modes", () => {

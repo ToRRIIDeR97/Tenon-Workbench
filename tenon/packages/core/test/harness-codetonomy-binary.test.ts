@@ -175,7 +175,7 @@ describe("configuredInstances wiring", () => {
     expect(instance?.config.args).toEqual([
       "acp",
       "--permission-mode",
-      "auto",
+      "ask",
       "--agents",
       "--auto-approve-mcp",
       "tenon",
@@ -187,7 +187,7 @@ describe("configuredInstances wiring", () => {
     const instance = configuredInstances([], {}, "/nonexistent-config").find((item) => item.id === "codetonomy")
     expect(instance?.config).toEqual({
       command: "Codetonomy",
-      args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+      args: ["acp", "--permission-mode", "ask", "--agents", "--auto-approve-mcp", "tenon"],
     })
   })
 
