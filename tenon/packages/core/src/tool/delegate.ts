@@ -21,7 +21,10 @@ const task = {
 }
 
 const inputs = {
-  list_agents: Schema.Struct({}),
+  list_agents: Schema.Struct({
+    agent: Schema.optional(Schema.String.annotate({ description: "Agent ID, to list more of that agent's models." })),
+    query: Schema.optional(Schema.String.annotate({ description: "Only models whose ID or name contains this text." })),
+  }),
   list_tasks: Schema.Struct({}),
   delegate_task: Schema.Struct(task),
   delegate_to_project: Schema.Struct({

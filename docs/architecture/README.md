@@ -940,7 +940,8 @@ the Default agent) and model (`harnessModel.id`, else the step model's
 following `session.next.step.ended` that isn't a tool call and whose usage
 (`contextUsed`, else the token sum, against `contextWindow`) reaches the limit
 calls `POST /api/session/:id/compact` once, and not again until a step starts
-after it settled. The step ends while the session is still running, so the
+after it settled. The turn a `/compact` prompt starts never counts, whatever
+usage it reports. The step ends while the session is still running, so the
 server often refuses with `ServiceUnavailableError` and service
 `session.compact.busy`. Only a session that is running or already compacting
 answers that (`OperationUnavailableError` with `busy`); when compaction runs
@@ -2103,8 +2104,11 @@ prefer it whenever the server probe reports it available (see
 `preferredDefaultHarness` in `app/src/components/prompt-input/harness-choice.ts`,
 used by the new-thread composer and the session composer's
 unavailable-harness fallback). It runs as `Codetonomy acp --permission-mode
-auto --agents --auto-approve-mcp tenon` through the ACP driver in
-`core/src/harness/acp.ts`, including CodeTonomy's child tool-call/usage `_meta`
+ask --agents --auto-approve-mcp tenon` through the ACP driver in
+`core/src/harness/acp.ts`, so its file changes and commands reach Tenon's own
+permission rules; a thread it saved in `auto` is moved to `ask` when it loads
+(`safeAcpMode`), and its calls to Tenon's own MCP tools pass without a prompt
+(`isTenonToolRequest`). The driver covers its protocol, including CodeTonomy's child tool-call/usage `_meta`
 subagent shapes. Its binary is resolved by
 `core/src/harness/codetonomy-binary.ts` in this order: an explicit harness
 `config.command` override, `TENON_CODETONOMY_BIN`, the bundled binary under
@@ -2658,8 +2662,9 @@ options considered are in [ADR-011](../adr/ADR-011-cross-harness-delegation.md).
   and the home session index keeps it, with the harness, in the legacy
   summary's `metadata`.
 
-Tools: `list_agents` (harness instances with models and reasoning efforts,
-the caller's own marked `current`), `delegate_task` (`agent`, `task`, optional
+Tools: `list_agents` (harness instances with a `modelCount`, their default model
+and a few others with reasoning efforts, the caller's own marked `current`;
+optional `agent` lists one agent's models and `query` searches them), `delegate_task` (`agent`, `task`, optional
 `model`, `reasoning_effort`, `title`, `wait_seconds` up to 600, default 300),
 `delegate_to_project` (the same plus a required `project_id`),
 `task_result`, `cancel_task`, `message_task` (`task_id`, `text`) and

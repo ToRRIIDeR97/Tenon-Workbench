@@ -1,5 +1,6 @@
 export * as ConfigMigrateV1 from "./migrate"
 
+import { Option, Schema } from "effect"
 import { ConfigV1 } from "./config"
 import { ConfigAgentV1 } from "./agent"
 import { ConfigMCPV1 } from "./mcp"
@@ -30,6 +31,37 @@ const keys = new Set([
 export function isV1(input: unknown) {
   if (typeof input !== "object" || input === null || Array.isArray(input)) return false
   return Object.keys(input).some((key) => keys.has(key))
+}
+
+const decodeServer = Schema.decodeUnknownOption(ConfigMCPV1.Info)
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+const isV1Server = (value: unknown) =>
+  isRecord(value) && (typeof value.type === "string" || typeof value.enabled === "boolean")
+
+export function withServerList(input: unknown) {
+  if (!isRecord(input) || !isRecord(input.mcp)) return input
+  const listed = Object.entries(input.mcp).filter(([, server]) => isV1Server(server))
+  if (listed.length === 0) return input
+  const names = new Set(listed.map(([name]) => name))
+  const migrated = Object.fromEntries(
+    listed.flatMap(([name, server]) => {
+      const decoded = Option.getOrUndefined(decodeServer(server))
+      return decoded ? [[name, migrateMcp(decoded)] as const] : []
+    }),
+  )
+  const rest = Object.fromEntries(Object.entries(input.mcp).filter(([name]) => !names.has(name)))
+  const timeout = isRecord(input.experimental) ? input.experimental.mcp_timeout : undefined
+  return {
+    ...input,
+    mcp: {
+      ...(typeof timeout === "number" ? { timeout: { request: timeout } } : {}),
+      ...rest,
+      servers: { ...migrated, ...(isRecord(rest.servers) ? rest.servers : {}) },
+    },
+  }
 }
 
 export function migrate(info: typeof ConfigV1.Info.Type) {

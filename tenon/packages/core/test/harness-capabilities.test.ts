@@ -78,6 +78,21 @@ describe("HarnessCapabilities", () => {
   })
 })
 
+describe("connectsHttpMcp", () => {
+  test("Command Code connects over HTTP when it says it can; every other harness keeps the stdio bridge", () => {
+    for (const command of [
+      "command-code",
+      "C:\\Users\\dev\\AppData\\Roaming\\npm\\command-code.cmd",
+      "/usr/local/bin/commandcode",
+    ]) {
+      expect(HarnessCapabilities.connectsHttpMcp({ command }, true)).toBe(true)
+      expect(HarnessCapabilities.connectsHttpMcp({ command }, false)).toBe(false)
+    }
+    for (const command of ["claude-agent-acp", "agy", "opencode", "Codetonomy", undefined])
+      expect(HarnessCapabilities.connectsHttpMcp({ command }, true)).toBe(false)
+  })
+})
+
 describe("resolveBridgeRuntime", () => {
   test("uses execPath outside Electron and prefers native node/bun binaries over Windows shims inside Electron", () => {
     expect(resolveBridgeRuntime({ execPath: "/opt/bun/bin/bun", isElectron: false, find: () => null })).toBe(
