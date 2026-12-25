@@ -5,6 +5,7 @@ import { createMainWindow, updateTitlebar } from "./windows"
 export type DesktopMenuActionHandlers = Partial<{
   checkForUpdates: () => void
   relaunch: () => void
+  prepareOlderVersion: () => void
 }>
 
 export function runDesktopMenuAction(
@@ -18,6 +19,9 @@ export function runDesktopMenuAction(
       return
     case "app.relaunch":
       handlers.relaunch?.()
+      return
+    case "app.prepareOlderVersion":
+      handlers.prepareOlderVersion?.()
       return
     case "window.new":
       createMainWindow()

@@ -103,6 +103,17 @@ export function ensure(db: Database) {
     )
 }
 
+export const remove = (db: Database) =>
+  lock.withPermit(
+    db.transaction(
+      (tx) =>
+        Effect.gen(function* () {
+          for (const statement of statements().drop) yield* tx.run(statement)
+        }),
+      { behavior: "immediate" },
+    ),
+  )
+
 function complete(db: Pick<Database, "all">) {
   return db
     .all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE name LIKE ${`${PREFIX}%`}`)

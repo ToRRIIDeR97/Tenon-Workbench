@@ -495,8 +495,19 @@ the file free runs `VACUUM` once, which needs free disk space for a copy. Until
 the pre-migration backups age out, they still hold the old size.
 `tenon debug events` prints rows and stored bytes per event type.
 
-A build from before thread packs can't read packed messages. To go back to one,
-restore the pre-migration backup as described above.
+A build from before thread packs can't read packed messages. Before installing
+one, choose Prepare for Older Version in the Help menu (Windows and Linux) or
+the Tenon Workbench menu (macOS). It stops the server, turns every pack back
+into plain rows, drops the search index (the older build makes its own) and
+quits; nothing written since the update is lost. The database returns to its
+uncompressed size, so it needs that much free disk space. Opening the current
+build again packs the threads again after 30 seconds.
+
+An older build installed without this step shows errors for packed threads but
+leaves them intact: install the current build again, run the command, and go
+back. The app can't do this by itself, because it isn't running when an older
+installer replaces it. Restoring the pre-migration backup still works, without
+the later data.
 
 Migration authors: `session_message.data`, `message.data` and `part.data` hold
 either JSON text or a pointer blob into `thread_pack`. Copy the column as it is;

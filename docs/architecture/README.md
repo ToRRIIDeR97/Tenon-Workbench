@@ -3626,6 +3626,13 @@ progress. A running step, shell rows and rows under 256 bytes stay as they are.
   joins packs and unpacked rows in sequence for replay, sync, transfer and
   `tenon debug events`. Deleting a thread deletes its packs.
 
+- `OlderVersion.prepare` (`core/src/database/older-version.ts`) undoes all of
+  it for a build that knows no packs, one transaction per thread, so stopping
+  halfway leaves a database this build still reads. The desktop's Prepare for
+  Older Version command (`desktop/src/main/older-version.ts`) stops the server
+  and runs it in a fresh utility process; see
+  [release operations](../release-operations.md).
+
 `core/script/bench-thread-storage.ts` builds a sample database and reports its
 size with and without packs, and the time to open a thread and publish an event.
 

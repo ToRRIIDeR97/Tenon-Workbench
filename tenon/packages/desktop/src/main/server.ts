@@ -22,6 +22,7 @@ import { vaultFolder } from "./vault-folder"
 type SidecarMessage =
   | { type: "ready" }
   | { type: "stopped" }
+  | { type: "unpacked"; threads: number }
   | { type: "error"; error: { message: string; stack?: string } }
 
 export type SidecarListener = { stop: () => Promise<void> }
@@ -111,17 +112,34 @@ export async function preferAppEnv(userDataPath: string) {
   return shellEnv
 }
 
+const SIDECAR_FILE = join(dirname(fileURLToPath(import.meta.url)), "sidecar.js")
 const SIDECAR_HEAP_FLAGS = "--js-flags=--max-semi-space-size=4"
 
-export function spawnLocalServer(hostname: string, port: number, password: string, options: SpawnLocalServerOptions) {
-  const sidecar = join(dirname(fileURLToPath(import.meta.url)), "sidecar.js")
-  const child = utilityProcess.fork(sidecar, [], {
+const forkSidecar = (env?: Record<string, string>) =>
+  utilityProcess.fork(SIDECAR_FILE, [], {
     cwd: homedir(),
-    env: createSidecarEnv(process.env, options.env),
+    env: createSidecarEnv(process.env, env),
     serviceName: SIDECAR_SERVICE_NAME,
     execArgv: [SIDECAR_HEAP_FLAGS],
     stdio: "pipe",
   })
+
+export function unpackThreads(userDataPath: string) {
+  const child = forkSidecar()
+  child.stdout?.resume()
+  child.stderr?.resume()
+  return new Promise<number>((resolve, reject) => {
+    child.on("message", (message: SidecarMessage) => {
+      if (message.type === "unpacked") resolve(message.threads)
+      if (message.type === "error") reject(new Error(message.error.message))
+    })
+    child.once("exit", (code) => reject(new Error(`Thread conversion stopped with code ${code}`)))
+    child.postMessage({ type: "unpack", userDataPath })
+  })
+}
+
+export function spawnLocalServer(hostname: string, port: number, password: string, options: SpawnLocalServerOptions) {
+  const child = forkSidecar(options.env)
   let exited = false
   const exit = defer<number>()
 
@@ -156,7 +174,7 @@ export function spawnLocalServer(hostname: string, port: number, password: strin
     const refreshTimeout = () => {
       clearTimeout(timeout)
       timeout = setTimeout(() => {
-        fail(new Error(`Sidecar did not become ready within ${SIDECAR_START_STALL_TIMEOUT}ms: ${sidecar}`))
+        fail(new Error(`Sidecar did not become ready within ${SIDECAR_START_STALL_TIMEOUT}ms: ${SIDECAR_FILE}`))
       }, SIDECAR_START_STALL_TIMEOUT)
     }
 

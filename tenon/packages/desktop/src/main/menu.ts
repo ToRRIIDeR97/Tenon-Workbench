@@ -11,6 +11,7 @@ type Deps = {
   trigger: (id: string) => void
   checkForUpdates: () => void
   relaunch: () => void
+  prepareOlderVersion: () => void
 }
 
 export function createMenu(deps: Deps) {
@@ -49,6 +50,7 @@ function nativeItem(entry: DesktopMenuEntry, deps: Deps): MenuItemConstructorOpt
       runDesktopMenuAction(BrowserWindow.getFocusedWindow(), action, {
         checkForUpdates: deps.checkForUpdates,
         relaunch: deps.relaunch,
+        prepareOlderVersion: deps.prepareOlderVersion,
       })
   }
   if (entry.href) {

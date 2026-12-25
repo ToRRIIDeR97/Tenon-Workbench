@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import { eq, sql } from "drizzle-orm"
 import { DateTime, Effect } from "effect"
 import { Database } from "@tenon/core/database/database"
+import { OlderVersion } from "@tenon/core/database/older-version"
 import { ThreadPackCodec } from "@tenon/core/database/thread-pack-codec"
 import { ThreadSearchIndex } from "@tenon/core/database/thread-search-index"
 import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
@@ -235,6 +236,39 @@ describe("thread packs", () => {
       const starts = new Set((yield* db.select().from(SessionMessageTable).all()).map((row) => row.seq))
       expect(packs.slice(1).every((pack) => starts.has(pack.first_seq!))).toBe(true)
       expect(yield* EventStore.read(db, { aggregateID: sessionID })).toEqual(before)
+    }),
+  )
+
+  it.effect("prepares the database for a version that knows no packs", () =>
+    Effect.gen(function* () {
+      const db = yield* seed
+      yield* db.run(
+        `INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES ('msg_legacy', '${sessionID}', 1, 1, '{}')`,
+      )
+      for (let index = 0; index < 80; index++) yield* turn(index)
+      yield* legacyPart(`legacy ${"words ".repeat(100)}`)
+      const raw = Effect.gen(function* () {
+        return {
+          events: yield* db.all(sql`SELECT * FROM event ORDER BY seq`),
+          messages: yield* db.all(sql`SELECT id, seq, type, live, data FROM session_message ORDER BY seq`),
+          parts: yield* db.all(sql`SELECT * FROM part`),
+          legacy: yield* db.all(sql`SELECT * FROM message`),
+        }
+      })
+      const before = yield* raw
+      const seen = yield* observe
+      expect(yield* packAll).toBeGreaterThan(1)
+
+      expect(yield* OlderVersion.prepare()).toBe(1)
+      expect(yield* raw).toEqual(before)
+      expect(yield* stored("blob")).toBe(0)
+      expect(yield* db.select().from(ThreadPackTable).all()).toEqual([])
+      expect(yield* db.all(sql`SELECT name FROM sqlite_master WHERE name LIKE 'thread_search%'`)).toEqual([])
+      expect(yield* OlderVersion.prepare()).toBe(0)
+
+      expect(yield* ThreadSearchIndex.ensure(db)).toBe(true)
+      expect((yield* observe).long.length).toBe(seen.long.length)
+      expect(yield* packAll).toBeGreaterThan(1)
     }),
   )
 

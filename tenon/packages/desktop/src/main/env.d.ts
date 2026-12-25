@@ -18,5 +18,8 @@ declare module "virtual:tenon-server" {
     export const get: typeof import("../../../tenon/dist/types/src/node").Config.get
     export type Info = import("../../../tenon/dist/types/src/node").Config.Info
   }
+  export namespace OlderVersion {
+    export const prepareDefault: typeof import("../../../tenon/dist/types/src/node").OlderVersion.prepareDefault
+  }
   export const bootstrap: typeof import("../../../tenon/dist/types/src/node").bootstrap
 }

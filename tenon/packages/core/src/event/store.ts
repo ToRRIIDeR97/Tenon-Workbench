@@ -266,13 +266,35 @@ const settledRows = Effect.fnUntraced(function* (
   return rows
 })
 
+export const unpackAll = Effect.fn("EventStore.unpackAll")(function* (db: DatabaseService) {
+  const threads = yield* db.all<{ id: string }>(sql`SELECT DISTINCT aggregate_id AS id FROM thread_pack`)
+  for (const thread of threads) yield* db.transaction(() => unpack(db, thread.id), { behavior: "immediate" })
+  return threads.length
+}, Effect.orDie)
+
+const unpack = Effect.fnUntraced(function* (db: DatabaseService, aggregateID: string) {
+  const packs = yield* db
+    .select({ id: ThreadPackTable.id })
+    .from(ThreadPackTable)
+    .where(eq(ThreadPackTable.aggregate_id, aggregateID))
+    .all()
+  for (const pack of packs)
+    for (const event of yield* open(db, pack.id))
+      yield* db.run(
+        sql`INSERT OR IGNORE INTO event (id, aggregate_id, seq, type, data) VALUES (${event.id}, ${aggregateID}, ${event.seq}, ${event.type}, ${event.data})`,
+      )
+  yield* discard(db, aggregateID)
+})
+
 export const discard = Effect.fnUntraced(function* (db: DatabaseService, aggregateID: string) {
   for (const table of PACKED_ROW_TABLES) {
-    const rows = yield* db.all<RawRow>(
-      sql`SELECT id, data FROM ${sql.identifier(table)} WHERE session_id = ${aggregateID} AND typeof(data) = 'blob'`,
+    const packed = yield* db.all<{ id: string }>(
+      sql`SELECT id FROM ${sql.identifier(table)} WHERE session_id = ${aggregateID} AND typeof(data) = 'blob' ORDER BY rowid`,
     )
-    for (const row of rows)
-      yield* db.run(sql`UPDATE ${sql.identifier(table)} SET data = ${row.data} WHERE id = ${row.id}`)
+    for (const { id } of packed) {
+      const row = yield* db.get<RawRow>(sql`SELECT id, data FROM ${sql.identifier(table)} WHERE id = ${id}`)
+      if (row) yield* db.run(sql`UPDATE ${sql.identifier(table)} SET data = ${row.data} WHERE id = ${id}`)
+    }
   }
   yield* db.delete(ThreadPackTable).where(eq(ThreadPackTable.aggregate_id, aggregateID)).run()
 })

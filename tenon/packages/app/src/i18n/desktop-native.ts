@@ -56,6 +56,7 @@ export const DESKTOP_NATIVE_ENGLISH = {
   "desktop.menu.reloadWebview": "Reload Webview",
   "desktop.menu.restart": "Restart",
   "desktop.menu.exportLogs": "Export Logs...",
+  "desktop.menu.prepareOlderVersion": "Prepare for Older Version...",
   "desktop.menu.newSession": "New Session",
   "desktop.menu.openProject": "Open Project...",
   "desktop.menu.newWindow": "New Window",
@@ -94,6 +95,20 @@ export const DESKTOP_NATIVE_ENGLISH = {
   "desktop.updater.dialog.ready.title": "Update Ready",
   "desktop.updater.dialog.restart": "Restart",
   "desktop.updater.dialog.later": "Later",
+
+  "desktop.olderVersion.ask.message": "Prepare your threads for an older version?",
+  "desktop.olderVersion.ask.detail":
+    "Older versions can't read the compressed form finished threads are stored in. This converts every thread back, keeps everything in them, and then quits so you can install the older version.\n\nRunning threads stop, and your threads take up more disk space.",
+  "desktop.olderVersion.ask.confirm": "Convert and Quit",
+  "desktop.olderVersion.ask.cancel": "Cancel",
+  "desktop.olderVersion.done.message": "Your threads are ready",
+  "desktop.olderVersion.done.detail":
+    "Install the older version next. If you open this version again first, it compresses the threads again.",
+  "desktop.olderVersion.done.quit": "Quit",
+  "desktop.olderVersion.failed.message": "Your threads couldn't be converted",
+  "desktop.olderVersion.failed.detail":
+    "Nothing was lost. The disk may be full: free some space, then try again. Tenon Workbench will restart now.",
+  "desktop.olderVersion.failed.restart": "Restart",
 
   "desktop.recovery.action.relaunch": "Relaunch",
   "desktop.recovery.action.exportLogs": "Export Logs",

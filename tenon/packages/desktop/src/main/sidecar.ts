@@ -22,11 +22,13 @@ type StartCommand = {
 }
 
 type StopCommand = { type: "stop" }
-type SidecarCommand = StartCommand | StopCommand
+type UnpackCommand = { type: "unpack"; userDataPath: string }
+type SidecarCommand = StartCommand | StopCommand | UnpackCommand
 
 type SidecarMessage =
   | { type: "ready" }
   | { type: "stopped" }
+  | { type: "unpacked"; threads: number }
   | { type: "error"; error: { message: string; stack?: string } }
 
 type ParentPort = {
@@ -50,8 +52,34 @@ parentPort.on("message", (event) => {
     void stop()
     return
   }
+  if (command.type === "unpack") {
+    void unpack(command)
+    return
+  }
   void start(command)
 })
+
+const loadServer = (userDataPath: string) =>
+  loadServerScript<typeof import("virtual:tenon-server")>(
+    join(import.meta.dirname, "chunks", "server.js"),
+    join(userDataPath, "compile-cache"),
+  )
+
+function fail(error: unknown) {
+  parentPort.postMessage({ type: "error", error: serializeError(error) })
+  setImmediate(() => process.exit(1))
+}
+
+async function unpack(command: UnpackCommand) {
+  try {
+    const script = await loadServer(command.userDataPath)
+    const threads = await script.exports.OlderVersion.prepareDefault()
+    parentPort.postMessage({ type: "unpacked", threads })
+    setImmediate(() => process.exit(0))
+  } catch (error) {
+    fail(error)
+  }
+}
 
 async function start(command: StartCommand) {
   try {
@@ -59,10 +87,7 @@ async function start(command: StartCommand) {
     ensureLoopbackNoProxy()
     useSystemCertificates()
     useEnvProxy()
-    const script = await loadServerScript<typeof import("virtual:tenon-server")>(
-      join(import.meta.dirname, "chunks", "server.js"),
-      join(command.userDataPath, "compile-cache"),
-    )
+    const script = await loadServer(command.userDataPath)
 
     listener = await script.exports.Server.listen({
       port: command.port,
@@ -74,8 +99,7 @@ async function start(command: StartCommand) {
     parentPort.postMessage({ type: "ready" })
     saveCodeLater(script)
   } catch (error) {
-    parentPort.postMessage({ type: "error", error: serializeError(error) })
-    setImmediate(() => process.exit(1))
+    fail(error)
   }
 }
 
@@ -145,8 +169,10 @@ function saveCodeLater(script: LoadedScript<unknown>) {
 
 function parseCommand(value: unknown): SidecarCommand | undefined {
   if (!value || typeof value !== "object") return
-  const command = value as Partial<StartCommand | StopCommand>
+  const command = value as Partial<StartCommand | StopCommand | UnpackCommand>
   if (command.type === "stop") return { type: "stop" }
+  if (command.type === "unpack")
+    return typeof command.userDataPath === "string" ? { type: "unpack", userDataPath: command.userDataPath } : undefined
   if (command.type !== "start") return
   if (typeof command.hostname !== "string") return
   if (typeof command.port !== "number") return
