@@ -1,11 +1,14 @@
+import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { SelectV2 } from "@tenon/ui/v2/select-v2"
+import { Switch } from "@tenon/ui/v2/switch-v2"
 import { Harness } from "@tenon/schema/harness"
-import { createMemo, createResource, createSignal, Show } from "solid-js"
+import { createMemo, createResource, createSignal, onCleanup, Show } from "solid-js"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
-import { usePlatform } from "@/context/platform"
+import { usePlatform, type SpeechStatus } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
+import { canListen } from "@/features/command-centre/voice"
 import { memoryDays, useSettings } from "@/context/settings"
 import { listHarnessesForServer } from "@/utils/server"
 import { SettingsListV2 } from "./parts/list"
@@ -80,6 +83,7 @@ export function SettingsCommandCentreV2() {
                   settings.commandCentre.set({
                     harnessID: option.value,
                     modelID: undefined,
+                    reasoningEffort: undefined,
                   })
                 }
               />
@@ -100,10 +104,14 @@ export function SettingsCommandCentreV2() {
                   gutter={6}
                   value={(option) => option.value}
                   label={(option) => option.label}
-                  onSelect={(option) => option && settings.commandCentre.set({ modelID: option.value || undefined })}
+                  onSelect={(option) =>
+                    option &&
+                    settings.commandCentre.set({ modelID: option.value || undefined, reasoningEffort: undefined })
+                  }
                 />
               </SettingsRowV2>
             </Show>
+            <VoiceRow />
             <SettingsRowV2
               title={language.t("secondBrain.commandCentre.settings.memoryDays")}
               description={language.t("secondBrain.commandCentre.settings.memoryDays.description")}
@@ -135,5 +143,47 @@ export function SettingsCommandCentreV2() {
         </div>
       </div>
     </>
+  )
+}
+
+function VoiceRow() {
+  const language = useLanguage()
+  const platform = usePlatform()
+  const settings = useSettings()
+  const [status, setStatus] = createSignal<SpeechStatus>()
+  const [microphone] = createResource(() => canListen(platform.dictation))
+  const on = () => settings.commandCentre.current().voice === true
+  void platform.speech?.status().then(setStatus, () => undefined)
+  onCleanup(platform.speech?.onStatus(setStatus) ?? (() => undefined))
+  const description = () => {
+    const current = status()
+    if (!platform.speech) return language.t("secondBrain.commandCentre.settings.voice.platform")
+    if (current?.reason === "macos_version") return language.t("secondBrain.commandCentre.settings.voice.macos")
+    if (current?.reason) return language.t("secondBrain.commandCentre.settings.voice.platform")
+    if (current?.downloading)
+      return language.t("secondBrain.commandCentre.settings.voice.progress", {
+        percent: Math.floor((current.received / current.total) * 100),
+      })
+    if (current?.error && on()) return language.t("secondBrain.commandCentre.settings.voice.failed")
+    if (current && !current.ready)
+      return language.t("secondBrain.commandCentre.settings.voice.size", {
+        size: Math.round(current.total / 1_000_000),
+      })
+    if (microphone.latest === false) return language.t("secondBrain.commandCentre.settings.voice.noMicrophone")
+    return language.t("secondBrain.commandCentre.settings.voice.description")
+  }
+  return (
+    <SettingsRowV2 title={language.t("secondBrain.commandCentre.settings.voice")} description={description()}>
+      <div class="flex items-center gap-2" data-action="command-centre-voice">
+        <Show when={on() && status()?.error && !status()?.downloading}>
+          <ButtonV2 size="small" variant="ghost-muted" onClick={() => void platform.speech?.prepare()}>
+            {language.t("secondBrain.commandCentre.settings.voice.retry")}
+          </ButtonV2>
+        </Show>
+        <Switch checked={on()} onChange={(voice) => settings.commandCentre.set({ voice })} hideLabel>
+          {language.t("secondBrain.commandCentre.settings.voice")}
+        </Switch>
+      </div>
+    </SettingsRowV2>
   )
 }

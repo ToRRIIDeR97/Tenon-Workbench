@@ -424,11 +424,13 @@ export type MemoryHit = { sessionID?: string; text: string; at: number }
 export type CommandAction = {
   id: string
   at: number
-  kind: "message" | "stop" | "start"
+  kind: "message" | "stop" | "start" | "answer"
   sessionID: string
   title: string
   project?: string
   text?: string
+  question?: string
+  reason?: string
   by: string
 }
 
@@ -456,6 +458,20 @@ export const searchCommandMemory = (client: Client, search: string) =>
 
 export const listCommandActions = (client: Client, since: number) =>
   request<CommandAction[]>(client, `/command-centre/actions?since=${since}`)
+
+export type SetupMember = { agent: string; model?: string; effort?: string }
+export type LeadSetup = { id: string; name: string; lead: SetupMember; workers: ReadonlyArray<SetupMember> }
+export type LeadSetups = { active?: string; setups: ReadonlyArray<LeadSetup> }
+
+const leadSetups = (value: LeadSetups) => {
+  if (!Array.isArray(value?.setups)) throw new Error("lead_setups_unavailable")
+  return value
+}
+
+export const readLeadSetups = (client: Client) => request<LeadSetups>(client, "/command-centre/setups").then(leadSetups)
+
+export const writeLeadSetups = (client: Client, value: LeadSetups) =>
+  request<LeadSetups>(client, "/command-centre/setups", { method: "PUT", body: JSON.stringify(value) }).then(leadSetups)
 
 export type UsageTokens = {
   input: number

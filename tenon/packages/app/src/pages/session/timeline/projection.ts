@@ -5,6 +5,7 @@ import { unwrap } from "solid-js/store"
 import { foldTimelineRows, reuseTimelineRows } from "./row-reconciliation"
 import { Timeline, TimelineRow } from "./rows"
 import { same } from "@/utils/same"
+import { isAgentNotice, quietRows } from "@/features/command-centre/quiet"
 import { observedCompactions } from "./harness-compaction"
 
 export { reuseTimelineRows } from "./row-reconciliation"
@@ -18,6 +19,7 @@ export function createTimelineProjection(input: {
   showReasoningSummaries: Accessor<boolean>
   inlineComments: Accessor<boolean>
   folded?: (row: TimelineRow.TurnSteps, active: boolean) => boolean
+  quiet?: { enabled: Accessor<boolean>; text: (part: Part) => string }
 }) {
   const messageByID = createMemo(() => new Map(input.messages().map((message) => [message.id, message] as const)))
   const assistantMessagesByParent = createMemo(() => {
@@ -61,7 +63,7 @@ export function createTimelineProjection(input: {
           isActive(userMessageID) && input.status().type === "busy",
         )
       })
-      return createMemo((previous: TimelineRow.TimelineRow[] | undefined) => {
+      const turn = createMemo((previous: TimelineRow.TimelineRow[] | undefined) => {
         signature()
         const current = entry()
         if (!current) return []
@@ -81,6 +83,29 @@ export function createTimelineProjection(input: {
           ),
         )
       })
+      const quiet = input.quiet
+      if (!quiet) return turn
+      const partText = (messageID: string, partID?: string) =>
+        input
+          .parts(messageID)
+          .flatMap((part) => (part.type === "text" && (!partID || part.id === partID) ? [quiet.text(part)] : []))
+          .join("\n")
+      const notice = createMemo(() => quiet.enabled() && isAgentNotice(partText(userMessageID)))
+      return createMemo(
+        () => {
+          const rows = turn()
+          if (!quiet.enabled()) return rows
+          return quietRows(rows, {
+            notice: notice(),
+            text: (row) =>
+              row.group.type === "part"
+                ? partText(row.group.ref.messageID, row.group.ref.partID) || undefined
+                : undefined,
+          })
+        },
+        undefined,
+        { equals: same },
+      )
     },
   )
   const allRows = createMemo((previous: TimelineRow.TimelineRow[] | undefined) => {

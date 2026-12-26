@@ -24,21 +24,3 @@ export function promptRoute(input: {
   const model = input.choice && (pillBuiltIn || !input.thread) ? input.choice.model : input.defaults.model
   return model ? { harnessID, harness: false, model } : { harnessID, harness: false }
 }
-
-export function runsOnLabel(input: {
-  harnessID: string
-  harnessModel?: { id: string }
-  defaultModel?: string
-  instances:
-    | ReadonlyArray<{ id: string; name: string; models: ReadonlyArray<{ id: string; name: string }> }>
-    | undefined
-}) {
-  const instance = input.instances?.find((item) => item.id === input.harnessID)
-  const harness = instance?.name ?? input.harnessID
-  const model =
-    input.harnessID === Harness.OpenCode
-      ? input.defaultModel?.slice(input.defaultModel.indexOf("/") + 1)
-      : input.harnessModel &&
-        (instance?.models.find((item) => item.id === input.harnessModel!.id)?.name ?? input.harnessModel.id)
-  return model ? `${harness} · ${model}` : harness
-}

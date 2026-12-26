@@ -130,6 +130,26 @@ platform exposes `dictation` (desktop); the web build has no mic.
   `THIRD_PARTY_NOTICES.md`; build steps in
   [release operations](../release-operations.md#dictation-engine-rust).
 
+## Spoken voice
+
+`desktop/src/main/speech-service.ts` downloads and runs Juniper, the voice the
+Command Centre speaks with: the Phonon `ptts` engine (0.10.2, about 8 MB), its
+31M-parameter English model and one voice file, 73 MB in all, kept in
+`<userData>/speech/<version>/`. `speech-assets.ts` pins every file. The installer
+doesn't include them; turning on "Speak to me" (the speaker button in the Ctrl+J
+bar or Settings › Command Centre) downloads them. `speech.ts` runs one process per
+sentence and returns the WAV bytes; the renderer (`command-centre/voice.ts`) plays
+sentence by sentence through `AudioContext` while the next one is made.
+
+Listening reuses [local dictation](#local-dictation). `endpointer.ts` decides from
+the level events when the user has finished: 1.4 s after speech stops, or 8 s
+without any. `command-voice.ts` holds the one voice state the bar, the message and
+the corner card show.
+
+It runs on Windows 10 and later (x64) and macOS 15 and later (Apple silicon and
+Intel). Elsewhere, including the web build, Settings says so and the system's own
+voice is used.
+
 ## Harness sync
 
 Settings › Instructions and the top of Settings › Skills write one set of global
@@ -1544,7 +1564,9 @@ assistant that spans workspaces, with its own threads, memory and routines.
   hour; **Command** shows the Command Centre's latest exchange and replies to that thread. `widget-mode.ts`
   switches: a thread starting to need you or stopping turns it to Status, a new Command Centre reply to
   Command, never while text is being typed, and it settles on Note after a quiet minute (hover or focus holds
-  it). The web dev build previews it at `/?surface=widget`.
+  it). The web dev build previews it at `/?surface=widget`. While a Command Centre message is shown the
+  window draws only that card, then returns to where it was. With a question waiting, the shortcut opens the
+  microphone instead of toggling the widget.
 - **Command Centre card.** `features/command-centre/command-strip.tsx`
   (`[data-command-strip]`) sits inside `<main>` on every page except
   `/command`: a 20 px handle while closed (on a thread it sits on the
@@ -1581,6 +1603,37 @@ assistant that spans workspaces, with its own threads, memory and routines.
 - **Step list.** On `/command` the open thread's writes since its latest user
   message render as one `AgentWriteSteps` list (`[data-agent-write]
 [data-variant="steps"]`, a row per write and the active row's preview).
+- **Setups.** A setup is a name, an orchestrator and up to six workers, each an
+  agent with an optional model and effort (`core/src/harness/lead-setups.ts`,
+  `setups.json` in the Command Centre folder, written atomically). `project_lead`
+  without an agent or model uses the active setup's orchestrator and its brief
+  lists the workers; an explicit choice in the call wins. The setup pill
+  (`command-setup-pill.tsx`) sits beside the model pill in the Ctrl+J bar and in
+  the tab above a Command Centre thread's composer. The model pill in the bar
+  changes the live conversation's own model (`thread-harness.ts`) and is
+  remembered for new conversations.
+- **Quiet conversation.** Messages Tenon sends start `[Tenon] `; they and the
+  steps of the turns they start are hidden in Command Centre threads, and a reply
+  of only `[quiet]` is hidden everywhere it could show (`quiet.ts`).
+- **Rhythm.** `command-reach.tsx` runs in each main window on the desktop. After
+  30 minutes away it asks once for a tidy-up (the three `Command Centre/` pages),
+  then compacts the thread unless the user came back. It asks for a morning brief
+  at the first sit-down between 08:00 and 17:00 and a wrap-up between 18:00 and
+  21:00, unless the Command Centre went unused for 14 days. What was done when is
+  kept in `localStorage` (`rhythm.ts`), and main's claims stop two windows doing
+  the same thing.
+- **Reaching the user.** `notify_user` publishes `command.nudge`. On the desktop
+  one window claims it, reads presence from main and follows the table in
+  `reach-policy.ts`: held while the user is away, on a call or dictating in Tenon, sound and voice
+  only over a full screen, in the app when Tenon is in front, else a corner card;
+  silent between 21:00 and 08:00 and after six a day. Held messages arrive as one.
+  `desktop/src/main/reach.ts` owns presence, claims and the card; the card is
+  drawn in the widget window (`showInactive`, bottom right of the display with the
+  pointer) and is taken down when something goes full screen (checked every second on Windows, every three on macOS). Windows reads the
+  front window through `tenon_native` (`presence.rs`) and games and microphone use
+  from the registry; macOS uses one `osascript` call and has no list of games, so
+  a full-screen call counts as a call. Browsers and the phone show the message and
+  play its sound as before.
 - **Memory.** `CommandMemory.compact({ now?, days, summarize })` summarises
   Command Centre root threads last updated more than `days` ago (1–365) into
   `.command-centre/memory/<thread>.md` (readable, synced with the vault), then
@@ -1724,7 +1777,8 @@ assistant that spans workspaces, with its own threads, memory and routines.
 | `POST /command-centre/directory` | `{ directory }`; creates `<vault root>/.command-centre` |
 | `GET /command-centre/folders` | `{ folders }`; every Command Centre folder on this machine, the current root's first |
 | `GET /command-centre/memory?search=` | `[{ sessionID?, text, at }]`, at most 20; summaries have no `sessionID` |
-| `GET /command-centre/actions?since=` | `[{ id, at, kind, sessionID, title, project?, text?, by }]`, newest first; the agent's logged messages and stops at or after `since` (ms) |
+| `GET /command-centre/actions?since=` | `[{ id, at, kind, sessionID, title, project?, text?, question?, reason?, by }]`, newest first; the agent's logged messages, stops and answers to agents at or after `since` (ms) |
+| `GET`, `PUT /command-centre/setups` | `{ active?, setups: [{ id, name, lead, workers }] }`; a member is `{ agent, model?, effort? }`. `PUT` replaces the list; 400 when it is invalid |
 | `POST /command-centre/memory/compact` | `{ days, model?: { providerID, modelID } }` → `{ summarised, deleted }` |
 
 ### Token usage

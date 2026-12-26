@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 330" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">Current: everything lands in the thread</title><desc id="d">Orchestrators send notices that show as user messages; nudges ping and wait for typing.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#444"/></marker></defs>
+<rect width="980" height="330" fill="#fff"/>
+<text x="24" y="34" font-size="18" font-weight="600" fill="#1c1c1c">Current: everything lands in the thread</text>
+<rect x="30" y="90" width="190" height="64" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="125.0" y="118.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Orchestrator</text>
+<text x="125.0" y="134.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">asks or finishes</text>
+<rect x="300" y="90" width="200" height="64" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="400.0" y="118.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">delegation-tasks</text>
+<text x="400.0" y="134.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">[Tenon] notice as a prompt</text>
+<rect x="590" y="60" width="170" height="64" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="675.0" y="88.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Thread</text>
+<text x="675.0" y="104.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">notice shown as you</text>
+<rect x="590" y="150" width="170" height="64" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="675.0" y="178.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">notify_user</text>
+<text x="675.0" y="194.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">one sentence</text>
+<rect x="810" y="150" width="150" height="64" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="885.0" y="178.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Ctrl+J chip</text>
+<text x="885.0" y="194.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">ping, Windows voice</text>
+<rect x="810" y="250" width="150" height="54" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="885.0" y="281.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">User types a reply</text>
+<rect x="30" y="230" width="190" height="64" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="125.0" y="258.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Model choice</text>
+<text x="125.0" y="274.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">thread view only</text>
+<rect x="300" y="230" width="200" height="64" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="400.0" y="258.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Team choice</text>
+<text x="400.0" y="274.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">typed each time</text>
+<path d="M220 122.0L300 122.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M500 122.0L590 92.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M500 122.0L590 182.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<rect x="508.0" y="143.0" width="74" height="16" fill="#fff" opacity=".92"/><text x="545.0" y="155.0" text-anchor="middle" font-size="11" fill="#444">she decides</text>
+<path d="M760 182.0L810 182.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M885.0 214L885.0 250" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M400.0 230L400.0 154" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+</svg>

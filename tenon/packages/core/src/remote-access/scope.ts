@@ -68,6 +68,8 @@ export const allowed: ReadonlyArray<Route> = [
   ["GET", "/command-centre/folders"],
   ["GET", "/command-centre/memory"],
   ["GET", "/command-centre/actions"],
+  ["GET", "/command-centre/setups"],
+  ["PUT", "/command-centre/setups"],
   ["GET", "/second-brain/routines"],
   ["GET", "/second-brain/project-threads"],
   ["GET", "/second-brain/usage"],

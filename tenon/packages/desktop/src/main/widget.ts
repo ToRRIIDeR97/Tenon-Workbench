@@ -1,4 +1,5 @@
-import { app, globalShortcut, type BrowserWindow } from "electron"
+import { app, globalShortcut, screen, type BrowserWindow } from "electron"
+import type { ReachCard } from "@tenon/app"
 import { write as writeLog } from "./logging"
 import { createMainWindow, createWidgetWindow, getLastFocusedWindow, mainWindows, resizeWidgetWindow } from "./windows"
 
@@ -26,13 +27,62 @@ export function hideWidget() {
   if (widget && !widget.isDestroyed()) widget.hide()
 }
 
+let card: { value: ReachCard; home?: [number, number] } | undefined
+let answer: (() => boolean) | undefined
+
+const CARD_MARGIN = 4
+
+export function setAnswerHandler(handler: () => boolean) {
+  answer = handler
+}
+
+const placeCard = (win: BrowserWindow) => {
+  if (!card?.home) return
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const [width = 0, height = 0] = win.getSize()
+  win.setPosition(area.x + area.width - width - CARD_MARGIN, area.y + area.height - height - CARD_MARGIN)
+}
+
+export function showCard(value: ReachCard) {
+  const win = current()
+  const first = !card
+  const [x = 0, y = 0] = win.getPosition()
+  card = { value, home: first ? (win.isVisible() ? undefined : [x, y]) : card?.home }
+  const show = () => {
+    if (!card || win.isDestroyed()) return
+    win.webContents.send("reach-card", card.value)
+    if (!first && win.isVisible()) return
+    placeCard(win)
+    win.setAlwaysOnTop(true, "floating")
+    win.showInactive()
+  }
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", () => setTimeout(show, 500))
+  else show()
+}
+
+export function hideCard() {
+  const shown = card
+  card = undefined
+  if (!shown || !widget || widget.isDestroyed()) return
+  widget.webContents.send("reach-card", null)
+  widget.setAlwaysOnTop(false)
+  if (!shown.home) return
+  widget.hide()
+  widget.setPosition(...shown.home)
+}
+
+export const currentCard = () => card?.value ?? null
+
 export function toggleWidget() {
+  if (answer?.()) return
+  hideCard()
   if (widget && !widget.isDestroyed() && widget.isVisible()) return hideWidget()
   showWidget()
 }
 
 export function resizeWidget(height: number) {
   if (widget && !widget.isDestroyed()) resizeWidgetWindow(widget, height)
+  if (widget && !widget.isDestroyed()) placeCard(widget)
 }
 
 export function openInApp(path: string) {

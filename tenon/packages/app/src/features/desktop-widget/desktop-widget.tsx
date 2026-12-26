@@ -1,3 +1,4 @@
+import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
@@ -8,10 +9,11 @@ import { ComposerBox } from "@/components/prompt-input/composer-box"
 import { createComposerController } from "@/components/prompt-input/composer-controller"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
-import { usePlatform } from "@/context/platform"
+import { usePlatform, type ReachCard } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { useCommandCentre } from "@/features/command-centre/command-centre"
+import { VoiceStatus } from "@/features/command-centre/command-nudge-card"
 import { readVaultPage, writeVaultPage, SecondBrainRequestError } from "@/features/second-brain/client"
 import { agentRunStatus, needsYou } from "@/pages/activity-runs"
 import { createHomeController } from "@/pages/home/home-controller"
@@ -40,6 +42,7 @@ export function DesktopWidget() {
   const mounted = Date.now()
   const [state, setState] = createStore<WidgetModeState>(initialWidgetMode(mounted))
   const [done, setDone] = createStore<{ items: { id: string; title: string; at: number }[] }>({ items: [] })
+  const [message, setMessage] = createStore<{ card?: ReachCard }>({})
   let card: HTMLDivElement | undefined
 
   const apply = (next: WidgetModeState) => setState(next)
@@ -115,6 +118,16 @@ export function DesktopWidget() {
   })
 
   onMount(() => {
+    const reach = platform.reach
+    if (!reach) return
+    onCleanup(reach.onCard((next) => setMessage("card", next ?? undefined)))
+    void reach.currentCard().then(
+      (current) => current && setMessage("card", current),
+      () => undefined,
+    )
+  })
+
+  onMount(() => {
     if (!card) return
     const observer = new ResizeObserver(() => {
       if (card) void platform.desktopWidget?.resize(card.getBoundingClientRect().height + 24)
@@ -151,78 +164,83 @@ export function DesktopWidget() {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setState("engaged", false)
         }}
       >
-        <div class="flex h-10 shrink-0 items-center gap-2 pl-3.5 pr-1.5 [app-region:drag]">
-          <span
-            class="inline-flex h-[22px] items-center rounded-full px-2.5 text-[11.5px] [font-weight:560]"
-            classList={{
-              "bg-v2-background-bg-accent-container text-v2-text-text-on-accent-container": state.mode !== "note",
-              "bg-v2-background-bg-layer-01 text-v2-text-text-muted": state.mode === "note",
-            }}
-          >
-            {chip()}
-          </span>
-          <span class="flex-1" />
-          <span class="flex items-center [app-region:no-drag]">
-            <IconButtonV2
-              icon={<Icon name="outline-square-arrow" size="small" />}
-              size="small"
-              variant="ghost-muted"
-              aria-label={language.t("secondBrain.widget.openInApp")}
-              onClick={() => open(state.mode === "command" ? commandPath() : "/")}
-            />
-            <IconButtonV2
-              icon={<Icon name="xmark-small" size="small" />}
-              size="small"
-              variant="ghost-muted"
-              aria-label={language.t("secondBrain.widget.hide")}
-              onClick={() => void platform.desktopWidget?.hide()}
-            />
-          </span>
-        </div>
-
-        <div class="px-3.5 pb-3.5">
-          <Switch>
-            <Match when={state.mode === "note"}>
-              <NoteFace summary={summary()} onTyping={(typing) => setState("typing", typing)} />
-            </Match>
-            <Match when={state.mode === "status"}>
-              <StatusFace runs={runs()} done={done.items} open={(id) => open(sessionHref(server.key, id))} />
-            </Match>
-            <Match when={state.mode === "command"}>
-              <CommandFace open={open} onTyping={(typing) => setState("typing", typing)} />
-            </Match>
-          </Switch>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label={language.t("secondBrain.widget.title")}
-          class="flex gap-1 border-t border-v2-border-border-muted px-2 py-1.5"
+        <Show
+          when={!message.card}
+          fallback={<Show when={message.card}>{(current) => <MessageFace card={current()} />}</Show>}
         >
-          <For each={tabs}>
-            {(tab) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={state.mode === tab.mode}
-                class="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] [font-weight:530] outline-none transition-colors duration-short ease-standard focus-visible:shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)] motion-reduce:transition-none"
-                classList={{
-                  "bg-v2-background-bg-layer-01 text-v2-text-text-base": state.mode === tab.mode,
-                  "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover": state.mode !== tab.mode,
-                }}
-                onClick={() => apply(pickWidgetMode(state, tab.mode, Date.now()))}
-              >
-                <Show when={tab.mode === "status" && runs().length > 0}>
-                  <span class="size-1.5 rounded-full bg-v2-icon-icon-accent" aria-hidden="true" />
-                </Show>
-                {tab.label()}
-                <Show when={tab.mode === "status" && runs().length > 0}>
-                  <span class="tabular-nums">{` · ${runs().length}`}</span>
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
+          <div class="flex h-10 shrink-0 items-center gap-2 pl-3.5 pr-1.5 [app-region:drag]">
+            <span
+              class="inline-flex h-[22px] items-center rounded-full px-2.5 text-[11.5px] [font-weight:560]"
+              classList={{
+                "bg-v2-background-bg-accent-container text-v2-text-text-on-accent-container": state.mode !== "note",
+                "bg-v2-background-bg-layer-01 text-v2-text-text-muted": state.mode === "note",
+              }}
+            >
+              {chip()}
+            </span>
+            <span class="flex-1" />
+            <span class="flex items-center [app-region:no-drag]">
+              <IconButtonV2
+                icon={<Icon name="outline-square-arrow" size="small" />}
+                size="small"
+                variant="ghost-muted"
+                aria-label={language.t("secondBrain.widget.openInApp")}
+                onClick={() => open(state.mode === "command" ? commandPath() : "/")}
+              />
+              <IconButtonV2
+                icon={<Icon name="xmark-small" size="small" />}
+                size="small"
+                variant="ghost-muted"
+                aria-label={language.t("secondBrain.widget.hide")}
+                onClick={() => void platform.desktopWidget?.hide()}
+              />
+            </span>
+          </div>
+
+          <div class="px-3.5 pb-3.5">
+            <Switch>
+              <Match when={state.mode === "note"}>
+                <NoteFace summary={summary()} onTyping={(typing) => setState("typing", typing)} />
+              </Match>
+              <Match when={state.mode === "status"}>
+                <StatusFace runs={runs()} done={done.items} open={(id) => open(sessionHref(server.key, id))} />
+              </Match>
+              <Match when={state.mode === "command"}>
+                <CommandFace open={open} onTyping={(typing) => setState("typing", typing)} />
+              </Match>
+            </Switch>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label={language.t("secondBrain.widget.title")}
+            class="flex gap-1 border-t border-v2-border-border-muted px-2 py-1.5"
+          >
+            <For each={tabs}>
+              {(tab) => (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={state.mode === tab.mode}
+                  class="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] [font-weight:530] outline-none transition-colors duration-short ease-standard focus-visible:shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)] motion-reduce:transition-none"
+                  classList={{
+                    "bg-v2-background-bg-layer-01 text-v2-text-text-base": state.mode === tab.mode,
+                    "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover": state.mode !== tab.mode,
+                  }}
+                  onClick={() => apply(pickWidgetMode(state, tab.mode, Date.now()))}
+                >
+                  <Show when={tab.mode === "status" && runs().length > 0}>
+                    <span class="size-1.5 rounded-full bg-v2-icon-icon-accent" aria-hidden="true" />
+                  </Show>
+                  {tab.label()}
+                  <Show when={tab.mode === "status" && runs().length > 0}>
+                    <span class="tabular-nums">{` · ${runs().length}`}</span>
+                  </Show>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
       </section>
     </div>
   )
@@ -238,6 +256,40 @@ export function DesktopWidget() {
     if (running > 0) return language.t("secondBrain.widget.summaryRunning", { running })
     return language.t("secondBrain.widget.summaryQuiet")
   }
+}
+
+function MessageFace(props: { card: ReachCard }) {
+  const language = useLanguage()
+  const platform = usePlatform()
+  const act = (action: "open" | "dismiss" | "listen") => void platform.reach?.cardAction(props.card.id, action)
+  return (
+    <div data-slot="widget-message" class="flex flex-col gap-2 p-3.5">
+      <div class="flex items-start gap-2">
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <span class="type-meta text-v2-text-text-muted">{language.t("secondBrain.commandCentre.strip.title")}</span>
+          <p class="m-0 line-clamp-5 text-[13px] leading-[20px]">{props.card.summary}</p>
+        </div>
+        <IconButtonV2
+          icon={<Icon name="xmark-small" size="small" />}
+          size="small"
+          variant="ghost-muted"
+          aria-label={language.t("secondBrain.commandCentre.strip.dismissNudge")}
+          onClick={() => act("dismiss")}
+        />
+      </div>
+      <VoiceStatus phase={props.card.phase} heard={props.card.heard} />
+      <div class="flex justify-end gap-1.5">
+        <Show when={props.card.canListen && props.card.phase === "message"}>
+          <ButtonV2 size="small" variant="ghost-muted" onClick={() => act("listen")}>
+            {language.t("secondBrain.commandCentre.voice.answer")}
+          </ButtonV2>
+        </Show>
+        <ButtonV2 size="small" variant="neutral" onClick={() => act("open")}>
+          {language.t("secondBrain.widget.openInApp")}
+        </ButtonV2>
+      </div>
+    </div>
+  )
 }
 
 function NoteFace(props: { summary: string; onTyping: (typing: boolean) => void }) {

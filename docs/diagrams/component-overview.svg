@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 870" width="980" height="870" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 950" width="980" height="950" role="img" aria-labelledby="title desc">
 <title id="title">Component view of Tenon Workbench</title>
 <desc id="desc">UML component view: Solid renderer, preload bridge, Electron main, the bundled Tenon server with HTTP API, Second Brain domains, location services and agent runtime, the dictation engine, plus stores and external services.</desc>
 
@@ -57,7 +57,7 @@
   <marker id="dm" viewBox="0 0 12 12" refX="1" refY="6" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="bar" d="M1,6 L6,1 L11,6 L6,11 z"/></marker>
 </defs>
 
-<rect class="bg" x="0" y="0" width="980" height="870"/>
+<rect class="bg" x="0" y="0" width="980" height="950"/>
 <text x="20" y="28" text-anchor="start" class="h">Component view</text>
 <text x="20" y="46" text-anchor="start" class="s">UML 2.5.1 component diagram · paths relative to tenon/packages/</text>
 <rect class="box" x="20" y="70" width="250" height="160" rx="6"/>
@@ -81,7 +81,7 @@
 <text x="30" y="488" text-anchor="start" class="s">server launcher (server.ts)</text>
 <text x="30" y="504" text-anchor="start" class="s">Google Calendar/Tasks service</text>
 <text x="30" y="520" text-anchor="start" class="s">mail accounts + loopback endpoint</text>
-<text x="30" y="536" text-anchor="start" class="s">drafts, dictation, harness-sync/</text>
+<text x="30" y="536" text-anchor="start" class="s">drafts, dictation, speech, reach</text>
 <rect class="store" x="20" y="590" width="200" height="60" rx="6"/>
 <text x="30" y="608" text-anchor="start" class="t">userData stores</text>
 <text x="30" y="624" text-anchor="start" class="s">drafts.sqlite, electron-store</text>
@@ -161,9 +161,14 @@
 <text x="30" y="813" text-anchor="start" class="t">tenon-dictation</text>
 <text x="30" y="829" text-anchor="start" class="s">packages/dictation (Rust): handy-recorder,</text>
 <text x="30" y="845" text-anchor="start" class="s">earshot VAD, transcribe-cpp</text>
+<rect class="proc" x="20" y="873" width="270" height="64" rx="6"/>
+<text x="30" y="891" text-anchor="start" class="t">ptts (Phonon, Juniper voice)</text>
+<text x="30" y="907" text-anchor="start" class="s">userData/speech, downloaded once,</text>
+<text x="30" y="923" text-anchor="start" class="s">text in, WAV out, offline</text>
+<path class="e " d="M10,827 L10,905 L20,905" marker-end="url(#a)"/>
 <rect class="ext" x="340" y="795" width="200" height="64" rx="6"/>
 <text x="350" y="813" text-anchor="start" class="t">Hugging Face</text>
-<text x="350" y="829" text-anchor="start" class="s">speech models (GGUF),</text>
+<text x="350" y="829" text-anchor="start" class="s">dictation + voice models,</text>
 <text x="350" y="845" text-anchor="start" class="s">SHA-256 checked</text>
 <rect class="ext" x="600" y="795" width="260" height="64" rx="6"/>
 <text x="610" y="813" text-anchor="start" class="t">Mail providers</text>

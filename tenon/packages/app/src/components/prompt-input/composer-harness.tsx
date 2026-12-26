@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/solid-query"
 import { Harness } from "@tenon/schema/harness"
 import { createEffect, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import { FolderModelPill } from "@/components/prompt-input/folder-model-pill"
+import { FolderModelPill, type BuiltInChoice } from "@/components/prompt-input/folder-model-pill"
 import type { PromptInputHarnessController } from "@/components/prompt-input/harness-controls"
 import { MODEL_RETRIES, MODEL_RETRY_MS, defaultModel } from "@/components/prompt-input/harness-controller"
 import { harnessRetryDelay, withRememberedModels } from "@/components/prompt-input/harness-memory"
@@ -17,10 +17,19 @@ import { listHarnessesRemembered, rememberedHarnesses } from "@/utils/server"
 
 export type ComposerHarness = ReturnType<typeof createComposerHarness>
 
+type BoundHarness = {
+  instanceID: Harness.InstanceID
+  model?: Harness.ModelSelection
+  locked: boolean
+  set: (instanceID: Harness.InstanceID, model?: Harness.ModelSelection) => void
+}
+
 export function createComposerHarness(input: {
   scope: string
   directory: () => string
   initial: () => { harnessID: string; model?: Harness.ModelSelection } | undefined
+  bound?: () => BoundHarness | undefined
+  builtIn?: BuiltInChoice
 }) {
   const settings = useSettings()
   const platform = usePlatform()
@@ -75,33 +84,47 @@ export function createComposerHarness(input: {
     setState("harnessModel", defaultModel(current))
   })
 
+  const bound = () => input.bound?.()
+  const harnessID = () => bound()?.instanceID ?? state.harnessInstanceID
+  const harnessModel = () => {
+    const target = bound()
+    return target ? target.model : state.harnessModel
+  }
   const controller: PromptInputHarnessController = {
     instances,
     loading: () => query.isPending && !remembered(),
     revalidate: () => void (query.isStale && query.refetch()),
-    current: () => state.harnessInstanceID,
+    harnessLocked: () => bound()?.locked === true,
+    current: harnessID,
     select: (instanceID) => {
       const next = instances()?.find((instance) => instance.id === instanceID)
+      const target = bound()
+      if (target) return target.set(instanceID, next ? defaultModel(next) : undefined)
       setState({ harnessInstanceID: instanceID, harnessModel: next ? defaultModel(next) : undefined, picked: true })
     },
     model: {
-      current: () => state.harnessModel,
-      set: (model) => setState("harnessModel", model),
+      current: harnessModel,
+      set: (model) => {
+        const target = bound()
+        if (target) return target.set(target.instanceID, model)
+        setState("harnessModel", model)
+      },
     },
   }
 
   const builtIn = () =>
-    (instances()?.find((item) => item.id === state.harnessInstanceID)?.driver ??
-      (state.harnessInstanceID === Harness.OpenCode ? Harness.OpenCodeDriver : undefined)) === Harness.OpenCodeDriver
+    (instances()?.find((item) => item.id === harnessID())?.driver ??
+      (harnessID() === Harness.OpenCode ? Harness.OpenCodeDriver : undefined)) === Harness.OpenCodeDriver
 
   return {
     controller,
     directory: input.directory,
     builtIn,
-    waiting: () => query.isPending && state.harnessInstanceID !== Harness.OpenCode,
-    harnessID: () => state.harnessInstanceID,
-    harnessModel: () => state.harnessModel,
+    waiting: () => query.isPending && harnessID() !== Harness.OpenCode,
+    harnessID,
+    harnessModel,
     builtInModel: () => (builtIn() ? state.builtInModel : undefined),
+    builtInChoice: input.builtIn,
     setBuiltInModel: (model: PromptModel | undefined) => setState("builtInModel", model),
   }
 }
@@ -121,6 +144,7 @@ export function ComposerModelPill(props: { harness: ComposerHarness }) {
           harness={controller}
           builtIn={props.harness.builtIn()}
           onModel={props.harness.setBuiltInModel}
+          choice={props.harness.builtInChoice}
         />
       )}
     </Show>

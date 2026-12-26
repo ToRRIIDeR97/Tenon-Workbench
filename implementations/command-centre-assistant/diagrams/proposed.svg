@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 470" role="img" aria-labelledby="t d" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">Proposed: setups, quiet rules and reach</title><desc id="d">Setups choose the team, quiet rules filter the thread, and reach picks how to contact the user.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#444"/></marker></defs>
+<rect width="1120" height="470" fill="#fff"/>
+<text x="24" y="34" font-size="18" font-weight="600" fill="#1c1c1c">Proposed: setups, quiet rules and reach</text>
+<rect x="40" y="90" width="190" height="64" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="135.0" y="118.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Composer pills</text>
+<text x="135.0" y="134.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">model · setup</text>
+<rect x="40" y="200" width="190" height="60" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="135.0" y="226.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">setups.json</text>
+<text x="135.0" y="242.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">.command-centre</text>
+<rect x="300" y="200" width="200" height="60" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="400.0" y="226.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">project_lead</text>
+<text x="400.0" y="242.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">setup fills the team</text>
+<rect x="300" y="310" width="200" height="60" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="400.0" y="336.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Orchestrator</text>
+<text x="400.0" y="352.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">asks or finishes</text>
+<rect x="560" y="310" width="190" height="60" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="655.0" y="336.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Judgement</text>
+<text x="655.0" y="352.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">answer, log, or ask</text>
+<rect x="560" y="90" width="190" height="64" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="655.0" y="118.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Quiet rules</text>
+<text x="655.0" y="134.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">notices and [quiet] hidden</text>
+<rect x="300" y="90" width="200" height="64" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="400.0" y="118.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">One conversation</text>
+<text x="400.0" y="134.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">tidied after 30 min away</text>
+<rect x="560" y="200" width="190" height="60" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="655.0" y="226.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Reach policy</text>
+<text x="655.0" y="242.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">table in AC-14</text>
+<rect x="860" y="80" width="220" height="54" rx="10" fill="#fff" stroke="#444" stroke-width="1"/>
+<text x="970.0" y="111.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Tenon in front: chip</text>
+<rect x="860" y="150" width="220" height="54" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="970.0" y="181.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Elsewhere: corner card</text>
+<rect x="860" y="220" width="220" height="54" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="970.0" y="251.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Full screen: ping + sentence</text>
+<rect x="860" y="290" width="220" height="54" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="970.0" y="321.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Call or away: held</text>
+<rect x="860" y="380" width="220" height="60" rx="10" fill="#e6e9ee" stroke="#444" stroke-width="2"/>
+<text x="970.0" y="406.0" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1c">Juniper asks, mic opens</text>
+<text x="970.0" y="422.0" text-anchor="middle" font-size="11.5" font-weight="400" fill="#555">answer goes to the thread</text>
+<path d="M135.0 154L135.0 200" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<rect x="119.0" y="168.0" width="32" height="16" fill="#fff" opacity=".92"/><text x="135.0" y="180.0" text-anchor="middle" font-size="11" fill="#444">save</text>
+<path d="M230 230.0L300 230.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<rect x="249.0" y="221.0" width="32" height="16" fill="#fff" opacity=".92"/><text x="265.0" y="233.0" text-anchor="middle" font-size="11" fill="#444">read</text>
+<path d="M400.0 260L400.0 310" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M500 340.0L560 340.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M655.0 310L655.0 260" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<rect x="615.0" y="276.0" width="80" height="16" fill="#fff" opacity=".92"/><text x="655.0" y="288.0" text-anchor="middle" font-size="11" fill="#444">ask the user</text>
+<path d="M560 122.0L500 122.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M750 230.0L860 107.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M750 230.0L860 177.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M750 230.0L860 247.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M750 230.0L860 317.0" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+<path d="M970.0 274L970.0 380" stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#a)"/>
+</svg>

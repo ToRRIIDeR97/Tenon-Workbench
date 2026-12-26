@@ -140,6 +140,7 @@ export function createDictationService() {
         )
         .finally(() => void unlink(file).catch(() => undefined))
     },
+    busy: () => dictation.status() !== "idle",
     async start(
       onLevel: (rms: number) => void,
       onLimit: () => void,

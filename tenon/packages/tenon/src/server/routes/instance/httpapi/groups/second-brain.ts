@@ -52,6 +52,23 @@ const errors = [
   HttpApiError.InternalServerError,
 ]
 
+const CommandSetupMember = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.optional(Schema.String),
+  effort: Schema.optional(Schema.String),
+})
+const CommandSetups = Schema.Struct({
+  active: Schema.optional(Schema.String),
+  setups: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      name: Schema.String,
+      lead: CommandSetupMember,
+      workers: Schema.Array(CommandSetupMember),
+    }),
+  ),
+})
+
 export const SecondBrainPaths = {
   calendar: "/second-brain/calendar",
   projects: "/second-brain/projects",
@@ -86,6 +103,7 @@ export const SecondBrainPaths = {
   commandMemory: "/command-centre/memory",
   commandMemoryCompact: "/command-centre/memory/compact",
   commandActions: "/command-centre/actions",
+  commandSetups: "/command-centre/setups",
   usage: "/second-brain/usage",
 } as const
 
@@ -370,8 +388,19 @@ export const SecondBrainApi = HttpApi.make("secondBrain").add(
         query: Schema.Struct({ ...WorkspaceRoutingQueryFields, since: Schema.optional(Schema.NumberFromString) }),
         success: described(
           Schema.Array(CommandActions.Action),
-          "What the Command Centre agent did to other threads (messages, stops), newest first; since keeps those at or after that time in epoch milliseconds",
+          "What the Command Centre agent did to other threads (messages, stops, answers), newest first; since keeps those at or after that time in epoch milliseconds",
         ),
+        error: errors,
+      }),
+      HttpApiEndpoint.get("readCommandSetups", SecondBrainPaths.commandSetups, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        success: described(CommandSetups, "Saved orchestrator setups and the one in use"),
+        error: errors,
+      }),
+      HttpApiEndpoint.put("writeCommandSetups", SecondBrainPaths.commandSetups, {
+        query: Schema.Struct(WorkspaceRoutingQueryFields),
+        payload: CommandSetups,
+        success: described(CommandSetups, "The setups as saved; 400 when one isn't valid"),
         error: errors,
       }),
       HttpApiEndpoint.get("readUsage", SecondBrainPaths.usage, {

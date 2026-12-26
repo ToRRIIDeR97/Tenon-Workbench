@@ -393,6 +393,11 @@ Use `[font-weight:N]` when a weight must differ from the role.
   edge, a draggable top bar with a mode chip (accent container when it shows
   Status or Command), Open in Tenon and Hide, the face, and Note · Status ·
   Command tabs. It shows whatever is newest and never switches while you type.
+- **Corner card:** a Command Centre message while another app is in front. It uses
+  the widget's window and card (22px radius) at the bottom right: "Command Centre",
+  up to five lines, the voice line, then Answer aloud and Open in Tenon. It never
+  takes focus and never covers a full-screen app. News leaves after 12 seconds; a
+  question stays until it is answered or dismissed.
 - **Thread header:** the title on the left; on the right, compact pill
   controls (28px), with the Environment toggle last, at the right edge. The
   thread's actions (rename, pin, fork, export, archive, delete) live in its
@@ -533,11 +538,22 @@ Use `[font-weight:N]` when a weight must differ from the role.
   other page, a recessed bottom-center slit (52×4px, glowing accent blue while
   working, expanding on hover to `Command · Ctrl+J`) opens a minimal floating
   prompt bar upward (24px corners, `bg-floating`, floating elevation) with
-  built-in dictation mic and a persisted TTS speaker toggle (`speechSynthesis`).
+  built-in dictation mic and a speaker toggle (Juniper's voice). A second row
+  under the prompt holds the conversation's model pill and the setup pill on the
+  left and the bar's buttons on the right.
   It opens as the bare bar by default and progressively expands upward into a
   scrollable history drawer of the single continuous Command Centre conversation
   when the user sends a message, toggles History, or clicks a proactive nudge
   (`command.nudge`) popped above the slit, with a direct link to `/command`.
+- **Setup pill** (`command-setup-pill.tsx`): who runs a Project and who does the
+  work. A ghost pill reading "Setup" and the setup's name; its menu (at most
+  340px, 6px gutter) lists the setups with an edit button each and New setup, and
+  the editor opens in the same popover. In a Command Centre thread it sits in the
+  composer's tab, where other threads show the folder and branch.
+- **Voice states:** speaking, listening and what was heard are one `type-meta`
+  line under the message (`VoiceStatus`), with the running dot while the voice or
+  microphone is live. No waveform, no colour of its own. The same line shows in
+  the bar, the message above the slit and the corner card.
 - **Started by Command Centre:** a thread the Command Centre started (a task
   it delegated into a Project, or `thread_start`) shows the Command Centre's
   rail icon (`console`, muted, small) in its sidebar row before the status

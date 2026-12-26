@@ -104,7 +104,7 @@
 <text x="50" y="560" text-anchor="start" class="s">(XDG_STATE_HOME default)</text>
 <text x="50" y="576" text-anchor="start" class="s">cli/&lt;ver&gt;/opencode-cli (v2)</text>
 <text x="50" y="592" text-anchor="start" class="s">.user-data-migrated (dev copy)</text>
-<text x="50" y="608" text-anchor="start" class="s">dictation/models/*.gguf</text>
+<text x="50" y="608" text-anchor="start" class="s">dictation/models, speech/</text>
 <rect class="store" x="290" y="430" width="200" height="100" rx="6"/>
 <text x="300" y="448" text-anchor="start" class="t">XDG data/tenon-workbench</text>
 <text x="300" y="464" text-anchor="start" class="s">auth.json, mcp-auth.json,</text>
@@ -144,7 +144,7 @@
 <text x="50" y="692" text-anchor="start" class="s">MCP on stdio, always on</text>
 <rect class="ext" x="800" y="560" width="180" height="70" rx="6"/>
 <text x="810" y="578" text-anchor="start" class="t">Hugging Face</text>
-<text x="810" y="594" text-anchor="start" class="s">speech model GGUF files,</text>
+<text x="810" y="594" text-anchor="start" class="s">dictation + voice models,</text>
 <text x="810" y="610" text-anchor="start" class="s">fetched by main, SHA-256</text>
 <rect class="sub" x="800" y="330" width="180" height="136" rx="6"/>
 <text x="810" y="348" text-anchor="start" class="t">Build host</text>

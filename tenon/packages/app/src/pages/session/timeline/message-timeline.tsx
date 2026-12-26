@@ -394,6 +394,7 @@ export function MessageTimeline(props: {
     showReasoningSummaries: settings.general.showReasoningSummaries,
     inlineComments: () => true,
     folded: () => true,
+    quiet: { enabled: commandThread, text: (part) => readPartText(sync().data.part_text_accum_delta, part) },
   })
   const activeMessageID = projection.activeMessageID
   const assistantMessagesByParent = projection.assistantMessagesByParent

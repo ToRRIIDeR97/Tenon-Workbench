@@ -207,6 +207,41 @@ const api: ElectronAPI = {
   recordStartupMilestone: (name, sinceNavigation) =>
     ipcRenderer.invoke("record-startup-milestone", name, sinceNavigation),
   setNativeTranslations: (bundle) => ipcRenderer.invoke("set-native-translations", bundle),
+  speech: {
+    status: () => ipcRenderer.invoke("speech-status"),
+    prepare: () => ipcRenderer.invoke("speech-prepare"),
+    say: (text) => ipcRenderer.invoke("speech-say", text),
+    stop: () => ipcRenderer.invoke("speech-stop"),
+    onStatus: (cb) => {
+      const handler = (_: unknown, status: Parameters<typeof cb>[0]) => cb(status)
+      ipcRenderer.on("speech-status", handler)
+      return () => ipcRenderer.removeListener("speech-status", handler)
+    },
+  },
+  reach: {
+    idle: () => ipcRenderer.invoke("reach-idle"),
+    presence: () => ipcRenderer.invoke("reach-presence"),
+    claim: (id) => ipcRenderer.invoke("reach-claim", id),
+    pending: (waiting) => ipcRenderer.invoke("reach-pending", waiting),
+    card: (card) => ipcRenderer.invoke("reach-card", card),
+    currentCard: () => ipcRenderer.invoke("reach-card-current"),
+    cardAction: (id, action) => ipcRenderer.invoke("reach-card-action", id, action),
+    onCard: (cb) => {
+      const handler = (_: unknown, card: Parameters<typeof cb>[0]) => cb(card)
+      ipcRenderer.on("reach-card", handler)
+      return () => ipcRenderer.removeListener("reach-card", handler)
+    },
+    onCardAction: (cb) => {
+      const handler = (_: unknown, event: Parameters<typeof cb>[0]) => cb(event)
+      ipcRenderer.on("reach-card-action", handler)
+      return () => ipcRenderer.removeListener("reach-card-action", handler)
+    },
+    onAnswerKey: (cb) => {
+      const handler = () => cb()
+      ipcRenderer.on("reach-answer-key", handler)
+      return () => ipcRenderer.removeListener("reach-answer-key", handler)
+    },
+  },
   dictation: {
     start: (options) => ipcRenderer.invoke("dictation-start", options),
     stop: () => ipcRenderer.invoke("dictation-stop"),

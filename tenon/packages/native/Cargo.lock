@@ -340,6 +340,7 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "nucleo-matcher",
+ "windows-sys",
 ]
 
 [[package]]

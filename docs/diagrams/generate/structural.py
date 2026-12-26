@@ -5,7 +5,7 @@ OUT = sys.argv[1]
 
 
 def component():
-    s = SVG(980, 870, "Component view of Tenon Workbench",
+    s = SVG(980, 950, "Component view of Tenon Workbench",
             "UML component view: Solid renderer, preload bridge, Electron main, the bundled Tenon server "
             "with HTTP API, Second Brain domains, location services and agent runtime, the dictation engine, plus stores and external services.")
     s.heading("Component view", "UML 2.5.1 component diagram · paths relative to tenon/packages/")
@@ -14,7 +14,7 @@ def component():
     s.box(20, 280, 250, 64, "window.api", ["desktop/src/preload (contextBridge)"], stereo="interface")
     s.box(20, 390, 250, 170, "Electron main", ["desktop/src/main", "IPC registry (ipc.ts)", "windows + URL policy",
           "server launcher (server.ts)", "Google Calendar/Tasks service", "mail accounts + loopback endpoint",
-          "drafts, dictation, harness-sync/"], stereo="component")
+          "drafts, dictation, speech, reach"], stereo="component")
     s.box(20, 590, 200, 60, "userData stores", ["drafts.sqlite, electron-store", "(second-brain.google)"], cls="store")
     s.zone(340, 60, 360, 570, "Tenon server «subsystem» · 127.0.0.1")
     s.box(360, 90, 290, 104, "HTTP API", ["native /api: server + protocol pkgs", "legacy: tenon/src/server",
@@ -51,7 +51,9 @@ def component():
     s.edge([(590, 610), (590, 705)], "ACP stdio\n+ tenon MCP", at=(590, 668))
     s.edge([(640, 610), (760, 705)], "HTTPS", at=(722, 690))
     s.box(20, 795, 270, 64, "tenon-dictation", ["packages/dictation (Rust): handy-recorder,", "earshot VAD, transcribe-cpp"], cls="proc")
-    s.box(340, 795, 200, 64, "Hugging Face", ["speech models (GGUF),", "SHA-256 checked"], cls="ext")
+    s.box(20, 873, 270, 64, "ptts (Phonon, Juniper voice)", ["userData/speech, downloaded once,", "text in, WAV out, offline"], cls="proc")
+    s.edge([(10, 827), (10, 905), (20, 905)])
+    s.box(340, 795, 200, 64, "Hugging Face", ["dictation + voice models,", "SHA-256 checked"], cls="ext")
     s.box(600, 795, 260, 64, "Mail providers", ["Gmail API, Microsoft Graph, IMAP", "search, read, save drafts (no send)"], cls="ext")
     s.edge([(270, 450), (325, 450), (325, 778), (730, 778), (730, 795)], "OAuth PKCE / IMAP", at=(640, 772))
     s.edge([(20, 545), (10, 545), (10, 827), (20, 827)], "spawn, JSON lines\non stdio", at=(150, 784))
@@ -157,7 +159,7 @@ def deployment():
     s.box(40, 430, 230, 200, "userData = appData/<appId>", ["tenon.settings, tenon.updater", "second-brain.google",
           "drafts.sqlite (+wal/shm)", "window-state-<id>.json", "logs/<stamp>/, Crashpad/", "tenon-workbench/ server state",
           "(XDG_STATE_HOME default)", "cli/<ver>/opencode-cli (v2)",
-          ".user-data-migrated (dev copy)", "dictation/models/*.gguf"], cls="store")
+          ".user-data-migrated (dev copy)", "dictation/models, speech/"], cls="store")
     s.box(290, 430, 200, 100, "XDG data/tenon-workbench", ["auth.json, mcp-auth.json,", "harness-credentials.json", "SQLite, snapshots, links, vault map", "copied once from opencode/"], cls="store")
     s.box(290, 545, 200, 64, "Global config dir", ["config/tenon-workbench", "harnesses.json"], cls="store")
     s.box(510, 430, 230, 90, "Workspace directories + vault", ["projects/* (Projects)", ".tenon/ (cards, manifest, calendar)", "Tenon vault: Documents/Tenon", "(TENON_VAULT_DIR)"], cls="store")
@@ -169,7 +171,7 @@ def deployment():
           "microphone capture and transcription stay on this machine"], cls="proc")
     s.box(40, 642, 230, 58, "cua-driver (server child)", ["resources/cua-driver/, SHA-256",
           "MCP on stdio, always on"], cls="proc")
-    s.box(800, 560, 180, 70, "Hugging Face", ["speech model GGUF files,", "fetched by main, SHA-256"], cls="ext")
+    s.box(800, 560, 180, 70, "Hugging Face", ["dictation + voice models,", "fetched by main, SHA-256"], cls="ext")
     s.box(800, 330, 180, 136, "Build host", ["bun run desktop:build", "prebuild: node, rg, cua-driver", "electron-builder,", "publish: null →",
           "installer + SHA-256,", "cargo build: dictation"], cls="sub")
     s.edge([(260, 172), (270, 172)])

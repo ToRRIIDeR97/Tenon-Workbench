@@ -141,6 +141,34 @@ const threadText = Effect.fnUntraced(function* (sessionID: Session.Info["id"]) {
     .join("\n\n")
 })
 
+const ownMessagesLimit = 12_000
+
+export const ownMessages = Effect.fn("CommandMemory.ownMessages")(function* (sessionID: Session.Info["id"]) {
+  const sessions = yield* Session.Service
+  const messages = yield* sessions.messages({ sessionID }).pipe(Effect.orElseSucceed(() => []))
+  const kept: { at: number; text: string }[] = []
+  let used = 0
+  for (const message of messages.toReversed()) {
+    if (message.info.role !== "user") continue
+    const text = message.parts
+      .flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : []))
+      .join("\n\n")
+      .trim()
+    if (!text || text.startsWith(noticePrefix)) continue
+    if (kept.length === 0 && text.length > ownMessagesLimit)
+      return [{ at: message.info.time.created, text: text.slice(0, ownMessagesLimit) }]
+    if (used + text.length > ownMessagesLimit) break
+    used += text.length
+    kept.push({ at: message.info.time.created, text })
+  }
+  return kept
+})
+
+const noticePrefix = "[Tenon] "
+const pagesFolder = "Command Centre"
+
+export const isMemoryPage = (page: string) => page.toLowerCase().startsWith(`${pagesFolder.toLowerCase()}/`)
+
 const memoryFolder = () => path.join(root(), HarnessAppTools.COMMAND_CENTRE_FOLDER, "memory")
 
 const fileClockSlack = 2_000

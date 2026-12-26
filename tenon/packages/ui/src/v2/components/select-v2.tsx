@@ -58,6 +58,7 @@ export type SelectV2Props<T> = Omit<
   children?: (item: T) => JSX.Element
   triggerIcon?: JSX.Element
   valueClass?: string
+  triggerLabel?: string
 }
 
 export function SelectV2<T>(props: SelectV2Props<T>) {
@@ -80,6 +81,7 @@ export function SelectV2<T>(props: SelectV2Props<T>) {
     "numeric",
     "disabled",
     "valueClass",
+    "triggerLabel",
     "placement",
     "gutter",
     "sameWidth",
@@ -180,6 +182,7 @@ export function SelectV2<T>(props: SelectV2Props<T>) {
         data-invalid={local.invalid ? "" : undefined}
         data-numeric={local.numeric ? "" : undefined}
         disabled={local.disabled}
+        aria-label={local.triggerLabel}
         data-disabled={local.disabled ? "" : undefined}
         classList={{
           ...local.classList,

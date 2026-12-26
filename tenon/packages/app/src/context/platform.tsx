@@ -83,6 +83,51 @@ export type DictationPlatform = {
   openPermissionSettings(): Promise<void>
 }
 
+export type SpeechStatus = {
+  supported: boolean
+  reason?: "platform" | "macos_version"
+  ready: boolean
+  downloading: boolean
+  received: number
+  total: number
+  error?: string
+}
+export type SpeechPlatform = {
+  status(): Promise<SpeechStatus>
+  prepare(): Promise<SpeechStatus>
+  say(text: string): Promise<{ audio?: Uint8Array; error?: string }>
+  stop(): Promise<void>
+  onStatus(cb: (status: SpeechStatus) => void): () => void
+}
+
+export type ReachPresence = {
+  idleSeconds: number
+  screen: "clear" | "full" | "unknown"
+  game: boolean
+  micBusy: boolean
+  focused: boolean
+}
+export type ReachCard = {
+  id: string
+  summary: string
+  phase: "message" | "speaking" | "listening" | "heard"
+  canListen: boolean
+  heard?: string
+}
+export type ReachCardAction = "open" | "dismiss" | "listen"
+export type ReachPlatform = {
+  idle(): Promise<number>
+  presence(): Promise<ReachPresence>
+  claim(id: string): Promise<boolean>
+  pending(waiting: boolean): Promise<void>
+  card(card: ReachCard | null): Promise<void>
+  currentCard(): Promise<ReachCard | null>
+  cardAction(id: string, action: ReachCardAction): Promise<void>
+  onCard(cb: (card: ReachCard | null) => void): () => void
+  onCardAction(cb: (event: { id: string; action: ReachCardAction }) => void): () => void
+  onAnswerKey(cb: () => void): () => void
+}
+
 export type MailAccount = { id: string; provider: "gmail" | "outlook" | "imap"; address: string }
 export type MailImapInput = {
   host: string
@@ -329,6 +374,10 @@ type PlatformBase = {
   googleCalendar?: GoogleCalendarPlatform
 
   dictation?: DictationPlatform
+
+  speech?: SpeechPlatform
+
+  reach?: ReachPlatform
 
   mail?: MailPlatform
 

@@ -1,4 +1,5 @@
 mod diff;
+mod presence;
 mod process;
 mod search;
 
@@ -9,7 +10,13 @@ use napi::{Env, JsObject, Task};
 use napi_derive::napi;
 
 pub use diff::{DiffBatchResult, DiffItem, DiffResult};
+pub use presence::ForegroundWindow;
 pub use search::{FuzzyHit, WorkspaceIndex};
+
+#[napi]
+pub fn foreground_window() -> Option<ForegroundWindow> {
+    presence::foreground()
+}
 
 #[napi]
 pub fn diff_unified(

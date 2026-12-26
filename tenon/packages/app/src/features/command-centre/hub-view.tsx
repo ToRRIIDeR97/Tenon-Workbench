@@ -768,7 +768,31 @@ export function CommandHub(props: {
                   <li class="flex gap-2.5 py-2 shadow-[inset_0_-1px_0_var(--v2-border-border-muted)]">
                     <span class="flex-1 type-body text-v2-text-text-muted">
                       <span class="[font-weight:500] text-v2-text-text-base">{action.title}</span>
-                      <Show when={action.text}>{(text) => <>: {text()}</>}</Show>
+                      <Show when={action.kind === "answer" && action.question}>
+                        {(question) => (
+                          <span class="block">
+                            {language.t("secondBrain.commandCentre.hub.asked", { question: question() })}
+                          </span>
+                        )}
+                      </Show>
+                      <Show when={action.text}>
+                        {(text) =>
+                          action.kind === "answer" ? (
+                            <span class="block text-v2-text-text-base">
+                              {language.t("secondBrain.commandCentre.hub.answered", { answer: text() })}
+                            </span>
+                          ) : (
+                            <>: {text()}</>
+                          )
+                        }
+                      </Show>
+                      <Show when={action.kind === "answer" && action.reason}>
+                        {(reason) => (
+                          <span class="block type-meta">
+                            {language.t("secondBrain.commandCentre.hub.because", { reason: reason() })}
+                          </span>
+                        )}
+                      </Show>
                     </span>
                     <span class="shrink-0 type-meta text-v2-text-text-faint">{ago(action.at)}</span>
                   </li>

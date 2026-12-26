@@ -91,6 +91,7 @@ export interface Handler {
     sessionID: string,
     taskID: string,
     text: string,
+    decision?: { readonly by: "you" | "user"; readonly reason?: string },
   ) => Promise<{ taskID: string; sent: true; answered?: true }>
   readonly ask: (sessionID: string, question: string, waitSeconds: number) => Promise<AskResult>
 }
@@ -361,6 +362,16 @@ export const TOOLS = [
       properties: {
         task_id: { type: "string" },
         text: { type: "string", description: "What the agent should change or know." },
+        reason: {
+          type: "string",
+          description:
+            "When you answer a question yourself: what the user said, decided or did before that settles it. The user sees it.",
+        },
+        decided_by: {
+          type: "string",
+          enum: ["you", "user"],
+          description: 'Who made the decision in your answer. "user" only when the user just told you.',
+        },
       },
       required: ["task_id", "text"],
       additionalProperties: false,
@@ -574,7 +585,11 @@ function callTool(name: string, args: Record<string, unknown>, sessionID: string
   if (name === "message_task") {
     const message = text(args.text)
     if (!message) return Promise.reject(new Error("message_task needs text."))
-    return handler.message(sessionID, taskID, message)
+    const reason = text(args.reason)
+    return handler.message(sessionID, taskID, message, {
+      by: args.decided_by === "user" ? "user" : "you",
+      ...(reason ? { reason } : {}),
+    })
   }
   return Promise.reject(new Error(`Unknown tool: ${name}`))
 }

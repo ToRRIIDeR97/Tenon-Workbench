@@ -216,6 +216,7 @@ export async function mockTenonServer(page: Page, config: MockServerConfig) {
     if (/^\/api\/pty\/[^/]+\/connect-token$/.test(path))
       return json(route, { location: location(config), data: { ticket: "e2e-ticket", expires_in: 60 } })
     if (path === "/command-centre/folders") return json(route, { folders: [] })
+    if (path === "/command-centre/setups") return json(route, { setups: [] })
     if (path === "/command-centre/actions")
       return json(
         route,
