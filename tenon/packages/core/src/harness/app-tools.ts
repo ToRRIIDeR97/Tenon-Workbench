@@ -22,6 +22,15 @@ export interface Provider {
   readonly list: (caller: Caller) => ReadonlyArray<Tool> | Promise<ReadonlyArray<Tool>>
   readonly call: (name: string, args: Record<string, unknown>, caller: Caller) => Promise<unknown>
   readonly projectFolder?: (caller: Caller, projectId: string) => Promise<ProjectFolder | undefined>
+  readonly answered?: (caller: Caller, answer: Answer) => Promise<void>
+}
+
+export interface Answer {
+  readonly taskID: string
+  readonly title: string
+  readonly question: string
+  readonly answer: string
+  readonly reason?: string
 }
 
 export interface ProjectFolder {
@@ -59,6 +68,14 @@ export async function projectFolder(caller: Caller, projectId: string): Promise<
   if (!resolve) return undefined
   return Promise.resolve()
     .then(() => resolve(caller, projectId))
+    .catch(() => undefined)
+}
+
+export async function answered(caller: Caller, answer: Answer): Promise<void> {
+  const record = state.provider?.answered
+  if (!record) return
+  await Promise.resolve()
+    .then(() => record(caller, answer))
     .catch(() => undefined)
 }
 

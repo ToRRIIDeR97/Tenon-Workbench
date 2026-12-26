@@ -17,6 +17,11 @@ export { loadLocaleDict, normalizeLocale, type Locale, useLanguage } from "./con
 export { useWslServers } from "./wsl/context"
 export {
   type DictationPlatform,
+  type ReachCard,
+  type ReachPlatform,
+  type ReachPresence,
+  type SpeechPlatform,
+  type SpeechStatus,
   type DisplayBackend,
   type FatalRendererErrorLog,
   type GoogleAccount,

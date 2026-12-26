@@ -111,7 +111,9 @@ export const defaultCalendarSync: CalendarSyncSettings = {
 export type CommandCentreSettings = {
   harnessID?: string
   modelID?: string
+  reasoningEffort?: string
   memoryDays: number
+  voice?: boolean
   compactedAt?: number
 }
 

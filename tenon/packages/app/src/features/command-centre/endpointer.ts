@@ -1,0 +1,35 @@
+export const SILENT_AFTER_MS = 8_000
+const PAUSE_MS = 1_400
+const LONGEST_MS = 60_000
+const SPEECH_MS = 250
+const FORGET_MS = 600
+const FLOOR_WINDOW_MS = 3_000
+const LOUDEST_FLOOR = 0.04
+const QUIETEST_SPEECH = 0.012
+const OVER_FLOOR = 2.2
+
+export type ListenState = "listening" | "done" | "silent"
+
+export function createEndpointer(startedAt: number) {
+  let recent: { at: number; rms: number }[] = []
+  let last = startedAt
+  let voiced = 0
+  let heardAt: number | undefined
+  let speaking = false
+  return {
+    level(rms: number, at: number): ListenState {
+      const step = Math.min(FORGET_MS, Math.max(0, at - last))
+      last = at
+      recent = [...recent.filter((item) => at - item.at <= FLOOR_WINDOW_MS), { at, rms }]
+      const floor = Math.min(LOUDEST_FLOOR, ...recent.map((item) => item.rms))
+      if (rms > Math.max(QUIETEST_SPEECH, floor * OVER_FLOOR)) {
+        voiced += step
+        heardAt = at
+        if (voiced >= SPEECH_MS) speaking = true
+      } else if (!speaking && heardAt !== undefined && at - heardAt > FORGET_MS) voiced = 0
+      if (at - startedAt >= LONGEST_MS) return speaking ? "done" : "silent"
+      if (speaking) return at - heardAt! >= PAUSE_MS ? "done" : "listening"
+      return at - startedAt >= SILENT_AFTER_MS ? "silent" : "listening"
+    },
+  }
+}

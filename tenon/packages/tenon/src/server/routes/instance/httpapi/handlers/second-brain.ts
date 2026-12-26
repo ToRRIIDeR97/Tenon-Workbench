@@ -23,6 +23,7 @@ import { Trash } from "@/util/trash"
 import { Project } from "@/project/project"
 import { Database } from "@tenon/core/database/database"
 import { HarnessRuntime } from "@tenon/core/harness"
+import { HarnessLeadSetups } from "@tenon/core/harness/lead-setups"
 import { KeyedMutex } from "@tenon/core/effect/keyed-mutex"
 import { FSUtil } from "@tenon/core/fs-util"
 import { Global } from "@tenon/core/global"
@@ -407,6 +408,33 @@ export const secondBrainHandlers = HttpApiBuilder.group(InstanceHttpApi, "second
       .handle("listCommandActions", (ctx) =>
         (ctx.query.since === undefined ? CommandActionLog.read : CommandActionLog.readSince(ctx.query.since)).pipe(
           failure("listCommandActions"),
+        ),
+      )
+      .handle("readCommandSetups", () =>
+        CommandMemory.directory().pipe(
+          Effect.flatMap((folder) => Effect.promise(() => HarnessLeadSetups.read(folder))),
+          failure("readCommandSetups"),
+        ),
+      )
+      .handle("writeCommandSetups", (ctx) =>
+        CommandMemory.directory().pipe(
+          Effect.flatMap((folder) =>
+            Effect.tryPromise({
+              try: () => HarnessLeadSetups.write(folder, ctx.payload),
+              catch: (error) => error,
+            }),
+          ),
+          Effect.catch((error) =>
+            error instanceof HarnessLeadSetups.InvalidSetupsError
+              ? Effect.fail(
+                  new SecondBrainInvalidError({
+                    name: "SecondBrainInvalidError",
+                    data: { message: error.message },
+                  }),
+                )
+              : Effect.die(error),
+          ),
+          failure("writeCommandSetups"),
         ),
       )
       .handle("readUsage", (ctx) =>

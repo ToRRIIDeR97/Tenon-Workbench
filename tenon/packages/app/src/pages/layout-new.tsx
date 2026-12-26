@@ -27,6 +27,7 @@ import { CommandCentreProvider } from "@/features/command-centre/command-centre"
 import { WorkflowsProvider } from "@/features/command-centre/workflow-store"
 import { createDomFindTarget, FindProvider, useFindTarget } from "@/features/find/find-bar"
 import { CalendarReminders } from "@/features/second-brain/calendar-reminders"
+import { CommandReach } from "@/features/command-centre/command-reach"
 import { CommandStrip } from "@/features/command-centre/command-strip"
 import { useLanguage } from "@/context/language"
 import { useCommand } from "@/context/command"
@@ -149,6 +150,7 @@ export default function NewLayout(props: ParentProps) {
                     <Show when={location.pathname !== "/command"}>
                       <CommandStrip />
                     </Show>
+                    <CommandReach />
                     <AgentWritePill />
                   </main>
                 </div>

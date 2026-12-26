@@ -7,10 +7,10 @@ const read = (file: string) => readFileSync(path.join(import.meta.dir, file), "u
 describe("command card wiring", () => {
   const strip = read("command-strip.tsx")
 
-  test("AC-9 the card shows the pill for a new thread and the thread's harness for a reply", () => {
+  test("AC-9 the card's pill is the thread's own harness for a reply, and a new choice otherwise", () => {
     expect(strip).toContain("<ComposerModelPill")
     expect(strip).toContain("createComposerHarness(")
-    expect(strip).toContain('data-slot="command-card-runs-on"')
+    expect(strip).toContain("bound: threadHarness.bound")
   })
 
   test("AC-9 the bar continues the single Command Centre conversation from the center slit", () => {

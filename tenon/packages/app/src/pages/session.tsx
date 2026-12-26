@@ -125,6 +125,9 @@ import { useSessionHashScroll } from "@/pages/session/use-session-hash-scroll"
 import { diffs as list } from "@/utils/diffs"
 import { extractPromptFromParts } from "@/utils/prompt"
 import { createQueuedActions } from "@/pages/session/composer/queued-actions"
+import { CommandSetupPill } from "@/features/command-centre/command-setup-pill"
+import { isAgentNotice } from "@/features/command-centre/quiet"
+import { rememberBuiltInModel, rememberCommandHarness } from "@/features/command-centre/thread-harness"
 import { formatServerError, isLocalSessionNotFoundError, isSessionNotFoundError } from "@/utils/server-errors"
 import { requireServerKey, sessionHref } from "@/utils/session-route"
 import { revertRestoresFiles, type HarnessSession } from "@/utils/session"
@@ -679,6 +682,7 @@ export default function Page() {
     const sessionID = params.id
     if (!sessionID || !info()) return
     harnessSwitch.switch({ sessionID, instanceID, model: harnessModel })
+    if (commandThread()) rememberCommandHarness(settings, instanceID, harnessModel)
   }
   const currentHarness = () => pick()?.instanceID ?? info()?.harnessInstanceID ?? Harness.OpenCode
   const sessionHarness = createPromptHarnessController({
@@ -1902,7 +1906,8 @@ export default function Page() {
   const queuedDock = createMemo(() => {
     const id = params.id
     if (!id) return []
-    return (serverSync().session.data.session_queue[id] ?? []).map((item) => ({
+    const waiting = serverSync().session.data.session_queue[id] ?? []
+    return (commandThread() ? waiting.filter((item) => !isAgentNotice(item.text)) : waiting).map((item) => ({
       id: item.id,
       text:
         item.text
@@ -2307,8 +2312,15 @@ export default function Page() {
                     harness={sessionHarness}
                     borderUnderlay
                     header={<SessionRevertTray dock={controller.revert} />}
-                    boxHeader={commandThread() ? undefined : <ComposerWhereRow />}
+                    boxHeader={
+                      commandThread() ? (
+                        <CommandSetupPill instances={sessionHarness.instances()} />
+                      ) : (
+                        <ComposerWhereRow />
+                      )
+                    }
                     trailing={<ComposerContextRing context={composerContext} harness={sessionHarness} />}
+                    onBuiltInModel={commandThread() ? (model) => rememberBuiltInModel(settings, model) : undefined}
                   />
                 }
               />

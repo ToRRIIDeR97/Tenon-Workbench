@@ -3,7 +3,7 @@ import type { GoogleCalendarPlatform, RemoteAccessPlatform, ThreadSyncPlatform }
 import type { WslServersPlatform } from "@tenon/app/wsl/types"
 import type { UpdaterState } from "@tenon/app/updater"
 import type { DesktopNativeBundle } from "@tenon/app/i18n/desktop-native"
-import type { DictationPlatform, MailPlatform } from "@tenon/app"
+import type { DictationPlatform, MailPlatform, ReachPlatform, SpeechPlatform } from "@tenon/app"
 import type { HarnessSyncPlatform } from "@tenon/app/harness-sync/types"
 export type {
   WslDistroProbe,
@@ -141,6 +141,8 @@ export type ElectronAPI = {
   recordStartupMilestone: (name: StartupMilestone, sinceNavigation: number) => Promise<void>
   setNativeTranslations: (bundle: DesktopNativeBundle) => Promise<void>
   dictation: DictationPlatform
+  speech: SpeechPlatform
+  reach: ReachPlatform
   mail: MailPlatform
   harnessSync: HarnessSyncPlatform
 }

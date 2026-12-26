@@ -20,6 +20,8 @@ import { useQuery } from "@tanstack/solid-query"
 import { pathKey } from "@/utils/path-key"
 import { ModelSelectorPopoverV2 } from "@/components/dialog-select-model"
 import { DialogSelectModelUnpaidV2 } from "@/components/dialog-select-model-unpaid-v2"
+import { pickingModel } from "@/components/prompt-input/folder-model-pill"
+import type { ModelKey } from "@/context/local"
 import { PromptModelPill } from "@/components/prompt-input/model-pill"
 import { HarnessIcon } from "@/components/harness-icon"
 import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
@@ -68,6 +70,7 @@ export type PromptInputV2ComposerProps = {
   header?: JSX.Element
   boxHeader?: JSX.Element
   boxHeaderTop?: JSX.Element
+  onBuiltInModel?: (model: ModelKey) => void
 }
 
 export type PromptInputV2ControllerProps = Omit<PromptInputProps, "class" | "submission">
@@ -104,11 +107,14 @@ export function PromptInputV2Composer(props: PromptInputV2ComposerProps) {
     const instance = props.harness.instances()?.find((item) => item.id === id)
     return instance ? instance.driver === Harness.OpenCodeDriver : id === Harness.OpenCode
   }
+  const selection = () => {
+    const model = props.controller.model.selection
+    return props.onBuiltInModel ? pickingModel(model, props.onBuiltInModel) : model
+  }
   const chooseBuiltInModel = () => {
-    if (!props.controller.model.paid)
-      return void dialog.show(() => <DialogSelectModelUnpaidV2 model={props.controller.model.selection} />)
+    if (!props.controller.model.paid) return void dialog.show(() => <DialogSelectModelUnpaidV2 model={selection()} />)
     void import("@/components/dialog-select-model").then(({ DialogSelectModel }) =>
-      dialog.show(() => <DialogSelectModel model={props.controller.model.selection} />, props.controller.restoreFocus),
+      dialog.show(() => <DialogSelectModel model={selection()} />, props.controller.restoreFocus),
     )
   }
 

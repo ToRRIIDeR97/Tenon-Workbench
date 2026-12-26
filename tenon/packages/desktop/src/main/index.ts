@@ -28,6 +28,8 @@ import { createDesktopThreadSync, threadSyncServerEnv } from "./thread-sync/elec
 import { createRemoteAccess } from "./remote-access/controller"
 import { getStore } from "./store"
 import { createDictationService } from "./dictation-service"
+import { createReachService } from "./reach"
+import { createSpeechService } from "./speech-service"
 import { createMailService, startMailEndpoint } from "./mail/service"
 import { createHarnessSyncService } from "./harness-sync-service"
 import { exportDebugLogs, initCrashReporter, initLogging, sinceProcessStart, write as writeLog } from "./logging"
@@ -460,6 +462,7 @@ const main = Effect.gen(function* () {
     relaunch,
     prepareOlderVersion: () => void prepareOlderVersion(),
   }
+  const dictation = createDictationService()
   registerIpcHandlers({
     killSidecar: () => killSidecar(),
     relaunch,
@@ -497,7 +500,9 @@ const main = Effect.gen(function* () {
       createMenu(menuDeps)
       refreshBackgroundTray()
     },
-    dictation: createDictationService(),
+    dictation,
+    speech: createSpeechService(),
+    reach: createReachService({ dictating: dictation.busy }),
     mail,
     harnessSync,
     threadSync,

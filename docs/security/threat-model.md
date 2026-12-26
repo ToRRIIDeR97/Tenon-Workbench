@@ -333,7 +333,9 @@ provider when the user selects it), the `models.dev` catalog, Google APIs,
 `github.com` for the pinned, SHA-256-checked ripgrep release when neither `PATH`
 nor the app bundle has one (`core/src/ripgrep/release.ts`),
 `huggingface.co` for dictation models the user downloads (see
-[Local dictation](#local-dictation)), the Gmail API, Microsoft identity and
+[Local dictation](#local-dictation)), `github.com` and `huggingface.co` once
+for the spoken voice after the user turns it on (see
+[Spoken voice and reaching the user](#spoken-voice-and-reaching-the-user)), the Gmail API, Microsoft identity and
 Graph, and the IMAP servers of connected mail accounts (see
 [Email accounts](#email-accounts)), `api.anthropic.com/api/oauth/usage`, `api.commandcode.ai/alpha/*` and
 `opencode.ai/zen/go/v1/usage` for Claude Code, Command Code and OpenCode Go
@@ -1270,6 +1272,22 @@ is an assistant whose threads span workspaces.
   can be edited by anyone with vault access; it is a record for the user, not a
   control. A thread already set to Full auto still runs what the steered agent
   decides without asking.
+- **Answering agents.** The Command Centre may answer a question an agent it
+  delegated to asked it (`message_task`), when it can point to a reason. That is
+  a rule in its instructions, not a control: what is hard to undo, costs money,
+  is public or changes the scope goes to the user. Each answer it gives itself is
+  logged in `actions.json` with the question, the answer and the reason, shown in
+  the Project's activity and listed in the evening wrap-up; an answer marked
+  `decided_by: "user"` is the user's own and isn't logged. The question text comes
+  from another agent and stays data. This never answers a permission request.
+- **Setups.** `<vault root>/.command-centre/setups.json` names which agents and
+  models lead and work on Projects. It holds IDs only, never a command, path or
+  credential; an agent or model that isn't offered is refused when a task starts.
+  A damaged file reads as no setups.
+- **Memory pages.** `Command Centre/You.md`, `Projects.md` and `Decisions.md` are
+  written only by Command Centre threads through `notes_write`; other threads'
+  writes to them are refused. `recent_messages` returns only the calling
+  conversation's own user messages, at most 12,000 characters.
 - **Routines.** A routine is a vault page under `Routines/`; its body is sent
   as a prompt to a new Command Centre thread on its schedule. Anyone who can
   write the vault (including a sync account, or a process with file access) can
@@ -1455,6 +1473,50 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
 - **Known gaps.** The packaged engine is signed with the app on macOS but is
   not separately signed on Windows (unsigned candidates). Model files are
   trusted once their checksum matches; transcribe-cpp parses them natively.
+
+## Spoken voice and reaching the user
+
+The Command Centre can read questions aloud and listen for the answer
+(see [architecture](../architecture/README.md#spoken-voice)). Voice is off until
+the user turns it on.
+
+- **Speech is local.** Main downloads the Phonon engine (`ptts`), its model and
+  the Juniper voice once, from a pinned GitHub release and pinned Hugging Face
+  revisions (`speech-assets.ts`). Every file is checked against a pinned size and
+  SHA-256 before it is renamed into `<userData>/speech/<version>/`; the archive
+  is unpacked with the operating system's own `tar` into a new folder and moved
+  into place only when the program is there. The engine runs as the user, without
+  a shell, with `HF_HUB_OFFLINE=1`, a 60 s limit and at most 500 characters of
+  text after `--`, so text can't become an option.
+- **What the renderer can do.** `speech-*` handlers take text or nothing; it
+  can't name a program, model, voice, path or URL. The audio file is deleted
+  after it is read, also after a failure, and leftovers are cleared at start.
+  Logs record codes, never spoken text or transcripts. On macOS and Windows the
+  text is an argument of the engine's process while it runs, so other programs of
+  the same user can read it there, as they can read the vault.
+- **Microphone.** It opens by itself only after a spoken question finished, or
+  with the user's shortcut or button while a question waits. A tick sounds when it
+  opens and closes, "Listening…" shows where the question is shown, and it closes
+  after the answer, 8 seconds of silence or 60 seconds. There is no wake word and
+  no background listening. Recording and transcription are those of
+  [local dictation](#local-dictation), and what was heard is sent as an ordinary
+  message in that conversation starting "(spoken)". Someone else in the room can
+  answer. A spoken answer can't approve a permission request.
+- **Corner card and claims.** `reach-*` handlers let the renderer show one
+  always-on-top card with its own text (cut to 400 characters, ids to 200, a fixed
+  list of states and actions), say that a question waits for the shortcut, and
+  claim a message id. They can't choose a window, position, path or URL, and main
+  refuses the card over a full screen.
+- **Presence.** Main reads whether a window covers the screen, its program's path
+  (compared with Windows' own list of games, never sent on), whether another
+  program uses the microphone, and how long the computer has been idle. The
+  renderer gets only `screen`, `game`, `micBusy`, `focused` and the idle seconds.
+  Nothing is stored or logged. When a screen check fails the state is `unknown`
+  and no card is drawn; when the Windows microphone check fails, messages are
+  held as if on a call until it works. If only the games list fails, the last one
+  read is used.
+- **Known gaps.** The engine binary isn't signed by Tenon and is trusted once its
+  checksum matches. macOS behaviour hasn't been run on a Mac.
 
 ## Harness sync
 
@@ -1929,6 +1991,8 @@ managed in Settings › Servers › Phone access.
 | `GET` | `/command-centre/folders` | allowed |
 | `GET` | `/command-centre/memory` | allowed |
 | `GET` | `/command-centre/actions` | allowed |
+| `GET` | `/command-centre/setups` | allowed |
+| `PUT` | `/command-centre/setups` | allowed |
 | `GET` | `/second-brain/routines` | allowed |
 | `GET` | `/second-brain/project-threads` | allowed |
 | `GET` | `/second-brain/usage` | allowed |

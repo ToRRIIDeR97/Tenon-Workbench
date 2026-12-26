@@ -46,6 +46,9 @@ import { write as writeLog } from "./logging"
 import { saveSessionExport } from "./session-export"
 import { nativeT } from "./native-translations"
 import type { DictationService } from "./dictation-service"
+import type { SpeechService } from "./speech-service"
+import type { ReachService } from "./reach"
+import { currentCard } from "./widget"
 import type { MailService } from "./mail/service"
 import type { HarnessSyncService } from "./harness-sync/service"
 
@@ -120,6 +123,8 @@ type Deps = {
   recordStartupMilestone: (name: StartupMilestone, sinceNavigation: number) => void
   setNativeTranslations: (bundle: DesktopNativeBundle) => void
   dictation: DictationService
+  speech: SpeechService
+  reach: ReachService
   mail: MailService
   harnessSync: HarnessSyncService
   threadSync: ThreadSyncPlatform
@@ -133,6 +138,7 @@ const settle = (work: () => Promise<unknown>) =>
   )
 
 export function registerIpcHandlers(deps: Deps) {
+  const speechListeners = new Set<number>()
   const drafts = createDesktopDraftStore(
     join(app.getPath("userData"), "drafts.sqlite"),
     (error) =>
@@ -270,6 +276,28 @@ export function registerIpcHandlers(deps: Deps) {
   )
   trustedHandle("dictation-cancel-download", (_event, id: unknown) => deps.dictation.cancelDownload(id))
   trustedHandle("dictation-open-permission-settings", () => deps.dictation.openPermissionSettings())
+  trustedHandle("speech-status", (event) => {
+    const sender = event.sender
+    if (!speechListeners.has(sender.id)) {
+      const off = deps.speech.onStatus((status) => !sender.isDestroyed() && sender.send("speech-status", status))
+      speechListeners.add(sender.id)
+      sender.once("destroyed", () => {
+        off()
+        speechListeners.delete(sender.id)
+      })
+    }
+    return deps.speech.status()
+  })
+  trustedHandle("speech-prepare", () => deps.speech.prepare())
+  trustedHandle("speech-say", (_event, text: unknown) => deps.speech.say(text))
+  trustedHandle("speech-stop", () => deps.speech.stop())
+  trustedHandle("reach-idle", () => deps.reach.idle())
+  trustedHandle("reach-presence", () => deps.reach.presence())
+  trustedHandle("reach-claim", (_event, id: unknown) => deps.reach.claim(id))
+  trustedHandle("reach-pending", (event, waiting: unknown) => deps.reach.pending(event.sender.id, waiting))
+  trustedHandle("reach-card", (event, card: unknown) => deps.reach.card(event.sender.id, card))
+  trustedHandle("reach-card-current", () => currentCard())
+  trustedHandle("reach-card-action", (_event, id: unknown, action: unknown) => deps.reach.cardAction(id, action))
   trustedHandle("harness-sync-status", () => settle(() => deps.harnessSync.status()))
   trustedHandle("harness-sync-now", () => settle(() => deps.harnessSync.syncNow()))
   trustedHandle("harness-sync-read-tool", (_event, tool: unknown) =>

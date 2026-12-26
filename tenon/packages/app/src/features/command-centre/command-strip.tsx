@@ -3,6 +3,7 @@ import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { makeEventListener } from "@solid-primitives/event-listener"
+import { Harness } from "@tenon/schema/harness"
 import { Markdown } from "@tenon/session-ui/markdown"
 import { createEffect, createMemo, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -12,11 +13,15 @@ import { formatKeybind, useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { useSettings } from "@/context/settings"
-import { Persist, persisted } from "@/utils/persist"
-import { useCommandCentre } from "./command-centre"
+import { defaultCommandModel, modelChoice, useCommandCentre } from "./command-centre"
 import { commandStripAnchor } from "./command-strip-anchor"
-import { runsOnLabel } from "./command-strip-target"
-import { speakReply, stopSpeech, ttsSupported } from "./command-tts"
+import { CommandSetupPill } from "./command-setup-pill"
+import { createThreadHarness, rememberBuiltInModel } from "./thread-harness"
+import { CommandNudgeCard, VoiceStatus } from "./command-nudge-card"
+import { ttsSupported } from "./command-tts"
+import { asksQuestion } from "./reach-policy"
+
+const JUST_SPOKEN_MS = 60_000
 
 export function CommandStrip() {
   const language = useLanguage()
@@ -25,12 +30,11 @@ export function CommandStrip() {
   const centre = useCommandCentre()
   const platform = usePlatform()
   const settings = useSettings()
-  const [ttsPref, setTtsPref] = persisted(Persist.global("command.tts"), createStore({ enabled: false }))
   const [state, setState] = createStore({
     open: false,
+    used: false,
     expanded: false,
     draft: "",
-    speaking: false,
   })
 
   const target = createMemo(() => centre.latest())
@@ -39,26 +43,23 @@ export function CommandStrip() {
   const working = createMemo(() => centre.working(targetID()))
   const nudge = () => centre.nudge()
 
+  const threadHarness = createThreadHarness({ thread: target, working })
   const harness = createComposerHarness({
     scope: "command",
+    bound: threadHarness.bound,
     directory: () => centre.directory() ?? "",
+    builtIn: {
+      prefer: () => {
+        const current = settings.commandCentre.current()
+        const saved = current.harnessID === Harness.OpenCode ? modelChoice(current.modelID) : undefined
+        return saved ?? centre.modelOf(targetID())
+      },
+      pick: (model) => rememberBuiltInModel(settings, model),
+    },
     initial: () => {
       const current = settings.commandCentre.current()
-      return current.harnessID
-        ? { harnessID: current.harnessID, model: current.modelID ? { id: current.modelID } : undefined }
-        : undefined
+      return current.harnessID ? { harnessID: current.harnessID, model: defaultCommandModel(current) } : undefined
     },
-  })
-
-  const runsOn = createMemo(() => {
-    const thread = target()
-    if (!thread) return ""
-    return runsOnLabel({
-      harnessID: thread.session.harnessInstanceID ?? "",
-      harnessModel: thread.session.harnessModel,
-      defaultModel: settings.commandCentre.current().modelID,
-      instances: harness.controller.instances(),
-    })
   })
 
   const shortcut = () => formatKeybind("mod+j")
@@ -70,17 +71,19 @@ export function CommandStrip() {
   let spokenMessageID: string | undefined
   let spokenNudgeID: string | undefined
 
-  const stopSpeaking = () => {
-    stopSpeech()
-    setState("speaking", false)
-  }
+  const voice = centre.voice
+  const voiceOn = voice.enabled
+  const speaking = () => voice.phase() === "speaking" && voice.sessionID() === targetID()
+  const inConversation = () => voice.phase() !== "idle" && voice.sessionID() === targetID()
+  const stopSpeaking = () => inConversation() && voice.stop()
 
   onCleanup(stopSpeaking)
 
-  const speakText = (text: string) => {
-    if (!ttsPref.enabled || !ttsSupported()) return
-    const started = speakReply(text, () => setState("speaking", false))
-    setState("speaking", started)
+  const speakText = async (text: string, sessionID: string) => {
+    const finished = await voice.speak(text, sessionID)
+    if (!finished || !state.open || state.draft.trim() || !asksQuestion(text)) return
+    const presence = await platform.reach?.presence().catch(() => undefined)
+    if (presence?.focused && !presence.micBusy && state.open) await voice.listen(sessionID)
   }
 
   const lastDoneAssistant = createMemo(() => {
@@ -95,7 +98,9 @@ export function CommandStrip() {
         if (!reply || !previous || reply.id === previous.id) return
         if (reply.id === spokenMessageID) return
         spokenMessageID = reply.id
-        if (state.open && ttsPref.enabled) speakText(reply.text)
+        const id = targetID()
+        const justSpoken = voice.sessionID() === id && Date.now() - voice.spokeAt() < JUST_SPOKEN_MS
+        if (id && state.open && voiceOn() && voice.phase() === "idle" && !justSpoken) void speakText(reply.text, id)
       },
       { defer: true },
     ),
@@ -105,14 +110,14 @@ export function CommandStrip() {
     on(nudge, (active) => {
       if (!active || active.id === spokenNudgeID) return
       spokenNudgeID = active.id
-      if (ttsPref.enabled) speakText(active.summary)
+      if (!platform.reach && voiceOn()) void voice.speak(active.spoken ?? active.summary, active.sessionID)
     }),
   )
 
   const toggleTts = () => {
-    const next = !ttsPref.enabled
-    setTtsPref("enabled", next)
-    if (!next) stopSpeaking()
+    const next = !voiceOn()
+    settings.commandCentre.set({ voice: next })
+    if (!next) voice.stop()
   }
 
   const scrollStream = () => {
@@ -124,7 +129,7 @@ export function CommandStrip() {
     const hasNudge = !!nudge()
     const shouldExpand = expand ?? (hasNudge || working())
     if (hasNudge) centre.dismissNudge()
-    setState({ open: true, expanded: shouldExpand })
+    setState({ open: true, used: true, expanded: shouldExpand })
     const id = targetID()
     if (id) centre.sync(id)
   }
@@ -190,13 +195,12 @@ export function CommandStrip() {
     stopSpeaking()
     setState({ draft: "", expanded: true })
     const id = targetID()
-    const sent = await centre.send(
-      text,
-      id,
-      id
-        ? undefined
-        : { harnessID: harness.harnessID(), harnessModel: harness.harnessModel(), model: harness.builtInModel() },
-    )
+    await threadHarness.settled()
+    const sent = await centre.send(text, id, {
+      harnessID: harness.harnessID(),
+      harnessModel: harness.harnessModel(),
+      model: harness.builtInModel(),
+    })
     if (!sent) setState("draft", text)
     queueMicrotask(() => {
       scrollStream()
@@ -214,12 +218,6 @@ export function CommandStrip() {
       event.preventDefault()
       void submit()
     }
-  }
-
-  const urgencyDotClass = (urgency: "info" | "attention" | "error") => {
-    if (urgency === "error") return "bg-v2-state-fill-danger"
-    if (urgency === "attention") return "bg-v2-state-fill-warning"
-    return "bg-v2-icon-icon-accent running-pulse"
   }
 
   const centerLeft = () => {
@@ -248,32 +246,7 @@ export function CommandStrip() {
         aria-hidden={state.open ? true : undefined}
       >
         <Show when={nudge()} keyed>
-          {(active) => (
-            <div
-              data-slot="command-nudge"
-              data-urgency={active.urgency}
-              role="status"
-              class="flex max-w-[min(380px,calc(100vw-32px))] items-start gap-2 rounded-[18px] bg-v2-background-bg-floating py-2.5 pl-3.5 pr-2 shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong"
-            >
-              <button
-                type="button"
-                class="flex min-w-0 flex-1 items-start gap-2 text-left outline-none focus-visible:rounded-[10px] focus-visible:ring-2 focus-visible:ring-v2-border-border-focus"
-                onClick={() => openPopover(true)}
-              >
-                <span class={`mt-1.5 size-2 shrink-0 rounded-full ${urgencyDotClass(active.urgency)}`} />
-                <span class="min-w-0 flex-1 text-[13px] leading-[18px] text-v2-text-text-base">{active.summary}</span>
-              </button>
-              <button
-                type="button"
-                data-action="command-nudge-dismiss"
-                aria-label={language.t("secondBrain.commandCentre.strip.dismissNudge")}
-                class="flex size-6 shrink-0 items-center justify-center rounded-full text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
-                onClick={() => centre.dismissNudge()}
-              >
-                <Icon name="close" size="small" />
-              </button>
-            </div>
-          )}
+          {(active) => <CommandNudgeCard nudge={active} onOpen={() => openPopover(true)} />}
         </Show>
 
         <button
@@ -342,23 +315,8 @@ export function CommandStrip() {
             <div data-slot="command-bar-drawer" class="flex flex-col border-b border-v2-border-border-muted">
               <div class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted px-3 py-1.5">
                 <div class="flex min-w-0 items-center gap-2">
-                  <Show when={target()} fallback={<ComposerModelPill harness={harness} />}>
-                    <span
-                      data-slot="command-card-runs-on"
-                      title={language.t("secondBrain.commandCentre.strip.runsOn", { name: runsOn() })}
-                      class="max-w-56 truncate px-1 type-meta text-v2-text-text-muted"
-                    >
-                      {runsOn()}
-                    </span>
-                  </Show>
-                  <Show when={state.speaking}>
-                    <span
-                      data-slot="command-bar-speaking"
-                      class="inline-flex items-center gap-1 rounded-full bg-v2-background-bg-accent-soft px-2 py-0.5 text-[11px] [font-weight:500] text-v2-text-text-accent"
-                    >
-                      <span class="size-1.5 rounded-full bg-v2-icon-icon-accent running-pulse" />
-                      {language.t("secondBrain.commandCentre.strip.speaking")}
-                    </span>
+                  <Show when={inConversation()}>
+                    <VoiceStatus phase={voice.phase()} heard={voice.heard()} />
                   </Show>
                   <Show when={centre.lastWriteOf(targetID())} keyed>
                     {(write) => (
@@ -459,9 +417,9 @@ export function CommandStrip() {
             </div>
           </Show>
 
-          <div class="flex items-center gap-1.5 py-2 pl-4 pr-2">
+          <div class="flex items-center gap-1.5 pl-4 pr-3 pt-3">
             <Show
-              when={working() || centre.sending() || state.speaking}
+              when={working() || centre.sending() || speaking()}
               fallback={<Icon name="command-centre" size="small" class="shrink-0 text-v2-text-text-muted" />}
             >
               <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
@@ -474,38 +432,47 @@ export function CommandStrip() {
               placeholder={language.t("secondBrain.commandCentre.strip.placeholder")}
               disabled={!centre.directory()}
               value={state.draft}
-              onInput={(event) => setState("draft", event.currentTarget.value)}
+              onInput={(event) => {
+                setState("draft", event.currentTarget.value)
+                if (voice.phase() === "listening") stopSpeaking()
+              }}
               onKeyDown={handleKeyDown}
               class="max-h-28 min-h-[24px] flex-1 resize-none border-none bg-transparent py-0.5 text-[14px] leading-6 text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint disabled:opacity-50"
             />
+          </div>
+          <div class="flex items-center gap-0.5 p-2">
+            <div class="flex min-w-0 flex-1 items-center gap-0.5">
+              <Show when={state.used}>
+                <ComposerModelPill harness={harness} />
+                <CommandSetupPill instances={harness.controller.instances()} />
+              </Show>
+            </div>
             <Show when={platform.dictation}>
               {(dictation) => <PromptDictationButton dictation={dictation()} restoreFocus={() => input?.focus()} />}
             </Show>
-            <Show when={ttsSupported()}>
+            <Show when={ttsSupported() || platform.speech}>
               <TooltipV2
                 placement="top"
                 value={language.t(
-                  ttsPref.enabled ? "secondBrain.commandCentre.strip.ttsOn" : "secondBrain.commandCentre.strip.ttsOff",
+                  voiceOn() ? "secondBrain.commandCentre.strip.ttsOn" : "secondBrain.commandCentre.strip.ttsOff",
                 )}
               >
                 <button
                   type="button"
                   data-action="command-bar-tts"
-                  aria-pressed={ttsPref.enabled}
+                  aria-pressed={voiceOn()}
                   aria-label={language.t(
-                    ttsPref.enabled
-                      ? "secondBrain.commandCentre.strip.ttsOn"
-                      : "secondBrain.commandCentre.strip.ttsOff",
+                    voiceOn() ? "secondBrain.commandCentre.strip.ttsOn" : "secondBrain.commandCentre.strip.ttsOff",
                   )}
                   onClick={toggleTts}
                   classList={{
                     "flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-short ease-standard focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus": true,
-                    "bg-v2-background-bg-accent-soft text-v2-text-text-accent": ttsPref.enabled,
+                    "bg-v2-background-bg-accent-soft text-v2-text-text-accent": voiceOn(),
                     "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base":
-                      !ttsPref.enabled,
+                      !voiceOn(),
                   }}
                 >
-                  <Icon name={ttsPref.enabled ? "volume" : "volume-off"} size="small" />
+                  <Icon name={voiceOn() ? "volume" : "volume-off"} size="small" />
                 </button>
               </TooltipV2>
             </Show>

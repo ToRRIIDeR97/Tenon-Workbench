@@ -11,6 +11,7 @@ import { SessionSchema } from "../session/schema"
 import { SessionTodo } from "../session/todo"
 import { HarnessAppTools } from "./app-tools"
 import { HarnessDelegation } from "./delegation"
+import { HarnessLeadSetups } from "./lead-setups"
 
 export const MAX_DEPTH = 2
 export const MAX_RUNNING = 4
@@ -272,10 +273,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
           const harnessModel = own
             ? session.harnessModel
             : input.model
-              ? Harness.ModelSelection.make({
-                  id: input.model,
-                  ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
-                })
+              ? selection(input.model, input.reasoningEffort)
               : undefined
           return yield* sessions.create({
             origin: { sessionID: session.id, commandCentre: true, lead: true },
@@ -284,6 +282,35 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
             ...(harnessModel ? { harnessModel } : {}),
             location: Location.Ref.make({ directory: AbsolutePath.make(directory) }),
           })
+        })
+
+      const moveLead = (
+        session: SessionSchema.Info,
+        lead: SessionSchema.Info,
+        setup: HarnessLeadSetups.Setup | undefined,
+      ) =>
+        Effect.gen(function* () {
+          if (!setup) return lead
+          const wanted = leadModel(setup)
+          const same =
+            lead.harnessInstanceID === wanted.agent &&
+            (wanted.model === undefined ||
+              (lead.harnessModel?.id === wanted.model &&
+                (wanted.reasoningEffort === undefined || lead.harnessModel.reasoningEffort === wanted.reasoningEffort)))
+          if (same) return lead
+          const picked = yield* pick(session, wanted).pipe(Effect.catch(() => Effect.succeed(undefined)))
+          if (!picked) return lead
+          const { target } = picked
+          return yield* sessions
+            .switchHarness({
+              sessionID: lead.id,
+              instanceID: target.id,
+              ...(wanted.model ? { model: selection(wanted.model, wanted.reasoningEffort) } : {}),
+            })
+            .pipe(
+              Effect.andThen(() => sessions.get(lead.id)),
+              Effect.catch(() => Effect.succeed(lead)),
+            )
         })
 
       const ask = (sessionID: string, question: string, waitSeconds: number) =>
@@ -441,15 +468,24 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
                   ),
                 )
               const project = yield* projectFolder(session, input.projectId)
+              const setup =
+                input.agent || input.model
+                  ? undefined
+                  : HarnessLeadSetups.active(
+                      yield* Effect.promise(() => HarnessLeadSetups.read(session.location.directory)),
+                    )
+              const goal = [HarnessLeadSetups.teamBrief(setup), input.goal].filter(Boolean).join("\n\n")
               const lead = yield* leadLock.withPermit(
                 Effect.gen(function* () {
                   const current = yield* findLead(project.directory)
-                  const lead = current ?? (yield* startLead(session, project.directory, input))
+                  const lead = current
+                    ? yield* moveLead(session, current, setup)
+                    : yield* startLead(session, project.directory, setup ? { ...input, ...leadModel(setup) } : input)
                   const entry = running.get(lead.id)
                   const busy = (entry !== undefined && !entry.finished) || (yield* sessions.active).has(lead.id)
                   yield* sessions.prompt({
                     sessionID: lead.id,
-                    prompt: { text: current ? nextGoal(input.goal) : leadBrief(input.goal) },
+                    prompt: { text: current ? nextGoal(goal) : leadBrief(goal) },
                     ...(busy ? { delivery: "steer" as const } : {}),
                     resume: false,
                   })
@@ -483,7 +519,7 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
               return yield* settle(child, 10)
             }),
           ),
-        message: (sessionID, taskID, text) =>
+        message: (sessionID, taskID, text, decision) =>
           run(
             Effect.gen(function* () {
               const child = yield* owned(sessionID, taskID)
@@ -494,6 +530,19 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
               if (question) {
                 entry.question = undefined
                 question.answer(text)
+                if (decision?.by !== "user")
+                  yield* Effect.promise(() =>
+                    HarnessAppTools.answered(
+                      { sessionID },
+                      {
+                        taskID: child.id,
+                        title: entry.title,
+                        question: question.text,
+                        answer: text,
+                        ...(decision?.reason ? { reason: decision.reason } : {}),
+                      },
+                    ),
+                  )
                 return { taskID: child.id, sent: true as const, answered: true as const }
               }
               yield* sessions.prompt({
@@ -525,6 +574,15 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
       )
     }),
   )
+
+const selection = (id: string, reasoningEffort: string | undefined) =>
+  Harness.ModelSelection.make({ id, ...(reasoningEffort ? { reasoningEffort } : {}) })
+
+const leadModel = (setup: HarnessLeadSetups.Setup) => ({
+  agent: setup.lead.agent,
+  ...(setup.lead.model ? { model: setup.lead.model } : {}),
+  ...(setup.lead.effort ? { reasoningEffort: setup.lead.effort } : {}),
+})
 
 export const layer = layerWith({ checkInMs: CHECK_IN_MS, wakeDelayMs: 5_000 })
 

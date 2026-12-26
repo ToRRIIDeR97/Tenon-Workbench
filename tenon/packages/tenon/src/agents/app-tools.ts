@@ -307,16 +307,30 @@ export const COMMAND_TOOLS: ReadonlyArray<HarnessAppTools.Tool> = [
     },
   },
   {
+    name: "recent_messages",
+    annotations: readOnly,
+    description:
+      "The user's own latest messages in this conversation, word for word, newest first (up to 12,000 characters). Use it when tidying up, or after a summary when you need exactly what the user said.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "notify_user",
     description:
-      "Nudge the user with a short ping sound and popover badge when something genuinely needs their attention (a blocker, decision, major milestone finished, or failure). Never call this for routine check-ins where work is on track.",
+      "Tell the user something when it genuinely needs their attention (a blocker, decision, major milestone finished, or failure). Tenon picks the way: on screen, a corner card, or your voice over a game, and opens the microphone after a spoken question. Never call this for routine check-ins where work is on track.",
     inputSchema: {
       type: "object",
       properties: {
         summary: {
           type: "string",
-          description: "One crisp sentence (at most 280 characters) telling the user what happened.",
+          description:
+            "One crisp sentence (at most 280 characters) telling the user what happened. End with a question mark only when you need an answer.",
         },
+        spoken: {
+          type: "string",
+          description:
+            "The same message as you would say it out loud (at most 280 characters): short, no file names, ids or symbols, the question last. Leave it out when the summary already sounds natural.",
+        },
+        brief: { type: "boolean", description: "True only for the morning brief or evening wrap-up." },
         urgency: { type: "string", enum: ["info", "attention", "error"] },
         projectId: { type: "string", description: "Optional Project id this nudge relates to." },
       },
@@ -402,8 +416,11 @@ export const COMMAND_TOOLS: ReadonlyArray<HarnessAppTools.Tool> = [
 
 const commandArgs = {
   memory_search: Schema.Struct({ query: Schema.String }),
+  recent_messages: Schema.Struct({}),
   notify_user: Schema.Struct({
     summary: Schema.String,
+    spoken: Schema.optional(Schema.String),
+    brief: Schema.optional(Schema.Boolean),
     urgency: Schema.optional(Schema.Literals(["info", "attention", "error"])),
     projectId: Schema.optional(Schema.String),
   }),
@@ -613,6 +630,7 @@ export const layer = Layer.effectDiscard(
           catalogFor,
           list: (caller) => Effect.runPromise(known(caller)),
           projectFolder: (caller, projectId) => Effect.runPromise(projectFolder(caller, projectId)),
+          answered: (caller, answer) => Effect.runPromise(answered(caller, answer)),
           call: (name, args, caller) =>
             Effect.runPromise(call(name, args, caller)).then((result) =>
               result.isError ? Promise.reject(new Error(String(result.value))) : result.value,
@@ -627,6 +645,26 @@ export const layer = Layer.effectDiscard(
     )
   }),
 ).pipe(Layer.provide(locationServiceMapLayer))
+
+export const answered = (caller: { sessionID: string }, answer: HarnessAppTools.Answer) =>
+  Effect.suspend((): Effect.Effect<void> => {
+    const context = state.context
+    if (!context) return Effect.void
+    return Effect.gen(function* () {
+      if (!(yield* isCommandSession(caller.sessionID))) return
+      yield* recordAction({
+        id: `act_${ulid()}`,
+        at: Date.now(),
+        kind: "answer",
+        sessionID: answer.taskID,
+        title: answer.title,
+        question: answer.question,
+        text: answer.answer,
+        ...(answer.reason ? { reason: answer.reason } : {}),
+        by: caller.sessionID,
+      })
+    }).pipe(Effect.provideContext(context))
+  })
 
 type Scope = {
   readonly session: Session.Info
@@ -787,6 +825,8 @@ const notesWrite = Effect.fnUntraced(function* (scope: Scope, args: typeof Args.
   if (!KnowledgeVault.isPagePath(args.path)) return yield* new ToolError({ message: "Invalid request: invalid_path" })
   if (!projectId && !scope.command && Routines.isRoutinePath(args.path))
     return yield* new ToolError({ message: "notes_write can't change Routines/ outside the Command Centre." })
+  if (!projectId && !scope.command && CommandMemory.isMemoryPage(args.path))
+    return yield* new ToolError({ message: "Only the Command Centre can change its own memory pages." })
   const write = begin(scope, "note", targetName(scope), {
     title: args.title ?? pageTitle(args.path, args.body),
     text: preview(args.body),
@@ -1005,6 +1045,10 @@ const commandTool = Effect.fnUntraced(function* (
     const args = yield* decode(name, commandArgs.memory_search, input)
     return { hits: yield* CommandMemory.search(args.query) }
   }
+  if (name === "recent_messages") {
+    yield* decode(name, commandArgs.recent_messages, input)
+    return { messages: yield* CommandMemory.ownMessages(SessionID.make(sessionID)) }
+  }
   if (name === "notify_user") {
     const args = yield* decode(name, commandArgs.notify_user, input)
     return yield* notifyUser(sessionID, args)
@@ -1177,6 +1221,7 @@ const notifyUser = Effect.fnUntraced(function* (sessionID: string, args: typeof 
   const sessions = yield* Session.Service
   const session = yield* sessions.get(SessionID.make(sessionID))
   const id = `nudge_${ulid()}`
+  const spoken = args.spoken?.trim().slice(0, NUDGE_LIMIT)
   const urgency = args.urgency ?? "info"
   const at = Date.now()
   GlobalBus.emit("event", {
@@ -1187,6 +1232,8 @@ const notifyUser = Effect.fnUntraced(function* (sessionID: string, args: typeof 
         id,
         sessionID: session.id,
         summary,
+        ...(spoken ? { spoken } : {}),
+        ...(args.brief ? { brief: true } : {}),
         urgency,
         ...(args.projectId ? { projectId: args.projectId } : {}),
         at,
@@ -1473,7 +1520,7 @@ const threadStop = Effect.fnUntraced(function* (scope: Scope, args: typeof comma
 })
 
 const logAction = (scope: Scope, kind: "message" | "stop", target: ThreadTarget, text?: string) =>
-  CommandActionLog.record({
+  recordAction({
     id: `act_${ulid()}`,
     at: Date.now(),
     kind,
@@ -1482,7 +1529,10 @@ const logAction = (scope: Scope, kind: "message" | "stop", target: ThreadTarget,
     ...(target.project ? { project: target.project.name } : {}),
     ...(text ? { text } : {}),
     by: scope.session.id,
-  } satisfies CommandActions.Action).pipe(
+  })
+
+const recordAction = (action: CommandActions.Action) =>
+  CommandActionLog.record(action).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Command Centre action not logged", { cause: Cause.pretty(cause).split("\n")[0] }),
     ),

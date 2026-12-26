@@ -27,7 +27,7 @@ export class DictationDownloadError extends Error {
 }
 
 type DownloadInput = {
-  model: DownloadableDictationModel
+  model: DownloadableDictationModel | { url: string; size: number; sha256: string }
   target: string
   fetch: (url: string, init: RequestInit) => Promise<Response>
   signal: AbortSignal
@@ -64,7 +64,7 @@ async function transfer(input: DownloadInput) {
   )
   if (free < model.size - have) throw new DictationDownloadError("disk_space", "Not enough disk space for the model")
 
-  const response = await input.fetch(dictationModelURL(model), {
+  const response = await input.fetch("url" in model ? model.url : dictationModelURL(model), {
     signal: input.signal,
     headers: have ? { Range: `bytes=${have}-` } : {},
   })

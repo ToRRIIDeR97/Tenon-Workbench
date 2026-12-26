@@ -4,15 +4,16 @@ import { createSimpleContext } from "@tenon/ui/context"
 import { readPartText } from "@tenon/session-ui/message-part-text"
 import { Harness } from "@tenon/schema/harness"
 import { debounce } from "@solid-primitives/scheduled"
-import { createEffect, createMemo, on, onCleanup } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
+import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { createCachedResource } from "@/utils/page-cache"
 import { useServerSync } from "@/context/server-sync"
-import { useSettings } from "@/context/settings"
+import { useSettings, type CommandCentreSettings } from "@/context/settings"
 import {
   commandDirectory,
   commandFolders,
@@ -23,9 +24,11 @@ import {
 import { useAgentWrites, type AgentWrite } from "@/features/agent-writes/store"
 import { Identifier } from "@/utils/id"
 import { settled } from "@/utils/resource"
-import { normalizeSessionInfo } from "@/utils/session"
+import { normalizeSessionInfo, type HarnessSession } from "@/utils/session"
 import { playSoundById } from "@/utils/sound"
 import { promptRoute } from "./command-strip-target"
+import { createCommandVoice } from "./command-voice"
+import { isAgentNotice, isQuietReply } from "./quiet"
 
 export type CommandThread = {
   id: string
@@ -42,6 +45,9 @@ export type CommandNudge = {
   summary: string
   urgency: CommandNudgeUrgency
   projectId?: string
+  spoken?: string
+  brief?: boolean
+  rest?: number
   at: number
 }
 export type CommandChoice = {
@@ -59,14 +65,24 @@ export function parseCommandNudge(event: { type?: unknown; properties?: unknown 
   if (!summary) return undefined
   const urgency: CommandNudgeUrgency =
     value.urgency === "attention" || value.urgency === "error" ? value.urgency : "info"
+  const spoken = typeof value.spoken === "string" ? value.spoken.trim() : ""
   return {
     id: value.id,
     sessionID: value.sessionID,
     summary,
     urgency,
+    ...(spoken ? { spoken } : {}),
+    ...(value.brief === true ? { brief: true } : {}),
     ...(typeof value.projectId === "string" ? { projectId: value.projectId } : {}),
     at: typeof value.at === "number" ? value.at : Date.now(),
   }
+}
+
+export async function playNudgeSound(settings: ReturnType<typeof useSettings>, urgency: CommandNudgeUrgency) {
+  const { sounds } = settings
+  if (urgency === "error") return sounds.errorsEnabled() ? playSoundById(sounds.errors()) : undefined
+  if (urgency === "info" && sounds.agentEnabled()) return playSoundById(sounds.agent())
+  return sounds.permissionsEnabled() ? playSoundById(sounds.permissions()) : undefined
 }
 
 const DAY = 24 * 60 * 60 * 1000
@@ -95,6 +111,13 @@ export function modelChoice(modelID: string | undefined): ModelChoice | undefine
   if (!modelID || index <= 0 || index === modelID.length - 1) return undefined
   return { providerID: modelID.slice(0, index), modelID: modelID.slice(index + 1) }
 }
+
+export const defaultCommandModel = (
+  current: Pick<CommandCentreSettings, "modelID" | "reasoningEffort">,
+): Harness.ModelSelection | undefined =>
+  current.modelID
+    ? { id: current.modelID, ...(current.reasoningEffort ? { reasoningEffort: current.reasoningEffort } : {}) }
+    : undefined
 
 export function turnWrites(writes: ReadonlyArray<AgentWrite>, turnStart: number | undefined) {
   return writes.filter((write) => turnStart === undefined || write.at >= turnStart)
@@ -125,18 +148,35 @@ export function commandMessages(data: CommandTranscript, sessionID: string | und
   if (!sessionID) return []
   return (data.message[sessionID] ?? []).flatMap((message) => {
     const state = messageState(message)
-    return state ? [{ id: message.id, ...state, text: messageText(data, message.id) }] : []
+    if (!state) return []
+    const text = messageText(data, message.id)
+    if (hiddenMessage(data, message, text)) return []
+    return [{ id: message.id, ...state, text }]
   })
 }
 
 export function lastAskText(data: CommandTranscript, sessionID: string | undefined) {
-  const ask = sessionID ? data.message[sessionID]?.findLast((message) => message.role === "user") : undefined
+  const ask = sessionID ? data.message[sessionID]?.findLast((message) => fromUser(data, message)) : undefined
   return ask ? messageText(data, ask.id).trim().replace(/\s+/g, " ") : ""
 }
 
+export const lastAskAt = (data: CommandTranscript, sessionID: string | undefined) =>
+  sessionID ? data.message[sessionID]?.findLast((message) => fromUser(data, message))?.time.created : undefined
+
+export function lastAskModel(data: CommandTranscript, sessionID: string | undefined) {
+  const message = sessionID ? data.message[sessionID]?.findLast((item) => item.role === "user") : undefined
+  return message?.role === "user" && message.model
+    ? { providerID: message.model.providerID, modelID: message.model.modelID }
+    : undefined
+}
+
 export function lastReplyText(data: CommandTranscript, sessionID: string | undefined) {
-  const reply = sessionID ? data.message[sessionID]?.findLast((message) => message.role === "assistant") : undefined
-  return reply ? messageText(data, reply.id).trim() : ""
+  for (const message of (sessionID ? data.message[sessionID] : undefined)?.toReversed() ?? []) {
+    if (message.role !== "assistant") continue
+    const text = messageText(data, message.id)
+    if (!hiddenMessage(data, message, text)) return text.trim()
+  }
+  return ""
 }
 
 export function commandWorking(status: string | undefined, data: CommandTranscript, sessionID: string) {
@@ -147,8 +187,18 @@ export function commandWorking(status: string | undefined, data: CommandTranscri
 
 export function commandLabel(title: string, data: CommandTranscript, sessionID: string) {
   if (threadLabel(title, undefined)) return title
-  const first = data.message[sessionID]?.find((message) => message.role === "user")
+  const first = data.message[sessionID]?.find((message) => fromUser(data, message))
   return threadLabel(title, first && messageText(data, first.id))
+}
+
+const fromUser = (data: CommandTranscript, message: Message) =>
+  message.role === "user" && !isAgentNotice(messageText(data, message.id))
+
+function hiddenMessage(data: CommandTranscript, message: Message, text: string) {
+  if (message.role === "user") return isAgentNotice(text)
+  if (message.role !== "assistant" || !isQuietReply(text)) return false
+  if (text.trim() || message.time.completed !== undefined) return true
+  return !!message.parentID && isAgentNotice(messageText(data, message.parentID))
 }
 
 function messageState(message: Message) {
@@ -161,6 +211,11 @@ export function messageText(data: CommandTranscript, messageID: string) {
     .flatMap((part) => (part.type === "text" ? [readPartText(data.part_text_accum_delta, part)] : []))
     .join("\n")
 }
+
+const runningOn = (info: HarnessSession) => ({
+  ...(info.harnessInstanceID ? { harnessInstanceID: info.harnessInstanceID, harnessModel: info.harnessModel } : {}),
+  ...(info.harnessRevision === undefined ? {} : { harnessRevision: info.harnessRevision }),
+})
 
 export function compactionDue(compactedAt: number | undefined, now: number) {
   return compactedAt === undefined || now - compactedAt >= DAY
@@ -176,7 +231,9 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
     const serverSDK = useServerSDK()
     const serverSync = useServerSync()
     const settings = useSettings()
-    const [state, setState] = createStore({ sending: false, error: "", nudge: undefined as CommandNudge | undefined })
+    const language = useLanguage()
+    const [state, setState] = createStore({ sending: false, error: "" })
+    const [shownNudge, showNudge] = createSignal<CommandNudge>()
     const workspace = () => layout.home.workspace() ?? undefined
     const client = (directory: string) => ({
       server: serverSDK().server,
@@ -227,6 +284,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
           .sort((left, right) => right.updated - left.updated)
       },
     )
+    const nudged = new Set<(nudge: CommandNudge) => void>()
     const refresh = debounce(() => void refetch(), 500)
     onCleanup(() => refresh.clear())
     createEffect(() => {
@@ -234,16 +292,11 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
         const event = e.details as { type?: string; properties?: Record<string, unknown> }
         const nudge = parseCommandNudge(event)
         if (nudge) {
-          setState("nudge", nudge)
           sync(nudge.sessionID)
-          if (nudge.urgency === "error") {
-            if (settings.sounds.errorsEnabled()) void playSoundById(settings.sounds.errors())
-          } else if (nudge.urgency === "attention") {
-            if (settings.sounds.permissionsEnabled()) void playSoundById(settings.sounds.permissions())
-          } else if (settings.sounds.agentEnabled()) {
-            void playSoundById(settings.sounds.agent())
-          } else if (settings.sounds.permissionsEnabled()) {
-            void playSoundById(settings.sounds.permissions())
+          if (platform.reach) nudged.forEach((listener) => listener(nudge))
+          else {
+            showNudge(nudge)
+            void playNudgeSound(settings, nudge.urgency)
           }
           return
         }
@@ -263,6 +316,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
             ...thread,
             title: info?.title ?? thread.title,
             updated: Math.max(thread.updated, info?.time.updated ?? 0),
+            session: info ? { ...thread.session, ...runningOn(info) } : thread.session,
           }
         })
         .sort((left, right) => right.updated - left.updated),
@@ -309,7 +363,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
     const createThread = async (folder: string, target: string, choice?: CommandChoice) => {
       const current = settings.commandCentre.current()
       const harnessID = choice?.harnessID ?? Harness.InstanceID.make(current.harnessID ?? Harness.OpenCode)
-      const harnessModel = choice ? choice.harnessModel : current.modelID ? { id: current.modelID } : undefined
+      const harnessModel = choice ? choice.harnessModel : defaultCommandModel(current)
       await commandDirectory(client(target)).catch(() => undefined)
       const info = await serverSDK().api.session.create({
         harnessInstanceID: harnessID,
@@ -361,8 +415,23 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       }
     }
 
+    const voice = createCommandVoice({ platform, language, settings, send: (text, sessionID) => send(text, sessionID) })
+    onCleanup(voice.stop)
+
     return {
       directory,
+      voice,
+      onNudge(listener: (nudge: CommandNudge) => void) {
+        nudged.add(listener)
+        return () => void nudged.delete(listener)
+      },
+      modelOf: (sessionID: string | undefined) => lastAskModel(serverSync().session.data, sessionID),
+      showNudge: (nudge: CommandNudge) => void showNudge(nudge),
+      askedAt: (sessionID: string | undefined) => lastAskAt(serverSync().session.data, sessionID),
+      repliedSince: (sessionID: string, at: number) => {
+        const last = serverSync().session.data.message[sessionID]?.at(-1)
+        return last?.role === "assistant" && last.time.created >= at && last.time.completed !== undefined
+      },
       lastWrite: () =>
         writes(latest()?.id).findLast((write) => write.phase === "done" && !!write.undo && !write.failed),
       lastWriteOf: (sessionID: string | undefined) =>
@@ -387,8 +456,8 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       sending: () => state.sending,
       error: () => state.error,
       clearError: () => setState("error", ""),
-      nudge: () => state.nudge,
-      dismissNudge: () => setState("nudge", undefined),
+      nudge: shownNudge,
+      dismissNudge: () => void showNudge(undefined),
       send,
       create: async () => {
         const folder = directory()
