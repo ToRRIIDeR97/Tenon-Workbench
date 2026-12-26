@@ -221,6 +221,12 @@ const api: ElectronAPI = {
   wake: {
     status: () => ipcRenderer.invoke("wake-status"),
     set: (options) => ipcRenderer.invoke("wake-set", options),
+    voice: {
+      teach: () => ipcRenderer.invoke("wake-voice-teach"),
+      phrase: () => ipcRenderer.invoke("wake-voice-phrase"),
+      stop: () => ipcRenderer.invoke("wake-voice-stop"),
+      forget: () => ipcRenderer.invoke("wake-voice-forget"),
+    },
     onStatus: (cb) => {
       const handler = (_: unknown, status: Parameters<typeof cb>[0]) => cb(status)
       ipcRenderer.on("wake-status", handler)
@@ -263,7 +269,7 @@ const api: ElectronAPI = {
     cancel: () => ipcRenderer.invoke("dictation-cancel"),
     warm: () => ipcRenderer.invoke("dictation-warm"),
     onLevel: (cb) => {
-      const handler = (_: unknown, rms: number) => cb(rms)
+      const handler = (_: unknown, rms: number, other?: boolean) => cb(rms, other)
       ipcRenderer.on("dictation-level", handler)
       return () => ipcRenderer.removeListener("dictation-level", handler)
     },

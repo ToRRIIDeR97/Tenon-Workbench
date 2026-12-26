@@ -8,14 +8,18 @@ import { promisify } from "node:util"
 import type { WakeStatus } from "@tenon/app"
 import { DictationDownloadError, downloadModel } from "./dictation-download"
 import type { DictationService } from "./dictation-service"
+import type { OwnerVoice } from "./owner-voice"
+import { PHRASES_NEEDED } from "./voice-print"
 import { write as writeLog } from "./logging"
 import { createWake } from "./wake"
 import { WAKE_ARCHIVE, WAKE_FILES, wakeSupported } from "./wake-assets"
 
 const run = promisify(execFile)
+const TEACHING_LIMIT_MS = 90_000
 
 export function createWakeService(input: {
   dictation: DictationService
+  voice: OwnerVoice
   microphoneTaken: () => Promise<boolean>
   locked: () => boolean
 }) {
@@ -29,6 +33,8 @@ export function createWakeService(input: {
   let received = 0
   let download: { controller: AbortController; done: Promise<void> } | undefined
   let downloadError: string | undefined
+  let teaching: { controller: AbortController; timer?: ReturnType<typeof setTimeout> } | undefined
+  let voiceReceived: number | undefined
 
   const ready = () => WAKE_FILES.every((file) => existsSync(join(folder, file.name)))
   const wake = createWake({
@@ -37,7 +43,7 @@ export function createWakeService(input: {
     waiting: input.dictation.wake.waiting,
     busy: input.dictation.busy,
     microphoneTaken: input.microphoneTaken,
-    locked: input.locked,
+    locked: () => !!teaching || input.locked(),
     onState: (state, error) => {
       writeLog("wake", "wake word state", { state, ...(error ? { error } : {}) })
       changed()
@@ -53,6 +59,13 @@ export function createWakeService(input: {
       received,
       total: WAKE_ARCHIVE.size,
       state: current.state,
+      voice: {
+        learnt: !!input.voice.current(),
+        teaching: !!teaching,
+        needed: PHRASES_NEEDED,
+        total: input.voice.size,
+        ...(voiceReceived === undefined ? {} : { received: voiceReceived }),
+      },
       ...(error ? { error } : {}),
     }
   }
@@ -65,9 +78,9 @@ export function createWakeService(input: {
   input.dictation.wake.onHeard((heard) => {
     const target = owner
     if (!target || target.isDestroyed()) return input.dictation.cancel()
-    const send = (channel: string, value?: unknown) => !target.isDestroyed() && target.send(channel, value)
+    const send = (channel: string, ...values: unknown[]) => !target.isDestroyed() && target.send(channel, ...values)
     input.dictation.wake.takeOver({
-      onLevel: (rms) => send("dictation-level", rms),
+      onLevel: (rms, other) => send("dictation-level", rms, other),
       onLimit: () => send("dictation-limit"),
       onPartial: (text) => send("dictation-partial", text),
       onBands: (values) => send("dictation-bands", values),
@@ -130,7 +143,78 @@ export function createWakeService(input: {
     await download.done
   }
 
+  const keepTeaching = () => {
+    if (!teaching) return
+    clearTimeout(teaching.timer)
+    teaching.timer = setTimeout(stopTeaching, TEACHING_LIMIT_MS)
+    teaching.timer.unref?.()
+  }
+  const stopTeaching = () => {
+    if (!teaching) return
+    clearTimeout(teaching.timer)
+    teaching.controller.abort()
+    teaching = undefined
+    voiceReceived = undefined
+    changed()
+    void wake.check()
+  }
+
+  void input.voice.loaded.then(() => {
+    if (!input.voice.current()) return
+    input.dictation.voiceChanged()
+    input.dictation.wake.stop()
+    changed()
+    void wake.check()
+  })
+
   return {
+    async teach(sender: WebContents): Promise<{ error?: string }> {
+      if (!supported) return { error: "unsupported" }
+      stopTeaching()
+      const mine = { controller: new AbortController() }
+      teaching = mine
+      sender.once("destroyed", stopTeaching)
+      changed()
+      await wake.check()
+      try {
+        await input.voice.prepare(mine.controller.signal, (received) => {
+          voiceReceived = received
+          changed()
+        })
+      } catch (failure) {
+        const code = failure instanceof DictationDownloadError ? failure.code : "failed"
+        if (teaching === mine) stopTeaching()
+        return { error: code }
+      }
+      if (teaching !== mine) return { error: "cancelled" }
+      voiceReceived = undefined
+      keepTeaching()
+      changed()
+      return {}
+    },
+    async phrase(): Promise<{ learnt: number; error?: string }> {
+      const mine = teaching
+      if (!mine) return { learnt: 0, error: "cancelled" }
+      keepTeaching()
+      const heard = await input.dictation.learn(input.voice.model)
+      if (teaching !== mine) return { learnt: 0, error: "cancelled" }
+      if (!heard.print) return { learnt: 0, error: heard.error ?? "failed" }
+      const added = await input.voice.add(heard.print, PHRASES_NEEDED)
+      writeLog("wake", "voice phrase", { learnt: added.learnt, ...(added.error ? { error: added.error } : {}) })
+      if (added.learnt < PHRASES_NEEDED) return added
+      input.dictation.voiceChanged()
+      stopTeaching()
+      return added
+    },
+    stopTeaching,
+    async forget() {
+      stopTeaching()
+      await input.voice.forget()
+      input.dictation.voiceChanged()
+      input.dictation.wake.stop()
+      changed()
+      void wake.check()
+    },
     subscribe(sender: WebContents) {
       if (!senders.has(sender.id)) {
         senders.set(sender.id, sender)

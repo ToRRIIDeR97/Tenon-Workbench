@@ -5,6 +5,7 @@
 // FAKE_DICTATION_SPAWN_LOG appends a line per spawn; FAKE_DICTATION_LOAD_MS delays the "load" answer;
 // FAKE_DICTATION_NEEDS_LOAD=1 refuses "start" until a model has loaded.
 // A "wake" answers "waiting", then "woke" after FAKE_DICTATION_WAKE_MS; FAKE_DICTATION_FAIL_WAKE=1 refuses it.
+// A "voice" is remembered, and "learn" ends the recording with that print.
 import { appendFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 
@@ -16,6 +17,7 @@ let recording = false
 let loaded = false
 let language
 let waiting
+let print = null
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line)
@@ -65,6 +67,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     // A preview that finished after stop (FAKE_DICTATION_LATE_PARTIAL=1): the supervisor must drop it.
     if (process.env.FAKE_DICTATION_LATE_PARTIAL === "1") send({ type: "partial", text: "too late" })
     return
+  }
+  if (request.type === "voice") {
+    print = request.print ?? null
+    return
+  }
+  if (request.type === "learn") {
+    if (!recording) return send({ type: "error", id: request.id, code: "not_recording", message: "Not recording" })
+    recording = false
+    return send({ type: "learnt", id: request.id, print })
   }
   if (request.type === "cancel") {
     clearTimeout(waiting)

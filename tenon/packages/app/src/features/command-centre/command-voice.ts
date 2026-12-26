@@ -4,7 +4,16 @@ import type { useLanguage } from "@/context/language"
 import type { Platform, WakeHeard } from "@/context/platform"
 import type { useSettings } from "@/context/settings"
 import { asksQuestion } from "./reach-policy"
-import { canListen, hearAfterName, listenOnce, rememberLine, say, stopVoice, type Heard } from "./voice"
+import {
+  canListen,
+  hearAfterName,
+  listenOnce,
+  rememberLine,
+  say,
+  SOUND_RETURNS_MS,
+  stopVoice,
+  type Heard,
+} from "./voice"
 
 export const SPOKEN_PREFIX = "(spoken) "
 
@@ -102,7 +111,7 @@ export function createCommandVoice(input: {
       microphone = undefined
       return "text" in heard ? heard.text : undefined
     }
-    const again = () => hear(listenOnce(dictation, { language: spokenLanguage() }))
+    const again = () => hear(listenOnce(dictation, { language: spokenLanguage(), voice: named.voice }))
     const aloud = async (text: string) => {
       setState("phase", "speaking")
       await say(platform.speech, text)
@@ -117,6 +126,8 @@ export function createCommandVoice(input: {
     let text = await hear(hearAfterName(dictation, named))
     if (!here()) return "stopped"
     if (!text) {
+      if (named.ducked) await new Promise((resolve) => setTimeout(resolve, SOUND_RETURNS_MS))
+      if (!here()) return "stopped"
       await aloud(prompt())
       if (!here()) return "stopped"
       text = await again()

@@ -29,6 +29,7 @@ import { createRemoteAccess } from "./remote-access/controller"
 import { getStore } from "./store"
 import { createDictationService } from "./dictation-service"
 import { createReachService } from "./reach"
+import { createOwnerVoice } from "./owner-voice"
 import { createWakeService } from "./wake-service"
 import { createSpeechService } from "./speech-service"
 import { createMailService, startMailEndpoint } from "./mail/service"
@@ -463,7 +464,8 @@ const main = Effect.gen(function* () {
     relaunch,
     prepareOlderVersion: () => void prepareOlderVersion(),
   }
-  const dictation = createDictationService()
+  const ownerVoice = createOwnerVoice()
+  const dictation = createDictationService({ voice: ownerVoice.current })
   const reach = createReachService({ dictating: dictation.busy })
   registerIpcHandlers({
     killSidecar: () => killSidecar(),
@@ -507,6 +509,7 @@ const main = Effect.gen(function* () {
     reach,
     wake: createWakeService({
       dictation,
+      voice: ownerVoice,
       microphoneTaken: reach.otherAppUsesMicrophone,
       locked: reach.locked,
     }),

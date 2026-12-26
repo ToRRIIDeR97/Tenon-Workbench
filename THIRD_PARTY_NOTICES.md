@@ -14,6 +14,7 @@ part of this repository.
 | earshot | Voice activity detection | MIT OR Apache-2.0 | https://github.com/pykeio/earshot |
 | sherpa-onnx | "Hey Tenon" keyword spotting (Windows, `sherpa-onnx-c-api.dll`) and its model | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 | ONNX Runtime | Runs the keyword spotter's model (Windows, `onnxruntime.dll`) | MIT | https://github.com/microsoft/onnxruntime |
+| 3D-Speaker CAM++ | Speaker model for "Only answer to my voice" (downloaded, Windows) | Apache-2.0 | https://github.com/modelscope/3D-Speaker |
 | ripgrep | File and text search in the desktop app (not part of the dictation engine) | Unlicense OR MIT | https://github.com/BurntSushi/ripgrep |
 | ggml (vendored by transcribe-cpp-sys) | Tensor runtime | MIT | https://github.com/ggml-org/ggml |
 

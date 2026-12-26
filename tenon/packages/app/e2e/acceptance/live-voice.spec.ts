@@ -89,7 +89,14 @@ async function start(page: Page, input: { settings?: Record<string, unknown>; fo
         received: 0,
         total: 17_626_723,
         state: "listening",
+        voice: { learnt: false, teaching: false, needed: 5, total: 28_281_165 },
       }
+      const statuses = new Set<(value: typeof status) => void>()
+      const changeVoice = (voice: Partial<typeof status.voice>) => {
+        Object.assign(status.voice, voice)
+        statuses.forEach((listener) => listener({ ...status, voice: { ...status.voice } }))
+      }
+      const answers = [{ learnt: 1 }, { learnt: 1, error: "different" }, { learnt: 2 }, { learnt: 3 }, { learnt: 4 }]
       Object.assign(window, {
         __fake: state,
         __platform: {
@@ -130,7 +137,22 @@ async function start(page: Page, input: { settings?: Record<string, unknown>; fo
               state.wakeSet.push(options)
               return status
             },
-            onStatus: off,
+            voice: {
+              teach: async () => {
+                state.calls.push("teach")
+                return {}
+              },
+              phrase: async () => {
+                state.calls.push("phrase")
+                state.recording = false
+                const answer = answers.shift() ?? { learnt: 5 }
+                if (answer.learnt === 5) changeVoice({ learnt: true })
+                return answer
+              },
+              stop: async () => undefined,
+              forget: async () => changeVoice({ learnt: false }),
+            },
+            onStatus: listen(statuses),
             onHeard: (listener: Fake["heard"]) => {
               state.heard = (value) => {
                 state.recording = true
@@ -281,4 +303,42 @@ test("Settings turns Hey Tenon on together with Speak to me", async ({ page }) =
   await row.getByRole("switch").click({ force: true })
   await expect.poll(() => fake(page, (value) => value.wakeSet.at(-1))).toMatchObject({ on: true })
   await expect(page.locator('[data-action="command-centre-voice"]').getByRole("switch")).toBeChecked()
+})
+
+test("Settings teaches Tenon the user's voice phrase by phrase, and forgets it", async ({ page }) => {
+  await start(page)
+  await page.goto("/")
+  await page.getByRole("button", { name: "Settings", exact: true }).click()
+  const dialog = page.locator(".settings-v2-dialog")
+  await dialog.getByRole("tab", { name: "Command Centre" }).click()
+  const row = dialog.locator('[data-action="command-centre-my-voice"]')
+  await expect(dialog.getByText("Only answer to my voice")).toBeVisible()
+  await row.getByRole("button", { name: "Teach my voice" }).click()
+  await expect(dialog.getByText("Say “Hey Tenon” (1 of 5)")).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath("teaching.png") })
+  const count = (name: string) =>
+    fake(page, (value) => value.calls).then((calls) => calls.filter((call) => call === name).length)
+  let spoken = 0
+  const say = async () => {
+    spoken += 1
+    await expect.poll(() => count("start")).toBe(spoken)
+    await page.waitForTimeout(150)
+    await fake(page, (value) => void (value.level = 0.3))
+    await page.waitForTimeout(500)
+    await fake(page, (value) => void (value.level = 0))
+    await expect.poll(() => count("phrase")).toBe(spoken)
+  }
+  await say()
+  await expect(dialog.getByText("Say “Hey Tenon” (2 of 5)")).toBeVisible()
+  await say()
+  await expect(dialog.getByText("That sounded like a different voice.", { exact: false })).toBeVisible()
+  await say()
+  await say()
+  await expect(dialog.getByText("what's on my calendar today?” (4 of 5)", { exact: false })).toBeVisible()
+  await say()
+  await say()
+  await expect(dialog.getByText("Tenon knows your voice", { exact: false })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath("learnt.png") })
+  await row.getByRole("button", { name: "Forget" }).click()
+  await expect(row.getByRole("button", { name: "Teach my voice" })).toBeVisible()
 })

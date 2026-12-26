@@ -238,14 +238,20 @@ export function registerIpcHandlers(deps: Deps) {
       port: typeof input?.port === "number" ? input.port : Number.NaN,
     }),
   )
-  trustedHandle("dictation-start", (event, options: { language?: unknown } | undefined) =>
-    deps.dictation.start(
-      (rms) => !event.sender.isDestroyed() && event.sender.send("dictation-level", rms),
-      () => !event.sender.isDestroyed() && event.sender.send("dictation-limit"),
-      (text) => !event.sender.isDestroyed() && event.sender.send("dictation-partial", text),
-      { language: typeof options?.language === "string" ? options.language : undefined },
-      (values) => !event.sender.isDestroyed() && event.sender.send("dictation-bands", values),
-    ),
+  trustedHandle(
+    "dictation-start",
+    (event, options: { language?: unknown; duck?: unknown; mine?: unknown } | undefined) =>
+      deps.dictation.start(
+        (rms, other) => !event.sender.isDestroyed() && event.sender.send("dictation-level", rms, other),
+        () => !event.sender.isDestroyed() && event.sender.send("dictation-limit"),
+        (text) => !event.sender.isDestroyed() && event.sender.send("dictation-partial", text),
+        {
+          language: typeof options?.language === "string" ? options.language : undefined,
+          duck: options?.duck === true,
+          mine: options?.mine === true,
+        },
+        (values) => !event.sender.isDestroyed() && event.sender.send("dictation-bands", values),
+      ),
   )
   trustedHandle("dictation-transcribe", (_event, samples: unknown) => {
     if (!(samples instanceof Float32Array) || samples.length > 30 * 60 * 16_000)
@@ -294,6 +300,10 @@ export function registerIpcHandlers(deps: Deps) {
   trustedHandle("speech-say", (_event, text: unknown) => deps.speech.say(text))
   trustedHandle("speech-stop", () => deps.speech.stop())
   trustedHandle("wake-status", (event) => deps.wake.subscribe(event.sender))
+  trustedHandle("wake-voice-teach", (event) => deps.wake.teach(event.sender))
+  trustedHandle("wake-voice-phrase", () => deps.wake.phrase())
+  trustedHandle("wake-voice-stop", () => deps.wake.stopTeaching())
+  trustedHandle("wake-voice-forget", () => deps.wake.forget())
   trustedHandle("wake-set", (event, options: unknown) => deps.wake.set(event.sender, options))
   trustedHandle("reach-idle", () => deps.reach.idle())
   trustedHandle("reach-presence", () => deps.reach.presence())

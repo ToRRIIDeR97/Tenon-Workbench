@@ -19,7 +19,7 @@ test("hearing the name turns waiting into a recording that stop finishes", async
   expect(await dictation.waitForName({ folder: "wake", language: "en" })).toBe(true)
   expect(dictation.waiting()).toBe(true)
   expect(dictation.status()).toBe("idle")
-  expect(await heard).toEqual({ quietMs: 320, more: false })
+  expect(await heard).toEqual({ quietMs: 320, more: false, voice: 0, ducked: false })
   expect(dictation.status()).toBe("recording")
   expect(dictation.waiting()).toBe(false)
   expect(await dictation.stop()).toBe("hello (en)")

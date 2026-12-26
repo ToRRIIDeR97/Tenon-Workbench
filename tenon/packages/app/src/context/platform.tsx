@@ -55,11 +55,11 @@ export type DictationModelState = {
 }
 export type DictationDownloadProgress = { id: DictationModelID; received: number; total: number }
 export type DictationPlatform = {
-  start(options?: { language?: string }): Promise<{ error?: DictationFailure }>
+  start(options?: { language?: string; duck?: boolean; mine?: boolean }): Promise<{ error?: DictationFailure }>
   stop(): Promise<{ text?: string; error?: DictationFailure }>
   cancel(): Promise<void>
   warm?(): Promise<void>
-  onLevel(cb: (rms: number) => void): () => void
+  onLevel(cb: (rms: number, other?: boolean) => void): () => void
   onPartial?(cb: (text: string) => void): () => void
   transcribe?(samples: Float32Array): Promise<{ text?: string; error?: DictationFailure }>
   onBands?(cb: (values: number[]) => void): () => void
@@ -107,12 +107,20 @@ export type WakeStatus = {
   received: number
   total: number
   state: "off" | "listening" | "paused"
+  voice?: { learnt: boolean; teaching: boolean; needed: number; total: number; received?: number }
   error?: string
 }
-export type WakeHeard = { quietMs: number; more: boolean }
+export type WakeVoice = {
+  teach(): Promise<{ error?: string }>
+  phrase(): Promise<{ learnt: number; error?: string }>
+  stop(): Promise<void>
+  forget(): Promise<void>
+}
+export type WakeHeard = { quietMs: number; more: boolean; voice?: number; ducked?: boolean }
 export type WakePlatform = {
   status(): Promise<WakeStatus>
   set(options: { on: boolean; language?: string }): Promise<WakeStatus>
+  voice?: WakeVoice
   onStatus(cb: (status: WakeStatus) => void): () => void
   onHeard(cb: (heard: WakeHeard) => void): () => void
 }

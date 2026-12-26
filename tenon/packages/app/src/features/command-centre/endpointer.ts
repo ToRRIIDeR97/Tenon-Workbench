@@ -7,23 +7,28 @@ const FLOOR_WINDOW_MS = 3_000
 const LOUDEST_FLOOR = 0.04
 const QUIETEST_SPEECH = 0.003
 const OVER_FLOOR = 2.2
+const SAME_VOICE = 0.35
 
 export type ListenState = "listening" | "done" | "silent"
 
-export function createEndpointer(startedAt: number, options: { silentAfter?: number; now?: number } = {}) {
+export function createEndpointer(
+  startedAt: number,
+  options: { silentAfter?: number; now?: number; voice?: number } = {},
+) {
   const silentAfter = options.silentAfter ?? SILENT_AFTER_MS
+  const quietest = Math.max(QUIETEST_SPEECH, (options.voice ?? 0) * SAME_VOICE)
   let recent: { at: number; rms: number }[] = []
   let last = options.now ?? startedAt
   let voiced = 0
   let heardAt: number | undefined
   let speaking = false
   return {
-    level(rms: number, at: number): ListenState {
+    level(rms: number, at: number, other = false): ListenState {
       const step = Math.min(FORGET_MS, Math.max(0, at - last))
       last = at
       recent = [...recent.filter((item) => at - item.at <= FLOOR_WINDOW_MS), { at, rms }]
       const floor = Math.min(LOUDEST_FLOOR, ...recent.map((item) => item.rms))
-      if (rms > Math.max(QUIETEST_SPEECH, floor * OVER_FLOOR)) {
+      if (!other && rms > Math.max(quietest, floor * OVER_FLOOR)) {
         voiced += step
         heardAt = at
         if (voiced >= SPEECH_MS) speaking = true

@@ -1,5 +1,7 @@
 mod audio;
+mod duck;
 mod language;
+mod voice;
 mod wake;
 
 use std::io::{BufRead, Write};
@@ -16,6 +18,8 @@ use transcribe_cpp::{CancelToken, Model, RunOptions, Session};
 use audio::{LevelSink, SharedSamples, WakeFeed};
 
 const PREVIEW_EVERY: Duration = Duration::from_millis(1200);
+const DUCKING_TAKES: Duration = Duration::from_millis(700);
+const WHO_EVERY: Duration = Duration::from_millis(400);
 const PREVIEW_MIN_SAMPLES: usize = 12_800;
 const PREVIEW_MAX_SAMPLES: usize = 28 * 16_000;
 
@@ -40,6 +44,7 @@ impl Events {
     }
 }
 
+type SharedDuck = Arc<Mutex<Option<duck::Ducked>>>;
 type SharedSession = Arc<Mutex<Option<Session>>>;
 
 struct Engine {
@@ -50,6 +55,9 @@ struct Engine {
     language: Option<String>,
     preview: Option<CancelToken>,
     waking: bool,
+    ducked: SharedDuck,
+    owner: Option<Arc<voice::Owner>>,
+    only_owner: bool,
 }
 
 fn main() {
@@ -62,6 +70,9 @@ fn main() {
         language: None,
         preview: None,
         waking: false,
+        ducked: Arc::new(Mutex::new(None)),
+        owner: None,
+        only_owner: false,
     };
     events.send(json!({ "type": "ready" }));
 
@@ -97,6 +108,8 @@ impl Engine {
                     .get("language")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
+                request.get("duck").and_then(Value::as_bool) == Some(true),
+                request.get("mine").and_then(Value::as_bool) == Some(true),
             ),
             Some("wake") => match request.get("model").and_then(Value::as_str) {
                 Some(path) => self.wake(
@@ -113,6 +126,13 @@ impl Engine {
             },
             Some("stop") => self.stop(id),
             Some("cancel") => self.cancel(),
+            Some("voice") => self.know_voice(id, &request),
+            Some("learn") => match request.get("model").and_then(Value::as_str) {
+                Some(path) => self.learn(id, PathBuf::from(path)),
+                None => self
+                    .events
+                    .error(id, "bad_request", "learn needs a voice model"),
+            },
             Some("transcribe_file") => match request.get("path").and_then(Value::as_str) {
                 Some(path) => self.transcribe_file(id, path),
                 None => self
@@ -149,7 +169,7 @@ impl Engine {
         self.session.lock().map(|s| s.is_some()).unwrap_or(false)
     }
 
-    fn start(&mut self, id: Option<&str>, language: Option<String>) {
+    fn start(&mut self, id: Option<&str>, language: Option<String>, duck: bool, mine: bool) {
         if self.recorder.is_some() {
             return self
                 .events
@@ -162,10 +182,22 @@ impl Engine {
                 .events
                 .error(id, "no_model", "No speech model is loaded");
         }
+        if duck && duck::others_are_playing() {
+            duck_others(&self.ducked);
+            std::thread::sleep(DUCKING_TAKES);
+        }
         let sink = LevelSink::new(self.events.clone());
         let samples = sink.shared();
-        if self.record(id, sink) {
-            self.preview = Some(self.start_preview(samples));
+        let someone_else = sink.someone_else();
+        self.only_owner = mine;
+        if !self.record(id, sink) {
+            stop_ducking(&self.ducked);
+        } else {
+            let stopped = self.start_preview(samples.clone());
+            if let Some(owner) = self.owner.clone().filter(|_| mine) {
+                follow_voice(owner, samples, someone_else, stopped.clone());
+            }
+            self.preview = Some(stopped);
         }
     }
 
@@ -221,14 +253,16 @@ impl Engine {
             },
         );
         let samples = sink.shared();
+        let someone_else = sink.someone_else();
         if !self.record(id, sink) {
             return;
         }
         self.waking = true;
+        self.only_owner = true;
         self.events.send(json!({ "type": "waiting", "id": id }));
         let stopped = CancelToken::new();
         self.preview = Some(stopped.clone());
-        self.wait_for_name(detector, heard, samples, waiting, stopped);
+        self.wait_for_name(detector, heard, samples, waiting, stopped, someone_else);
     }
 
     fn wait_for_name(
@@ -238,9 +272,12 @@ impl Engine {
         samples: SharedSamples,
         waiting: Arc<AtomicBool>,
         stopped: CancelToken,
+        someone_else: Arc<AtomicBool>,
     ) {
         let events = self.events.clone();
         let session = self.session.clone();
+        let ducked = self.ducked.clone();
+        let owner = self.owner.clone();
         let options = language::run_options(Some("en"), &self.languages);
         std::thread::spawn(move || {
             while let Ok(audio) = heard.recv() {
@@ -277,15 +314,42 @@ impl Engine {
                     events.send(json!({ "type": "not_the_name" }));
                     continue;
                 };
+                if owner
+                    .as_ref()
+                    .is_some_and(|owner| !owner.said_the_name(&clip))
+                {
+                    events.send(json!({ "type": "not_the_owner" }));
+                    continue;
+                }
+                let playing = duck::others_are_playing();
+                if playing {
+                    duck_others(&ducked);
+                }
+                if stopped.is_cancelled() {
+                    return stop_ducking(&ducked);
+                }
+                let voice = audio::voice_level(&clip);
                 let (quiet, more) = {
                     let mut kept = samples.lock().unwrap_or_else(|p| p.into_inner());
                     waiting.store(false, Ordering::Release);
                     let late: Vec<f32> = heard.try_iter().flatten().collect();
                     let earlier = kept.len().saturating_sub(clip.len() + late.len());
                     kept.drain(..earlier);
-                    (audio::quiet_ms(&kept), more || audio::has_speech(&late))
+                    (
+                        audio::quiet_ms(&kept),
+                        more || audio::has_speech_as_loud_as(&late, voice),
+                    )
                 };
-                return events.send(json!({ "type": "woke", "quiet_ms": quiet, "more": more }));
+                if let Some(owner) = owner {
+                    follow_voice(owner, samples.clone(), someone_else, stopped);
+                }
+                return events.send(json!({
+                    "type": "woke",
+                    "quiet_ms": quiet,
+                    "more": more,
+                    "voice": voice,
+                    "ducked": playing,
+                }));
             }
         });
     }
@@ -349,6 +413,7 @@ impl Engine {
 
     fn stop(&mut self, id: Option<&str>) {
         self.stop_preview();
+        stop_ducking(&self.ducked);
         let Some(recorder) = self.recorder.take() else {
             return self.events.error(id, "not_recording", "Not recording");
         };
@@ -363,12 +428,15 @@ impl Engine {
             }
         };
         let waking = std::mem::take(&mut self.waking);
-        self.transcribe(id, samples, waking);
+        let mine = std::mem::take(&mut self.only_owner);
+        let owner = self.owner.clone().filter(|_| mine);
+        self.transcribe(id, samples, waking, owner);
     }
 
     fn cancel(&mut self) {
         self.waking = false;
         self.stop_preview();
+        stop_ducking(&self.ducked);
         if let Some(recorder) = self.recorder.take() {
             let _ = recorder.stop();
         }
@@ -381,18 +449,78 @@ impl Engine {
                 .error(id, "no_model", "No speech model is loaded");
         }
         match audio::read_wav_16k_mono(path) {
-            Ok(samples) => self.transcribe(id, samples, false),
+            Ok(samples) => self.transcribe(id, samples, false, None),
             Err(message) => self.events.error(id, "bad_audio", message),
         }
     }
 
-    fn transcribe(&self, id: Option<&str>, samples: Vec<f32>, woken: bool) {
+    fn know_voice(&mut self, id: Option<&str>, request: &Value) {
+        let print: Vec<f32> = request
+            .get("print")
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(Value::as_f64)
+                    .map(|v| v as f32)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.owner = None;
+        if print.is_empty() {
+            return;
+        }
+        let model = request
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        match voice::Voices::open(&PathBuf::from(model)) {
+            Some(voices) => self.owner = Some(Arc::new(voice::Owner::new(voices, print))),
+            None => self
+                .events
+                .error(id, "voice_failed", "The voice model did not load"),
+        }
+    }
+
+    fn learn(&mut self, id: Option<&str>, model: PathBuf) {
+        self.stop_preview();
+        stop_ducking(&self.ducked);
+        let Some(recorder) = self.recorder.take() else {
+            return self.events.error(id, "not_recording", "Not recording");
+        };
+        let samples = match recorder.stop() {
+            Ok(stopped) => stopped.sink.into_samples(),
+            Err(error) => {
+                return self
+                    .events
+                    .error(id, microphone_code(error.kind()), error.to_string())
+            }
+        };
+        let Some(voices) = voice::Voices::open(&model) else {
+            return self
+                .events
+                .error(id, "voice_failed", "The voice model did not load");
+        };
+        self.events
+            .send(json!({ "type": "learnt", "id": id, "print": voices.learn(&samples) }));
+    }
+
+    fn transcribe(
+        &self,
+        id: Option<&str>,
+        samples: Vec<f32>,
+        woken: bool,
+        owner: Option<Arc<voice::Owner>>,
+    ) {
         let events = self.events.clone();
         let session = self.session.clone();
         let options = self.run_options();
         let id = id.map(str::to_owned);
         std::thread::spawn(move || {
-            let speech = audio::trim_to_speech(&samples);
+            let own = owner
+                .as_ref()
+                .map_or(samples.as_slice(), |owner| owner.own_part(&samples));
+            let speech = audio::trim_to_speech(own);
             if speech.is_empty() {
                 return events.send(json!({ "type": "final", "id": id, "text": "" }));
             }
@@ -413,6 +541,32 @@ impl Engine {
             }
         });
     }
+}
+
+fn follow_voice(
+    owner: Arc<voice::Owner>,
+    samples: SharedSamples,
+    someone_else: Arc<AtomicBool>,
+    stopped: CancelToken,
+) {
+    std::thread::spawn(move || {
+        while !stopped.is_cancelled() {
+            let latest = {
+                let all = samples.lock().unwrap_or_else(|p| p.into_inner());
+                all[all.len().saturating_sub(voice::LISTEN_SAMPLES)..].to_vec()
+            };
+            someone_else.store(owner.is_someone_else(&latest), Ordering::Release);
+            std::thread::sleep(WHO_EVERY);
+        }
+    });
+}
+
+fn duck_others(ducked: &SharedDuck) {
+    *ducked.lock().unwrap_or_else(|p| p.into_inner()) = Some(duck::others());
+}
+
+fn stop_ducking(ducked: &SharedDuck) {
+    ducked.lock().unwrap_or_else(|p| p.into_inner()).take();
 }
 
 fn microphone_code(kind: ErrorKind) -> &'static str {
