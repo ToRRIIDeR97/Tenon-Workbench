@@ -48,6 +48,7 @@ import { nativeT } from "./native-translations"
 import type { DictationService } from "./dictation-service"
 import type { SpeechService } from "./speech-service"
 import type { ReachService } from "./reach"
+import type { WakeService } from "./wake-service"
 import { currentCard } from "./widget"
 import type { MailService } from "./mail/service"
 import type { HarnessSyncService } from "./harness-sync/service"
@@ -125,6 +126,7 @@ type Deps = {
   dictation: DictationService
   speech: SpeechService
   reach: ReachService
+  wake: WakeService
   mail: MailService
   harnessSync: HarnessSyncService
   threadSync: ThreadSyncPlatform
@@ -291,6 +293,8 @@ export function registerIpcHandlers(deps: Deps) {
   trustedHandle("speech-prepare", () => deps.speech.prepare())
   trustedHandle("speech-say", (_event, text: unknown) => deps.speech.say(text))
   trustedHandle("speech-stop", () => deps.speech.stop())
+  trustedHandle("wake-status", (event) => deps.wake.subscribe(event.sender))
+  trustedHandle("wake-set", (event, options: unknown) => deps.wake.set(event.sender, options))
   trustedHandle("reach-idle", () => deps.reach.idle())
   trustedHandle("reach-presence", () => deps.reach.presence())
   trustedHandle("reach-claim", (_event, id: unknown) => deps.reach.claim(id))

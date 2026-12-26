@@ -1,0 +1,197 @@
+use std::path::Path;
+
+pub const KEEP_SAMPLES: usize = 10 * 16_000;
+pub const CHECK_SAMPLES: usize = 3 * 16_000;
+
+const NAME_STARTS: [&str; 5] = ["hey", "hay", "hi", "he", "a"];
+const SPELLINGS: [&str; 5] = [
+    "▁HE Y ▁T EN ON",
+    "▁HE Y ▁T EN N ON",
+    "▁HE Y ▁T EN N EN",
+    "▁HE Y ▁T EN AN",
+    "▁HE Y ▁T EN N IN",
+];
+const BOOST: f32 = 3.0;
+const THRESHOLD: f32 = 0.1;
+
+pub fn keywords() -> String {
+    SPELLINGS
+        .iter()
+        .map(|tokens| format!("{tokens} :{BOOST} #{THRESHOLD} @HEY_TENON"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn is_name(word: &str) -> bool {
+    let Some(rest) = word.strip_prefix('t') else {
+        return false;
+    };
+    let vowel = |letter: char| "aeiouy".contains(letter);
+    let after_first = rest.trim_start_matches(vowel);
+    let first = rest.len() - after_first.len();
+    let after_n = after_first.trim_start_matches('n');
+    let middle = after_first.len() - after_n.len();
+    let after_second = after_n.trim_start_matches(vowel);
+    let second = after_n.len() - after_second.len();
+    (1..=2).contains(&first)
+        && (1..=2).contains(&middle)
+        && (1..=2).contains(&second)
+        && matches!(after_second, "n" | "nn" | "ng")
+}
+
+pub fn after_name(text: &str) -> Option<&str> {
+    let mut words: Vec<(String, usize)> = Vec::new();
+    let mut start = None;
+    for (at, letter) in text.char_indices().chain([(text.len(), ' ')]) {
+        if letter.is_alphanumeric() || letter == '\'' {
+            start.get_or_insert(at);
+        } else if let Some(from) = start.take() {
+            words.push((text[from..at].to_lowercase(), at));
+        }
+    }
+    let rest =
+        |end: usize| text[end..].trim_start_matches(|letter: char| !letter.is_alphanumeric());
+    words.windows(2).enumerate().find_map(|(index, pair)| {
+        if !NAME_STARTS.contains(&pair[0].0.as_str()) {
+            return None;
+        }
+        if is_name(&pair[1].0) {
+            return Some(rest(pair[1].1));
+        }
+        let split = words.get(index + 2)?;
+        (pair[1].0.len() >= 2 && is_name(&format!("{}{}", pair[1].0, split.0)))
+            .then(|| rest(split.1))
+    })
+}
+
+#[cfg(windows)]
+pub struct Detector {
+    spotter: sherpa_onnx::KeywordSpotter,
+    stream: sherpa_onnx::OnlineStream,
+}
+
+#[cfg(windows)]
+impl Detector {
+    pub fn open(folder: &Path) -> Option<Self> {
+        let file = |name: &str| Some(folder.join(name).to_string_lossy().into_owned());
+        let mut config = sherpa_onnx::KeywordSpotterConfig::default();
+        config.model_config.transducer.encoder = file("encoder.onnx");
+        config.model_config.transducer.decoder = file("decoder.onnx");
+        config.model_config.transducer.joiner = file("joiner.onnx");
+        config.model_config.tokens = file("tokens.txt");
+        config.model_config.num_threads = 1;
+        config.keywords_buf = Some(keywords());
+        let spotter = sherpa_onnx::KeywordSpotter::create(&config)?;
+        let stream = spotter.create_stream();
+        Some(Self { spotter, stream })
+    }
+
+    pub fn feed(&mut self, samples: &[f32]) -> bool {
+        self.stream.accept_waveform(16_000, samples);
+        let mut found = false;
+        while self.spotter.is_ready(&self.stream) {
+            self.spotter.decode(&self.stream);
+            let heard = self
+                .spotter
+                .get_result(&self.stream)
+                .is_some_and(|result| !result.keyword.is_empty());
+            if heard {
+                found = true;
+                self.spotter.reset(&self.stream);
+            }
+        }
+        found
+    }
+}
+
+#[cfg(not(windows))]
+pub struct Detector;
+
+#[cfg(not(windows))]
+impl Detector {
+    pub fn open(_folder: &Path) -> Option<Self> {
+        None
+    }
+
+    pub fn feed(&mut self, _samples: &[f32]) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_is_found_however_dictation_spells_it() {
+        for spelled in [
+            "Hey Tenon.",
+            "Hey, Tenan",
+            "Hey Tinon",
+            "hey tainon!",
+            "Hey Tenong",
+            "Hey Tennon",
+            "Hey ten on",
+        ] {
+            assert_eq!(after_name(spelled), Some(""), "{spelled}");
+        }
+    }
+
+    #[test]
+    fn words_after_the_name_are_kept_and_words_before_it_dropped() {
+        assert_eq!(
+            after_name("So anyway. Hey Tenon, move my three o'clock to tomorrow."),
+            Some("move my three o'clock to tomorrow.")
+        );
+    }
+
+    #[test]
+    fn other_words_are_not_the_name() {
+        for other in [
+            "",
+            "Hey",
+            "Hey, tenant of mine.",
+            "Hey Dennis, are you there?",
+            "Hey, tennis today?",
+            "The tenon fits the mortise.",
+            "They ten and on it goes.",
+            "Hey there, on we go",
+        ] {
+            assert_eq!(after_name(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn spoken_samples_wake_it_and_near_misses_do_not() {
+        let (Ok(model), Ok(clips)) = (
+            std::env::var("TENON_WAKE_MODEL"),
+            std::env::var("TENON_WAKE_CLIPS"),
+        ) else {
+            return;
+        };
+        let mut detector = Detector::open(Path::new(&model)).unwrap();
+        let mut heard = |folder: &str| {
+            let files: Vec<_> = std::fs::read_dir(Path::new(&clips).join(folder))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            let woke = files
+                .iter()
+                .filter(|file| {
+                    let mut samples =
+                        crate::audio::read_wav_16k_mono(&file.to_string_lossy()).unwrap();
+                    samples.extend(vec![0.0; 16_000]);
+                    samples
+                        .chunks(480)
+                        .fold(false, |found, part| detector.feed(part) || found)
+                })
+                .count();
+            (woke, files.len())
+        };
+        let (spoken, all) = heard("pos");
+        let (near, _) = heard("near");
+        println!("woke on {spoken}/{all}, near misses {near}");
+        assert!(spoken * 100 >= all * 80);
+        assert!(near <= 8);
+    }
+}

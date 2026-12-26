@@ -1001,6 +1001,7 @@ export function CommandHub(props: {
       </Presence>
       <form
         data-component="hub-dock"
+        data-dictation-row="line"
         class="pointer-events-auto flex h-14 w-full max-w-[560px] items-center gap-2 rounded-[28px] bg-v2-background-bg-raised pl-5 pr-2.5 shadow-[0_0_0_1px_var(--v2-border-border-base),var(--v2-elevation-floating)] focus-within:shadow-[0_0_0_2px_var(--v2-border-border-focus),var(--v2-elevation-floating)]"
         onSubmit={(event) => {
           event.preventDefault()
@@ -1022,7 +1023,9 @@ export function CommandHub(props: {
           onKeyDown={(event) => event.key === "Escape" && setState("sheet", false)}
         />
         <Show when={platform.dictation}>
-          {(dictation) => <PromptDictationButton dictation={dictation()} restoreFocus={() => dockInput?.focus()} />}
+          {(dictation) => (
+            <PromptDictationButton dictation={dictation()} restoreFocus={() => dockInput?.focus()} onSend={send} />
+          )}
         </Show>
         <IconButtonV2
           type="submit"

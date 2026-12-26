@@ -18,7 +18,7 @@ describe("command card wiring", () => {
     expect(strip).toContain("commandStripAnchor()")
     expect(strip).toContain('data-slot="command-trigger-slit"')
     expect(strip).toContain('data-action="command-bar-history"')
-    expect(strip).toContain('data-action="command-bar-tts"')
+    expect(strip).toContain("<LivePill")
   })
 
   test("AC-9 the card shows its shortcut", () => {

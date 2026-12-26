@@ -309,6 +309,11 @@ export const dict = {
   "dictation.live.label": "Live transcript",
   "dictation.live.listening": "Listening…",
   "dictation.live.stop": "Stop",
+  "dictation.live.stop.hint": "Stop and keep the text to edit",
+  "dictation.live.send": "Send",
+  "dictation.live.send.hint": "Finish and send",
+  "dictation.live.discard": "Discard",
+  "dictation.live.sending": "Sending…",
   "dictation.live.finishing": "Finishing…",
   "dictation.live.language": "Transcribing in {{name}}",
   "dictation.live.detect": "Detect language",
@@ -1262,9 +1267,12 @@ export const dict = {
   "secondBrain.commandCentre.strip.dashboard": "Dashboard",
   "secondBrain.commandCentre.strip.memoryHint": "Continuous memory · older history searchable",
   "secondBrain.commandCentre.strip.dismissNudge": "Dismiss update",
-  "secondBrain.commandCentre.strip.ttsOn": "Mute spoken replies",
-  "secondBrain.commandCentre.strip.ttsOff": "Speak replies aloud",
   "secondBrain.commandCentre.strip.speaking": "Speaking…",
+  "secondBrain.commandCentre.live": "Live",
+  "secondBrain.commandCentre.live.on": "Live conversation is on. Turn it off to just type and read.",
+  "secondBrain.commandCentre.live.off": "Turn on to hear replies and answer questions aloud",
+  "secondBrain.commandCentre.wake.prompt": "Yes? What do you need?",
+  "secondBrain.commandCentre.wake.on": "Listening for “Hey Tenon”",
   "secondBrain.commandCentre.voice.listening": "Listening…",
   "secondBrain.commandCentre.voice.heard": "I heard: {{text}}",
   "secondBrain.commandCentre.voice.notSent": "Sorry, I couldn't send that.",
@@ -1499,6 +1507,21 @@ export const dict = {
   "secondBrain.commandCentre.settings.voice": "Speak to me",
   "secondBrain.commandCentre.settings.voice.description":
     "Juniper reads questions and the daily brief aloud, then listens for your answer. Voice and dictation run on this computer.",
+  "secondBrain.commandCentre.settings.wake": "Listen for “Hey Tenon”",
+  "secondBrain.commandCentre.settings.wake.description":
+    "Say it at any time to start talking. Keeps the microphone on and listens on this computer only.",
+  "secondBrain.commandCentre.settings.wake.size":
+    "Say it at any time to start talking. Keeps the microphone on and listens on this computer only. Downloads {{size}} MB.",
+  "secondBrain.commandCentre.settings.wake.progress": "Downloading: {{percent}}%",
+  "secondBrain.commandCentre.settings.wake.listening":
+    "Listening on this computer only. Pauses while another app uses the microphone or the screen is locked.",
+  "secondBrain.commandCentre.settings.wake.paused": "Paused while another app uses the microphone.",
+  "secondBrain.commandCentre.settings.wake.failed": "Couldn't start listening. Trying again in a minute.",
+  "secondBrain.commandCentre.settings.wake.downloadFailed":
+    "The download didn't finish. Turn it off and on to try again.",
+  "secondBrain.commandCentre.settings.wake.noModel": "Download a speech model in Dictation settings first.",
+  "secondBrain.commandCentre.settings.wake.platform":
+    "Only on Windows with an Intel or AMD processor for now. Press {{shortcut}} to open the small window instead.",
   "secondBrain.commandCentre.settings.voice.noMicrophone":
     "Juniper reads questions and the daily brief aloud. To answer by voice, download a model in Dictation settings.",
   "secondBrain.commandCentre.settings.voice.size":

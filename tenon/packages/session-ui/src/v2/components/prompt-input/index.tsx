@@ -300,7 +300,11 @@ export function PromptInputV2(props: PromptInputV2Props) {
             </Show>
           </div>
 
-          <div data-slot="prompt-input-controls-row" class="flex h-11 items-center gap-1 pb-1 pl-2.5 pr-1.5">
+          <div
+            data-slot="prompt-input-controls-row"
+            data-dictation-row
+            class="flex h-11 items-center gap-1 pb-1 pl-2.5 pr-1.5"
+          >
             <Show when={state.mode === "shell"}>
               <button
                 type="button"

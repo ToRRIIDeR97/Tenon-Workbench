@@ -218,6 +218,20 @@ const api: ElectronAPI = {
       return () => ipcRenderer.removeListener("speech-status", handler)
     },
   },
+  wake: {
+    status: () => ipcRenderer.invoke("wake-status"),
+    set: (options) => ipcRenderer.invoke("wake-set", options),
+    onStatus: (cb) => {
+      const handler = (_: unknown, status: Parameters<typeof cb>[0]) => cb(status)
+      ipcRenderer.on("wake-status", handler)
+      return () => ipcRenderer.removeListener("wake-status", handler)
+    },
+    onHeard: (cb) => {
+      const handler = (_: unknown, heard: Parameters<typeof cb>[0]) => cb(heard)
+      ipcRenderer.on("wake-heard", handler)
+      return () => ipcRenderer.removeListener("wake-heard", handler)
+    },
+  },
   reach: {
     idle: () => ipcRenderer.invoke("reach-idle"),
     presence: () => ipcRenderer.invoke("reach-presence"),

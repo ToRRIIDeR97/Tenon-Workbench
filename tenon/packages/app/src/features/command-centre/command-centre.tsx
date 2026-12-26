@@ -86,6 +86,8 @@ export async function playNudgeSound(settings: ReturnType<typeof useSettings>, u
 }
 
 const DAY = 24 * 60 * 60 * 1000
+const REPLY_LIMIT_MS = 10 * 60_000
+const REPLY_CHECK_MS = 300
 const HOUR = 60 * 60 * 1000
 
 export function commandDirectoryFor(root: string) {
@@ -415,12 +417,36 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       }
     }
 
-    const voice = createCommandVoice({ platform, language, settings, send: (text, sessionID) => send(text, sessionID) })
+    const lastSaid = (sessionID: string | undefined) =>
+      messages(sessionID).findLast((message) => message.role === "assistant")
+    const working = (sessionID: string | undefined) =>
+      !!sessionID &&
+      commandWorking(serverSync().session.data.session_status[sessionID]?.type, serverSync().session.data, sessionID)
+    const reply = async (sessionID: string, after: string | undefined, waiting: () => boolean) => {
+      const until = Date.now() + REPLY_LIMIT_MS
+      while (waiting() && Date.now() < until) {
+        const said = lastSaid(sessionID)
+        if (said && said.id !== after && said.done && said.text.trim() && !working(sessionID)) return said.text
+        await new Promise((resolve) => setTimeout(resolve, REPLY_CHECK_MS))
+      }
+      return undefined
+    }
+    const voice = createCommandVoice({
+      platform,
+      language,
+      settings,
+      reply,
+      lastReplyID: (sessionID) => lastSaid(sessionID)?.id,
+      send: (text, sessionID) => send(text, sessionID),
+    })
+    const [stripRequest, requestStrip] = createSignal<"open" | "close" | undefined>(undefined, { equals: false })
     onCleanup(voice.stop)
 
     return {
       directory,
       voice,
+      stripRequest,
+      requestStrip,
       onNudge(listener: (nudge: CommandNudge) => void) {
         nudged.add(listener)
         return () => void nudged.delete(listener)
@@ -446,9 +472,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       latest,
       messages,
       waiting: () => needsYou(serverSync().session.data, latest()?.id ?? "") > 0,
-      working: (sessionID: string | undefined) =>
-        !!sessionID &&
-        commandWorking(serverSync().session.data.session_status[sessionID]?.type, serverSync().session.data, sessionID),
+      working,
       label: (thread: CommandThread) => commandLabel(thread.title, serverSync().session.data, thread.id),
       sync,
       lastReply,

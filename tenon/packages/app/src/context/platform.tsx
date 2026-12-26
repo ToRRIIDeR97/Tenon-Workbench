@@ -100,6 +100,23 @@ export type SpeechPlatform = {
   onStatus(cb: (status: SpeechStatus) => void): () => void
 }
 
+export type WakeStatus = {
+  supported: boolean
+  ready: boolean
+  downloading: boolean
+  received: number
+  total: number
+  state: "off" | "listening" | "paused"
+  error?: string
+}
+export type WakeHeard = { quietMs: number; more: boolean }
+export type WakePlatform = {
+  status(): Promise<WakeStatus>
+  set(options: { on: boolean; language?: string }): Promise<WakeStatus>
+  onStatus(cb: (status: WakeStatus) => void): () => void
+  onHeard(cb: (heard: WakeHeard) => void): () => void
+}
+
 export type ReachPresence = {
   idleSeconds: number
   screen: "clear" | "full" | "unknown"
@@ -110,7 +127,7 @@ export type ReachPresence = {
 export type ReachCard = {
   id: string
   summary: string
-  phase: "message" | "speaking" | "listening" | "heard"
+  phase: "message" | "speaking" | "listening" | "heard" | "thinking"
   canListen: boolean
   heard?: string
 }
@@ -378,6 +395,8 @@ type PlatformBase = {
   speech?: SpeechPlatform
 
   reach?: ReachPlatform
+
+  wake?: WakePlatform
 
   mail?: MailPlatform
 

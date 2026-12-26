@@ -14,7 +14,7 @@ def component():
     s.box(20, 280, 250, 64, "window.api", ["desktop/src/preload (contextBridge)"], stereo="interface")
     s.box(20, 390, 250, 170, "Electron main", ["desktop/src/main", "IPC registry (ipc.ts)", "windows + URL policy",
           "server launcher (server.ts)", "Google Calendar/Tasks service", "mail accounts + loopback endpoint",
-          "drafts, dictation, speech, reach"], stereo="component")
+          "drafts, dictation, speech, wake, reach"], stereo="component")
     s.box(20, 590, 200, 60, "userData stores", ["drafts.sqlite, electron-store", "(second-brain.google)"], cls="store")
     s.zone(340, 60, 360, 570, "Tenon server «subsystem» · 127.0.0.1")
     s.box(360, 90, 290, 104, "HTTP API", ["native /api: server + protocol pkgs", "legacy: tenon/src/server",
@@ -50,7 +50,7 @@ def component():
     s.edge([(415, 610), (415, 705)], "JSON-RPC stdio\n+ tenon MCP", at=(415, 668))
     s.edge([(590, 610), (590, 705)], "ACP stdio\n+ tenon MCP", at=(590, 668))
     s.edge([(640, 610), (760, 705)], "HTTPS", at=(722, 690))
-    s.box(20, 795, 270, 64, "tenon-dictation", ["packages/dictation (Rust): handy-recorder,", "earshot VAD, transcribe-cpp"], cls="proc")
+    s.box(20, 795, 270, 64, "tenon-dictation", ["packages/dictation (Rust): handy-recorder,", "earshot, transcribe-cpp, sherpa-onnx"], cls="proc")
     s.box(20, 873, 270, 64, "ptts (Phonon, Juniper voice)", ["userData/speech, downloaded once,", "text in, WAV out, offline"], cls="proc")
     s.edge([(10, 827), (10, 905), (20, 905)])
     s.box(340, 795, 200, 64, "Hugging Face", ["dictation + voice models,", "SHA-256 checked"], cls="ext")
@@ -159,7 +159,7 @@ def deployment():
     s.box(40, 430, 230, 200, "userData = appData/<appId>", ["tenon.settings, tenon.updater", "second-brain.google",
           "drafts.sqlite (+wal/shm)", "window-state-<id>.json", "logs/<stamp>/, Crashpad/", "tenon-workbench/ server state",
           "(XDG_STATE_HOME default)", "cli/<ver>/opencode-cli (v2)",
-          ".user-data-migrated (dev copy)", "dictation/models, speech/"], cls="store")
+          ".user-data-migrated (dev copy)", "dictation/models, speech/, wake/"], cls="store")
     s.box(290, 430, 200, 100, "XDG data/tenon-workbench", ["auth.json, mcp-auth.json,", "harness-credentials.json", "SQLite, snapshots, links, vault map", "copied once from opencode/"], cls="store")
     s.box(290, 545, 200, 64, "Global config dir", ["config/tenon-workbench", "harnesses.json"], cls="store")
     s.box(510, 430, 230, 90, "Workspace directories + vault", ["projects/* (Projects)", ".tenon/ (cards, manifest, calendar)", "Tenon vault: Documents/Tenon", "(TENON_VAULT_DIR)"], cls="store")

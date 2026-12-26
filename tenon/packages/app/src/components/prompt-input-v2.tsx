@@ -169,7 +169,11 @@ export function PromptInputV2Composer(props: PromptInputV2ComposerProps) {
             {props.trailing}
             <Show when={platform.dictation}>
               {(dictation) => (
-                <PromptDictationButton dictation={dictation()} restoreFocus={() => props.controller.restoreFocus()} />
+                <PromptDictationButton
+                  dictation={dictation()}
+                  restoreFocus={() => props.controller.restoreFocus()}
+                  onSend={() => props.controller.submit()}
+                />
               )}
             </Show>
             <PromptStashMenu stash={props.controller.stash} />

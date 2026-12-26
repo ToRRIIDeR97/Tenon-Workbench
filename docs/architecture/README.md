@@ -65,12 +65,13 @@ platform exposes `dictation` (desktop); the web build has no mic.
   in another language.
 - **Protocol.** JSON lines on stdio. Requests: `load` (`model` path), `start`
   (optional `language`, an ISO 639 code; missing or `auto` detects),
+  `wake` (`model` folder, optional `language`; see [Hey Tenon](#hey-tenon)),
   `stop`, `cancel`, `transcribe_file` (`path`, a PCM WAV file), each with an
   `id`. Events: `ready` (at launch and after a load), `level` (`rms`, about every
   90 ms while recording), `bands` (`values`, 24 frequency bands from 80 Hz to
   6 kHz, 0 to 1, every 30 ms chunk, for the composer's voice wave; one
   Hann-windowed Goertzel filter per bin in `audio.rs`), `partial` (`text`, the
-  recording so far, while recording), `final` (`id`, `text`), and `error` (`id` when it
+  recording so far, while recording), `waiting` (`id`), `woke` (`quiet_ms`, `more`), `final` (`id`, `text`), and `error` (`id` when it
   answers a request, `code`, `message`). Malformed lines and unknown types get
   `bad_request`; the engine keeps running. Stdout carries only events; native
   logs go to stderr, which the supervisor drains without logging.
@@ -82,13 +83,14 @@ platform exposes `dictation` (desktop); the web build has no mic.
   the composer writes the live words in place at its caret (merged with
   `mergeCaption`, so the caption only grows; `dictation-ghost.ts` lays a copy of
   the editor over it, so the draft itself changes only when the final text is
-  inserted) and a capsule over the box's top edge shows the time, a voice meter,
-  the language it transcribes in (`dictation-review.ts`: its name, or "Detect
-  language") and Stop (#328); when
+  inserted) and a bar takes the place of the controls (`data-dictation-row`) with
+  Discard, the time, a voice meter, the language it transcribes in
+  (`dictation-review.ts`: its name, or "Detect language"), Stop, which keeps the
+  text to edit, and Send, which finishes and sends through the host's `onSend`; when
   the final pass differs from the caption, a toast says how many words changed
   (`captionChanges`) and "Use what I saw" swaps them back (`replaceBeforeCaret`,
-  or copies them once the text has moved on); the compact
-  composer keeps a floating caption above the mic; the spoken language comes from Settings ›
+  or copies them once the text has moved on); single-line hosts show the live
+  words inside the bar; the spoken language comes from Settings ›
   Dictation (`dictation-language.ts`: by default English for an English app and
   detection for any other, so a speaker whose app language differs isn't
   translated; or the app's language, detection, or a chosen language). Every run
@@ -144,11 +146,38 @@ sentence by sentence through `AudioContext` while the next one is made.
 Listening reuses [local dictation](#local-dictation). `endpointer.ts` decides from
 the level events when the user has finished: 1.4 s after speech stops, or 8 s
 without any. `command-voice.ts` holds the one voice state the bar, the message and
-the corner card show.
+the corner card show. The Live pill (`live-pill.tsx`) in the Ctrl+J bar and in
+Command Centre threads turns the spoken conversation on or off (`live`, on unless
+switched off while "Speak to me" is on); off leaves an ordinary chat box, and
+questions the Command Centre brings up are still read aloud.
 
 It runs on Windows 10 and later (x64) and macOS 15 and later (Apple silicon and
 Intel). Elsewhere, including the web build, Settings says so and the system's own
 voice is used.
+
+## Hey Tenon
+
+With "Listen for "Hey Tenon"" on (`wake`, off by default), the user can start
+talking at any time. It is Windows x64 only for now; elsewhere Settings says so
+and offers the shortcut.
+
+- **Hearing the name.** `dictation/src/wake.rs` runs a small keyword spotter
+  (`sherpa-onnx`) over the microphone with a 10 s rolling buffer. When it fires,
+  the active dictation model must write a form of "Hey Tenon" from the last 3 s
+  before the engine sends `woke`. The same recording then carries on, so words
+  spoken in the same breath are kept; the name is cut from the final text.
+- **When it listens.** `desktop/src/main/wake.ts` checks every 5 s: it waits only
+  while the switch is on, the engine is free, no other app uses the microphone
+  and the screen is unlocked. Pressing the mic takes over at once, and waiting
+  resumes afterwards. A failure is retried after a minute.
+- **Service.** `wake-service.ts` downloads the model (18 MB archive pinned in
+  `wake-assets.ts`, 5 MB kept in `<userData>/wake/`) and owns `wake-status` and
+  `wake-set`. `wake-heard` goes only to the window that turned it on.
+- **Conversation.** `CommandReach` opens the Ctrl+J bar when Tenon is in front,
+  shows the corner card over an uncovered screen, and draws nothing over a full
+  screen. `command-voice.ts` (`converse`) sends what follows the name. After one
+  second of silence, counted from the end of the name, it asks "Yes? What do you
+  need?" and listens again. A reply that ends in a question is listened to too.
 
 ## Harness sync
 

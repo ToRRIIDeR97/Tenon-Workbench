@@ -26,6 +26,7 @@ type EngineEvent =
   | { type: "level"; rms: number }
   | { type: "bands"; values: unknown }
   | { type: "partial"; text: string }
+  | { type: "woke"; quiet_ms?: unknown; more?: unknown }
   | { type: "final"; id: string; text: string }
   | { type: "error"; id?: string; code: string; message: string }
 
@@ -42,6 +43,8 @@ type Engine = {
   ready: Promise<void>
   exited: boolean
 }
+
+export type WakeHeard = { quietMs: number; more: boolean }
 
 type Pending = { resolve: (text: string) => void; reject: (error: DictationError) => void }
 
@@ -68,10 +71,14 @@ export function createDictation(input: {
   const bandListeners = new Set<(values: number[]) => void>()
   const limits = new Set<() => void>()
   const failures = new Set<(error: DictationError) => void>()
+  const wakes = new Set<(heard: WakeHeard) => void>()
+  const idles = new Set<() => void>()
+  const wakeEnds = new Set<(code: DictationErrorCode) => void>()
   const pending = new Map<string, Pending>()
   let engine: Engine | undefined
   let status: DictationStatus = "idle"
   let startID: string | undefined
+  let waiting = false
   let recordingError: DictationError | undefined
   let nextID = 0
   let crashes: number[] = []
@@ -85,7 +92,8 @@ export function createDictation(input: {
   const id = () => String(++nextID)
   const armIdle = () => {
     clearTimeout(idleTimer)
-    if (!engine || status !== "idle" || input.idleTimeout === undefined) return
+    if (status === "idle" && !waiting) idles.forEach((listener) => listener())
+    if (!engine || status !== "idle" || waiting || input.idleTimeout === undefined) return
     idleTimer = setTimeout(() => {
       if (engine && status === "idle") discard(engine, false)
     }, input.idleTimeout)
@@ -94,6 +102,25 @@ export function createDictation(input: {
   const send = (current: Engine, request: Record<string, unknown>) => {
     if (current.exited || !current.child.stdin.writable) return
     current.child.stdin.write(JSON.stringify(request) + "\n")
+  }
+
+  const endWaiting = (code: DictationErrorCode) => {
+    if (!waiting) return
+    waiting = false
+    wakeEnds.forEach((listener) => listener(code))
+  }
+
+  const beginRecording = (current: Engine) => {
+    status = "recording"
+    recordingStarted = Date.now()
+    limitTimer = setTimeout(() => {
+      if (status !== "recording" || recordingError) return
+      const transcript = transcribe(current)
+      transcript.catch(() => undefined)
+      limited = transcript
+      limits.forEach((listener) => listener())
+    }, input.maxRecording ?? MAX_RECORDING)
+    limitTimer.unref?.()
   }
 
   const fail = (error: DictationError) => {
@@ -120,6 +147,16 @@ export function createDictation(input: {
       if (status === "recording" && typeof event.text === "string") partials.forEach((listener) => listener(event.text))
       return
     }
+    if (event.type === "woke") {
+      if (!waiting || !engine) return
+      waiting = false
+      recordingError = undefined
+      limited = undefined
+      beginRecording(engine)
+      const quietMs = typeof event.quiet_ms === "number" ? Math.max(0, event.quiet_ms) : 0
+      wakes.forEach((listener) => listener({ quietMs, more: event.more === true }))
+      return
+    }
     if (event.type === "final") {
       const waiter = pending.get(event.id)
       pending.delete(event.id)
@@ -134,6 +171,7 @@ export function createDictation(input: {
       return waiter.reject(error)
     }
     input.log("dictation engine error", { code: event.code })
+    if (waiting) return endWaiting(event.code)
     if (event.id && event.id === startID && status === "recording") {
       recordingError = error
       status = "idle"
@@ -182,6 +220,7 @@ export function createDictation(input: {
     current.exited = true
     if (engine === current) engine = undefined
     clearTimeout(limitTimer)
+    endWaiting("engine_exited")
     const error = new DictationError("engine_exited", "The dictation engine stopped")
     input.log("dictation engine exited", { code })
     readyWaiter?.reject(error)
@@ -226,6 +265,7 @@ export function createDictation(input: {
     if (engine === current) engine = undefined
     readyWaiter = undefined
     if (crash) crashes = [...crashes.filter((at) => Date.now() - at < RESTART_WINDOW), Date.now()]
+    endWaiting("engine_exited")
     input.log(crash ? "dictation engine timed out" : "dictation engine stopped")
     current.child.kill()
   }
@@ -306,19 +346,35 @@ export function createDictation(input: {
         armIdle()
         throw error
       })
+      if (waiting) {
+        waiting = false
+        send(current, { id: id(), type: "cancel" })
+      }
       startID = id()
-      status = "recording"
-      recordingStarted = Date.now()
+      beginRecording(current)
       send(current, { id: startID, type: "start", ...(options.language ? { language: options.language } : {}) })
-      limitTimer = setTimeout(() => {
-        if (status !== "recording" || recordingError) return
-        const transcript = transcribe(current)
-        transcript.catch(() => undefined)
-        limited = transcript
-        limits.forEach((listener) => listener())
-      }, input.maxRecording ?? MAX_RECORDING)
-      limitTimer.unref?.()
     },
+    async waitForName(options: { folder: string; language?: string }) {
+      if (status !== "idle" || waiting) return false
+      const current = await ensureEngine()
+      if (status !== "idle" || waiting || current.exited) return false
+      waiting = true
+      clearTimeout(idleTimer)
+      send(current, {
+        id: id(),
+        type: "wake",
+        model: options.folder,
+        ...(options.language ? { language: options.language } : {}),
+      })
+      return true
+    },
+    stopWaiting() {
+      if (!waiting) return
+      waiting = false
+      if (engine) send(engine, { id: id(), type: "cancel" })
+      armIdle()
+    },
+    waiting: () => waiting,
     stop() {
       if (limited) {
         const transcript = limited
@@ -385,6 +441,18 @@ export function createDictation(input: {
     onLimit(listener: () => void) {
       limits.add(listener)
       return () => void limits.delete(listener)
+    },
+    onWake(listener: (heard: WakeHeard) => void) {
+      wakes.add(listener)
+      return () => void wakes.delete(listener)
+    },
+    onWakeEnd(listener: (code: DictationErrorCode) => void) {
+      wakeEnds.add(listener)
+      return () => void wakeEnds.delete(listener)
+    },
+    onIdle(listener: () => void) {
+      idles.add(listener)
+      return () => void idles.delete(listener)
     },
     onError(listener: (error: DictationError) => void) {
       failures.add(listener)

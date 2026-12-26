@@ -1,4 +1,4 @@
-import { useNavigate } from "@solidjs/router"
+import { useLocation, useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon } from "@tenon/ui/v2/icon"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
@@ -8,7 +8,7 @@ import { Markdown } from "@tenon/session-ui/markdown"
 import { createEffect, createMemo, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { ComposerModelPill, createComposerHarness } from "@/components/prompt-input/composer-harness"
-import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
+import { MicIcon, PromptDictationButton } from "@/components/prompt-input/dictation-button"
 import { formatKeybind, useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
@@ -18,13 +18,15 @@ import { commandStripAnchor } from "./command-strip-anchor"
 import { CommandSetupPill } from "./command-setup-pill"
 import { createThreadHarness, rememberBuiltInModel } from "./thread-harness"
 import { CommandNudgeCard, VoiceStatus } from "./command-nudge-card"
-import { ttsSupported } from "./command-tts"
+import { LivePill } from "./live-pill"
+import { createWakeStatus } from "./wake-status"
 import { asksQuestion } from "./reach-policy"
 
 const JUST_SPOKEN_MS = 60_000
 
 export function CommandStrip() {
   const language = useLanguage()
+  const location = useLocation()
   const navigate = useNavigate()
   const command = useCommand()
   const centre = useCommandCentre()
@@ -72,7 +74,9 @@ export function CommandStrip() {
   let spokenNudgeID: string | undefined
 
   const voice = centre.voice
-  const voiceOn = voice.enabled
+  const wakeStatus = createWakeStatus(platform.wake)
+  const reading = () => !!targetID() && location.pathname.endsWith(`/session/${targetID()}`)
+  const inView = () => state.open || reading()
   const speaking = () => voice.phase() === "speaking" && voice.sessionID() === targetID()
   const inConversation = () => voice.phase() !== "idle" && voice.sessionID() === targetID()
   const stopSpeaking = () => inConversation() && voice.stop()
@@ -81,9 +85,9 @@ export function CommandStrip() {
 
   const speakText = async (text: string, sessionID: string) => {
     const finished = await voice.speak(text, sessionID)
-    if (!finished || !state.open || state.draft.trim() || !asksQuestion(text)) return
+    if (!finished || !inView() || state.draft.trim() || !asksQuestion(text)) return
     const presence = await platform.reach?.presence().catch(() => undefined)
-    if (presence?.focused && !presence.micBusy && state.open) await voice.listen(sessionID)
+    if (presence?.focused && !presence.micBusy && inView()) await voice.listen(sessionID)
   }
 
   const lastDoneAssistant = createMemo(() => {
@@ -100,7 +104,8 @@ export function CommandStrip() {
         spokenMessageID = reply.id
         const id = targetID()
         const justSpoken = voice.sessionID() === id && Date.now() - voice.spokeAt() < JUST_SPOKEN_MS
-        if (id && state.open && voiceOn() && voice.phase() === "idle" && !justSpoken) void speakText(reply.text, id)
+        if (id && inView() && voice.live() && !voice.talking() && voice.phase() === "idle" && !justSpoken)
+          void speakText(reply.text, id)
       },
       { defer: true },
     ),
@@ -110,15 +115,9 @@ export function CommandStrip() {
     on(nudge, (active) => {
       if (!active || active.id === spokenNudgeID) return
       spokenNudgeID = active.id
-      if (!platform.reach && voiceOn()) void voice.speak(active.spoken ?? active.summary, active.sessionID)
+      if (!platform.reach && voice.enabled()) void voice.speak(active.spoken ?? active.summary, active.sessionID)
     }),
   )
-
-  const toggleTts = () => {
-    const next = !voiceOn()
-    settings.commandCentre.set({ voice: next })
-    if (!next) voice.stop()
-  }
 
   const scrollStream = () => {
     if (!stream) return
@@ -143,6 +142,13 @@ export function CommandStrip() {
     if (state.open) closePopover()
     else openPopover()
   }
+
+  createEffect(
+    on(centre.stripRequest, (request) => {
+      if (request === "open" && !state.open && !reading()) openPopover(true)
+      if (request === "close" && state.open && !state.draft.trim()) closePopover()
+    }),
+  )
 
   command.register("command-strip", () => [
     {
@@ -181,6 +187,10 @@ export function CommandStrip() {
   )
 
   makeEventListener(window, "keydown", (event) => {
+    if (reading() && !state.open && inConversation() && (event.key === "Escape" || event.key.length === 1)) {
+      if (event.key === "Escape") event.preventDefault()
+      return stopSpeaking()
+    }
     if (event.key !== "Escape" || !state.open || event.defaultPrevented) return
     event.preventDefault()
     closePopover()
@@ -259,6 +269,16 @@ export function CommandStrip() {
           class="group flex h-5 min-w-20 items-center justify-center rounded-full px-2 outline-none focus-visible:ring-2 focus-visible:ring-v2-border-border-focus"
           onClick={() => openPopover()}
         >
+          <Show when={wakeStatus()?.state === "listening"}>
+            <span
+              data-slot="wake-listening"
+              title={language.t("secondBrain.commandCentre.wake.on")}
+              class="order-last ml-1.5 text-v2-icon-icon-muted [&_svg]:size-3"
+            >
+              <MicIcon />
+              <span class="sr-only">{language.t("secondBrain.commandCentre.wake.on")}</span>
+            </span>
+          </Show>
           <span
             classList={{
               "inline-flex items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full transition-[width,height,background-color,box-shadow,padding,color] duration-medium ease-emphasized-decelerate motion-reduce:transition-none": true,
@@ -307,6 +327,7 @@ export function CommandStrip() {
         }}
       >
         <div
+          data-dictation-box
           role="dialog"
           aria-label={language.t("secondBrain.commandCentre.strip.title")}
           class="flex flex-col overflow-hidden rounded-[24px] bg-v2-background-bg-floating shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong"
@@ -440,7 +461,7 @@ export function CommandStrip() {
               class="max-h-28 min-h-[24px] flex-1 resize-none border-none bg-transparent py-0.5 text-[14px] leading-6 text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint disabled:opacity-50"
             />
           </div>
-          <div class="flex items-center gap-0.5 p-2">
+          <div data-dictation-row class="flex items-center gap-0.5 p-2">
             <div class="flex min-w-0 flex-1 items-center gap-0.5">
               <Show when={state.used}>
                 <ComposerModelPill harness={harness} />
@@ -448,34 +469,15 @@ export function CommandStrip() {
               </Show>
             </div>
             <Show when={platform.dictation}>
-              {(dictation) => <PromptDictationButton dictation={dictation()} restoreFocus={() => input?.focus()} />}
+              {(dictation) => (
+                <PromptDictationButton
+                  dictation={dictation()}
+                  restoreFocus={() => input?.focus()}
+                  onSend={() => void submit()}
+                />
+              )}
             </Show>
-            <Show when={ttsSupported() || platform.speech}>
-              <TooltipV2
-                placement="top"
-                value={language.t(
-                  voiceOn() ? "secondBrain.commandCentre.strip.ttsOn" : "secondBrain.commandCentre.strip.ttsOff",
-                )}
-              >
-                <button
-                  type="button"
-                  data-action="command-bar-tts"
-                  aria-pressed={voiceOn()}
-                  aria-label={language.t(
-                    voiceOn() ? "secondBrain.commandCentre.strip.ttsOn" : "secondBrain.commandCentre.strip.ttsOff",
-                  )}
-                  onClick={toggleTts}
-                  classList={{
-                    "flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-short ease-standard focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus": true,
-                    "bg-v2-background-bg-accent-soft text-v2-text-text-accent": voiceOn(),
-                    "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base":
-                      !voiceOn(),
-                  }}
-                >
-                  <Icon name={voiceOn() ? "volume" : "volume-off"} size="small" />
-                </button>
-              </TooltipV2>
-            </Show>
+            <LivePill />
             <ButtonV2
               size="small"
               variant="ghost-muted"

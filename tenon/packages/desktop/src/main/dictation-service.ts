@@ -4,7 +4,13 @@ import { existsSync } from "node:fs"
 import { mkdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { app, net, shell, systemPreferences } from "electron"
-import { createDictation, dictationPermissionHelp, DictationError, type MicrophoneAccess } from "./dictation"
+import {
+  createDictation,
+  dictationPermissionHelp,
+  DictationError,
+  type MicrophoneAccess,
+  type WakeHeard,
+} from "./dictation"
 import { downloadModel, DictationDownloadError, type DictationDownloadCode } from "./dictation-download"
 import { DICTATION_MODELS, dictationEngineFile, type DictationModel, type DictationModelID } from "./dictation-models"
 import {
@@ -141,6 +147,36 @@ export function createDictationService() {
         .finally(() => void unlink(file).catch(() => undefined))
     },
     busy: () => dictation.status() !== "idle",
+    onIdle: (listener: () => void) => dictation.onIdle(listener),
+    wake: {
+      waiting: () => dictation.waiting(),
+      onHeard: (listener: (heard: WakeHeard) => void) => dictation.onWake(listener),
+      onEnd: (listener: (code: string) => void) => dictation.onWakeEnd(listener),
+      stop: () => dictation.stopWaiting(),
+      async start(options: { folder: string; language?: unknown }): Promise<{ error?: string }> {
+        await ready
+        if (!existsSync(engine)) return { error: "engine_unavailable" }
+        if (!activePath()) return { error: "no_model" }
+        if (dictationPermissionHelp(process.platform, await microphoneAccess())) return { error: "permission_denied" }
+        return dictation
+          .waitForName({ folder: options.folder, language: dictationLanguageCode(options.language) })
+          .then(
+            () => ({}),
+            (error: unknown) => ({ error: failure(error).code }),
+          )
+      },
+      takeOver(listeners: {
+        onLevel: (rms: number) => void
+        onLimit: () => void
+        onPartial: (text: string) => void
+        onBands: (values: number[]) => void
+      }) {
+        levelTarget = listeners.onLevel
+        limitTarget = listeners.onLimit
+        partialTarget = listeners.onPartial
+        bandsTarget = listeners.onBands
+      },
+    },
     async start(
       onLevel: (rms: number) => void,
       onLimit: () => void,

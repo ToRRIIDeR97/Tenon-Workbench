@@ -40,6 +40,7 @@ import { base64Encode, checksum } from "@tenon/core/util/encode"
 import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router"
 import { SessionHeader } from "@/components/session"
 import { isCommandThread } from "@/features/command-centre/command-centre"
+import { LivePill } from "@/features/command-centre/live-pill"
 import {
   CommandMissionPanel,
   CommandThreadActions,
@@ -2319,7 +2320,14 @@ export default function Page() {
                         <ComposerWhereRow />
                       )
                     }
-                    trailing={<ComposerContextRing context={composerContext} harness={sessionHarness} />}
+                    trailing={
+                      <>
+                        <ComposerContextRing context={composerContext} harness={sessionHarness} />
+                        <Show when={commandThread()}>
+                          <LivePill />
+                        </Show>
+                      </>
+                    }
                     onBuiltInModel={commandThread() ? (model) => rememberBuiltInModel(settings, model) : undefined}
                   />
                 }

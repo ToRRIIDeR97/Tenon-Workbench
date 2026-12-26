@@ -66,6 +66,7 @@ export function VoiceStatus(props: { phase: string; heard?: string }) {
   const label = () => {
     if (props.phase === "speaking") return language.t("secondBrain.commandCentre.strip.speaking")
     if (props.phase === "listening") return language.t("secondBrain.commandCentre.voice.listening")
+    if (props.phase === "thinking") return language.t("secondBrain.commandCentre.working")
     if (props.phase === "heard" && props.heard)
       return language.t("secondBrain.commandCentre.voice.heard", { text: props.heard })
     return ""

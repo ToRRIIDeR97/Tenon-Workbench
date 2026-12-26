@@ -4,7 +4,7 @@ import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { createStore } from "solid-js/store"
 import { Index, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
-import { Presence } from "@tenon/ui/v2/presence"
+import { Icon } from "@tenon/ui/v2/icon"
 import { motionDuration, prefersReducedMotion } from "@tenon/ui/v2/motion"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import type { DictationFailure, DictationPlatform } from "@/context/platform"
@@ -18,10 +18,17 @@ import { levelReading, voiceGain, waveBars } from "./dictation-wave"
 import { elapsedLabel, ghostLayer, type GhostLayer } from "./dictation-ghost"
 import "./dictation.css"
 
-const METER_BARS = 7
+const METER_BARS = 24
+const LINE_METER_BARS = 7
+
+export function dictationRow(button: Element | undefined) {
+  return button?.closest<HTMLElement>("[data-dictation-row]") ?? undefined
+}
 
 function composerBox(button: HTMLElement | undefined) {
+  if (dictationRow(button)?.dataset.dictationRow === "line") return undefined
   return (
+    button?.closest<HTMLElement>("[data-dictation-box]") ??
     button?.closest<HTMLElement>('[data-slot="prompt-input-box"]') ??
     button?.closest<HTMLElement>('[data-component="composer-box"]:not([data-size="compact"])') ??
     undefined
@@ -30,7 +37,11 @@ function composerBox(button: HTMLElement | undefined) {
 
 const TRANSCRIPT_PREVIEW = 300
 
-export function PromptDictationButton(props: { dictation: DictationPlatform; restoreFocus: () => void }) {
+export function PromptDictationButton(props: {
+  dictation: DictationPlatform
+  restoreFocus: () => void
+  onSend: () => void
+}) {
   const language = useLanguage()
   const settings = useSettings()
   const params = useParams()
@@ -41,20 +52,9 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
     level: 0,
     partial: "",
     language: undefined as string | undefined,
-    anchor: undefined as { right: number; bottom: number } | undefined,
-    capsule: undefined as { left: number; top: number } | undefined,
+    ending: undefined as "stop" | "send" | undefined,
+    row: undefined as HTMLElement | undefined,
   })
-  const place = () => {
-    const rect = button?.getBoundingClientRect()
-    if (rect) setState("anchor", { right: window.innerWidth - rect.right, bottom: window.innerHeight - rect.top + 8 })
-    const box = composerBox(button)
-    const tray = box?.parentElement?.querySelector<HTMLElement>(':scope > [data-slot="prompt-input-header"]')
-    const edge = (tray ?? box)?.getBoundingClientRect()
-    setState("capsule", edge ? { left: edge.left + edge.width / 2, top: edge.top - 8 } : undefined)
-  }
-  const follow = () => state.phase !== "idle" && place()
-  makeEventListener(window, "resize", follow)
-  makeEventListener(window, "scroll", follow, { capture: true, passive: true })
   onMount(() => void props.dictation.warm?.().catch(() => undefined))
   const offLevel = props.dictation.onLevel((rms) => setState("level", Math.min(1, rms * 4)))
   let bands: number[] | undefined
@@ -70,18 +70,21 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
   let started = 0
   let settling = false
   const runMeter = (meter: HTMLElement) => {
-    const timer = () => meter.parentElement?.querySelector<HTMLElement>('[data-slot="dictation-capsule-timer"]')
+    const timer = () => meter.parentElement?.querySelector<HTMLElement>('[data-slot="dictation-timer"]')
     let bars: number[] = []
     let peak = 0
     let frame = 0
-    const order = [5, 3, 1, 0, 2, 4, 6]
     const draw = () => {
+      const spans = Array.from(meter.children as HTMLCollectionOf<HTMLElement>)
+      const middle = (spans.length - 1) / 2
+      const count = Math.ceil(spans.length / 2)
       const gained = voiceGain(bands ?? [levelReading(state.level)], peak)
       peak = gained.peak
-      bars = bands ? waveBars(gained.values, bars, METER_BARS) : waveBars(undefined, bars, METER_BARS, gained.values[0])
-      Array.from(meter.children as HTMLCollectionOf<HTMLElement>).forEach(
-        (span, index) => (span.style.transform = `scaleY(${0.14 + (bars[order[index]!] ?? 0) * 0.86})`),
-      )
+      bars = bands ? waveBars(gained.values, bars, count) : waveBars(undefined, bars, count, gained.values[0])
+      spans.forEach((span, index) => {
+        const height = bars[Math.floor(Math.abs(index - middle))] ?? 0
+        span.style.transform = `scaleY(${0.14 + height * 0.86})`
+      })
       const time = timer()
       if (time) time.textContent = elapsedLabel(performance.now() - started)
       frame = requestAnimationFrame(draw)
@@ -91,14 +94,13 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
   }
   const offPartial = props.dictation.onPartial?.((text) => {
     if (state.phase !== "recording") return
-    place()
     setState("partial", (shown) => mergeCaption(shown, text))
     ghost?.write(state.partial)
   })
   const offLimit = props.dictation.onLimit(() => {
     if (state.phase !== "recording") return
     showToast({ description: language.t("dictation.limitReached") })
-    void finish()
+    void finish("stop")
   })
   let disposed = false
   onCleanup(() => {
@@ -107,7 +109,7 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
     offBands?.()
     offPartial?.()
     offLimit()
-    if (state.phase === "recording") void finish()
+    if (state.phase === "recording") void finish("stop")
   })
 
   const report = (error: DictationFailure) => {
@@ -171,18 +173,32 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
     })
   }
 
-  const finish = async () => {
-    setState({ phase: "transcribing", level: 0 })
+  const row = (on: boolean) => {
+    const element = dictationRow(button)
+    const inner = element
+      ? Array.from(element.children).filter((child) => !("dictationMount" in (child as HTMLElement).dataset))
+      : []
+    inner.forEach((child) => child.toggleAttribute("inert", on))
+    element?.toggleAttribute("data-dictating", on)
+    setState("row", on ? element : undefined)
+  }
+  onCleanup(() => row(false))
+
+  const finish = async (ending: "stop" | "send") => {
+    if (state.phase !== "recording") return
+    setState({ phase: "transcribing", level: 0, ending })
     ghost?.pause()
     const shown = state.partial
     const result = await props.dictation.stop()
-    setState({ phase: "idle", partial: "" })
+    row(false)
+    setState({ phase: "idle", partial: "", ending: undefined })
     bands = undefined
     const here = () => !disposed && params.id === thread
     if (result.error || !result.text || !here()) dropGhost()
     if (result.error?.code === "cancelled") return
     if (result.error) return report(result.error)
     if (!result.text) return
+    if (ending === "send") dropGhost()
     if (ghost) {
       ghost.settle(result.text)
       const settle = prefersReducedMotion() ? 0 : motionDuration("long")
@@ -192,7 +208,9 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
       dropGhost()
     }
     if (here())
-      return insertAtCaret(result.text, props.restoreFocus, (inserted, caret) => review(shown, inserted, caret))
+      return insertAtCaret(result.text, props.restoreFocus, (inserted, caret) =>
+        ending === "send" ? props.onSend() : review(shown, inserted, caret),
+      )
     const text = result.text
     showToast({
       persistent: true,
@@ -208,6 +226,10 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
     })
   }
 
+  const inComposer = (target: EventTarget | null) =>
+    target === document.body ||
+    (target instanceof Node && !!(composerBox(button) ?? dictationRow(button))?.contains(target))
+
   const toggle = async (clicks: number) => {
     if (state.phase === "starting" || settling) return
     if (state.phase === "transcribing") {
@@ -218,7 +240,6 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
       thread = params.id
       const spoken = dictationLanguage(settings.dictation.language(), language.intl())
       setState({ phase: "starting", partial: "", language: dictationLanguageName(spoken, language.intl()) })
-      place()
       const result = await props.dictation.start({ language: spoken })
       if (disposed) {
         if (!result.error) void props.dictation.cancel()
@@ -229,24 +250,39 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
         return report(result.error)
       }
       started = performance.now()
-      setState("phase", "recording")
       const box = composerBox(button)
       if (box) ghost = ghostLayer(box)
+      setState("phase", "recording")
+      row(true)
       return
     }
-    await finish()
+    await finish("stop")
+  }
+
+  const discard = () => {
+    row(false)
+    setState({ phase: "idle", partial: "", level: 0, ending: undefined })
+    dropGhost()
+    void props.dictation.cancel()
+    props.restoreFocus()
   }
 
   makeEventListener(
     window,
     "keydown",
     (event) => {
-      if (event.key !== "Escape" || state.phase !== "recording") return
+      if (state.phase !== "recording") return
+      const sends =
+        event.key === "Enter" &&
+        !event.shiftKey &&
+        !event.isComposing &&
+        !endsWithButton(event.target) &&
+        inComposer(event.target)
+      if (event.key !== "Escape" && !sends) return
       event.preventDefault()
       event.stopPropagation()
-      setState({ phase: "idle", partial: "", level: 0 })
-      dropGhost()
-      void props.dictation.cancel()
+      if (sends) return void finish("send")
+      discard()
     },
     { capture: true },
   )
@@ -276,103 +312,19 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
           icon={<MicIcon level={state.phase === "recording" ? state.level : undefined} />}
         />
       </TooltipV2>
-      <Show when={state.capsule}>
-        {(at) => (
-          <Portal>
-            <div
-              class="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full"
-              style={{ left: `${at().left}px`, top: `${at().top}px` }}
-            >
-              <Presence
-                when={live()}
-                class="pointer-events-auto"
-                enterClass="dictation-capsule-enter"
-                exitClass="dictation-capsule-exit"
-              >
-                <div
-                  data-component="dictation-capsule"
-                  data-phase={state.phase}
-                  role="status"
-                  aria-live="polite"
-                  aria-label={language.t("dictation.live.label")}
-                  class="flex h-9 items-center gap-2.5 rounded-full bg-v2-background-bg-contrast pl-3.5 pr-1 text-v2-text-text-contrast shadow-[0_10px_28px_-10px_rgb(0_0_0/0.45)]"
-                >
-                  <Show
-                    when={state.phase === "recording"}
-                    fallback={
-                      <span data-slot="dictation-capsule-swap" class="flex h-7 items-center gap-2 pr-2.5 text-[12px]">
-                        <span
-                          data-slot="dictation-spinner"
-                          aria-hidden="true"
-                          class="size-3.5 rounded-full border-2 border-current border-r-transparent"
-                        />
-                        {language.t("dictation.live.finishing")}
-                      </span>
-                    }
-                  >
-                    <span data-slot="dictation-capsule-timer" class="w-7 text-[12px] tabular-nums opacity-80">
-                      0:00
-                    </span>
-                    <span
-                      data-slot="dictation-meter"
-                      ref={runMeter}
-                      aria-hidden="true"
-                      class="flex h-[18px] items-center gap-0.5"
-                    >
-                      <Index each={Array.from({ length: METER_BARS })}>
-                        {() => <span class="block h-full w-[3px] rounded-full bg-current" />}
-                      </Index>
-                    </span>
-                    <span
-                      data-slot="dictation-live-language"
-                      title={language.t("dictation.live.language", {
-                        name: state.language ?? language.t("dictation.live.detect"),
-                      })}
-                      class="text-[11px] opacity-70"
-                    >
-                      {state.language ?? language.t("dictation.live.detect")}
-                    </span>
-                    <button
-                      type="button"
-                      data-action="dictation-stop"
-                      data-slot="dictation-capsule-stop"
-                      aria-label={language.t("dictation.live.stop")}
-                      class="grid size-7 place-items-center rounded-full"
-                      onClick={() => void finish()}
-                    >
-                      <StopIcon />
-                    </button>
-                  </Show>
-                  <span class="sr-only">{state.partial}</span>
-                </div>
-              </Presence>
-            </div>
-          </Portal>
-        )}
-      </Show>
-      <Show when={!state.capsule && live() && state.anchor}>
-        {(anchor) => (
-          <Portal>
-            <div
-              data-component="dictation-live"
-              data-phase={state.phase}
-              role="status"
-              aria-live="polite"
-              aria-label={language.t("dictation.live.label")}
-              class="pointer-events-none fixed z-50 flex max-w-[min(420px,calc(100vw-32px))] animate-enter items-start gap-2 rounded-[16px] bg-v2-background-bg-raised px-3.5 py-2.5 text-[13px] leading-5 shadow-[0_0_0_1px_var(--v2-border-border-base),0_12px_32px_-12px_rgb(0_0_0/0.28)]"
-              style={{ right: `${anchor().right}px`, bottom: `${anchor().bottom}px` }}
-            >
-              <span
-                class="mt-1.5 size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse"
-                aria-hidden="true"
-              />
-              <span class="line-clamp-3 min-w-0 italic text-v2-text-text-muted [overflow-wrap:anywhere]" dir="auto">
-                <Show when={state.partial} fallback={language.t("dictation.live.listening")}>
-                  {captionTail(state.partial)}
-                </Show>
-              </span>
-              <LanguageChip name={state.language} />
-            </div>
+      <Show when={live() && state.row} keyed>
+        {(mount) => (
+          <Portal mount={mount} ref={(element: HTMLElement) => (element.dataset.dictationMount = "")}>
+            <DictationBar
+              line={mount.dataset.dictationRow === "line"}
+              finishing={state.phase === "transcribing" ? state.ending : undefined}
+              partial={state.partial}
+              language={state.language}
+              runMeter={runMeter}
+              onDiscard={discard}
+              onStop={() => void finish("stop")}
+              onSend={() => void finish("send")}
+            />
           </Portal>
         )}
       </Show>
@@ -380,17 +332,93 @@ export function PromptDictationButton(props: { dictation: DictationPlatform; res
   )
 }
 
-function LanguageChip(props: { name: string | undefined }) {
-  const language = useLanguage()
-  const text = () => props.name ?? language.t("dictation.live.detect")
+function endsWithButton(target: EventTarget | null) {
   return (
-    <span
-      data-slot="dictation-live-language"
-      title={language.t("dictation.live.language", { name: text() })}
-      class="shrink-0 rounded-full bg-v2-background-bg-layer-02 px-2 text-[11px] not-italic leading-5 text-v2-text-text-muted"
+    target instanceof Element && !!target.closest('[data-action="dictation-stop"], [data-action="dictation-discard"]')
+  )
+}
+
+function DictationBar(props: {
+  line: boolean
+  finishing: "stop" | "send" | undefined
+  partial: string
+  language: string | undefined
+  runMeter: (meter: HTMLElement) => void
+  onDiscard: () => void
+  onStop: () => void
+  onSend: () => void
+}) {
+  const language = useLanguage()
+  const spoken = () => props.language ?? language.t("dictation.live.detect")
+  let send: HTMLButtonElement | undefined
+  onMount(() => send?.focus({ preventScroll: true }))
+  return (
+    <div
+      data-component="dictation-bar"
+      data-phase={props.finishing ? "transcribing" : "recording"}
+      role="group"
+      aria-label={language.t("dictation.live.label")}
     >
-      {text()}
-    </span>
+      <button
+        type="button"
+        data-action="dictation-discard"
+        data-slot="dictation-discard"
+        aria-label={language.t("dictation.live.discard")}
+        title={language.t("dictation.live.discard")}
+        onClick={props.onDiscard}
+      >
+        <Icon name="xmark-small" size="small" />
+      </button>
+      <span data-slot="dictation-timer">0:00</span>
+      <Show when={props.line && props.partial}>
+        <span data-slot="dictation-line" dir="auto">
+          {captionTail(props.partial)}
+        </span>
+      </Show>
+      <span data-slot="dictation-meter" ref={props.runMeter} aria-hidden="true">
+        <Index each={Array.from({ length: props.line ? LINE_METER_BARS : METER_BARS })}>{() => <span />}</Index>
+      </span>
+      <Show when={!props.line}>
+        <span data-slot="dictation-live-language" title={language.t("dictation.live.language", { name: spoken() })}>
+          {spoken()}
+        </span>
+      </Show>
+      <button
+        type="button"
+        data-action="dictation-stop"
+        data-slot="dictation-end"
+        title={language.t("dictation.live.stop.hint")}
+        disabled={!!props.finishing}
+        onClick={props.onStop}
+      >
+        <Show when={props.finishing === "stop"} fallback={<StopIcon />}>
+          <span data-slot="dictation-spinner" aria-hidden="true" />
+        </Show>
+        <span data-slot="dictation-word">
+          {language.t(props.finishing === "stop" ? "dictation.live.finishing" : "dictation.live.stop")}
+        </span>
+      </button>
+      <button
+        ref={send}
+        type="button"
+        data-action="dictation-send"
+        data-slot="dictation-end"
+        data-primary=""
+        title={language.t("dictation.live.send.hint")}
+        disabled={!!props.finishing}
+        onClick={props.onSend}
+      >
+        <Show when={props.finishing === "send"} fallback={<Icon name="arrow-up" size="small" />}>
+          <span data-slot="dictation-spinner" aria-hidden="true" />
+        </Show>
+        <span data-slot="dictation-word">
+          {language.t(props.finishing === "send" ? "dictation.live.sending" : "dictation.live.send")}
+        </span>
+      </button>
+      <span class="sr-only" role="status" aria-live="polite">
+        {props.finishing ? language.t("dictation.live.finishing") : language.t("dictation.live.listening")}
+      </span>
+    </div>
   )
 }
 

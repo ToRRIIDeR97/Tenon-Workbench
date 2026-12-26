@@ -331,7 +331,8 @@ the command or act as a wildcard.
 Still outbound: the configured LLM providers (including the `opencode` Zen
 provider when the user selects it), the `models.dev` catalog, Google APIs,
 `github.com` for the pinned, SHA-256-checked ripgrep release when neither `PATH`
-nor the app bundle has one (`core/src/ripgrep/release.ts`),
+nor the app bundle has one (`core/src/ripgrep/release.ts`), `github.com` once for
+the "Hey Tenon" model after the user turns it on,
 `huggingface.co` for dictation models the user downloads (see
 [Local dictation](#local-dictation)), `github.com` and `huggingface.co` once
 for the spoken voice after the user turns it on (see
@@ -1438,7 +1439,7 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   transcript text, and the engine's stderr is drained without logging.
 - **Microphone access per platform.** The microphone opens only between
   `start` and `stop`/`cancel`, so the OS recording indicator shows only while
-  dictating. macOS asks once through `systemPreferences.askForMediaAccess`
+  dictating, or all the time while "Hey Tenon" is on. macOS asks once through `systemPreferences.askForMediaAccess`
   (`NSMicrophoneUsageDescription` in `Info.plist`, the
   `com.apple.security.device.audio-input` entitlement under the hardened
   runtime); the engine inherits the app's grant. Windows checks
@@ -1455,7 +1456,7 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   only if it is 2–3 ASCII letters (`dictationLanguageCode`); it can't name a
   binary, a model path or a URL. `dictation-warm` only starts the engine and
   loads the active downloaded model; it never opens the microphone, which still
-  waits for `dictation-start` and its permission check. Live `partial` transcripts go only to the
+  waits for `dictation-start` or "Hey Tenon" and its permission check. Live `partial` transcripts go only to the
   window that started the recording, and only while it records; a second
   window's `dictation-start` during a recording is refused before it can take
   over that recording's events. The engine runs as
@@ -1497,11 +1498,22 @@ the user turns it on.
 - **Microphone.** It opens by itself only after a spoken question finished, or
   with the user's shortcut or button while a question waits. A tick sounds when it
   opens and closes, "Listening…" shows where the question is shown, and it closes
-  after the answer, 8 seconds of silence or 60 seconds. There is no wake word and
+  after the answer, 8 seconds of silence or 60 seconds. Without "Hey Tenon" there is
   no background listening. Recording and transcription are those of
   [local dictation](#local-dictation), and what was heard is sent as an ordinary
   message in that conversation starting "(spoken)". Someone else in the room can
   answer. A spoken answer can't approve a permission request.
+- **Hey Tenon.** Off until the user turns it on; Windows only. While on, the
+  microphone stays open and Windows shows its microphone icon. The engine keeps
+  the last 10 seconds in memory and overwrites them; nothing is written to disk,
+  logged or sent before the name is heard twice, by the keyword spotter and by
+  the dictation model. It closes the microphone while the screen is locked or
+  another app uses the microphone, within about 5 seconds. What follows the name
+  is sent as a "(spoken)" message. Anyone in the room, or a video, can say the
+  name; a spoken message can't approve a permission request. The model is
+  downloaded from a pinned GitHub release, checked by size and SHA-256, and four
+  named files are unpacked with the operating system's `tar`. The renderer can
+  only turn it on or off and give a language code.
 - **Corner card and claims.** `reach-*` handlers let the renderer show one
   always-on-top card with its own text (cut to 400 characters, ids to 200, a fixed
   list of states and actions), say that a question waits for the shortcut, and

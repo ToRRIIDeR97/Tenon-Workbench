@@ -28,7 +28,13 @@ export function ComposerBox(props: {
   const actions = (
     <>
       <Show when={platform.dictation}>
-        {(dictation) => <PromptDictationButton dictation={dictation()} restoreFocus={() => field?.focus()} />}
+        {(dictation) => (
+          <PromptDictationButton
+            dictation={dictation()}
+            restoreFocus={() => field?.focus()}
+            onSend={() => void props.controller.send()}
+          />
+        )}
       </Show>
       <TooltipV2 placement="top" value={props.sendLabel}>
         <IconButtonV2
@@ -49,6 +55,7 @@ export function ComposerBox(props: {
     <form
       data-component="composer-box"
       data-size={size()}
+      data-dictation-row={size() === "compact" ? "line" : undefined}
       class={props.class}
       classList={{
         "flex min-w-0 overflow-hidden bg-v2-background-bg-raised transition-shadow duration-short ease-standard motion-reduce:transition-none": true,
@@ -105,7 +112,11 @@ export function ComposerBox(props: {
           </>
         }
       >
-        <div data-slot="prompt-input-controls" class="flex min-w-0 items-center gap-1 pb-2 pl-2.5 pr-2">
+        <div
+          data-slot="prompt-input-controls"
+          data-dictation-row
+          class="flex min-w-0 items-center gap-1 pb-2 pl-2.5 pr-2"
+        >
           <Show when={props.onExpand}>
             {(expand) => (
               <TooltipV2 placement="top" value={props.expandLabel}>

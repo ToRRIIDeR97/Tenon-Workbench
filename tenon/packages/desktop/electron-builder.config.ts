@@ -53,8 +53,15 @@ const dictationDir = path.join(
   "release",
 )
 const dictationEngine = process.platform === "win32" ? "tenon-dictation.exe" : "tenon-dictation"
-const dictationResources = existsSync(path.join(dictationDir, dictationEngine))
-  ? [{ from: dictationDir, to: "dictation", filter: [dictationEngine] }]
+const dictationLibraries = process.platform === "win32" ? ["onnxruntime.dll", "sherpa-onnx-c-api.dll"] : []
+const hasDictationEngine = existsSync(path.join(dictationDir, dictationEngine))
+const missingLibraries = dictationLibraries.filter((name) => !existsSync(path.join(dictationDir, name)))
+if (hasDictationEngine && missingLibraries.length)
+  throw new Error(
+    `${missingLibraries.join(" and ")} not found in ${dictationDir}; rebuild tenon-dictation, which can't start without them`,
+  )
+const dictationResources = hasDictationEngine
+  ? [{ from: dictationDir, to: "dictation", filter: [dictationEngine, ...dictationLibraries] }]
   : (console.warn(`tenon-dictation not found in ${dictationDir}; the package will have no dictation engine`), [])
 
 const nativeAddonDir = path.join(packageDir, "..", "native")

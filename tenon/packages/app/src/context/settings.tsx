@@ -114,6 +114,8 @@ export type CommandCentreSettings = {
   reasoningEffort?: string
   memoryDays: number
   voice?: boolean
+  live?: boolean
+  wake?: boolean
   compactedAt?: number
 }
 

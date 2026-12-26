@@ -10,9 +10,10 @@ const OVER_FLOOR = 2.2
 
 export type ListenState = "listening" | "done" | "silent"
 
-export function createEndpointer(startedAt: number) {
+export function createEndpointer(startedAt: number, options: { silentAfter?: number; now?: number } = {}) {
+  const silentAfter = options.silentAfter ?? SILENT_AFTER_MS
   let recent: { at: number; rms: number }[] = []
-  let last = startedAt
+  let last = options.now ?? startedAt
   let voiced = 0
   let heardAt: number | undefined
   let speaking = false
@@ -29,7 +30,7 @@ export function createEndpointer(startedAt: number) {
       } else if (!speaking && heardAt !== undefined && at - heardAt > FORGET_MS) voiced = 0
       if (at - startedAt >= LONGEST_MS) return speaking ? "done" : "silent"
       if (speaking) return at - heardAt! >= PAUSE_MS ? "done" : "listening"
-      return at - startedAt >= SILENT_AFTER_MS ? "silent" : "listening"
+      return at - startedAt >= silentAfter ? "silent" : "listening"
     },
   }
 }
