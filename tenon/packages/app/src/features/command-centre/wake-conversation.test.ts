@@ -5,7 +5,13 @@ import { createEndpointer } from "./endpointer"
 const timers: ReturnType<typeof setInterval>[] = []
 afterEach(() => timers.splice(0).forEach(clearInterval))
 
-function room(input: { replies: (string | undefined)[]; transcripts: string[]; voice?: boolean; live?: boolean }) {
+function room(input: {
+  updates?: (string | undefined)[]
+  replies: (string | undefined)[]
+  transcripts: string[]
+  voice?: boolean
+  live?: boolean
+}) {
   let level = 0
   let video = 0
   const saved = { voice: input.voice, live: input.live } as { voice?: boolean; live?: boolean }
@@ -59,7 +65,10 @@ function room(input: { replies: (string | undefined)[]; transcripts: string[]; v
       seen.sent.push(text)
       return "ses_1"
     },
-    reply: async () => input.replies.shift(),
+    reply: async (_session, _after, _waiting, say) => {
+      for (const update of input.updates?.splice(0) ?? []) await say(update)
+      return input.replies.shift()
+    },
     lastReplyID: () => undefined,
   })
   return { voice, seen, saved, talkFor, play: (loudness: number) => (video = loudness) }
@@ -129,6 +138,29 @@ test("words spoken in the same breath are written out, not asked for again", asy
   expect(await voice.converse({ quietMs: 900, more: true }, "ses_1")).toBe("answered")
   expect(seen.said).toEqual([])
   expect(seen.sent).toEqual(["(spoken) stop the music"])
+}, 15_000)
+
+test("what it is about to do is said first, and never twice", async () => {
+  const { voice, seen } = room({
+    transcripts: ["check my projects", "thanks"],
+    updates: ["Checking your projects now. Then the calendar."],
+    replies: ["Nothing is running. Anything else?", "Done."],
+  })
+  expect(await voice.converse({ quietMs: 900, more: true }, "ses_1")).toBe("answered")
+  expect(seen.said).toEqual(["Checking your projects now.", "Nothing is running.", "Done."])
+  const same = room({ transcripts: ["hi"], updates: ["On it."], replies: ["On it."] })
+  await same.voice.converse({ quietMs: 900, more: true }, "ses_1")
+  expect(same.seen.said).toEqual(["On it."])
+  const silent = room({ transcripts: ["hi"], updates: [undefined], replies: ["Done."] })
+  await silent.voice.converse({ quietMs: 900, more: true }, "ses_1")
+  expect(silent.seen.said).toEqual(["secondBrain.commandCentre.voice.working", "Done."])
+}, 15_000)
+
+test("answering a question carries the conversation on without repeating what was heard", async () => {
+  const { voice, seen } = room({ transcripts: ["the slide"], replies: ["Moved it."] })
+  expect(await voice.carryOn("ses_1")).toBe("answered")
+  expect(seen.sent).toEqual(["(spoken) the slide"])
+  expect(seen.said).toEqual(["Moved it."])
 }, 15_000)
 
 test("Live follows Speak to me until it is switched off, and only Live changes", () => {

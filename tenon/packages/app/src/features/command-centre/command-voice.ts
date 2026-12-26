@@ -11,6 +11,7 @@ import {
   rememberLine,
   say,
   SOUND_RETURNS_MS,
+  speechChunks,
   stopVoice,
   type Heard,
 } from "./voice"
@@ -27,7 +28,12 @@ export function createCommandVoice(input: {
   language: ReturnType<typeof useLanguage>
   settings: ReturnType<typeof useSettings>
   send: (text: string, sessionID: string | undefined) => Promise<string | undefined>
-  reply: (sessionID: string, after: string | undefined, waiting: () => boolean) => Promise<string | undefined>
+  reply: (
+    sessionID: string,
+    after: string | undefined,
+    waiting: () => boolean,
+    say: (update?: string) => Promise<void>,
+  ) => Promise<string | undefined>
   lastReplyID: (sessionID: string | undefined) => string | undefined
 }) {
   const { platform, language, settings } = input
@@ -87,9 +93,7 @@ export function createCommandVoice(input: {
     if (mine !== turn) return sent ? "answered" : "stopped"
     await say(
       platform.speech,
-      sent
-        ? language.t("secondBrain.commandCentre.voice.heard", { text: heard.text })
-        : language.t("secondBrain.commandCentre.voice.notSent"),
+      language.t(sent ? "secondBrain.commandCentre.voice.gotIt" : "secondBrain.commandCentre.voice.notSent"),
     )
     if (mine === turn) setState({ phase: "idle", spokeAt: Date.now() })
     return sent ? "answered" : "unanswered"
@@ -97,7 +101,7 @@ export function createCommandVoice(input: {
 
   const prompt = () => language.t("secondBrain.commandCentre.wake.prompt")
 
-  const converse = async (named: WakeHeard, sessionID: string | undefined): Promise<VoiceOutcome> => {
+  const talk = async (sessionID: string | undefined, named?: WakeHeard): Promise<VoiceOutcome> => {
     const dictation = platform.dictation
     if (!dictation) return "unanswered"
     const mine = begin(sessionID ?? "")
@@ -111,7 +115,7 @@ export function createCommandVoice(input: {
       microphone = undefined
       return "text" in heard ? heard.text : undefined
     }
-    const again = () => hear(listenOnce(dictation, { language: spokenLanguage(), voice: named.voice }))
+    const again = () => hear(listenOnce(dictation, { language: spokenLanguage(), voice: named?.voice }))
     const aloud = async (text: string) => {
       setState("phase", "speaking")
       await say(platform.speech, text)
@@ -123,9 +127,9 @@ export function createCommandVoice(input: {
       return outcome
     }
 
-    let text = await hear(hearAfterName(dictation, named))
+    let text = await (named ? hear(hearAfterName(dictation, named)) : again())
     if (!here()) return "stopped"
-    if (!text) {
+    if (!text && named) {
       if (named.ducked) await new Promise((resolve) => setTimeout(resolve, SOUND_RETURNS_MS))
       if (!here()) return "stopped"
       await aloud(prompt())
@@ -145,12 +149,23 @@ export function createCommandVoice(input: {
       }
       outcome = "answered"
       setState({ phase: "thinking", sessionID: thread })
-      const letOthersSpeak = setTimeout(() => here() && setState("phase", "idle"), THINKING_SHOWN_MS)
-      const reply = await input.reply(thread, before, here)
+      let othersMaySpeak = false
+      let said: string | undefined
+      const letOthersSpeak = setTimeout(() => {
+        othersMaySpeak = true
+        if (here() && state.phase === "thinking") setState("phase", "idle")
+      }, THINKING_SHOWN_MS)
+      const reply = await input.reply(thread, before, here, async (update) => {
+        const lines = speechChunks(update ?? language.t("secondBrain.commandCentre.voice.working"))
+        if (!here() || !lines[0]) return
+        if (lines.length === 1) said = update
+        await aloud(lines[0])
+        if (here()) setState("phase", othersMaySpeak ? "idle" : "thinking")
+      })
       clearTimeout(letOthersSpeak)
       if (!here()) return "stopped"
       if (!reply) break
-      await aloud(reply)
+      if (reply !== said) await aloud(reply)
       if (!here()) return "stopped"
       if (!asksQuestion(reply)) break
       text = await again()
@@ -158,10 +173,14 @@ export function createCommandVoice(input: {
     return finish(outcome)
   }
 
+  const converse = (named: WakeHeard, sessionID: string | undefined) => talk(sessionID, named)
+  const carryOn = (sessionID: string) => talk(sessionID)
+
   const live = () => settings.commandCentre.current().voice === true && settings.commandCentre.current().live !== false
 
   return {
     converse,
+    carryOn,
     spokenLanguage,
     prepare: () => rememberLine(platform.speech, prompt()),
     talking: () => state.talking,
