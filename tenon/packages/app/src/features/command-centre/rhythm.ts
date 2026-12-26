@@ -9,6 +9,7 @@ export type RhythmRecord = {
   sentOn?: string
   sent?: number
   tidied?: Record<string, number>
+  lastTidyAt?: number
 }
 
 const KEY = "tenon.command.rhythm"
@@ -42,11 +43,11 @@ export function createRhythm(storage: Store | undefined) {
     write,
     sentToday,
     countSent: (now: number) => write({ sentOn: dayKey(now), sent: sentToday(now) + 1 }),
-    markTidied(sessionID: string, askedAt: number) {
+    markTidied(sessionID: string, askedAt: number, now: number) {
       const tidied = Object.entries({ ...read().tidied, [sessionID]: askedAt })
         .toSorted((left, right) => right[1] - left[1])
         .slice(0, REMEMBERED)
-      write({ tidied: Object.fromEntries(tidied) })
+      write({ tidied: Object.fromEntries(tidied), lastTidyAt: now })
     },
   }
 }

@@ -38,7 +38,10 @@ export function createWakeService(input: {
     busy: input.dictation.busy,
     microphoneTaken: input.microphoneTaken,
     locked: input.locked,
-    onState: () => changed(),
+    onState: (state, error) => {
+      writeLog("wake", "wake word state", { state, ...(error ? { error } : {}) })
+      changed()
+    },
   })
   const status = (): WakeStatus => {
     const current = wake.state()

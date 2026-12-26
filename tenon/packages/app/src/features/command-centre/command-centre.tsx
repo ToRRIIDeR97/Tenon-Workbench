@@ -28,7 +28,7 @@ import { normalizeSessionInfo, type HarnessSession } from "@/utils/session"
 import { playSoundById } from "@/utils/sound"
 import { promptRoute } from "./command-strip-target"
 import { createCommandVoice } from "./command-voice"
-import { isAgentNotice, isQuietReply } from "./quiet"
+import { isAgentNotice, isCompactRequest, isQuietReply } from "./quiet"
 
 export type CommandThread = {
   id: string
@@ -194,7 +194,9 @@ export function commandLabel(title: string, data: CommandTranscript, sessionID: 
 }
 
 const fromUser = (data: CommandTranscript, message: Message) =>
-  message.role === "user" && !isAgentNotice(messageText(data, message.id))
+  message.role === "user" && !fromTenon(messageText(data, message.id))
+
+const fromTenon = (text: string) => isAgentNotice(text) || isCompactRequest(text)
 
 function hiddenMessage(data: CommandTranscript, message: Message, text: string) {
   if (message.role === "user") return isAgentNotice(text)

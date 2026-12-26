@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   commandMessages,
+  lastAskAt,
   lastAskText,
   lastReplyText,
   parseCommandNudge,
@@ -40,6 +41,20 @@ describe("AC-5 and AC-6 quiet conversation", () => {
     expect(commandMessages(data, "ses").map((message) => message.id)).toEqual(["m1", "m2"])
     expect(lastAskText(data, "ses")).toBe("Plan the day")
     expect(lastReplyText(data, "ses")).toBe("Player first, then the HUD.")
+  })
+
+  test("Tenon's own compact request is not something the user asked", () => {
+    const tidied = transcript([
+      ["user", "m1", "Plan the day"],
+      ["assistant", "m2", "Player first."],
+      ["user", "m3", "[Tenon] Tidy up. The user is away."],
+      ["assistant", "m4", "[quiet]"],
+      ["user", "m5", "/compact"],
+      ["assistant", "m6", "Compacted."],
+    ])
+    tidied.message.ses!.forEach((message, index) => (message.time.created = index + 1))
+    expect(lastAskAt(tidied, "ses")).toBe(1)
+    expect(lastAskText(tidied, "ses")).toBe("Plan the day")
   })
 
   test("what she tells the user after a notice stays", () => {
@@ -251,13 +266,15 @@ describe("AC-17 morning brief and evening wrap-up", () => {
 })
 
 test("AC-7 a conversation is tidied once per time away", () => {
-  const base = { idleSeconds: 1_800, askedAt: 2_000, working: false }
+  const base = { now: 10_000_000, idleSeconds: 1_800, askedAt: 2_000, working: false }
   expect(tidyDue(base)).toBe(true)
   expect(tidyDue({ ...base, tidiedAt: 1_000 })).toBe(true)
   expect(tidyDue({ ...base, tidiedAt: 3_000 })).toBe(false)
   expect(tidyDue({ ...base, idleSeconds: 1_799 })).toBe(false)
   expect(tidyDue({ ...base, working: true })).toBe(false)
   expect(tidyDue({ ...base, askedAt: undefined })).toBe(false)
+  expect(tidyDue({ ...base, lastTidyAt: base.now - 60_000 })).toBe(false)
+  expect(tidyDue({ ...base, lastTidyAt: base.now - 1_801_000 })).toBe(true)
 })
 
 test("a nudge carries its spoken line and whether it is the brief", () => {

@@ -3,6 +3,8 @@ import { TimelineRow } from "@/pages/session/timeline/timeline-row"
 export const NOTICE_PREFIX = "[Tenon] "
 const QUIET = "[quiet]"
 
+export const isCompactRequest = (text: string) => /^\/compact(\s|$)/.test(text.trim())
+
 export const isAgentNotice = (text: string) => text.startsWith(NOTICE_PREFIX)
 
 export function isQuietReply(text: string) {

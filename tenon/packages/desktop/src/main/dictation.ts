@@ -26,6 +26,7 @@ type EngineEvent =
   | { type: "level"; rms: number }
   | { type: "bands"; values: unknown }
   | { type: "partial"; text: string }
+  | { type: "not_the_name" }
   | { type: "woke"; quiet_ms?: unknown; more?: unknown }
   | { type: "final"; id: string; text: string }
   | { type: "error"; id?: string; code: string; message: string }
@@ -147,7 +148,9 @@ export function createDictation(input: {
       if (status === "recording" && typeof event.text === "string") partials.forEach((listener) => listener(event.text))
       return
     }
+    if (event.type === "not_the_name") return input.log("wake word not confirmed")
     if (event.type === "woke") {
+      input.log("wake word heard")
       if (!waiting || !engine) return
       waiting = false
       recordingError = undefined

@@ -161,7 +161,12 @@ describe("Command Centre assistant", () => {
     Effect.gen(function* () {
       const { command, call } = yield* setup
       const folder = yield* CommandMemory.directory()
-      for (const text of ["Ship the player first.", "[Tenon] Check-in on task_id ses_1", "Keep the HUD small."])
+      for (const text of [
+        "Ship the player first.",
+        "[Tenon] Check-in on task_id ses_1",
+        "/compact",
+        "Keep the HUD small.",
+      ])
         yield* say(command.id, "user", text).pipe(provideInstanceEffect(folder))
       const result = yield* call("recent_messages", {})
       expect(result.isError).toBe(false)

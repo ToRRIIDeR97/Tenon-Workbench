@@ -26,7 +26,7 @@ test("a broken record counts as empty", () => {
 
 test("tidied conversations are remembered up to a limit, newest kept", () => {
   const rhythm = createRhythm(memory())
-  for (let index = 1; index <= 30; index++) rhythm.markTidied(`s${index}`, index)
+  for (let index = 1; index <= 30; index++) rhythm.markTidied(`s${index}`, index, index)
   expect(Object.keys(rhythm.read().tidied ?? {})).toHaveLength(20)
   expect(rhythm.read().tidied?.s30).toBe(30)
 })

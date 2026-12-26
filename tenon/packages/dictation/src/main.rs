@@ -250,6 +250,13 @@ impl Engine {
                 if !detector.feed(&audio) {
                     continue;
                 }
+                let mut late = 0;
+                while late < wake::LAST_SOUND_SAMPLES {
+                    let Ok(audio) = heard.recv() else {
+                        return;
+                    };
+                    late += audio.len();
+                }
                 let clip = {
                     let kept = samples.lock().unwrap_or_else(|p| p.into_inner());
                     kept[kept.len().saturating_sub(wake::CHECK_SAMPLES)..].to_vec()
@@ -258,7 +265,7 @@ impl Engine {
                     let mut guard = session.lock().unwrap_or_else(|p| p.into_inner());
                     guard
                         .as_mut()
-                        .and_then(|model| model.run(audio::trim_to_speech(&clip), &options).ok())
+                        .and_then(|model| model.run(&audio::louder(&clip), &options).ok())
                         .and_then(|result| {
                             wake::after_name(&result.text).map(|rest| !rest.is_empty())
                         })
@@ -267,6 +274,7 @@ impl Engine {
                     return;
                 }
                 let Some(more) = more else {
+                    events.send(json!({ "type": "not_the_name" }));
                     continue;
                 };
                 let (quiet, more) = {

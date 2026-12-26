@@ -76,7 +76,16 @@ export function rhythmDue(input: {
   return undefined
 }
 
-export function tidyDue(input: { idleSeconds: number; working: boolean; askedAt?: number; tidiedAt?: number }) {
+export function tidyDue(input: {
+  now: number
+  idleSeconds: number
+  working: boolean
+  askedAt?: number
+  tidiedAt?: number
+  lastTidyAt?: number
+}) {
   if (input.working || input.askedAt === undefined || input.idleSeconds < TIDY_AFTER_SECONDS) return false
+  const wentAwayAt = input.now - input.idleSeconds * 1_000
+  if (input.lastTidyAt !== undefined && input.lastTidyAt >= wentAwayAt) return false
   return input.tidiedAt === undefined || input.askedAt > input.tidiedAt
 }
