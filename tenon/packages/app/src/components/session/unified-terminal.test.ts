@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import type { ToolPart } from "@opencode-ai/sdk/v2"
 import { commandOutput, stopTarget, terminalID, type BackgroundTask } from "./background-tasks"
-import { commandSource, resolveSelectedCommand, terminalOpenTarget, unifiedCommands } from "./unified-terminal"
+import {
+  commandSource,
+  resolveSelectedCommand,
+  terminalOpenTarget,
+  terminalSections,
+  unifiedCommands,
+} from "./unified-terminal"
 
 function makePart(id: string, tool: string, state: ToolPart["state"]): ToolPart {
   return {
@@ -125,6 +131,18 @@ describe("unified terminal model", () => {
       exitCode: 0,
       livePty: false,
     })
+
+    const sections = terminalSections(
+      [
+        { id: "pty_shell", label: "Terminal 1" },
+        { id: "pty_live", label: "Dev server" },
+      ],
+      items,
+    )
+    expect(sections.shells.map((item) => item.key)).toEqual(["pty:pty_shell"])
+    expect(sections.running.map((item) => item.key)).toEqual(["cmd:p_codex", "cmd:p_pty"])
+    expect(sections.running[1]?.ptyID).toBe("pty_live")
+    expect(sections.finished.map((item) => item.key)).toEqual(["cmd:p_bash"])
 
     expect(terminalOpenTarget(devServer.part, live)).toEqual({ kind: "pty", ptyID: "pty_live" })
     expect(terminalOpenTarget(codexCmd.part, live)).toEqual({ kind: "command", partID: "p_codex" })

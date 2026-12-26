@@ -71,7 +71,8 @@ export function unifiedCommands(
     const livePty = !!(ptyID && live?.has(ptyID))
     const source = commandSource(task, options?.harnessName)
     const rawOutput = commandOutput(task.part, options?.ptyOutput)
-    const output = isTerminalTask(task.part) && !options?.ptyOutput?.(ptyID ?? "") ? "" : rawOutput
+    const startedOnly = isTerminalTask(task.part) && task.part.state.status !== "error"
+    const output = startedOnly && !options?.ptyOutput?.(ptyID ?? "") ? "" : rawOutput
     return {
       id: task.part.id,
       title: commandTitle(task.part) ?? options?.fallbackTitle ?? "Command",
@@ -101,9 +102,7 @@ export function resolveSelectedCommand(
   return commands.find((item) => item.status === "running") ?? commands[0]
 }
 
-export type TerminalDrawerFilter = "all" | "shells" | "agent"
-
-export type TerminalDrawerItem =
+export type TerminalItem =
   | {
       readonly key: string
       readonly kind: "pty"
@@ -122,41 +121,34 @@ export type TerminalDrawerItem =
       readonly source: "agent"
     }
 
-export function unifiedTerminalItems(
+export function terminalSections(
   ptys: ReadonlyArray<{ readonly id: string; readonly label: string }>,
   commands: readonly UnifiedCommand[],
-  filter: TerminalDrawerFilter = "all",
-): { readonly running: TerminalDrawerItem[]; readonly recent: TerminalDrawerItem[] } {
+): { readonly shells: TerminalItem[]; readonly running: TerminalItem[]; readonly finished: TerminalItem[] } {
   const claimedPtys = new Set(commands.flatMap((item) => (item.livePty && item.ptyID ? [item.ptyID] : [])))
-  const items: TerminalDrawerItem[] = []
-  if (filter !== "shells") {
-    for (const command of commands) {
-      items.push({
-        key: `cmd:${command.id}`,
-        kind: "command",
-        command,
-        ...(command.livePty && command.ptyID ? { ptyID: command.ptyID } : {}),
-        title: command.title,
-        running: command.status === "running",
-        source: "agent",
-      })
-    }
-  }
-  if (filter !== "agent") {
-    for (const pty of ptys) {
-      if (claimedPtys.has(pty.id)) continue
-      items.push({
+  const agent = commands.map(
+    (command): TerminalItem => ({
+      key: `cmd:${command.id}`,
+      kind: "command",
+      command,
+      ...(command.livePty && command.ptyID ? { ptyID: command.ptyID } : {}),
+      title: command.title,
+      running: command.status === "running",
+      source: "agent",
+    }),
+  )
+  return {
+    shells: ptys
+      .filter((pty) => !claimedPtys.has(pty.id))
+      .map((pty) => ({
         key: `pty:${pty.id}`,
         kind: "pty",
         ptyID: pty.id,
         title: pty.label,
         running: true,
         source: "shell",
-      })
-    }
-  }
-  return {
-    running: items.filter((item) => item.running),
-    recent: items.filter((item) => !item.running),
+      })),
+    running: agent.filter((item) => item.running),
+    finished: agent.filter((item) => !item.running),
   }
 }

@@ -49,7 +49,7 @@ for (const mixed of [true, false]) {
     await switchTab(page, titleA)
     await expectSessionTitle(page, titleA)
     await expect(terminal).toBeVisible()
-    await expect(page.getByRole("tab", { name: /^Terminal 1/ })).toHaveAttribute("aria-selected", "true")
+    await expect(page.locator('[data-action="terminal-switcher"]')).toHaveText("Terminal 1")
     await expect.poll(() => connections.length).toBe(2)
     const resumed = new URL(connections[1]!)
     expect(resumed.pathname).toBe(connection.pathname)

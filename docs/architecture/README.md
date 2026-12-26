@@ -2953,16 +2953,14 @@ several threads share a folder.
   the runtime scope closes). Any `{ type: "terminal", terminalId }` block on an
   ACP tool call is preserved on `providerMetadata.acp.terminalId` so the
   renderer links the tool call to its live PTY.
-- The Terminal panel (`pages/session/terminal-panel-v2.tsx`,
-  `pages/session/terminal-commands-view.tsx`) and Background tasks panel share a
-  unified command model (`components/session/unified-terminal.ts`) that merges
+- The Terminal panel (`pages/session/terminal-panel-v2.tsx`) and Background tasks
+  panel share a unified command model (`components/session/unified-terminal.ts`) that merges
   Tenon PTYs (`terminal_start` and ACP `terminal/*`) with non-PTY harness
-  command streams (`bash`, `acp_execute`, `command_execution`). When a thread
-  has agent commands, the Terminal panel adds a **Commands** tab alongside its
-  interactive PTY tabs so every command and its output, source, status, Copy,
-  Stop, and Open PTY action are visible in one place; **Show terminal** in
-  Background tasks jumps to the live PTY tab when backed by one, or to that
-  command inside the Terminal panel's Commands tab otherwise.
+  command streams (`bash`, `acp_execute`, `command_execution`). The Terminal
+  panel shows one shell or command at a time; its header menu
+  (`terminalSections`) lists the thread's own shells, running agent commands and
+  finished ones. **Show terminal** in Background tasks opens the live PTY there
+  when backed by one, or that command's output otherwise.
 - **Background commands from ACP harnesses.** A harness can detach a command
   (Claude Code's Bash `run_in_background`); its tool call completes while the
   command runs on. Tenon learns this from two harness-neutral signals:
