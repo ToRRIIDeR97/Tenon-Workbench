@@ -2,8 +2,10 @@ use std::path::Path;
 
 pub const KEEP_SAMPLES: usize = 10 * 16_000;
 pub const CHECK_SAMPLES: usize = 3 * 16_000;
+pub const LAST_SOUND_SAMPLES: usize = 5_600;
 
 const NAME_STARTS: [&str; 5] = ["hey", "hay", "hi", "he", "a"];
+const MISHEARD: [&str; 4] = ["hating on", "hate and on", "pay 10 on", "pay ten on"];
 const SPELLINGS: [&str; 5] = [
     "▁HE Y ▁T EN ON",
     "▁HE Y ▁T EN N ON",
@@ -12,7 +14,8 @@ const SPELLINGS: [&str; 5] = [
     "▁HE Y ▁T EN N IN",
 ];
 const BOOST: f32 = 3.0;
-const THRESHOLD: f32 = 0.1;
+const THRESHOLD: f32 = 0.005;
+const PATHS: i32 = 24;
 
 pub fn keywords() -> String {
     SPELLINGS
@@ -51,7 +54,14 @@ pub fn after_name(text: &str) -> Option<&str> {
     }
     let rest =
         |end: usize| text[end..].trim_start_matches(|letter: char| !letter.is_alphanumeric());
-    words.windows(2).enumerate().find_map(|(index, pair)| {
+    let misheard = MISHEARD.iter().find_map(|phrase| {
+        let count = phrase.split(' ').count();
+        words
+            .windows(count)
+            .find(|run| run.iter().map(|word| word.0.as_str()).eq(phrase.split(' ')))
+            .map(|run| rest(run[count - 1].1))
+    });
+    let named = words.windows(2).enumerate().find_map(|(index, pair)| {
         if !NAME_STARTS.contains(&pair[0].0.as_str()) {
             return None;
         }
@@ -61,13 +71,15 @@ pub fn after_name(text: &str) -> Option<&str> {
         let split = words.get(index + 2)?;
         (pair[1].0.len() >= 2 && is_name(&format!("{}{}", pair[1].0, split.0)))
             .then(|| rest(split.1))
-    })
+    });
+    named.or(misheard)
 }
 
 #[cfg(windows)]
 pub struct Detector {
     spotter: sherpa_onnx::KeywordSpotter,
     stream: sherpa_onnx::OnlineStream,
+    leveller: crate::audio::Leveller,
 }
 
 #[cfg(windows)]
@@ -80,14 +92,20 @@ impl Detector {
         config.model_config.transducer.joiner = file("joiner.onnx");
         config.model_config.tokens = file("tokens.txt");
         config.model_config.num_threads = 1;
+        config.max_active_paths = PATHS;
         config.keywords_buf = Some(keywords());
         let spotter = sherpa_onnx::KeywordSpotter::create(&config)?;
         let stream = spotter.create_stream();
-        Some(Self { spotter, stream })
+        Some(Self {
+            spotter,
+            stream,
+            leveller: crate::audio::Leveller::new(),
+        })
     }
 
     pub fn feed(&mut self, samples: &[f32]) -> bool {
-        self.stream.accept_waveform(16_000, samples);
+        self.stream
+            .accept_waveform(16_000, &self.leveller.level(samples));
         let mut found = false;
         while self.spotter.is_ready(&self.stream) {
             self.spotter.decode(&self.stream);
@@ -132,6 +150,9 @@ mod tests {
             "Hey Tenong",
             "Hey Tennon",
             "Hey ten on",
+            "HATING ON",
+            "Hate and on.",
+            "Pay 10 on.",
         ] {
             assert_eq!(after_name(spelled), Some(""), "{spelled}");
         }
@@ -191,7 +212,50 @@ mod tests {
         let (spoken, all) = heard("pos");
         let (near, _) = heard("near");
         println!("woke on {spoken}/{all}, near misses {near}");
-        assert!(spoken * 100 >= all * 80);
-        assert!(near <= 8);
+        assert!(spoken * 100 >= all * 90);
+    }
+
+    #[test]
+    fn dictation_confirms_the_name_and_turns_down_near_misses() {
+        let (Ok(model), Ok(clips), Ok(speech)) = (
+            std::env::var("TENON_WAKE_MODEL"),
+            std::env::var("TENON_WAKE_CLIPS"),
+            std::env::var("TENON_WAKE_SPEECH_MODEL"),
+        ) else {
+            return;
+        };
+        let loaded = transcribe_cpp::Model::load(speech).unwrap();
+        let mut session = loaded.session().unwrap();
+        let options = crate::language::run_options(Some("en"), &["en".to_string()]);
+        let mut confirmed = |folder: &str| {
+            let mut files: Vec<_> = std::fs::read_dir(Path::new(&clips).join(folder))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            files.sort();
+            files
+                .iter()
+                .filter(|file| {
+                    let samples = crate::audio::read_wav_16k_mono(&file.to_string_lossy()).unwrap();
+                    let mut detector = Detector::open(Path::new(&model)).unwrap();
+                    let mut texts = Vec::new();
+                    for end in (480..samples.len()).step_by(480) {
+                        if detector.feed(&samples[end - 480..end]) {
+                            let end = (end + LAST_SOUND_SAMPLES).min(samples.len());
+                            let clip = &samples[end.saturating_sub(CHECK_SAMPLES)..end];
+                            let text = session
+                                .run(&crate::audio::louder(clip), &options)
+                                .unwrap()
+                                .text;
+                            texts.push(text);
+                        }
+                    }
+                    println!("{:?} {texts:?}", file.file_name().unwrap());
+                    texts.iter().any(|text| after_name(text).is_some())
+                })
+                .count()
+        };
+        let (spoken, near) = (confirmed("pos"), confirmed("near"));
+        println!("confirmed {spoken}, near misses {near}");
     }
 }

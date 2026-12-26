@@ -154,7 +154,7 @@ export const ownMessages = Effect.fn("CommandMemory.ownMessages")(function* (ses
       .flatMap((part) => (part.type === "text" && !part.synthetic ? [part.text] : []))
       .join("\n\n")
       .trim()
-    if (!text || text.startsWith(noticePrefix)) continue
+    if (!text || text.startsWith(noticePrefix) || /^\/compact(\s|$)/.test(text)) continue
     if (kept.length === 0 && text.length > ownMessagesLimit)
       return [{ at: message.info.time.created, text: text.slice(0, ownMessagesLimit) }]
     if (used + text.length > ownMessagesLimit) break

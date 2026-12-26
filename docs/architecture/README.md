@@ -71,7 +71,7 @@ platform exposes `dictation` (desktop); the web build has no mic.
   90 ms while recording), `bands` (`values`, 24 frequency bands from 80 Hz to
   6 kHz, 0 to 1, every 30 ms chunk, for the composer's voice wave; one
   Hann-windowed Goertzel filter per bin in `audio.rs`), `partial` (`text`, the
-  recording so far, while recording), `waiting` (`id`), `woke` (`quiet_ms`, `more`), `final` (`id`, `text`), and `error` (`id` when it
+  recording so far, while recording), `waiting` (`id`), `woke` (`quiet_ms`, `more`), `not_the_name`, `final` (`id`, `text`), and `error` (`id` when it
   answers a request, `code`, `message`). Malformed lines and unknown types get
   `bad_request`; the engine keeps running. Stdout carries only events; native
   logs go to stderr, which the supervisor drains without logging.
@@ -162,9 +162,11 @@ talking at any time. It is Windows x64 only for now; elsewhere Settings says so
 and offers the shortcut.
 
 - **Hearing the name.** `dictation/src/wake.rs` runs a small keyword spotter
-  (`sherpa-onnx`) over the microphone with a 10 s rolling buffer. When it fires,
-  the active dictation model must write a form of "Hey Tenon" from the last 3 s
-  before the engine sends `woke`. The same recording then carries on, so words
+  (`sherpa-onnx`) over the microphone with a 10 s rolling buffer. The spotter is
+  sensitive to loudness, so `Leveller` (`audio.rs`) first raises a quiet
+  microphone up to 15 times. It is set loose on purpose: when it fires, the
+  active dictation model must write a form of "Hey Tenon" from the last 3 s
+  before the engine sends `woke`; otherwise it sends `not_the_name`. The same recording then carries on, so words
   spoken in the same breath are kept; the name is cut from the final text.
 - **When it listens.** `desktop/src/main/wake.ts` checks every 5 s: it waits only
   while the switch is on, the engine is free, no other app uses the microphone

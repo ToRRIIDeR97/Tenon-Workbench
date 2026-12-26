@@ -5,7 +5,7 @@ const SPEECH_MS = 250
 const FORGET_MS = 600
 const FLOOR_WINDOW_MS = 3_000
 const LOUDEST_FLOOR = 0.04
-const QUIETEST_SPEECH = 0.012
+const QUIETEST_SPEECH = 0.003
 const OVER_FLOOR = 2.2
 
 export type ListenState = "listening" | "done" | "silent"

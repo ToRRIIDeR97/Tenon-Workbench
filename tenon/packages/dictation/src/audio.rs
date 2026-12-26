@@ -20,6 +20,10 @@ const BAND_LOW_HZ: f32 = 80.0;
 const BAND_HIGH_HZ: f32 = 6_000.0;
 const BAND_FLOOR_DB: f32 = 60.0;
 
+const VOICE_PEAK: f32 = 0.4;
+const MOST_GAIN: f32 = 15.0;
+const PEAK_HALVES_AFTER: f32 = 2.0;
+
 pub type SharedSamples = Arc<Mutex<Vec<f32>>>;
 
 pub struct WakeFeed {
@@ -102,7 +106,7 @@ impl Sink for LevelSink {
         self.square_sum = 0.0;
         self.square_count = 0;
         self.events
-            .send(json!({ "type": "level", "rms": (rms * 1000.0).round() / 1000.0 }));
+            .send(json!({ "type": "level", "rms": (rms * 10_000.0).round() / 10_000.0 }));
     }
 }
 
@@ -166,13 +170,59 @@ fn goertzel(windowed: &[f32], frequency: f32) -> f32 {
         .sqrt()
 }
 
+pub struct Leveller {
+    peak: f32,
+    gain: Option<f32>,
+}
+
+impl Leveller {
+    pub fn new() -> Self {
+        Self {
+            peak: 0.0,
+            gain: None,
+        }
+    }
+
+    pub fn level(&mut self, samples: &[f32]) -> Vec<f32> {
+        let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
+        self.peak = peak_of(samples)
+            .max(self.peak * 0.5f32.powf(seconds / PEAK_HALVES_AFTER))
+            .max(VOICE_PEAK / MOST_GAIN);
+        let gain = VOICE_PEAK / self.peak;
+        let from = self.gain.map_or(gain, |last| last.min(gain));
+        self.gain = Some(gain);
+        let step = (gain - from) / samples.len().max(1) as f32;
+        samples
+            .iter()
+            .enumerate()
+            .map(|(index, sample)| sample * (from + step * index as f32))
+            .collect()
+    }
+}
+
+fn peak_of(samples: &[f32]) -> f32 {
+    samples
+        .iter()
+        .fold(0.0, |peak, sample| peak.max(sample.abs()))
+}
+
+fn quiet_voice_gain(samples: &[f32]) -> f32 {
+    (VOICE_PEAK / peak_of(samples).max(f32::MIN_POSITIVE)).clamp(1.0, MOST_GAIN)
+}
+
+pub fn louder(samples: &[f32]) -> Vec<f32> {
+    let gain = quiet_voice_gain(samples);
+    samples.iter().map(|sample| sample * gain).collect()
+}
+
 fn voiced_frames(samples: &[f32]) -> Vec<usize> {
+    let gain = quiet_voice_gain(samples);
     let mut detector = earshot::Detector::default_boxed();
     samples
         .chunks_exact(VAD_FRAME)
         .enumerate()
         .filter_map(|(index, frame)| {
-            let clamped: Vec<f32> = frame.iter().map(|s| s.clamp(-1.0, 1.0)).collect();
+            let clamped: Vec<f32> = frame.iter().map(|s| (s * gain).clamp(-1.0, 1.0)).collect();
             (detector.predict_f32(&clamped) >= VAD_THRESHOLD).then_some(index)
         })
         .collect()
@@ -252,6 +302,25 @@ mod tests {
     fn silence_is_quiet_for_its_whole_length() {
         assert_eq!(quiet_ms(&vec![0.0; 16_000]), 1_000);
         assert!(!has_speech(&vec![0.0; 16_000]));
+    }
+
+    #[test]
+    fn quiet_and_loud_voices_reach_the_same_level_and_silence_stays_low() {
+        let settled = |amplitude: f32| {
+            let mut leveller = Leveller::new();
+            let tone = sine(300.0, amplitude);
+            (0..10).fold(0.0, |_, _| peak_of(&leveller.level(&tone)))
+        };
+        assert!((settled(0.03) - VOICE_PEAK).abs() < 0.01);
+        assert!((settled(0.8) - VOICE_PEAK).abs() < 0.01);
+        assert!(settled(0.0005) < 0.01);
+    }
+
+    #[test]
+    fn a_sudden_loud_word_is_never_pushed_past_the_target() {
+        let mut leveller = Leveller::new();
+        leveller.level(&sine(300.0, 0.01));
+        assert!(peak_of(&leveller.level(&sine(300.0, 0.9))) <= VOICE_PEAK + 0.001);
     }
 
     fn sine(freq: f32, amplitude: f32) -> Vec<f32> {

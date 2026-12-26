@@ -313,12 +313,20 @@ function Coordinator(props: { reach: ReachPlatform }) {
     const sessionID = centre.latest()?.id
     const askedAt = centre.askedAt(sessionID)
     if (!sessionID || askedAt === undefined) return
-    const tidiedAt = rhythm.read().tidied?.[sessionID]
-    if (!tidyDue({ idleSeconds, askedAt, tidiedAt, working: workingOn(sessionID) })) return
+    const { tidied, lastTidyAt } = rhythm.read()
+    const due = tidyDue({
+      now: Date.now(),
+      idleSeconds,
+      askedAt,
+      tidiedAt: tidied?.[sessionID],
+      lastTidyAt,
+      working: workingOn(sessionID),
+    })
+    if (!due) return
     if (centre.waitingOn(sessionID) || !(await reach.claim(`tidy:${sessionID}:${askedAt}`))) return
     const since = Date.now()
     if (!(await centre.send(TIDY_PROMPT, sessionID))) return centre.clearError()
-    rhythm.markTidied(sessionID, askedAt)
+    rhythm.markTidied(sessionID, askedAt, since)
     tidying = { sessionID, askedAt, since }
   }
 
