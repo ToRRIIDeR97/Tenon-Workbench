@@ -48,6 +48,22 @@ test("cancelling a transcription settles stop, and repeated cancels are not cras
   }
 })
 
+test("a recording that ends without words logs how loud it was", async () => {
+  const logged: { message: string; meta?: Record<string, unknown> }[] = []
+  const dictation = createDictation({
+    command: process.execPath,
+    args: [engine],
+    log: (message, meta) => logged.push({ message, meta }),
+  })
+  await dictation.start()
+  dictation.cancel()
+  dictation.cancel()
+  dictation.dispose()
+  const ended = logged.filter((entry) => entry.message === "dictation ended without words")
+  expect(ended).toHaveLength(1)
+  expect(Object.keys(ended[0]!.meta!).sort()).toEqual(["loudest", "otherVoicePercent", "seconds"])
+})
+
 test("a recording that reaches the limit stops itself and stop collects the transcript", async () => {
   const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {}, maxRecording: 30 })
   const limit = new Promise<void>((resolve) => dictation.onLimit(resolve))

@@ -114,7 +114,7 @@ test("silence already spent confirming the name counts toward the second", async
 
 test("a video quieter than the user neither starts nor holds up a turn", async () => {
   const { voice, seen, play } = room({ transcripts: ["what is on today"], replies: [undefined] })
-  play(0.012)
+  play(0.0025)
   const began = performance.now()
   expect(await voice.converse({ quietMs: 0, more: false, voice: 0.05, ducked: true }, "ses_1")).toBe("answered")
   expect(seen.said).toEqual([prompt])
@@ -122,6 +122,21 @@ test("a video quieter than the user neither starts nor holds up a turn", async (
   expect(seen.sent).toEqual(["(spoken) what is on today"])
   expect(performance.now() - began).toBeLessThan(6_000)
 }, 15_000)
+
+test("a question asked far more softly than the name is still heard to its end", () => {
+  for (const voice of [0.03, 0.06, 0.12, 0.3]) {
+    const endpointer = createEndpointer(0, { voice })
+    const softer = voice / 8
+    let ended = ""
+    let at = 0
+    for (; at < 10_000 && !ended; at += 90) {
+      const speaking = at > 500 && at < 4_000 && at % 540 !== 0
+      const state = endpointer.level(speaking ? Math.max(softer, 0.005) : 0.001, at)
+      if (state !== "listening") ended = state
+    }
+    expect({ voice, ended, late: at > 4_000 }).toEqual({ voice, ended: "done", late: true })
+  }
+})
 
 test("a phone talking nearby does not hold the turn open", () => {
   const endpointer = createEndpointer(0)
