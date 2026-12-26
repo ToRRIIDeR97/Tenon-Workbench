@@ -9,6 +9,7 @@ import {
   dictationPermissionHelp,
   DictationError,
   type MicrophoneAccess,
+  type OwnerPrint,
   type WakeHeard,
 } from "./dictation"
 import { downloadModel, DictationDownloadError, type DictationDownloadCode } from "./dictation-download"
@@ -44,7 +45,7 @@ export type DictationModelState = {
 export type DictationDownloadProgress = { id: DictationModelID; received: number; total: number }
 export type DictationDownloadResult = { error?: DictationDownloadCode }
 
-export function createDictationService() {
+export function createDictationService(input: { voice?: () => OwnerPrint | undefined } = {}) {
   const folder = join(app.getPath("userData"), "dictation", "models")
   const settingsFile = join(app.getPath("userData"), "dictation", "settings.json")
   const customFile = join(folder, "custom-models.json")
@@ -52,7 +53,7 @@ export function createDictationService() {
   let customModels: CustomDictationModel[] = []
   const downloads = new Map<DictationModelID, { task: Promise<DictationDownloadResult>; controller: AbortController }>()
   let active: DictationModelID | undefined
-  let levelTarget: ((rms: number) => void) | undefined
+  let levelTarget: ((rms: number, other: boolean) => void) | undefined
   let limitTarget: (() => void) | undefined
   let partialTarget: ((text: string) => void) | undefined
   let bandsTarget: ((values: number[]) => void) | undefined
@@ -81,8 +82,9 @@ export function createDictationService() {
     command: engine,
     log: (message, meta) => writeLog("dictation", message, meta),
     model: activePath,
+    voice: input.voice,
   })
-  dictation.onLevel((rms) => levelTarget?.(rms))
+  dictation.onLevel((rms, other) => levelTarget?.(rms, other))
   dictation.onPartial((text) => partialTarget?.(text))
   dictation.onBands((values) => bandsTarget?.(values))
   dictation.onLimit(() => limitTarget?.())
@@ -166,7 +168,7 @@ export function createDictationService() {
           )
       },
       takeOver(listeners: {
-        onLevel: (rms: number) => void
+        onLevel: (rms: number, other: boolean) => void
         onLimit: () => void
         onPartial: (text: string) => void
         onBands: (values: number[]) => void
@@ -178,10 +180,10 @@ export function createDictationService() {
       },
     },
     async start(
-      onLevel: (rms: number) => void,
+      onLevel: (rms: number, other: boolean) => void,
       onLimit: () => void,
       onPartial?: (text: string) => void,
-      options: { language?: string } = {},
+      options: { language?: string; duck?: boolean; mine?: boolean } = {},
       onBands?: (values: number[]) => void,
     ): Promise<{ error?: DictationFailure }> {
       await ready
@@ -196,10 +198,12 @@ export function createDictationService() {
       limitTarget = onLimit
       partialTarget = onPartial
       bandsTarget = onBands
-      return dictation.start({ language: dictationLanguageCode(options.language) }).then(
-        () => ({}),
-        (error: unknown) => ({ error: failure(error) }),
-      )
+      return dictation
+        .start({ language: dictationLanguageCode(options.language), duck: options.duck, mine: options.mine })
+        .then(
+          () => ({}),
+          (error: unknown) => ({ error: failure(error) }),
+        )
     },
     async stop(): Promise<{ text?: string; error?: DictationFailure }> {
       levelTarget = undefined
@@ -208,6 +212,16 @@ export function createDictationService() {
       return dictation.stop().then(
         (text) => ({ text }),
         (error: unknown) => ({ error: failure(error) }),
+      )
+    },
+    voiceChanged: () => dictation.voiceChanged(),
+    async learn(model: string): Promise<{ print?: number[]; error?: string }> {
+      levelTarget = undefined
+      partialTarget = undefined
+      bandsTarget = undefined
+      return dictation.learn(model).then(
+        (print) => (print ? { print } : { error: "too_short" }),
+        (error: unknown) => ({ error: failure(error).code }),
       )
     },
     cancel() {

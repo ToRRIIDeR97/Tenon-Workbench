@@ -1520,6 +1520,24 @@ export const dict = {
   "secondBrain.commandCentre.settings.wake.downloadFailed":
     "The download didn't finish. Turn it off and on to try again.",
   "secondBrain.commandCentre.settings.wake.noModel": "Download a speech model in Dictation settings first.",
+  "secondBrain.commandCentre.settings.myVoice": "Only answer to my voice",
+  "secondBrain.commandCentre.settings.myVoice.description":
+    "Say a few short phrases so Tenon answers to you, not your speakers, phone or other people. Your voice stays on this computer. Downloads {{size}} MB once.",
+  "secondBrain.commandCentre.settings.myVoice.learnt":
+    "Tenon knows your voice and ignores speakers, phones and other people. It can still mix up similar voices.",
+  "secondBrain.commandCentre.settings.myVoice.progress": "Downloading: {{percent}}%",
+  "secondBrain.commandCentre.settings.myVoice.say": "Say “{{phrase}}” ({{number}} of {{count}})",
+  "secondBrain.commandCentre.settings.myVoice.again": "Didn't catch that. Say “{{phrase}}” again.",
+  "secondBrain.commandCentre.settings.myVoice.different":
+    "That sounded like a different voice. Pause other sound and say “{{phrase}}” again.",
+  "secondBrain.commandCentre.settings.myVoice.failed": "Tenon couldn't learn your voice. Try again.",
+  "secondBrain.commandCentre.settings.myVoice.teach": "Teach my voice",
+  "secondBrain.commandCentre.settings.myVoice.redo": "Teach again",
+  "secondBrain.commandCentre.settings.myVoice.forget": "Forget",
+  "secondBrain.commandCentre.settings.myVoice.cancel": "Cancel",
+  "secondBrain.commandCentre.settings.myVoice.phrase.name": "Hey Tenon",
+  "secondBrain.commandCentre.settings.myVoice.phrase.calendar": "Hey Tenon, what's on my calendar today?",
+  "secondBrain.commandCentre.settings.myVoice.phrase.remind": "Hey Tenon, remind me about this tomorrow morning",
   "secondBrain.commandCentre.settings.wake.platform":
     "Only on Windows with an Intel or AMD processor for now. Press {{shortcut}} to open the small window instead.",
   "secondBrain.commandCentre.settings.voice.noMicrophone":

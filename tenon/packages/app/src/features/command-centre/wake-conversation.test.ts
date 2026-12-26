@@ -1,18 +1,26 @@
 import { afterEach, expect, test } from "bun:test"
 import { createCommandVoice } from "./command-voice"
+import { createEndpointer } from "./endpointer"
 
 const timers: ReturnType<typeof setInterval>[] = []
 afterEach(() => timers.splice(0).forEach(clearInterval))
 
 function room(input: { replies: (string | undefined)[]; transcripts: string[]; voice?: boolean; live?: boolean }) {
   let level = 0
+  let video = 0
   const saved = { voice: input.voice, live: input.live } as { voice?: boolean; live?: boolean }
-  const seen = { said: [] as string[], sent: [] as string[], started: 0, cancelled: 0 }
+  const seen = { said: [] as string[], sent: [] as string[], started: 0, cancelled: 0, ducked: [] as unknown[] }
   const listeners = new Set<(rms: number) => void>()
-  timers.push(setInterval(() => listeners.forEach((listener) => listener(level)), 20))
+  timers.push(
+    setInterval(
+      () => listeners.forEach((listener) => listener(Math.max(level, video * (0.6 + Math.random() * 0.8)))),
+      20,
+    ),
+  )
   const dictation = {
-    start: async () => {
+    start: async (options?: { duck?: boolean }) => {
       seen.started++
+      seen.ducked.push(options?.duck)
       talkFor(500)
       return {}
     },
@@ -54,7 +62,7 @@ function room(input: { replies: (string | undefined)[]; transcripts: string[]; v
     reply: async () => input.replies.shift(),
     lastReplyID: () => undefined,
   })
-  return { voice, seen, saved, talkFor }
+  return { voice, seen, saved, talkFor, play: (loudness: number) => (video = loudness) }
 }
 
 const prompt = "secondBrain.commandCentre.wake.prompt"
@@ -94,6 +102,27 @@ test("silence already spent confirming the name counts toward the second", async
   voice.stop()
   expect(await running).toBe("stopped")
 }, 15_000)
+
+test("a video quieter than the user neither starts nor holds up a turn", async () => {
+  const { voice, seen, play } = room({ transcripts: ["what is on today"], replies: [undefined] })
+  play(0.012)
+  const began = performance.now()
+  expect(await voice.converse({ quietMs: 0, more: false, voice: 0.05, ducked: true }, "ses_1")).toBe("answered")
+  expect(seen.said).toEqual([prompt])
+  expect(seen.ducked).toEqual([true])
+  expect(seen.sent).toEqual(["(spoken) what is on today"])
+  expect(performance.now() - began).toBeLessThan(6_000)
+}, 15_000)
+
+test("a phone talking nearby does not hold the turn open", () => {
+  const endpointer = createEndpointer(0)
+  let ended: string | undefined
+  for (let at = 90; at < 20_000 && !ended; at += 90) {
+    const state = endpointer.level(at % 900 === 0 ? 0.002 : 0.05, at, at > 2_000)
+    if (state !== "listening") ended = `${state} ${at < 4_000}`
+  }
+  expect(ended).toBe("done true")
+})
 
 test("words spoken in the same breath are written out, not asked for again", async () => {
   const { voice, seen } = room({ transcripts: ["stop the music"], replies: [undefined] })

@@ -332,7 +332,8 @@ Still outbound: the configured LLM providers (including the `opencode` Zen
 provider when the user selects it), the `models.dev` catalog, Google APIs,
 `github.com` for the pinned, SHA-256-checked ripgrep release when neither `PATH`
 nor the app bundle has one (`core/src/ripgrep/release.ts`), `github.com` once for
-the "Hey Tenon" model after the user turns it on,
+the "Hey Tenon" model after the user turns it on and for the speaker model
+when they teach it their voice,
 `huggingface.co` for dictation models the user downloads (see
 [Local dictation](#local-dictation)), `github.com` and `huggingface.co` once
 for the spoken voice after the user turns it on (see
@@ -1509,11 +1510,20 @@ the user turns it on.
   logged or sent before the name is heard twice, by the keyword spotter and by
   the dictation model. It closes the microphone while the screen is locked or
   another app uses the microphone, within about 5 seconds. What follows the name
-  is sent as a "(spoken)" message. Anyone in the room, or a video, can say the
-  name; a spoken message can't approve a permission request. The model is
+  is sent as a "(spoken)" message. Until the user
+  teaches Tenon their voice, anyone in the room, or a video, can say the name.
+  Afterwards other voices are mostly ignored (about 1 in 25 strangers saying the
+  name still passed in tests), so this is a convenience and not authentication;
+  a spoken message can't approve a permission request. The model is
   downloaded from a pinned GitHub release, checked by size and SHA-256, and four
   named files are unpacked with the operating system's `tar`. The renderer can
   only turn it on or off and give a language code.
+- **Voiceprint.** Made on this computer from five recorded phrases, which are
+  not kept. Only the averaged numbers are saved, encrypted with `safeStorage`
+  (`<userData>/wake/voice.enc`); without encryption nothing is saved. They go to
+  the engine over stdin, never to the renderer, logs or network. "Forget" deletes
+  the file. The speaker model is a pinned GitHub download checked by size and
+  SHA-256.
 - **Corner card and claims.** `reach-*` handlers let the renderer show one
   always-on-top card with its own text (cut to 400 characters, ids to 200, a fixed
   list of states and actions), say that a question waits for the shortcut, and

@@ -22,6 +22,7 @@ export {
   type ReachPresence,
   type SpeechPlatform,
   type WakeHeard,
+  type WakeVoice,
   type WakePlatform,
   type WakeStatus,
   type SpeechStatus,

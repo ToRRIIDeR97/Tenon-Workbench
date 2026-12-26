@@ -1,10 +1,12 @@
-import type { DictationPlatform, SpeechPlatform, WakeHeard } from "@/context/platform"
+import type { DictationPlatform, SpeechPlatform, WakeHeard, WakeVoice } from "@/context/platform"
 import { stripForSpeech, speakReply, stopSpeech, ttsSupported } from "./command-tts"
 import { createEndpointer, SILENT_AFTER_MS } from "./endpointer"
 
 const CHUNK = 400
 export const ASK_AFTER_NAME_MS = 1_000
 const PAUSE_AFTER_NAME_MS = 1_400
+const FIRST_LEVEL_MS = 2_000
+export const SOUND_RETURNS_MS = 900
 const LEVELS_LOST_MS = SILENT_AFTER_MS + 2_000
 
 export function speechChunks(text: string): string[] {
@@ -157,9 +159,9 @@ async function untilQuiet(
   endpointer: ReturnType<typeof createEndpointer>,
 ) {
   let heardLevel = performance.now()
-  const off = dictation.onLevel((rms) => {
+  const off = dictation.onLevel((rms, other) => {
     heardLevel = performance.now()
-    const state = endpointer.level(rms, heardLevel)
+    const state = endpointer.level(rms, heardLevel, other)
     if (state !== "listening") end.settle(state)
   })
   const offLimit = dictation.onLimit(() => end.settle("done"))
@@ -181,16 +183,44 @@ async function written(dictation: DictationPlatform): Promise<Heard> {
   return { reason: result.error ? "failed" : "silent" }
 }
 
-export function listenOnce(dictation: DictationPlatform, options: { language?: string }) {
+const recording = (dictation: DictationPlatform) =>
+  new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer)
+      off()
+      resolve()
+    }
+    const timer = setTimeout(finish, FIRST_LEVEL_MS)
+    const off = dictation.onLevel(() => finish())
+  })
+
+type ListenOptions = { language?: string; voice?: number; mine?: boolean }
+
+export function listenOnce(dictation: DictationPlatform, options: ListenOptions) {
+  return listenUntilQuiet(dictation, { mine: true, ...options }, () => written(dictation))
+}
+
+export function learnPhrase(dictation: DictationPlatform, voice: WakeVoice) {
+  return listenUntilQuiet(dictation, { mine: false }, async () => {
+    const [learnt] = await Promise.all([voice.phrase().catch(() => ({ learnt: 0, error: "failed" })), tick("close")])
+    return learnt
+  })
+}
+
+function listenUntilQuiet<T>(dictation: DictationPlatform, options: ListenOptions, finish: () => Promise<T>) {
   const end = ending()
-  const run = async (): Promise<Heard> => {
+  const run = async (): Promise<T | Heard> => {
     if (!(await canListen(dictation))) return { reason: "no_model" }
-    await tick("open")
-    const started = await dictation.start(options).catch(() => ({ error: { code: "failed" } }))
+    const open = recording(dictation)
+    const started = await dictation
+      .start({ language: options.language, duck: true, mine: options.mine })
+      .catch(() => ({ error: { code: "failed" } }))
     if (started.error)
       return { reason: ["already_recording", "transcribing"].includes(started.error.code) ? "busy" : "failed" }
-    const outcome = await untilQuiet(dictation, end, createEndpointer(performance.now()))
-    if (outcome === "done") return written(dictation)
+    await Promise.race([open, end.ended])
+    void tick("open")
+    const outcome = await untilQuiet(dictation, end, createEndpointer(performance.now(), { voice: options.voice }))
+    if (outcome === "done") return finish()
     await dictation.cancel().catch(() => undefined)
     await tick("close")
     return { reason: outcome }
@@ -206,6 +236,7 @@ export function hearAfterName(dictation: DictationPlatform, heard: WakeHeard) {
     const endpointer = createEndpointer(now - heard.quietMs, {
       silentAfter: heard.more ? PAUSE_AFTER_NAME_MS : ASK_AFTER_NAME_MS,
       now,
+      voice: heard.voice,
     })
     const outcome = await untilQuiet(dictation, end, endpointer)
     if (outcome === "done" || (outcome === "silent" && heard.more)) return written(dictation)

@@ -66,8 +66,9 @@ platform exposes `dictation` (desktop); the web build has no mic.
 - **Protocol.** JSON lines on stdio. Requests: `load` (`model` path), `start`
   (optional `language`, an ISO 639 code; missing or `auto` detects),
   `wake` (`model` folder, optional `language`; see [Hey Tenon](#hey-tenon)),
-  `stop`, `cancel`, `transcribe_file` (`path`, a PCM WAV file), each with an
-  `id`. Events: `ready` (at launch and after a load), `level` (`rms`, about every
+  `stop`, `cancel`, `transcribe_file` (`path`, a PCM WAV file), `voice` (the
+  user's voiceprint, or none) and `learn` (ends a recording with its
+  voiceprint), each with an `id`. `start` also takes `duck` and `mine`. Events: `ready` (at launch and after a load), `level` (`rms`, about every
   90 ms while recording), `bands` (`values`, 24 frequency bands from 80 Hz to
   6 kHz, 0 to 1, every 30 ms chunk, for the composer's voice wave; one
   Hann-windowed Goertzel filter per bin in `audio.rs`), `partial` (`text`, the
@@ -166,15 +167,31 @@ and offers the shortcut.
   sensitive to loudness, so `Leveller` (`audio.rs`) first raises a quiet
   microphone up to 15 times. It is set loose on purpose: when it fires, the
   active dictation model must write a form of "Hey Tenon" from the last 3 s
-  before the engine sends `woke`; otherwise it sends `not_the_name`. The same recording then carries on, so words
-  spoken in the same breath are kept; the name is cut from the final text.
+  before the engine sends `woke`; otherwise it sends `not_the_name`. The same
+  recording then carries on, so words spoken in the same breath are kept if they
+  are about as loud as the name; the name is cut from the final text.
+- **Other sound.** While a spoken turn is recorded and something is playing,
+  `duck.rs` holds a silent call stream open, so Windows lowers other programs
+  (its own call setting, 80% by default) and restores them when the stream
+  closes, also after a crash. Tenon's own voice is lowered too, so the prompt
+  waits 0.9 s (`SOUND_RETURNS_MS`). It does nothing on macOS or for the ordinary
+  mic button.
+- **Whose voice.** "Only answer to my voice" in Settings records five phrases
+  (`learn`). `voice.rs` turns each into a voiceprint with a speaker model
+  (28 MB, pinned in `voice-print.ts`, kept in `<userData>/wake/`); main averages
+  them (`owner-voice.ts`), saves the result encrypted as `voice.enc` and gives it
+  to each engine it starts (`voice`). With one saved, the name must match it
+  (`not_the_owner` otherwise), `level` events carry `other` while someone else is
+  talking so the turn can end, and only the part of the recording in the user's
+  voice is written down. Less than 0.4 s of speech can't be judged and is kept.
+  The mic button ignores all of this.
 - **When it listens.** `desktop/src/main/wake.ts` checks every 5 s: it waits only
   while the switch is on, the engine is free, no other app uses the microphone
   and the screen is unlocked. Pressing the mic takes over at once, and waiting
   resumes afterwards. A failure is retried after a minute.
 - **Service.** `wake-service.ts` downloads the model (18 MB archive pinned in
-  `wake-assets.ts`, 5 MB kept in `<userData>/wake/`) and owns `wake-status` and
-  `wake-set`. `wake-heard` goes only to the window that turned it on.
+  `wake-assets.ts`, 5 MB kept in `<userData>/wake/`) and owns `wake-status`,
+  `wake-set` and the `wake-voice-*` handlers. `wake-heard` goes only to the window that turned it on.
 - **Conversation.** `CommandReach` opens the Ctrl+J bar when Tenon is in front,
   shows the corner card over an uncovered screen, and draws nothing over a full
   screen. `command-voice.ts` (`converse`) sends what follows the name. After one

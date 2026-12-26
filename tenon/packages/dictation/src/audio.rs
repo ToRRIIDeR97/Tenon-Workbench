@@ -23,6 +23,9 @@ const BAND_FLOOR_DB: f32 = 60.0;
 const VOICE_PEAK: f32 = 0.4;
 const MOST_GAIN: f32 = 15.0;
 const PEAK_HALVES_AFTER: f32 = 2.0;
+const SAME_VOICE: f32 = 0.4;
+const NEAR_VOICE: f32 = 0.3;
+const LONGEST_GAP_FRAMES: usize = 12;
 
 pub type SharedSamples = Arc<Mutex<Vec<f32>>>;
 
@@ -33,6 +36,7 @@ pub struct WakeFeed {
 
 pub struct LevelSink {
     events: Events,
+    someone_else: Arc<AtomicBool>,
     wake: Option<WakeFeed>,
     samples: SharedSamples,
     square_sum: f32,
@@ -44,6 +48,7 @@ impl LevelSink {
     pub fn new(events: Events) -> Self {
         Self {
             events,
+            someone_else: Arc::new(AtomicBool::new(false)),
             wake: None,
             samples: Arc::new(Mutex::new(Vec::new())),
             square_sum: 0.0,
@@ -61,6 +66,10 @@ impl LevelSink {
 
     pub fn shared(&self) -> SharedSamples {
         self.samples.clone()
+    }
+
+    pub fn someone_else(&self) -> Arc<AtomicBool> {
+        self.someone_else.clone()
     }
 
     pub fn into_samples(self) -> Vec<f32> {
@@ -105,8 +114,11 @@ impl Sink for LevelSink {
         let rms = (self.square_sum / self.square_count as f32).sqrt();
         self.square_sum = 0.0;
         self.square_count = 0;
-        self.events
-            .send(json!({ "type": "level", "rms": (rms * 10_000.0).round() / 10_000.0 }));
+        self.events.send(json!({
+            "type": "level",
+            "rms": (rms * 10_000.0).round() / 10_000.0,
+            "other": self.someone_else.load(Ordering::Acquire),
+        }));
     }
 }
 
@@ -228,8 +240,48 @@ fn voiced_frames(samples: &[f32]) -> Vec<usize> {
         .collect()
 }
 
-pub fn has_speech(samples: &[f32]) -> bool {
-    voiced_frames(samples).len() > VAD_PADDING_FRAMES
+fn rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len().max(1) as f32).sqrt()
+}
+
+pub fn voice_level(samples: &[f32]) -> f32 {
+    let mut levels: Vec<f32> = samples.chunks_exact(VAD_FRAME).map(rms).collect();
+    levels.sort_by(f32::total_cmp);
+    levels.get(levels.len() * 9 / 10).copied().unwrap_or(0.0)
+}
+
+pub struct Speech {
+    pub samples: Vec<f32>,
+    pub voiced: usize,
+}
+
+pub fn loud_speech(samples: &[f32]) -> Speech {
+    let frames: Vec<&[f32]> = samples.chunks_exact(VAD_FRAME).collect();
+    let least = voice_level(samples) * NEAR_VOICE;
+    let loud: Vec<usize> = voiced_frames(samples)
+        .into_iter()
+        .filter(|index| rms(frames[*index]) >= least)
+        .collect();
+    let mut kept = Vec::new();
+    let mut next = loud.first().copied().unwrap_or(0);
+    for index in &loud {
+        let from = next.max(index.saturating_sub(LONGEST_GAP_FRAMES));
+        kept.extend(frames[from..=*index].iter().flat_map(|frame| frame.iter()));
+        next = index + 1;
+    }
+    Speech {
+        samples: kept,
+        voiced: loud.len() * VAD_FRAME,
+    }
+}
+
+pub fn has_speech_as_loud_as(samples: &[f32], voice: f32) -> bool {
+    let frames: Vec<&[f32]> = samples.chunks_exact(VAD_FRAME).collect();
+    let spoken = voiced_frames(samples)
+        .into_iter()
+        .filter(|index| rms(frames[*index]) >= voice * SAME_VOICE)
+        .count();
+    spoken > VAD_PADDING_FRAMES
 }
 
 pub fn quiet_ms(samples: &[f32]) -> usize {
@@ -301,7 +353,15 @@ mod tests {
     #[test]
     fn silence_is_quiet_for_its_whole_length() {
         assert_eq!(quiet_ms(&vec![0.0; 16_000]), 1_000);
-        assert!(!has_speech(&vec![0.0; 16_000]));
+        assert!(!has_speech_as_loud_as(&vec![0.0; 16_000], 0.0));
+    }
+
+    #[test]
+    fn the_voice_level_follows_the_loud_word_and_not_the_quiet_room() {
+        let mut clip = sine(300.0, 0.005).repeat(75);
+        clip.extend(sine(300.0, 0.05).repeat(20));
+        assert!((voice_level(&clip) - 0.05 / 2f32.sqrt()).abs() < 0.002);
+        assert_eq!(voice_level(&[]), 0.0);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { createInterface } from "node:readline"
+import { parsePrint } from "./voice-print"
 
 export type DictationStatus = "idle" | "starting" | "recording" | "transcribing"
 export type DictationErrorCode =
@@ -23,11 +24,13 @@ export class DictationError extends Error {
 
 type EngineEvent =
   | { type: "ready" }
-  | { type: "level"; rms: number }
+  | { type: "level"; rms: number; other?: unknown }
   | { type: "bands"; values: unknown }
   | { type: "partial"; text: string }
   | { type: "not_the_name" }
-  | { type: "woke"; quiet_ms?: unknown; more?: unknown }
+  | { type: "not_the_owner" }
+  | { type: "learnt"; id: string; print?: unknown }
+  | { type: "woke"; quiet_ms?: unknown; more?: unknown; voice?: unknown; ducked?: unknown }
   | { type: "final"; id: string; text: string }
   | { type: "error"; id?: string; code: string; message: string }
 
@@ -45,7 +48,7 @@ type Engine = {
   exited: boolean
 }
 
-export type WakeHeard = { quietMs: number; more: boolean }
+export type WakeHeard = { quietMs: number; more: boolean; voice?: number; ducked?: boolean }
 
 type Pending = { resolve: (text: string) => void; reject: (error: DictationError) => void }
 
@@ -57,17 +60,21 @@ const MAX_RECORDING = 30 * 60_000
 const TRANSCRIBE_TIMEOUT = 2 * 60_000
 const TRANSCRIBE_TIMEOUT_FACTOR = 10
 
+export type OwnerPrint = { model: string; print: number[] }
+
 export function createDictation(input: {
   command: string
   args?: string[]
   log: (message: string, meta?: Record<string, unknown>) => void
   model?: () => string | undefined
+  voice?: () => OwnerPrint | undefined
   loadTimeout?: number
   transcribeTimeout?: number
   maxRecording?: number
   idleTimeout?: number
 }) {
-  const levels = new Set<(rms: number) => void>()
+  const levels = new Set<(rms: number, other: boolean) => void>()
+  const learning = new Map<string, (print: number[] | undefined) => void>()
   const partials = new Set<(text: string) => void>()
   const bandListeners = new Set<(values: number[]) => void>()
   const limits = new Set<() => void>()
@@ -136,7 +143,8 @@ export function createDictation(input: {
       return
     }
     if (event.type === "level") {
-      if (status === "recording" && typeof event.rms === "number") levels.forEach((listener) => listener(event.rms))
+      if (status === "recording" && typeof event.rms === "number")
+        levels.forEach((listener) => listener(event.rms, event.other === true))
       return
     }
     if (event.type === "bands") {
@@ -149,6 +157,13 @@ export function createDictation(input: {
       return
     }
     if (event.type === "not_the_name") return input.log("wake word not confirmed")
+    if (event.type === "not_the_owner") return input.log("wake word from another voice")
+    if (event.type === "learnt") {
+      pending.delete(event.id)
+      learning.get(event.id)?.(parsePrint(event.print))
+      learning.delete(event.id)
+      return
+    }
     if (event.type === "woke") {
       input.log("wake word heard")
       if (!waiting || !engine) return
@@ -157,13 +172,25 @@ export function createDictation(input: {
       limited = undefined
       beginRecording(engine)
       const quietMs = typeof event.quiet_ms === "number" ? Math.max(0, event.quiet_ms) : 0
-      wakes.forEach((listener) => listener({ quietMs, more: event.more === true }))
+      wakes.forEach((listener) =>
+        listener({
+          quietMs,
+          more: event.more === true,
+          voice: typeof event.voice === "number" ? event.voice : 0,
+          ducked: event.ducked === true,
+        }),
+      )
       return
     }
     if (event.type === "final") {
       const waiter = pending.get(event.id)
       pending.delete(event.id)
-      waiter?.resolve(typeof event.text === "string" ? event.text : "")
+      const text = typeof event.text === "string" ? event.text : ""
+      input.log("dictation written", {
+        characters: text.length,
+        seconds: Math.round((Date.now() - recordingStarted) / 1_000),
+      })
+      waiter?.resolve(text)
       return
     }
     if (event.type !== "error") return
@@ -246,11 +273,17 @@ export function createDictation(input: {
       await current.ready
       const model = input.model?.()
       if (model) await load(current, model)
+      sendVoice(current)
     } catch (error) {
       discard(current, error instanceof DictationError && error.code === "engine_unavailable")
       throw error
     }
     return current
+  }
+
+  const sendVoice = (current: Engine) => {
+    const owner = input.voice?.()
+    send(current, { id: id(), type: "voice", ...(owner ?? {}) })
   }
 
   const ensureEngine = async () => {
@@ -338,7 +371,7 @@ export function createDictation(input: {
     })
 
   return {
-    async start(options: { language?: string } = {}) {
+    async start(options: { language?: string; duck?: boolean; mine?: boolean } = {}) {
       if (status !== "idle") throw new DictationError("already_recording", "Dictation is already running")
       status = "starting"
       recordingError = undefined
@@ -355,7 +388,13 @@ export function createDictation(input: {
       }
       startID = id()
       beginRecording(current)
-      send(current, { id: startID, type: "start", ...(options.language ? { language: options.language } : {}) })
+      send(current, {
+        id: startID,
+        type: "start",
+        ...(options.language ? { language: options.language } : {}),
+        ...(options.duck ? { duck: true } : {}),
+        ...(options.mine ? { mine: true } : {}),
+      })
     },
     async waitForName(options: { folder: string; language?: string }) {
       if (status !== "idle" || waiting) return false
@@ -398,6 +437,31 @@ export function createDictation(input: {
         return Promise.reject(new DictationError("not_recording", "Dictation is not recording"))
       return transcribe(current)
     },
+    learn(model: string) {
+      const current = engine
+      if (status !== "recording" || !current)
+        return Promise.reject(new DictationError("not_recording", "Dictation is not recording"))
+      clearTimeout(limitTimer)
+      status = "transcribing"
+      const request = id()
+      const timer = setTimeout(
+        () => abandon(current, new DictationError("transcribe_timeout", "Learning the voice took too long"), true),
+        input.transcribeTimeout ?? TRANSCRIBE_TIMEOUT,
+      )
+      return new Promise<number[] | undefined>((resolve, reject) => {
+        learning.set(request, resolve)
+        pending.set(request, { resolve: () => resolve(undefined), reject })
+        send(current, { id: request, type: "learn", model })
+      }).finally(() => {
+        learning.delete(request)
+        clearTimeout(timer)
+        if (status === "transcribing") status = "idle"
+        armIdle()
+      })
+    },
+    voiceChanged() {
+      if (engine && !engine.exited) sendVoice(engine)
+    },
     cancel() {
       recordingError = undefined
       limited = undefined
@@ -429,7 +493,7 @@ export function createDictation(input: {
     },
     status: () => status,
     transcribeFile,
-    onLevel(listener: (rms: number) => void) {
+    onLevel(listener: (rms: number, other: boolean) => void) {
       levels.add(listener)
       return () => void levels.delete(listener)
     },

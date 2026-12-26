@@ -8,7 +8,7 @@ import { useLayout } from "@/context/layout"
 import { usePlatform, type SpeechStatus } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
-import { canListen } from "@/features/command-centre/voice"
+import { canListen, learnPhrase } from "@/features/command-centre/voice"
 import { createWakeStatus } from "@/features/command-centre/wake-status"
 import { memoryDays, useSettings } from "@/context/settings"
 import { listHarnessesForServer } from "@/utils/server"
@@ -114,6 +114,7 @@ export function SettingsCommandCentreV2() {
             </Show>
             <VoiceRow />
             <WakeRow />
+            <MyVoiceRow />
             <SettingsRowV2
               title={language.t("secondBrain.commandCentre.settings.memoryDays")}
               description={language.t("secondBrain.commandCentre.settings.memoryDays.description")}
@@ -185,6 +186,111 @@ function WakeRow() {
         </Switch>
       </div>
     </SettingsRowV2>
+  )
+}
+
+const PHRASES = ["name", "name", "name", "calendar", "remind"] as const
+const SILENT_TRIES = 3
+
+function MyVoiceRow() {
+  const language = useLanguage()
+  const platform = usePlatform()
+  const status = createWakeStatus(platform.wake)
+  const [microphone] = createResource(() => canListen(platform.dictation))
+  const [lesson, setLesson] = createSignal<{ at: number; note?: "again" | "different" }>()
+  const [failed, setFailed] = createSignal(false)
+  let running = 0
+  let ear: ReturnType<typeof learnPhrase> | undefined
+  const text = (key: string, params?: Record<string, string | number>) =>
+    language.t(`secondBrain.commandCentre.settings.myVoice.${key}` as Parameters<typeof language.t>[0], params as never)
+
+  const stop = () => {
+    running += 1
+    ear?.stop()
+    ear = undefined
+    setLesson(undefined)
+    void platform.wake?.voice?.stop()
+  }
+  onCleanup(() => lesson() && stop())
+
+  const teach = async () => {
+    const voice = platform.wake?.voice
+    const dictation = platform.dictation
+    if (!voice || !dictation) return
+    const mine = ++running
+    setFailed(false)
+    setLesson({ at: 0 })
+    const started = await voice.teach().catch(() => ({ error: "failed" }))
+    if (mine !== running) return
+    let silent = 0
+    let at = 0
+    let error = started.error
+    while (!error && at < PHRASES.length) {
+      ear = learnPhrase(dictation, voice)
+      const heard = await ear.heard
+      if (mine !== running) return
+      if ("learnt" in heard && !heard.error) {
+        silent = 0
+        at = heard.learnt
+        setLesson({ at })
+      } else {
+        const problem = "learnt" in heard ? heard.error : "reason" in heard ? heard.reason : "failed"
+        if (problem === "silent") silent += 1
+        const retry =
+          problem === "too_short" || problem === "different" || (problem === "silent" && silent < SILENT_TRIES)
+        if (!retry) error = problem ?? "failed"
+        else setLesson({ at, note: problem === "different" ? "different" : "again" })
+      }
+    }
+    if (error) setFailed(true)
+    stop()
+  }
+
+  const description = () => {
+    const current = status()?.voice
+    const now = lesson()
+    if (now && current?.received !== undefined)
+      return text("progress", { percent: Math.floor((current.received / current.total) * 100) })
+    if (now) {
+      const phrase = text(`phrase.${PHRASES[Math.min(now.at, PHRASES.length - 1)]}`)
+      return now.note ? text(now.note, { phrase }) : text("say", { phrase, number: now.at + 1, count: PHRASES.length })
+    }
+    if (failed()) return text("failed")
+    if (current?.learnt) return text("learnt")
+    return text("description", { size: Math.round((current?.total ?? 0) / 1_000_000) })
+  }
+
+  return (
+    <Show when={platform.wake?.voice && status()?.supported && status()?.voice && microphone.latest !== false}>
+      <SettingsRowV2
+        title={language.t("secondBrain.commandCentre.settings.myVoice")}
+        description={
+          <span role="status" aria-live="polite">
+            {description()}
+          </span>
+        }
+      >
+        <div class="flex items-center gap-2" data-action="command-centre-my-voice">
+          <Show
+            when={!lesson()}
+            fallback={
+              <ButtonV2 size="small" variant="ghost-muted" onClick={stop}>
+                {text("cancel")}
+              </ButtonV2>
+            }
+          >
+            <Show when={status()?.voice?.learnt}>
+              <ButtonV2 size="small" variant="ghost-muted" onClick={() => void platform.wake?.voice?.forget()}>
+                {text("forget")}
+              </ButtonV2>
+            </Show>
+            <ButtonV2 size="small" variant="neutral" onClick={() => void teach()}>
+              {text(status()?.voice?.learnt ? "redo" : "teach")}
+            </ButtonV2>
+          </Show>
+        </div>
+      </SettingsRowV2>
+    </Show>
   )
 }
 
