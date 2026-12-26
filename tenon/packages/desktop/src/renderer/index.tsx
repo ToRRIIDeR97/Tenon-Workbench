@@ -257,6 +257,7 @@ const createPlatform = (windowState: DesktopWindowState): Platform => {
     dictation: window.api.dictation,
     speech: window.api.speech,
     reach: window.api.reach,
+    wake: window.api.wake,
     mail: window.api.mail,
     harnessSync: window.api.harnessSync,
     getVaultFolder: () => window.api.getVaultFolder(),

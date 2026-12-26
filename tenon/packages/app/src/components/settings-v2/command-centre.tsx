@@ -9,6 +9,7 @@ import { usePlatform, type SpeechStatus } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
 import { canListen } from "@/features/command-centre/voice"
+import { createWakeStatus } from "@/features/command-centre/wake-status"
 import { memoryDays, useSettings } from "@/context/settings"
 import { listHarnessesForServer } from "@/utils/server"
 import { SettingsListV2 } from "./parts/list"
@@ -112,6 +113,7 @@ export function SettingsCommandCentreV2() {
               </SettingsRowV2>
             </Show>
             <VoiceRow />
+            <WakeRow />
             <SettingsRowV2
               title={language.t("secondBrain.commandCentre.settings.memoryDays")}
               description={language.t("secondBrain.commandCentre.settings.memoryDays.description")}
@@ -143,6 +145,46 @@ export function SettingsCommandCentreV2() {
         </div>
       </div>
     </>
+  )
+}
+
+function WakeRow() {
+  const language = useLanguage()
+  const platform = usePlatform()
+  const settings = useSettings()
+  const status = createWakeStatus(platform.wake)
+  const [microphone] = createResource(() => canListen(platform.dictation))
+  const blocked = () => !status()?.supported || microphone.latest === false
+  const on = () =>
+    !blocked() && settings.commandCentre.current().voice === true && settings.commandCentre.current().wake === true
+  const text = (key: string, params?: Record<string, string | number>) =>
+    language.t(`secondBrain.commandCentre.settings.wake.${key}` as Parameters<typeof language.t>[0], params as never)
+  const description = () => {
+    const current = status()
+    if (!current?.supported)
+      return text("platform", { shortcut: platform.os === "macos" ? "⌘⌥Space" : "Ctrl+Alt+Space" })
+    if (microphone.latest === false) return text("noModel")
+    if (current.downloading) return text("progress", { percent: Math.floor((current.received / current.total) * 100) })
+    if (!on())
+      return current.ready ? text("description") : text("size", { size: Math.round(current.total / 1_000_000) })
+    if (current.error === "permission_denied") return language.t("dictation.permission.windows")
+    if (current.error && !current.ready) return text("downloadFailed")
+    if (current.error) return text("failed")
+    return current.state === "paused" ? text("paused") : text("listening")
+  }
+  return (
+    <SettingsRowV2 title={language.t("secondBrain.commandCentre.settings.wake")} description={description()}>
+      <div data-action="command-centre-wake">
+        <Switch
+          checked={on()}
+          disabled={blocked()}
+          onChange={(wake) => settings.commandCentre.set(wake ? { wake, voice: true } : { wake })}
+          hideLabel
+        >
+          {language.t("secondBrain.commandCentre.settings.wake")}
+        </Switch>
+      </div>
+    </SettingsRowV2>
   )
 }
 

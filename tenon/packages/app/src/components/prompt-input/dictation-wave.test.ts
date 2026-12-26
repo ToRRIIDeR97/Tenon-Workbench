@@ -35,12 +35,12 @@ describe("AC-16 the voice wave", () => {
     expect(levelReading(0.03)).toBeGreaterThan(0.4)
   })
 
-  test("the capsule sits over the composer's box and its meter follows the bands", () => {
+  test("the bar sits in the composer's row and its meter follows the bands", () => {
     const source = readFileSync(join(import.meta.dir, "dictation-button.tsx"), "utf8")
     expect(source).toContain('data-slot="prompt-input-box"')
     expect(source).toContain("onBands")
     expect(source).toContain("waveBars(")
-    expect(source).toContain('data-component="dictation-capsule"')
+    expect(source).toContain('data-component="dictation-bar"')
   })
 
   test("the toolbar stays while recording and the words in progress are faint and italic", () => {

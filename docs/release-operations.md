@@ -160,7 +160,11 @@ whisper/ggml from source). Run `bun run --cwd tenon/packages/desktop build:dicta
   `OUT_DIR`, and it also failed through transcribe-cpp-sys's short
   `%LOCALAPPDATA%\tcs` junction on the 2026-11-02 build machine. Setting
   `LOCALAPPDATA` to an unusable path for the cargo process skips that junction.
-  The build links the static CPU backend, so no DLLs ship beside the `.exe`.
+  Transcription links the static CPU backend. "Hey Tenon" uses `sherpa-onnx`,
+  whose `onnxruntime.dll` and `sherpa-onnx-c-api.dll` cargo puts beside the
+  `.exe` and the installer ships with it (22 MB). Packaging stops when either is
+  missing: Windows would load its own older `onnxruntime.dll` and the engine
+  would crash. For `cargo test`, copy both into `release/deps/` as well.
 - **macOS:** install the Xcode command-line tools and CMake (`brew install cmake`).
   Apple Silicon builds with Metal; Intel Macs build the CPU backend. The binary
   is signed with the app (hardened runtime, `entitlements.plist` grants

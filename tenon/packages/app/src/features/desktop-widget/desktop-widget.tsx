@@ -267,7 +267,9 @@ function MessageFace(props: { card: ReachCard }) {
       <div class="flex items-start gap-2">
         <div class="flex min-w-0 flex-1 flex-col gap-1">
           <span class="type-meta text-v2-text-text-muted">{language.t("secondBrain.commandCentre.strip.title")}</span>
-          <p class="m-0 line-clamp-5 text-[13px] leading-[20px]">{props.card.summary}</p>
+          <Show when={props.card.summary}>
+            <p class="m-0 line-clamp-5 text-[13px] leading-[20px]">{props.card.summary}</p>
+          </Show>
         </div>
         <IconButtonV2
           icon={<Icon name="xmark-small" size="small" />}

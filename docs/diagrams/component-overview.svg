@@ -81,7 +81,7 @@
 <text x="30" y="488" text-anchor="start" class="s">server launcher (server.ts)</text>
 <text x="30" y="504" text-anchor="start" class="s">Google Calendar/Tasks service</text>
 <text x="30" y="520" text-anchor="start" class="s">mail accounts + loopback endpoint</text>
-<text x="30" y="536" text-anchor="start" class="s">drafts, dictation, speech, reach</text>
+<text x="30" y="536" text-anchor="start" class="s">drafts, dictation, speech, wake, reach</text>
 <rect class="store" x="20" y="590" width="200" height="60" rx="6"/>
 <text x="30" y="608" text-anchor="start" class="t">userData stores</text>
 <text x="30" y="624" text-anchor="start" class="s">drafts.sqlite, electron-store</text>
@@ -160,7 +160,7 @@
 <rect class="proc" x="20" y="795" width="270" height="64" rx="6"/>
 <text x="30" y="813" text-anchor="start" class="t">tenon-dictation</text>
 <text x="30" y="829" text-anchor="start" class="s">packages/dictation (Rust): handy-recorder,</text>
-<text x="30" y="845" text-anchor="start" class="s">earshot VAD, transcribe-cpp</text>
+<text x="30" y="845" text-anchor="start" class="s">earshot, transcribe-cpp, sherpa-onnx</text>
 <rect class="proc" x="20" y="873" width="270" height="64" rx="6"/>
 <text x="30" y="891" text-anchor="start" class="t">ptts (Phonon, Juniper voice)</text>
 <text x="30" y="907" text-anchor="start" class="s">userData/speech, downloaded once,</text>

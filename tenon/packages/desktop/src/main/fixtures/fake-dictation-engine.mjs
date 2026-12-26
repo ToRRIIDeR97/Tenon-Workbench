@@ -4,6 +4,7 @@
 // A recording sends one "partial" soon after "start"; a "start" with a language makes the final name it.
 // FAKE_DICTATION_SPAWN_LOG appends a line per spawn; FAKE_DICTATION_LOAD_MS delays the "load" answer;
 // FAKE_DICTATION_NEEDS_LOAD=1 refuses "start" until a model has loaded.
+// A "wake" answers "waiting", then "woke" after FAKE_DICTATION_WAKE_MS; FAKE_DICTATION_FAIL_WAKE=1 refuses it.
 import { appendFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 
@@ -14,6 +15,7 @@ send({ type: "ready" })
 let recording = false
 let loaded = false
 let language
+let waiting
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line)
@@ -28,6 +30,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       },
       Number(process.env.FAKE_DICTATION_LOAD_MS ?? 0),
     )
+  }
+  if (request.type === "wake") {
+    if (process.env.FAKE_DICTATION_FAIL_WAKE === "1")
+      return send({ type: "error", id: request.id, code: "wake_failed", message: "The wake word model did not load" })
+    send({ type: "waiting", id: request.id })
+    if (!process.env.FAKE_DICTATION_WAKE_MS) return
+    waiting = setTimeout(() => {
+      recording = true
+      language = request.language
+      send({ type: "woke", quiet_ms: 320, more: false })
+    }, Number(process.env.FAKE_DICTATION_WAKE_MS))
+    return
   }
   if (request.type === "start") {
     if (process.env.FAKE_DICTATION_NEEDS_LOAD === "1" && !loaded)
@@ -53,6 +67,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return
   }
   if (request.type === "cancel") {
+    clearTimeout(waiting)
     recording = false
     return
   }

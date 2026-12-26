@@ -1,7 +1,11 @@
 mod audio;
 mod language;
+mod wake;
 
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -9,7 +13,7 @@ use handy_recorder::{ErrorKind, Recorder, RecorderConfig};
 use serde_json::{json, Value};
 use transcribe_cpp::{CancelToken, Model, RunOptions, Session};
 
-use audio::{LevelSink, SharedSamples};
+use audio::{LevelSink, SharedSamples, WakeFeed};
 
 const PREVIEW_EVERY: Duration = Duration::from_millis(1200);
 const PREVIEW_MIN_SAMPLES: usize = 12_800;
@@ -45,6 +49,7 @@ struct Engine {
     languages: Arc<Vec<String>>,
     language: Option<String>,
     preview: Option<CancelToken>,
+    waking: bool,
 }
 
 fn main() {
@@ -56,6 +61,7 @@ fn main() {
         languages: Arc::new(Vec::new()),
         language: None,
         preview: None,
+        waking: false,
     };
     events.send(json!({ "type": "ready" }));
 
@@ -92,6 +98,19 @@ impl Engine {
                     .and_then(Value::as_str)
                     .map(str::to_owned),
             ),
+            Some("wake") => match request.get("model").and_then(Value::as_str) {
+                Some(path) => self.wake(
+                    id,
+                    PathBuf::from(path),
+                    request
+                        .get("language")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                ),
+                None => self
+                    .events
+                    .error(id, "bad_request", "wake needs a model folder"),
+            },
             Some("stop") => self.stop(id),
             Some("cancel") => self.cancel(),
             Some("transcribe_file") => match request.get("path").and_then(Value::as_str) {
@@ -137,11 +156,20 @@ impl Engine {
                 .error(id, "already_recording", "Already recording");
         }
         self.language = language;
+        self.waking = false;
         if !self.has_model() {
             return self
                 .events
                 .error(id, "no_model", "No speech model is loaded");
         }
+        let sink = LevelSink::new(self.events.clone());
+        let samples = sink.shared();
+        if self.record(id, sink) {
+            self.preview = Some(self.start_preview(samples));
+        }
+    }
+
+    fn record(&mut self, id: Option<&str>, sink: LevelSink) -> bool {
         let failures = self.events.clone();
         let opened = Recorder::open_with_failure_handler(RecorderConfig::speech(), move |error| {
             failures.error(None, microphone_code(error.kind()), error.to_string());
@@ -149,22 +177,109 @@ impl Engine {
         let recorder = match opened {
             Ok(recorder) => recorder,
             Err(error) => {
-                return self
-                    .events
-                    .error(id, microphone_code(error.kind()), error.to_string())
+                self.events
+                    .error(id, microphone_code(error.kind()), error.to_string());
+                return false;
             }
         };
-        let sink = LevelSink::new(self.events.clone());
-        let samples = sink.shared();
         if let Err(error) = recorder.start(sink) {
-            return self.events.error(
+            self.events.error(
                 id,
                 microphone_code(error.error.kind()),
                 error.error.to_string(),
             );
+            return false;
         }
         self.recorder = Some(recorder);
-        self.preview = Some(self.start_preview(samples));
+        true
+    }
+
+    fn wake(&mut self, id: Option<&str>, folder: PathBuf, language: Option<String>) {
+        if self.recorder.is_some() {
+            return self
+                .events
+                .error(id, "already_recording", "Already recording");
+        }
+        if !self.has_model() {
+            return self
+                .events
+                .error(id, "no_model", "No speech model is loaded");
+        }
+        let Some(detector) = wake::Detector::open(&folder) else {
+            return self
+                .events
+                .error(id, "wake_failed", "The wake word model did not load");
+        };
+        self.language = language;
+        let waiting = Arc::new(AtomicBool::new(true));
+        let (audio, heard) = channel();
+        let sink = LevelSink::waiting_for_name(
+            self.events.clone(),
+            WakeFeed {
+                waiting: waiting.clone(),
+                audio,
+            },
+        );
+        let samples = sink.shared();
+        if !self.record(id, sink) {
+            return;
+        }
+        self.waking = true;
+        self.events.send(json!({ "type": "waiting", "id": id }));
+        let stopped = CancelToken::new();
+        self.preview = Some(stopped.clone());
+        self.wait_for_name(detector, heard, samples, waiting, stopped);
+    }
+
+    fn wait_for_name(
+        &self,
+        mut detector: wake::Detector,
+        heard: Receiver<Vec<f32>>,
+        samples: SharedSamples,
+        waiting: Arc<AtomicBool>,
+        stopped: CancelToken,
+    ) {
+        let events = self.events.clone();
+        let session = self.session.clone();
+        let options = language::run_options(Some("en"), &self.languages);
+        std::thread::spawn(move || {
+            while let Ok(audio) = heard.recv() {
+                if stopped.is_cancelled() {
+                    return;
+                }
+                if !detector.feed(&audio) {
+                    continue;
+                }
+                let clip = {
+                    let kept = samples.lock().unwrap_or_else(|p| p.into_inner());
+                    kept[kept.len().saturating_sub(wake::CHECK_SAMPLES)..].to_vec()
+                };
+                let more = {
+                    let mut guard = session.lock().unwrap_or_else(|p| p.into_inner());
+                    guard
+                        .as_mut()
+                        .and_then(|model| model.run(audio::trim_to_speech(&clip), &options).ok())
+                        .and_then(|result| {
+                            wake::after_name(&result.text).map(|rest| !rest.is_empty())
+                        })
+                };
+                if stopped.is_cancelled() {
+                    return;
+                }
+                let Some(more) = more else {
+                    continue;
+                };
+                let (quiet, more) = {
+                    let mut kept = samples.lock().unwrap_or_else(|p| p.into_inner());
+                    waiting.store(false, Ordering::Release);
+                    let late: Vec<f32> = heard.try_iter().flatten().collect();
+                    let earlier = kept.len().saturating_sub(clip.len() + late.len());
+                    kept.drain(..earlier);
+                    (audio::quiet_ms(&kept), more || audio::has_speech(&late))
+                };
+                return events.send(json!({ "type": "woke", "quiet_ms": quiet, "more": more }));
+            }
+        });
     }
 
     fn run_options(&self) -> RunOptions {
@@ -239,10 +354,12 @@ impl Engine {
                     .error(id, microphone_code(error.kind()), error.to_string())
             }
         };
-        self.transcribe(id, samples);
+        let waking = std::mem::take(&mut self.waking);
+        self.transcribe(id, samples, waking);
     }
 
     fn cancel(&mut self) {
+        self.waking = false;
         self.stop_preview();
         if let Some(recorder) = self.recorder.take() {
             let _ = recorder.stop();
@@ -256,12 +373,12 @@ impl Engine {
                 .error(id, "no_model", "No speech model is loaded");
         }
         match audio::read_wav_16k_mono(path) {
-            Ok(samples) => self.transcribe(id, samples),
+            Ok(samples) => self.transcribe(id, samples, false),
             Err(message) => self.events.error(id, "bad_audio", message),
         }
     }
 
-    fn transcribe(&self, id: Option<&str>, samples: Vec<f32>) {
+    fn transcribe(&self, id: Option<&str>, samples: Vec<f32>, woken: bool) {
         let events = self.events.clone();
         let session = self.session.clone();
         let options = self.run_options();
@@ -277,7 +394,12 @@ impl Engine {
             };
             match session.run(speech, &options) {
                 Ok(result) => {
-                    events.send(json!({ "type": "final", "id": id, "text": result.text.trim() }))
+                    let text = result.text.trim();
+                    let text = match woken {
+                        true => wake::after_name(text).unwrap_or(text),
+                        false => text,
+                    };
+                    events.send(json!({ "type": "final", "id": id, "text": text }))
                 }
                 Err(error) => events.error(id.as_deref(), "transcribe_failed", error.to_string()),
             }

@@ -459,24 +459,23 @@ Use `[font-weight:N]` when a weight must differ from the role.
   its answer in an inset box (layer-02 on the layer-01 bubble; layer-03 on
   layer-02 in light) inside the user's bubble.
 - **Dictation** (`dictation-button.tsx`, `dictation-ghost.ts`,
-  `dictation.css`): the composer's toolbar never changes while recording; the
-  mic stays pressed and its tooltip says Stop. A small contrast capsule
-  (`bg-contrast`, 36px pill) springs up out of the middle of the composer
-  box's top edge (`--v2-duration-medium`, spring) with the time (`m:ss`), a
-  7-bar meter that follows the voice (loudest in the middle), the language it
-  transcribes in ("Detect language" when the model detects it) and a round
-  Stop. The words heard so far appear in the composer itself, at the caret, in
-  italic `text-faint` with a blinking accent caret after them (each word fades
-  in); a copy of the editor holds them, so the draft isn't touched until the
-  end. On Stop the capsule swaps to a spinner and "Finishing…"; when the final
-  pass lands it drops back in (`--v2-duration-exit`) and the words firm up
-  from left to right to ordinary text over `--v2-duration-long` before going in
-  as typed text. Under reduced motion every step shows at once. Escape throws
-  the recording away. When the final text differs from the words shown, a
-  toast says how many words changed with "Use what I saw". The compact
-  composer has no room and keeps a floating caption above the mic, as do the
-  Command Centre's single-line Ask/Steer dock and the board's Steer field,
-  which carry the same mic at the end of the field.
+  `dictation.css`): while recording, a bar takes the place of the composer's
+  controls and rises 6px into place (`--v2-duration-medium`): a × Discard, the
+  time (`m:ss`), a 24-bar meter that follows the voice (loudest in the middle),
+  the language it transcribes in ("Detect language" when the model detects it),
+  then two 32px pills with words: Stop (neutral, keeps the text to edit) and Send
+  (accent, finishes and sends). Send has the focus; Enter sends and Escape
+  discards. Under 400px the language goes, under 280px the words and the meter
+  go and the icons stay. The words heard so far appear in the composer itself, at
+  the caret, in italic `text-faint` with a blinking accent caret after them (each
+  word fades in); a copy of the editor holds them, so the draft isn't touched
+  until the end. After Stop its icon becomes a spinner with "Finishing…"; when
+  the final pass lands the words firm up from left to right to ordinary text over
+  `--v2-duration-long` before going in as typed text. Under reduced motion every
+  step shows at once. When the final text differs from the words shown, a toast
+  says how many words changed with "Use what I saw". The Command Centre's
+  single-line Ask/Steer dock, the board's Steer field and the compact composer
+  show the same bar over the whole line, with the last words inside it.
 - **Computer use on screen** (`computer-indicator.ts`): while an agent acts on
   the desktop, a Tenon-blue (`--v2-blue-600`, `#3b5cf6`) glow frames the
   display (a 2px edge with a soft inner glow that breathes; steady under
@@ -538,7 +537,7 @@ Use `[font-weight:N]` when a weight must differ from the role.
   other page, a recessed bottom-center slit (52×4px, glowing accent blue while
   working, expanding on hover to `Command · Ctrl+J`) opens a minimal floating
   prompt bar upward (24px corners, `bg-floating`, floating elevation) with
-  built-in dictation mic and a speaker toggle (Juniper's voice). A second row
+  built-in dictation mic and the Live pill. A second row
   under the prompt holds the conversation's model pill and the setup pill on the
   left and the bar's buttons on the right.
   It opens as the bare bar by default and progressively expands upward into a
@@ -550,6 +549,10 @@ Use `[font-weight:N]` when a weight must differ from the role.
   340px, 6px gutter) lists the setups with an edit button each and New setup, and
   the editor opens in the same popover. In a Command Centre thread it sits in the
   composer's tab, where other threads show the folder and branch.
+- **Live pill** (`live-pill.tsx`): a 28px switch in the Ctrl+J bar and in Command
+  Centre threads. On: volume icon, "Live" (or "Listening…" / "Speaking…") on
+  `bg-accent-container`. Off: muted, no fill, and the thread is an ordinary chat
+  box. While "Hey Tenon" listens, a 12px muted mic sits beside the slit.
 - **Voice states:** speaking, listening and what was heard are one `type-meta`
   line under the message (`VoiceStatus`), with the running dot while the voice or
   microphone is live. No waveform, no colour of its own. The same line shows in

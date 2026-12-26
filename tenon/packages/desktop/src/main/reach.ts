@@ -8,6 +8,7 @@ import {
   createClaims,
   MAC_PRESENCE_SCRIPT,
   macPresence,
+  microphoneBusy,
   parseGames,
   windowsPresence,
   windowsSurroundings,
@@ -111,6 +112,11 @@ export function createReachService(input: { dictating: () => boolean }) {
 
   return {
     idle,
+    locked: () => idle() === LOCKED_SECONDS,
+    async otherAppUsesMicrophone() {
+      const listed = await registry([MICROPHONE_KEY, "/s"])
+      return listed === undefined || microphoneBusy(listed, Date.now() - uptime() * 1000)
+    },
     async presence(): Promise<ReachPresence> {
       const front = focused()
       const around = await surroundings()
@@ -155,7 +161,7 @@ export function createReachService(input: { dictating: () => boolean }) {
 
 export type ReachService = ReturnType<typeof createReachService>
 
-const PHASES = ["message", "speaking", "listening", "heard"] as const
+const PHASES = ["message", "speaking", "listening", "heard", "thinking"] as const
 
 function parseCard(value: unknown): ReachCard | undefined {
   if (!value || typeof value !== "object") return undefined

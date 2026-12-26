@@ -1,8 +1,11 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use handy_recorder::{AudioChunk, Sink};
 use serde_json::json;
 
+use crate::wake::KEEP_SAMPLES;
 use crate::Events;
 
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -19,8 +22,14 @@ const BAND_FLOOR_DB: f32 = 60.0;
 
 pub type SharedSamples = Arc<Mutex<Vec<f32>>>;
 
+pub struct WakeFeed {
+    pub waiting: Arc<AtomicBool>,
+    pub audio: Sender<Vec<f32>>,
+}
+
 pub struct LevelSink {
     events: Events,
+    wake: Option<WakeFeed>,
     samples: SharedSamples,
     square_sum: f32,
     square_count: usize,
@@ -31,10 +40,18 @@ impl LevelSink {
     pub fn new(events: Events) -> Self {
         Self {
             events,
+            wake: None,
             samples: Arc::new(Mutex::new(Vec::new())),
             square_sum: 0.0,
             square_count: 0,
             chunks: 0,
+        }
+    }
+
+    pub fn waiting_for_name(events: Events, wake: WakeFeed) -> Self {
+        Self {
+            wake: Some(wake),
+            ..Self::new(events)
         }
     }
 
@@ -50,6 +67,17 @@ impl LevelSink {
 impl Sink for LevelSink {
     fn process_chunk(&mut self, chunk: AudioChunk<'_>) {
         let real = &chunk.samples[..chunk.valid_frames * chunk.channels as usize];
+        if let Some(wake) = &self.wake {
+            if wake.waiting.load(Ordering::Acquire) {
+                let mut samples = self.samples.lock().unwrap_or_else(|p| p.into_inner());
+                samples.extend_from_slice(real);
+                let extra = samples.len().saturating_sub(KEEP_SAMPLES);
+                samples.drain(..extra);
+                drop(samples);
+                let _ = wake.audio.send(real.to_vec());
+                return;
+            }
+        }
         let bands = {
             let mut samples = self.samples.lock().unwrap_or_else(|p| p.into_inner());
             samples.extend_from_slice(real);
@@ -138,16 +166,31 @@ fn goertzel(windowed: &[f32], frequency: f32) -> f32 {
         .sqrt()
 }
 
-pub fn trim_to_speech(samples: &[f32]) -> &[f32] {
+fn voiced_frames(samples: &[f32]) -> Vec<usize> {
     let mut detector = earshot::Detector::default_boxed();
-    let voiced: Vec<usize> = samples
+    samples
         .chunks_exact(VAD_FRAME)
         .enumerate()
         .filter_map(|(index, frame)| {
             let clamped: Vec<f32> = frame.iter().map(|s| s.clamp(-1.0, 1.0)).collect();
             (detector.predict_f32(&clamped) >= VAD_THRESHOLD).then_some(index)
         })
-        .collect();
+        .collect()
+}
+
+pub fn has_speech(samples: &[f32]) -> bool {
+    voiced_frames(samples).len() > VAD_PADDING_FRAMES
+}
+
+pub fn quiet_ms(samples: &[f32]) -> usize {
+    let spoken = voiced_frames(samples)
+        .last()
+        .map_or(0, |last| (last + 1) * VAD_FRAME);
+    (samples.len() - spoken) * 1_000 / SAMPLE_RATE as usize
+}
+
+pub fn trim_to_speech(samples: &[f32]) -> &[f32] {
+    let voiced = voiced_frames(samples);
     let (Some(first), Some(last)) = (voiced.first(), voiced.last()) else {
         return &[];
     };
@@ -203,6 +246,12 @@ mod tests {
     #[test]
     fn silence_has_no_speech() {
         assert!(trim_to_speech(&vec![0.0; 16_000]).is_empty());
+    }
+
+    #[test]
+    fn silence_is_quiet_for_its_whole_length() {
+        assert_eq!(quiet_ms(&vec![0.0; 16_000]), 1_000);
+        assert!(!has_speech(&vec![0.0; 16_000]));
     }
 
     fn sine(freq: f32, amplitude: f32) -> Vec<f32> {

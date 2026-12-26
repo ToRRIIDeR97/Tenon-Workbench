@@ -152,6 +152,10 @@ external_directory approval before edit approval.
   while the app runs and only for the workspace selected in the sidebar.
 - `mobile/ios/App/Podfile`: the local-notifications pod was added by
   `cap update ios` on Windows; run `pod install` and build on a Mac.
+- `desktop/src/main/wake-assets.ts`: "Hey Tenon" is Windows x64 only. macOS
+  needs a check for other apps using the microphone that leaves out Tenon's own
+  engine (`isInUseByAnotherApplication` counts it), and `sherpa-onnx` built,
+  signed and tested on a Mac.
 - `core/src/harness/mcp-gateway.ts`: a signed-in server keeps the token it was
   turned on with; one on past the token's lifetime loses access until the agent
   turns it off and on again.

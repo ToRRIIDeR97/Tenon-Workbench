@@ -3,7 +3,7 @@ import type { GoogleCalendarPlatform, RemoteAccessPlatform, ThreadSyncPlatform }
 import type { WslServersPlatform } from "@tenon/app/wsl/types"
 import type { UpdaterState } from "@tenon/app/updater"
 import type { DesktopNativeBundle } from "@tenon/app/i18n/desktop-native"
-import type { DictationPlatform, MailPlatform, ReachPlatform, SpeechPlatform } from "@tenon/app"
+import type { DictationPlatform, MailPlatform, ReachPlatform, SpeechPlatform, WakePlatform } from "@tenon/app"
 import type { HarnessSyncPlatform } from "@tenon/app/harness-sync/types"
 export type {
   WslDistroProbe,
@@ -143,6 +143,7 @@ export type ElectronAPI = {
   dictation: DictationPlatform
   speech: SpeechPlatform
   reach: ReachPlatform
+  wake: WakePlatform
   mail: MailPlatform
   harnessSync: HarnessSyncPlatform
 }

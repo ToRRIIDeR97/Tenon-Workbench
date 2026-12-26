@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLanguage } from "@/context/language"
-import { usePlatform, type ReachCard, type ReachPlatform } from "@/context/platform"
+import { usePlatform, type ReachCard, type ReachPlatform, type WakeHeard } from "@/context/platform"
 import { useServer } from "@/context/server"
 import { useServerSDK } from "@/context/server-sdk"
 import { useSettings } from "@/context/settings"
@@ -14,7 +14,7 @@ import { Persist, persisted } from "@/utils/persist"
 import { sessionHref } from "@/utils/session-route"
 import { showToast } from "@/utils/toast"
 import { playNudgeSound, useCommandCentre, type CommandNudge } from "./command-centre"
-import { CommandNudgeCard } from "./command-nudge-card"
+import { CommandNudgeCard, VoiceStatus } from "./command-nudge-card"
 import { asksQuestion, AWAY_SECONDS, combineHeld, dayKey, decideReach, rhythmDue, tidyDue } from "./reach-policy"
 import { BRIEF_PROMPT, createRhythm, TIDY_PROMPT, wrapPrompt } from "./rhythm"
 
@@ -34,6 +34,14 @@ export function CommandReach() {
   return (
     <>
       <VoiceDownload />
+      <Show when={platform.wake && platform.reach}>{(_) => <NameWatch />}</Show>
+      <Show when={location.pathname === "/command" && centre.voice.talking()}>
+        <div class="pointer-events-none absolute inset-x-0 bottom-20 z-(--z-command-strip) flex justify-center">
+          <span class="rounded-full bg-v2-background-bg-floating px-3.5 py-2 shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong">
+            <VoiceStatus phase={centre.voice.phase()} heard={centre.voice.heard()} />
+          </span>
+        </div>
+      </Show>
       <Show when={platform.reach}>{(reach) => <Coordinator reach={reach()} />}</Show>
       <Show when={location.pathname === "/command" && centre.nudge()} keyed>
         {(nudge) => (
@@ -44,6 +52,19 @@ export function CommandReach() {
       </Show>
     </>
   )
+}
+
+function NameWatch() {
+  const platform = usePlatform()
+  const { voice } = useCommandCentre()
+  const wake = platform.wake!
+  createEffect(
+    on([voice.wake, voice.spokenLanguage], ([listening, language]) => {
+      void wake.set({ on: listening, language }).catch(() => undefined)
+      if (listening) void platform.speech?.prepare().then(voice.prepare, () => undefined)
+    }),
+  )
+  return null
 }
 
 function VoiceDownload() {
@@ -102,6 +123,7 @@ function Coordinator(props: { reach: ReachPlatform }) {
   let card: ReachCard | undefined
   let cardTimer: ReturnType<typeof setTimeout> | undefined
   let retry: ReturnType<typeof setTimeout> | undefined
+  let talk: string | undefined
   let tidying: { sessionID: string; askedAt: number; since: number } | undefined
 
   const showCard = (value: ReachCard | undefined) => {
@@ -123,6 +145,15 @@ function Coordinator(props: { reach: ReachPlatform }) {
 
   createEffect(
     on([voice.phase, voice.heard], ([phase, heard]) => {
+      if (talk && card?.id === talk) {
+        const said = phase === "speaking" ? centre.replyOf(voice.sessionID() || centre.latest()?.id) : undefined
+        showCard({
+          ...card,
+          phase: phase === "idle" ? "message" : phase,
+          ...(heard ? { heard, ...(said ? { summary: said } : {}) } : {}),
+        })
+        return
+      }
       const nudge = centre.nudge()
       if (!nudge || card?.id !== nudge.id || voice.sessionID() !== nudge.sessionID) return
       showCard({ ...card, phase: phase === "idle" ? "message" : phase, ...(heard ? { heard } : {}) })
@@ -142,6 +173,35 @@ function Coordinator(props: { reach: ReachPlatform }) {
     if (outcome === "unanswered" && centre.nudge()?.id === nudge.id) waitForAnswer(nudge)
   }
 
+  const converse = async (named: WakeHeard) => {
+    if (centre.nudge()) centre.dismissNudge()
+    waitForAnswer(undefined)
+    const mine = `wake:${Date.now()}`
+    talk = mine
+    void reach.presence().then(
+      (presence) => {
+        if (disposed || talk !== mine || !voice.talking()) return
+        if (presence.focused) return centre.requestStrip("open")
+        if (presence.screen === "clear") showCard({ id: mine, summary: "", phase: "listening", canListen: false })
+      },
+      () => undefined,
+    )
+    const outcome = await voice.converse(named, centre.latest()?.id)
+    if (talk !== mine) return
+    if (outcome === "unanswered") centre.requestStrip("close")
+    if (card?.id !== mine) return
+    if (outcome !== "answered") {
+      talk = undefined
+      return showCard(undefined)
+    }
+    clearTimeout(cardTimer)
+    cardTimer = setTimeout(() => {
+      talk = undefined
+      showCard(undefined)
+    }, NEWS_CARD_MS)
+  }
+  if (platform.wake) onCleanup(platform.wake.onHeard((named) => void converse(named)))
+
   const deliver = async () => {
     if (delivering || disposed || waiting.length === 0) return
     if (voice.phase() !== "idle") return
@@ -152,7 +212,7 @@ function Coordinator(props: { reach: ReachPlatform }) {
     try {
       const presence = await reach.presence()
       const held = combineHeld(waiting)
-      if (!held || disposed) return
+      if (!held || disposed || voice.phase() !== "idle") return
       const nudge = { ...held.first, ...(held.rest ? { rest: held.rest } : {}) }
       const now = Date.now()
       const decision = decideReach({
@@ -218,6 +278,15 @@ function Coordinator(props: { reach: ReachPlatform }) {
   onCleanup(reach.onAnswerKey(() => question && void listen(question)))
   onCleanup(
     reach.onCardAction(({ id, action }) => {
+      if (id === talk) {
+        const sessionID = voice.sessionID() || centre.latest()?.id
+        clearTimeout(cardTimer)
+        card = undefined
+        talk = undefined
+        if (action === "dismiss") voice.stop()
+        if (action === "open") navigate(sessionID ? sessionHref(server.key, sessionID) : "/command")
+        return
+      }
       const nudge = centre.nudge()
       if (!nudge || nudge.id !== id) return
       if (action === "listen") return void listen(nudge)

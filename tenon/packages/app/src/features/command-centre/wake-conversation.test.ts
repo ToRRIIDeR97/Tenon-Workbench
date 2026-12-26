@@ -1,0 +1,117 @@
+import { afterEach, expect, test } from "bun:test"
+import { createCommandVoice } from "./command-voice"
+
+const timers: ReturnType<typeof setInterval>[] = []
+afterEach(() => timers.splice(0).forEach(clearInterval))
+
+function room(input: { replies: (string | undefined)[]; transcripts: string[]; voice?: boolean; live?: boolean }) {
+  let level = 0
+  const saved = { voice: input.voice, live: input.live } as { voice?: boolean; live?: boolean }
+  const seen = { said: [] as string[], sent: [] as string[], started: 0, cancelled: 0 }
+  const listeners = new Set<(rms: number) => void>()
+  timers.push(setInterval(() => listeners.forEach((listener) => listener(level)), 20))
+  const dictation = {
+    start: async () => {
+      seen.started++
+      talkFor(500)
+      return {}
+    },
+    stop: async () => ({ text: input.transcripts.shift() }),
+    cancel: async () => void seen.cancelled++,
+    onLevel: (listener: (rms: number) => void) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    onLimit: () => () => undefined,
+    models: async () => ({ models: [{ id: "whisper-small", downloaded: true }], active: "whisper-small" }),
+  }
+  const talkFor = (duration: number) => {
+    level = 0
+    setTimeout(() => (level = 0.3), 100)
+    setTimeout(() => (level = 0), 100 + duration)
+  }
+  const voice = createCommandVoice({
+    platform: {
+      dictation,
+      speech: {
+        status: async () => ({ supported: true, ready: true }),
+        say: async (text: string) => {
+          seen.said.push(text)
+          return { audio: undefined, error: "stopped" }
+        },
+        stop: async () => undefined,
+      },
+    } as never,
+    language: { t: (key: string) => key, intl: () => "en" } as never,
+    settings: {
+      dictation: { language: () => "auto" },
+      commandCentre: { current: () => saved, set: (patch: object) => Object.assign(saved, patch) },
+    } as never,
+    send: async (text) => {
+      seen.sent.push(text)
+      return "ses_1"
+    },
+    reply: async () => input.replies.shift(),
+    lastReplyID: () => undefined,
+  })
+  return { voice, seen, saved, talkFor }
+}
+
+const prompt = "secondBrain.commandCentre.wake.prompt"
+
+test("carrying on after the name is sent without a prompt, and a question back is listened to", async () => {
+  const { voice, seen, talkFor } = room({
+    transcripts: ["what is on today", "the slide"],
+    replies: ["Dash or slide first?", "Done."],
+  })
+  talkFor(500)
+  expect(await voice.converse({ quietMs: 100, more: false }, undefined)).toBe("answered")
+  expect(seen.sent).toEqual(["(spoken) what is on today", "(spoken) the slide"])
+  expect(seen.said).toEqual(["Dash or slide first?", "Done."])
+  expect(voice.phase()).toBe("idle")
+  expect(voice.talking()).toBe(false)
+}, 15_000)
+
+test("about a second of silence after the name asks what is needed", async () => {
+  const { voice, seen } = room({ transcripts: ["open my notes"], replies: ["Opened."] })
+  const began = performance.now()
+  const running = voice.converse({ quietMs: 0, more: false }, "ses_1")
+  while (!seen.said.length && performance.now() - began < 5_000) await Bun.sleep(10)
+  const waited = performance.now() - began
+  expect(seen.said).toEqual([prompt])
+  expect(waited).toBeGreaterThan(900)
+  expect(waited).toBeLessThan(1_600)
+  expect(await running).toBe("answered")
+  expect(seen.sent).toEqual(["(spoken) open my notes"])
+}, 15_000)
+
+test("silence already spent confirming the name counts toward the second", async () => {
+  const { voice, seen } = room({ transcripts: ["hi"], replies: [undefined] })
+  const began = performance.now()
+  const running = voice.converse({ quietMs: 1_200, more: false }, "ses_1")
+  while (!seen.said.length && performance.now() - began < 5_000) await Bun.sleep(10)
+  expect(performance.now() - began).toBeLessThan(400)
+  voice.stop()
+  expect(await running).toBe("stopped")
+}, 15_000)
+
+test("words spoken in the same breath are written out, not asked for again", async () => {
+  const { voice, seen } = room({ transcripts: ["stop the music"], replies: [undefined] })
+  expect(await voice.converse({ quietMs: 900, more: true }, "ses_1")).toBe("answered")
+  expect(seen.said).toEqual([])
+  expect(seen.sent).toEqual(["(spoken) stop the music"])
+}, 15_000)
+
+test("Live follows Speak to me until it is switched off, and only Live changes", () => {
+  const { voice, saved } = room({ transcripts: [], replies: [], voice: true })
+  expect(voice.live()).toBe(true)
+  voice.setLive(false)
+  expect(voice.live()).toBe(false)
+  expect(saved).toEqual({ voice: true, live: false })
+  voice.setLive(true)
+  expect(saved).toEqual({ voice: true, live: true })
+  const quiet = room({ transcripts: [], replies: [] })
+  expect(quiet.voice.live()).toBe(false)
+  quiet.voice.setLive(true)
+  expect(quiet.saved).toEqual({ voice: true, live: true })
+})

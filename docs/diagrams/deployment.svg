@@ -104,7 +104,7 @@
 <text x="50" y="560" text-anchor="start" class="s">(XDG_STATE_HOME default)</text>
 <text x="50" y="576" text-anchor="start" class="s">cli/&lt;ver&gt;/opencode-cli (v2)</text>
 <text x="50" y="592" text-anchor="start" class="s">.user-data-migrated (dev copy)</text>
-<text x="50" y="608" text-anchor="start" class="s">dictation/models, speech/</text>
+<text x="50" y="608" text-anchor="start" class="s">dictation/models, speech/, wake/</text>
 <rect class="store" x="290" y="430" width="200" height="100" rx="6"/>
 <text x="300" y="448" text-anchor="start" class="t">XDG data/tenon-workbench</text>
 <text x="300" y="464" text-anchor="start" class="s">auth.json, mcp-auth.json,</text>

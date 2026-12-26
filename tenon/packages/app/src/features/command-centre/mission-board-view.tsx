@@ -280,6 +280,7 @@ export function MissionBoard(props: {
             </div>
             <Show when={state.steer === thread().id}>
               <form
+                data-dictation-row="line"
                 class="flex items-center gap-1 px-3.5 pb-3"
                 onSubmit={(event) => {
                   event.preventDefault()
@@ -303,7 +304,11 @@ export function MissionBoard(props: {
                 />
                 <Show when={platform.dictation}>
                   {(dictation) => (
-                    <PromptDictationButton dictation={dictation()} restoreFocus={() => steerInput?.focus()} />
+                    <PromptDictationButton
+                      dictation={dictation()}
+                      restoreFocus={() => steerInput?.focus()}
+                      onSend={() => steer(thread())}
+                    />
                   )}
                 </Show>
               </form>
