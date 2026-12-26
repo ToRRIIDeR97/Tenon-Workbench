@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { existsSync } from "fs"
+import path from "path"
 import { EventV2 } from "@tenon/core/event"
 import { Location } from "@tenon/core/location"
 import { Context, Schema } from "effect"
@@ -103,6 +105,62 @@ describe("v2 location HttpApi", () => {
       expect(body.location.directory).toBe(tmp.path)
       expect(body.location.project.id).toBeTruthy()
     }
+  })
+
+  test("serves a project and its threads after the project folder is gone", async () => {
+    await using tmp = await tmpdir()
+    const missing = path.join(tmp.path, "deleted-project")
+    const created = await request("/session", missing, { method: "POST" })
+    expect(created.status).toBe(200)
+    const { id } = (await created.json()) as { id: string }
+
+    const routes = [
+      "/api/location",
+      "/api/agent",
+      "/api/command",
+      "/api/skill",
+      "/api/model",
+      "/api/provider",
+      "/api/integration",
+      "/api/reference",
+      "/api/harness",
+      "/api/harness/settings",
+      "/api/harness/title-agent",
+      "/api/pty",
+      "/api/permission/request",
+      "/api/question/request",
+      `/api/session/${id}`,
+      `/api/session/${id}/message`,
+      `/api/session/${id}/context`,
+      `/api/session/${id}/queued`,
+      `/api/session/${id}/diff`,
+      `/api/session/${id}/permission`,
+      `/api/session/${id}/question`,
+      `/session/${id}`,
+      `/session/${id}/message`,
+      "/project/current",
+      "/path",
+      "/config",
+      "/agent",
+      "/command",
+      "/vcs",
+      "/mcp",
+      "/lsp",
+    ]
+    const failed = (
+      await Promise.all(
+        routes.map(async (route) => {
+          const response = await request(route, missing)
+          return response.status === 200 ? [] : [`${response.status} ${route}`]
+        }),
+      )
+    ).flat()
+    expect(failed).toEqual([])
+
+    const listed = await request("/file?path=.", missing)
+    expect(listed.status).toBe(404)
+    expect(await listed.json()).toMatchObject({ name: "WorkspaceFolderNotFoundError" })
+    expect(existsSync(missing)).toBe(false)
   })
 
   test("answers a file read path with a malformed percent escape as not found, not a server error", async () => {

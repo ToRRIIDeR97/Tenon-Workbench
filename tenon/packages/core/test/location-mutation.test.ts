@@ -1,7 +1,7 @@
 import fs from "fs/promises"
 import path from "path"
 import { describe, expect, test } from "bun:test"
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Exit, Layer, Schema } from "effect"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { Location } from "@tenon/core/location"
 import { LocationMutation } from "@tenon/core/location-mutation"
@@ -29,6 +29,20 @@ function withTmp<A, E, R>(f: (directory: string) => Effect.Effect<A, E, R>) {
 }
 
 describe("LocationMutation", () => {
+  it.live("starts without the location folder but refuses to write inside it", () =>
+    withTmp((directory) => {
+      const missing = path.join(directory, "deleted-project")
+      return Effect.gen(function* () {
+        const service = yield* LocationMutation.Service
+        const inside = yield* service.resolve({ path: "new.txt" }).pipe(Effect.exit)
+        const outside = yield* service.resolve({ path: path.join(directory, "other.txt") })
+
+        expect(Exit.isFailure(inside)).toBe(true)
+        expect(outside.externalDirectory?.action).toBe("external_directory")
+      }).pipe(provide(missing))
+    }),
+  )
+
   it.live("resolves an active relative existing file target", () =>
     withTmp((directory) =>
       Effect.gen(function* () {

@@ -56,6 +56,20 @@ describe("FileSystem", () => {
     ),
   )
 
+  it.live("starts without the location folder and serves it once it is back", () =>
+    withTmp((directory) => {
+      const missing = path.join(directory, "deleted-project")
+      return Effect.gen(function* () {
+        const service = yield* FileSystem.Service
+        expect(Exit.isFailure(yield* service.list().pipe(Effect.exit))).toBe(true)
+
+        yield* Effect.promise(() => fs.mkdir(missing))
+        yield* Effect.promise(() => fs.writeFile(path.join(missing, "README.md"), "# Back"))
+        expect((yield* service.list()).map((entry) => entry.path)).toEqual([RelativePath.make("README.md")])
+      }).pipe(provide(missing))
+    }),
+  )
+
   it.live("rejects lexical escapes", () =>
     withTmp((directory) =>
       Effect.gen(function* () {
