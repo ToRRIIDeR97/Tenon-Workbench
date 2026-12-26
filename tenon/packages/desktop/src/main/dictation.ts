@@ -92,6 +92,7 @@ export function createDictation(input: {
   let crashes: number[] = []
   let readyWaiter: { resolve: () => void; reject: (error: DictationError) => void } | undefined
   let recordingStarted = 0
+  let sound = { loudest: 0, levels: 0, other: 0 }
   let limitTimer: ReturnType<typeof setTimeout> | undefined
   let idleTimer: ReturnType<typeof setTimeout> | undefined
   let limited: Promise<string> | undefined
@@ -118,8 +119,15 @@ export function createDictation(input: {
     wakeEnds.forEach((listener) => listener(code))
   }
 
+  const loudness = () => ({
+    seconds: Math.round((Date.now() - recordingStarted) / 1_000),
+    loudest: sound.loudest,
+    otherVoicePercent: Math.round((100 * sound.other) / Math.max(1, sound.levels)),
+  })
+
   const beginRecording = (current: Engine) => {
     status = "recording"
+    sound = { loudest: 0, levels: 0, other: 0 }
     recordingStarted = Date.now()
     limitTimer = setTimeout(() => {
       if (status !== "recording" || recordingError) return
@@ -143,8 +151,14 @@ export function createDictation(input: {
       return
     }
     if (event.type === "level") {
-      if (status === "recording" && typeof event.rms === "number")
-        levels.forEach((listener) => listener(event.rms, event.other === true))
+      if (status !== "recording" || typeof event.rms !== "number") return
+      const other = event.other === true
+      sound = {
+        loudest: Math.max(sound.loudest, event.rms),
+        levels: sound.levels + 1,
+        other: sound.other + (other ? 1 : 0),
+      }
+      levels.forEach((listener) => listener(event.rms, other))
       return
     }
     if (event.type === "bands") {
@@ -165,7 +179,7 @@ export function createDictation(input: {
       return
     }
     if (event.type === "woke") {
-      input.log("wake word heard")
+      input.log("wake word heard", { voice: typeof event.voice === "number" ? Number(event.voice.toFixed(4)) : 0 })
       if (!waiting || !engine) return
       waiting = false
       recordingError = undefined
@@ -188,7 +202,7 @@ export function createDictation(input: {
       const text = typeof event.text === "string" ? event.text : ""
       input.log("dictation written", {
         characters: text.length,
-        seconds: Math.round((Date.now() - recordingStarted) / 1_000),
+        ...loudness(),
       })
       waiter?.resolve(text)
       return
@@ -470,6 +484,7 @@ export function createDictation(input: {
         if (engine) abandon(engine, new DictationError("cancelled", "Dictation was cancelled"), false)
         return
       }
+      if (status === "recording") input.log("dictation ended without words", loudness())
       if (engine && (status === "recording" || status === "starting")) send(engine, { id: id(), type: "cancel" })
       status = "idle"
       armIdle()

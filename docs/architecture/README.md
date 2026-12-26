@@ -169,7 +169,10 @@ and offers the shortcut.
   active dictation model must write a form of "Hey Tenon" from the last 3 s
   before the engine sends `woke`; otherwise it sends `not_the_name`. The same
   recording then carries on, so words spoken in the same breath are kept if they
-  are about as loud as the name; the name is cut from the final text.
+  are about as loud as the name; the name is cut from the final text. The question
+  itself may be much softer (about 15 dB): `endpointer.ts` counts anything above a
+  tenth of the name's loudness, and never asks for more than 0.008 rms. The log
+  keeps each recording's length, loudest level and share of other voices, no words.
 - **Other sound.** While a spoken turn is recorded and something is playing,
   `duck.rs` holds a silent call stream open, so Windows lowers other programs
   (its own call setting, 80% by default) and restores them when the stream

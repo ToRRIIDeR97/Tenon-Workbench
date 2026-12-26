@@ -7,7 +7,8 @@ const FLOOR_WINDOW_MS = 3_000
 const LOUDEST_FLOOR = 0.04
 const QUIETEST_SPEECH = 0.003
 const OVER_FLOOR = 2.2
-const SAME_VOICE = 0.35
+const SOFTER_THAN_NAME = 0.1
+const LOUDEST_BAR = 0.008
 
 export type ListenState = "listening" | "done" | "silent"
 
@@ -16,7 +17,7 @@ export function createEndpointer(
   options: { silentAfter?: number; now?: number; voice?: number } = {},
 ) {
   const silentAfter = options.silentAfter ?? SILENT_AFTER_MS
-  const quietest = Math.max(QUIETEST_SPEECH, (options.voice ?? 0) * SAME_VOICE)
+  const quietest = Math.max(QUIETEST_SPEECH, Math.min(LOUDEST_BAR, (options.voice ?? 0) * SOFTER_THAN_NAME))
   let recent: { at: number; rms: number }[] = []
   let last = options.now ?? startedAt
   let voiced = 0
