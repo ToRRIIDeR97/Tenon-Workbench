@@ -67,13 +67,14 @@
 <text x="28" y="140" text-anchor="start" class="s">id</text>
 <text x="28" y="155" text-anchor="start" class="s">worktree</text>
 <text x="28" y="170" text-anchor="start" class="s">directories[]</text>
-<rect class="box" x="280" y="84" width="230" height="95" rx="3"/>
+<rect class="box" x="280" y="84" width="230" height="110" rx="3"/>
 <text x="395.0" y="102" text-anchor="middle" class="s">«durable»</text>
 <text x="395.0" y="116" text-anchor="middle" class="t">Event</text>
 <line class="e" x1="280" y1="124" x2="510" y2="124"/>
 <text x="288" y="140" text-anchor="start" class="s">aggregate_id = sessionID</text>
 <text x="288" y="155" text-anchor="start" class="s">seq (unique per aggregate)</text>
 <text x="288" y="170" text-anchor="start" class="s">type (versioned)</text>
+<text x="288" y="185" text-anchor="start" class="s">settled runs: thread_pack rows</text>
 <rect class="box" x="540" y="84" width="230" height="81" rx="3"/>
 <text x="655.0" y="102" text-anchor="middle" class="t">PermissionRule</text>
 <line class="e" x1="540" y1="110" x2="770" y2="110"/>
@@ -170,7 +171,7 @@
 <path class="e " d="M135,179 L135,240" marker-start="url(#dm)"/>
 <path class="e " d="M250,300 L280,300" marker-start="url(#dm)"/>
 <path class="e " d="M135,351 L135,470" marker-start="url(#dm)"/>
-<path class="e " d="M215,240 L215,215 L395,215 L395,179"/>
+<path class="e " d="M215,240 L215,215 L395,215 L395,194"/>
 <path class="e " d="M395,350 L395,470" marker-start="url(#dm)"/>
 <path class="e " d="M620,335 L620,420 L265,420 L265,335 L250,335"/>
 <path class="e " d="M240,351 L240,445 L700,445 L700,470"/>
@@ -198,8 +199,8 @@
 <text class="lbl" x="141" y="464" text-anchor="start">*</text>
 <rect class="lblbg" x="218.0" y="224.0" width="11.9" height="13" rx="2"/>
 <text class="lbl" x="221" y="234" text-anchor="start">1</text>
-<rect class="lblbg" x="398.0" y="183.0" width="11.9" height="13" rx="2"/>
-<text class="lbl" x="401" y="193" text-anchor="start">*</text>
+<rect class="lblbg" x="398.0" y="198.0" width="11.9" height="13" rx="2"/>
+<text class="lbl" x="401" y="208" text-anchor="start">*</text>
 <rect class="lblbg" x="275.4" y="199.0" width="59.1" height="13" rx="2"/>
 <text class="lbl" x="305.0" y="209.0" text-anchor="middle">aggregate</text>
 <rect class="lblbg" x="398.0" y="354.0" width="11.9" height="13" rx="2"/>

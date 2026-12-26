@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import type { Message, Part } from "@opencode-ai/sdk/v2/client"
 import { getSessionTotals, getSubagentUsage, getTurnUsage } from "@/components/session/session-usage"
-import { applyAutoCompactLimit, formatResetIn, threadUsage, threadWorktree } from "./context-strip-model"
+import {
+  applyAutoCompactLimit,
+  contextCompactAt,
+  formatResetIn,
+  threadUsage,
+  threadWorktree,
+} from "./context-strip-model"
 
 describe("composer auto-compact limit", () => {
   const base = { total: 120_000, limit: 200_000, usage: 60, reported: true }
@@ -125,5 +131,38 @@ describe("session totals", () => {
     expect(usage?.cost).toBeCloseTo(0.5)
     expect(usage?.count).toBe(3)
     expect(usage?.missing).toBe(1)
+  })
+})
+
+describe("contextCompactAt", () => {
+  const agy = {
+    message: { harnessInstanceID: "antigravity", providerID: "antigravity", modelID: "gemini-4-neon" },
+    limit: 1_048_576,
+  }
+  const settings = {
+    antigravity: { default: { percent: 40 }, models: { "gemini-4-neon-low": { percent: 25 } } },
+    opencode: { models: { "openai/gpt": { tokens: 100_000 } } },
+  }
+  const settingFor = (harness: string) => settings[harness as keyof typeof settings]
+
+  test("turns the harness percentage into a share of the reported window", () => {
+    expect(contextCompactAt(agy, settingFor)).toBe(419_430)
+  })
+
+  test("prefers the model's own limit", () => {
+    const message = { ...agy.message, modelID: "gemini-4-neon-low" }
+    expect(contextCompactAt({ ...agy, message }, settingFor)).toBe(262_144)
+  })
+
+  test("treats a message without a harness as the default agent", () => {
+    const context = { message: { providerID: "openai", modelID: "gpt" }, limit: 200_000 }
+    expect(contextCompactAt(context, settingFor)).toBe(100_000)
+  })
+
+  test("has no threshold without a limit, a window or a context", () => {
+    const message = { ...agy.message, harnessInstanceID: "command-code" }
+    expect(contextCompactAt({ ...agy, message }, settingFor)).toBeUndefined()
+    expect(contextCompactAt({ ...agy, limit: undefined }, settingFor)).toBeUndefined()
+    expect(contextCompactAt(undefined, settingFor)).toBeUndefined()
   })
 })

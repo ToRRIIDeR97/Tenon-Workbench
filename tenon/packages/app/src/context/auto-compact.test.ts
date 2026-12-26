@@ -171,6 +171,31 @@ describe("AC-4 tracker", () => {
     expect(compacted).toEqual(["ses_d", "ses_d"])
   })
 
+  test("a compaction turn never triggers another, even when its events arrive after the reply", async () => {
+    const compacted: string[] = []
+    const tracker = createAutoCompactTracker({
+      limitFor: () => ({ tokens: 20_000 }),
+      compact: async (sessionID) => void compacted.push(sessionID),
+    })
+    const prompted = (text: string) => ({
+      type: "session.next.prompted",
+      properties: { sessionID: "ses_g", prompt: { text } },
+    })
+    tracker.observe(prompted("Do the work"))
+    tracker.observe(started("ses_g"))
+    tracker.observe(ended("ses_g", { contextUsed: 61_793 }))
+    expect(compacted).toEqual(["ses_g"])
+    tracker.observe(prompted("/compact"))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    tracker.observe(started("ses_g"))
+    tracker.observe(ended("ses_g", { contextUsed: 65_006 }))
+    expect(compacted).toEqual(["ses_g"])
+    tracker.observe(prompted("Carry on"))
+    tracker.observe(started("ses_g"))
+    tracker.observe(ended("ses_g", { contextUsed: 30_000 }))
+    expect(compacted).toEqual(["ses_g", "ses_g"])
+  })
+
   test("a failed compaction is reported and later turns still compact", async () => {
     const errors: unknown[] = []
     let calls = 0

@@ -38,6 +38,7 @@ const layer = (filename: string) =>
       yield* restrictPermissions(filename)
       yield* DatabaseMigration.apply(db)
       yield* ThreadSearchIndex.ensure(db)
+      yield* reclaim(db)
       yield* db.run("PRAGMA analysis_limit = 1000")
       yield* db.run("PRAGMA optimize = 0x10002").pipe(Effect.ignore)
 
@@ -68,6 +69,24 @@ export function adoptLegacyFile(filename: string) {
   }
   renameSync(legacy, filename)
 }
+
+const RECLAIM_BYTES = 16_000_000
+const RECLAIM_FRACTION = 0.25
+
+export const reclaim = Effect.fnUntraced(
+  function* (db: DatabaseShape) {
+    const pageSize = (yield* db.get<{ page_size: number }>("PRAGMA page_size"))?.page_size ?? 0
+    const pages = (yield* db.get<{ page_count: number }>("PRAGMA page_count"))?.page_count ?? 0
+    const free = (yield* db.get<{ freelist_count: number }>("PRAGMA freelist_count"))?.freelist_count ?? 0
+    if (free * pageSize < RECLAIM_BYTES || free < pages * RECLAIM_FRACTION) return false
+    yield* db.run("VACUUM")
+    yield* db.run("PRAGMA wal_checkpoint(TRUNCATE)")
+    return true
+  },
+  Effect.catchCause((cause) =>
+    Effect.logWarning("database space not reclaimed", { cause: String(cause) }).pipe(Effect.as(false)),
+  ),
+)
 
 function restrictPermissions(filename: string) {
   if (filename === ":memory:" || process.platform === "win32") return Effect.void

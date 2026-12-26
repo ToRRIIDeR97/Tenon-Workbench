@@ -204,7 +204,9 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
             return yield* Effect.fail(new Error(`${target.name} is not available: ${target.error ?? "not ready"}.`))
           const model = input.model ? target.models.find((item) => item.id === input.model) : undefined
           if (input.model && target.models.length > 0 && !model)
-            return yield* Effect.fail(new Error(`${target.name} has no model ${input.model}; call list_agents.`))
+            return yield* Effect.fail(
+              new Error(`${target.name} has no model ${input.model}; call list_agents with agent ${target.id}.`),
+            )
           if (input.reasoningEffort && model && !model.reasoningEfforts.includes(input.reasoningEffort))
             return yield* Effect.fail(
               new Error(`${model.name} supports reasoning efforts: ${model.reasoningEfforts.join(", ") || "none"}.`),

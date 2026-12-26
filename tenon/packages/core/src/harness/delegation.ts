@@ -231,8 +231,15 @@ export const TOOLS = [
   {
     name: "list_agents",
     description:
-      "List the agent harnesses this workbench can delegate to (for example Codex or Claude Code), with their models and reasoning efforts. The agent marked current is the one you are running in.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      "List the agent harnesses this workbench can delegate to (for example Codex or Claude Code), with their models and reasoning efforts. The agent marked current is the one you are running in. Each agent shows its default model and a few others beside its modelCount; pass agent to list that agent's models, and query to search model IDs and names.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        agent: { type: "string", description: "Agent ID, to list more of that agent's models." },
+        query: { type: "string", description: "Only models whose ID or name contains this text." },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "list_tasks",
@@ -481,8 +488,48 @@ async function askUser(args: Record<string, unknown>, caller: Caller) {
   return HarnessAskUser.resultText(questions, await caller.ask(questions, HarnessAskUser.WAIT_SECONDS))
 }
 
+const PREVIEW_MODELS = 8
+const LISTED_MODELS = 60
+
+export function describeAgents(
+  agents: ReadonlyArray<Agent>,
+  filter: { readonly agent?: string; readonly query?: string } = {},
+) {
+  const chosen = filter.agent ? agents.filter((agent) => agent.id === filter.agent) : agents
+  if (filter.agent && chosen.length === 0)
+    throw new Error(`Unknown agent ${filter.agent}. Agents: ${agents.map((agent) => agent.id).join(", ")}.`)
+  const query = filter.query?.toLowerCase()
+  const limit = filter.agent ? LISTED_MODELS : PREVIEW_MODELS
+  return chosen.map(({ models, ...agent }) => {
+    const found = query
+      ? models.filter((model) => `${model.id}\n${model.name}`.toLowerCase().includes(query))
+      : [...models].sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+    const hidden = found.length - limit
+    return {
+      ...agent,
+      modelCount: models.length,
+      models: found.slice(0, limit).map((model) => ({
+        id: model.id,
+        ...(model.name === model.id ? {} : { name: model.name }),
+        ...(model.isDefault ? { isDefault: true } : {}),
+        ...(model.reasoningEfforts.length > 0 ? { reasoningEfforts: model.reasoningEfforts } : {}),
+      })),
+      ...(hidden > 0
+        ? {
+            more: filter.agent
+              ? `${hidden} more match. Narrow them with query.`
+              : `${hidden} more. Call list_agents with agent "${agent.id}", or add query to search.`,
+          }
+        : {}),
+    }
+  })
+}
+
 function callTool(name: string, args: Record<string, unknown>, sessionID: string, handler: Handler): Promise<unknown> {
-  if (name === "list_agents") return handler.listAgents(sessionID)
+  if (name === "list_agents")
+    return handler
+      .listAgents(sessionID)
+      .then((agents) => describeAgents(agents, { agent: text(args.agent), query: text(args.query) }))
   if (name === "list_tasks") return handler.listTasks ? handler.listTasks(sessionID) : Promise.resolve([])
   if (name === "delegate_task" || name === "delegate_to_project") {
     const agent = text(args.agent)

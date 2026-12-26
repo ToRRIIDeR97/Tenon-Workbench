@@ -84,6 +84,7 @@ export function createSearchAndUsageDDL(tx: Tx) {
     `)
     yield* tx.run(`
       CREATE TRIGGER IF NOT EXISTS \`session_message_usage_au\` AFTER UPDATE OF \`data\`, \`type\`, \`time_created\` ON \`session_message\`
+      WHEN typeof(NEW.\`data\`) = 'text'
       BEGIN
         DELETE FROM \`token_usage_entry\` WHERE \`id\` = 'v2:' || OLD.\`id\`;
         INSERT OR REPLACE INTO \`token_usage_entry\` (\`id\`, \`source\`, \`session_id\`, \`time_created\`, \`harness\`, \`model\`, \`has_tokens\`, \`tokens_input\`, \`tokens_output\`, \`tokens_reasoning\`, \`tokens_cache_read\`, \`tokens_cache_write\`, \`cost\`, \`subagents\`)
@@ -137,6 +138,7 @@ export function createSearchAndUsageDDL(tx: Tx) {
     `)
     yield* tx.run(`
       CREATE TRIGGER IF NOT EXISTS \`message_usage_au\` AFTER UPDATE OF \`data\`, \`time_created\` ON \`message\`
+      WHEN typeof(NEW.\`data\`) = 'text'
       BEGIN
         DELETE FROM \`token_usage_entry\` WHERE \`id\` = 'v1:' || OLD.\`id\`;
         INSERT OR REPLACE INTO \`token_usage_entry\` (\`id\`, \`source\`, \`session_id\`, \`time_created\`, \`harness\`, \`model\`, \`has_tokens\`, \`tokens_input\`, \`tokens_output\`, \`tokens_reasoning\`, \`tokens_cache_read\`, \`tokens_cache_write\`, \`cost\`, \`subagents\`)

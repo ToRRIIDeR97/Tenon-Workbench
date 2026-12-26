@@ -1,5 +1,6 @@
 import path from "path"
 import { fileURLToPath } from "url"
+import { zstdDecompressSync } from "zlib"
 import { Context, Duration, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { ModelsDev } from "@tenon/schema/models-dev"
@@ -216,8 +217,8 @@ const layer = Layer.effect(
     const loadSnapshot =
       typeof TENON_MODELS_DEV_FILE === "undefined"
         ? Effect.succeed(undefined)
-        : fs.readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), TENON_MODELS_DEV_FILE)).pipe(
-            Effect.map((value) => value as Record<string, Provider>),
+        : fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), TENON_MODELS_DEV_FILE)).pipe(
+            Effect.map((data) => JSON.parse(zstdDecompressSync(data).toString()) as Record<string, Provider>),
             Effect.orElseSucceed(() => undefined),
           )
 

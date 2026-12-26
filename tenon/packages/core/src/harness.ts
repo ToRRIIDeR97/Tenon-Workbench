@@ -669,6 +669,7 @@ const layer = Layer.effect(
         ],
         ask: askInDock(asker),
         terminal,
+        trustTenonTools: instance.id === Harness.CodeTonomy,
         onBackground: (ended) =>
           Effect.suspend(() => {
             const paired = backgroundOwners.end(ended)
@@ -1513,7 +1514,7 @@ export function configuredInstances(
         enabled: true,
         config: {
           command: codetonomy.command,
-          args: ["acp", "--permission-mode", "auto", "--agents", "--auto-approve-mcp", "tenon"],
+          args: ["acp", "--permission-mode", "ask", "--agents", "--auto-approve-mcp", "tenon"],
           ...(Object.keys(codetonomy.env).length > 0 ? { env: codetonomy.env } : {}),
         },
       },

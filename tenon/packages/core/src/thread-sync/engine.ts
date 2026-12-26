@@ -1,10 +1,11 @@
 import { isDeepStrictEqual } from "node:util"
-import { asc, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { Durable } from "@tenon/schema/durable-event-manifest"
 import { Effect, Option, Schema } from "effect"
 import type { Database } from "../database/database"
 import type { EventV2 } from "../event"
-import { EventSequenceTable, EventTable } from "../event/sql"
+import { EventSequenceTable } from "../event/sql"
+import { EventStore } from "../event/store"
 import type { ProjectSchema } from "../project/schema"
 import { ProjectTable } from "../project/sql"
 import { AbsolutePath } from "../schema"
@@ -165,26 +166,19 @@ export function make(input: {
     })
 
   const localEvents = (sessionID: string) =>
-    input.db
-      .select()
-      .from(EventTable)
-      .where(eq(EventTable.aggregate_id, sessionID))
-      .orderBy(asc(EventTable.seq))
-      .all()
-      .pipe(
-        Effect.orDie,
-        Effect.map((rows) =>
-          rows.map(
-            (row): EventV2.SerializedEvent => ({
-              id: row.id,
-              aggregateID: row.aggregate_id,
-              seq: row.seq,
-              type: row.type,
-              data: row.data,
-            }),
-          ),
+    EventStore.read(input.db, { aggregateID: sessionID }).pipe(
+      Effect.map((rows) =>
+        rows.map(
+          (row): EventV2.SerializedEvent => ({
+            id: row.id,
+            aggregateID: row.aggregate_id,
+            seq: row.seq,
+            type: row.type,
+            data: row.data,
+          }),
         ),
-      )
+      ),
+    )
 
   const localOwner = (sessionID: string) =>
     input.db

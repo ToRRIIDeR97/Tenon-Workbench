@@ -4,7 +4,7 @@ import os from "os"
 import { ConfigV1 } from "@tenon/core/v1/config/config"
 import fuzzysort from "fuzzysort"
 import { Config } from "@/config/config"
-import { mapValues, mergeDeep, omit, pickBy, sortBy } from "remeda"
+import { firstBy, mapValues, mergeDeep, omit, pickBy, sortBy } from "remeda"
 import { NoSuchModelError, type Provider as SDK } from "ai"
 import { Npm } from "@tenon/core/npm"
 import { Hash } from "@tenon/core/util/hash"
@@ -960,6 +960,33 @@ export function toRendererInfo(provider: Info): Info {
   }
 }
 
+function lazyModels(info: Omit<Info, "models">, load: () => Info["models"]): Info {
+  const settle = (target: object, models: Info["models"]) =>
+    Object.defineProperty(target, "models", { configurable: true, enumerable: true, writable: true, value: models })
+  return Object.defineProperty({ ...info } as Info, "models", {
+    configurable: true,
+    enumerable: true,
+    get(this: Info) {
+      const models = load()
+      settle(this, models)
+      return models
+    },
+    set(this: Info, models: Info["models"]) {
+      settle(this, models)
+    },
+  })
+}
+
+function withoutModels(info: Info): Omit<Info, "models"> {
+  const copy = Object.getOwnPropertyDescriptors(info)
+  delete (copy as Partial<typeof copy>).models
+  return Object.defineProperties({}, copy) as Omit<Info, "models">
+}
+
+export function toPublicInfoWithoutModels(info: Info): Info {
+  return toPublicInfo({ ...withoutModels(info), models: {} })
+}
+
 export function defaultModelIDs<T extends { models: Record<string, { id: string }> }>(providers: Record<string, T>) {
   return mapValues(providers, (item) => sort(Object.values(item.models))[0].id)
 }
@@ -1141,7 +1168,7 @@ function fromModelsDevModel(provider: ModelsDev.Provider, model: ModelsDev.Model
   }
 }
 
-export function fromModelsDevProvider(provider: ModelsDev.Provider): Info {
+function fromModelsDevModels(provider: ModelsDev.Provider) {
   const models: Record<string, Model> = {}
   for (const [key, model] of Object.entries(provider.models)) {
     models[key] = fromModelsDevModel(provider, model)
@@ -1158,19 +1185,36 @@ export function fromModelsDevProvider(provider: ModelsDev.Provider): Info {
       }
     }
   }
-  return {
-    id: ProviderV2.ID.make(provider.id),
-    source: "custom",
-    name: provider.name,
-    env: [...(provider.env ?? [])],
-    options: {},
-    models,
+  return models
+}
+
+function defaultModelsDevID(provider: ModelsDev.Provider) {
+  const ids: Record<string, { id: string }> = {}
+  for (const [key, model] of Object.entries(provider.models)) {
+    ids[key] = { id: model.id }
+    for (const mode of Object.keys(model.experimental?.modes ?? {}))
+      ids[`${model.id}-${mode}`] = { id: `${model.id}-${mode}` }
   }
+  return firstBy(Object.values(ids), ...modelOrder)!.id
+}
+
+export function fromModelsDevProvider(provider: ModelsDev.Provider): Info {
+  return lazyModels(
+    {
+      id: ProviderV2.ID.make(provider.id),
+      source: "custom",
+      name: provider.name,
+      env: [...(provider.env ?? [])],
+      options: {},
+    },
+    () => fromModelsDevModels(provider),
+  )
 }
 
 export type ModelsDevCatalog = {
   readonly catalog: Readonly<Record<string, Info>>
   readonly database: Readonly<Record<string, Info>>
+  readonly defaultModelID: (providerID: string) => string
 }
 
 const modelsDevCatalogs = new WeakMap<Record<string, ModelsDev.Provider>, ModelsDevCatalog>()
@@ -1179,7 +1223,18 @@ export function fromModelsDev(modelsDev: Record<string, ModelsDev.Provider>): Mo
   const cached = modelsDevCatalogs.get(modelsDev)
   if (cached) return cached
   const catalog = mapValues(modelsDev, fromModelsDevProvider)
-  const result = { catalog, database: mapValues(catalog, toPublicInfo) }
+  const defaults = new Map<string, string>()
+  const result: ModelsDevCatalog = {
+    catalog,
+    database: mapValues(catalog, (info) =>
+      lazyModels(toPublicInfoWithoutModels(info), () => toPublicInfo(info).models),
+    ),
+    defaultModelID: (providerID) => {
+      const id = defaults.get(providerID) ?? defaultModelsDevID(modelsDev[providerID])
+      defaults.set(providerID, id)
+      return id
+    },
+  }
   modelsDevCatalogs.set(modelsDev, result)
   return result
 }
@@ -1247,7 +1302,7 @@ const layer = Layer.effect(
         const own = (providerID: string) => {
           const value = database[providerID]
           if (!value || owned.has(value)) return value
-          const copy = structuredClone(value)
+          const copy = lazyModels(structuredClone(withoutModels(value)), () => structuredClone(value.models))
           owned.add(copy)
           database[providerID] = copy
           return copy
@@ -1863,13 +1918,13 @@ const layer = Layer.effect(
 
 const priority = ["gpt-5", "claude-sonnet-4", "big-pickle", "gemini-3-pro"]
 const smallModelFamilyPriority = ["gemini-flash", "gpt-nano", "claude-haiku"]
+const modelOrder = [
+  [(model: { id: string }) => priority.findIndex((filter) => model.id.includes(filter)), "desc"],
+  [(model: { id: string }) => (model.id.includes("latest") ? 0 : 1), "asc"],
+  [(model: { id: string }) => model.id, "desc"],
+] as const
 export function sort<T extends { id: string }>(models: T[]) {
-  return sortBy(
-    models,
-    [(model) => priority.findIndex((filter) => model.id.includes(filter)), "desc"],
-    [(model) => (model.id.includes("latest") ? 0 : 1), "asc"],
-    [(model) => model.id, "desc"],
-  )
+  return sortBy(models, ...modelOrder)
 }
 
 export function parseModel(model: string) {

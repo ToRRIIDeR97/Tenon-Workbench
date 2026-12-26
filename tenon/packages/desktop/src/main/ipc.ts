@@ -93,6 +93,7 @@ const pickedFiles = createPickedFileAuthorizations()
 type Deps = {
   killSidecar: () => Promise<void> | void
   relaunch: () => void
+  prepareOlderVersion: () => void
   awaitInitialization: () => Promise<ServerReadyData>
   consumeInitialDeepLinks: (sender: Electron.WebContents) => Promise<string[]> | string[]
   getDefaultServerUrl: () => Promise<string | null> | string | null
@@ -629,6 +630,7 @@ export function registerIpcHandlers(deps: Deps) {
     runDesktopMenuAction(BrowserWindow.fromWebContents(event.sender), action, {
       checkForUpdates: () => void deps.showUpdater(),
       relaunch: deps.relaunch,
+      prepareOlderVersion: deps.prepareOlderVersion,
     })
   })
 }

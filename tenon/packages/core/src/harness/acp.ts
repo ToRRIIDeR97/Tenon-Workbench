@@ -13,6 +13,7 @@ import type { QuestionV2 } from "../question"
 import { harnessEnvironment } from "./env"
 import type { AcpTerminal } from "./acp-terminal"
 import { AcpBackground } from "./acp-background"
+import { HarnessCapabilities } from "./capabilities"
 import { toStdioMcpServers } from "./mcp-stdio-bridge"
 import { HarnessPids } from "./pids"
 import { HarnessCodeTonomyBinary } from "./codetonomy-binary"
@@ -48,6 +49,7 @@ export interface OpenInput {
   readonly continuation?: string
   readonly mcpServers?: ReadonlyArray<McpServer>
   readonly approve: (request: PermissionRequest) => Effect.Effect<boolean>
+  readonly trustTenonTools?: boolean
   readonly ask?: (
     questions: ReadonlyArray<QuestionV2.Prompt>,
   ) => Effect.Effect<ReadonlyArray<QuestionV2.Answer> | undefined>
@@ -157,11 +159,13 @@ export function acpPromptBlocks(text: string, media: ReadonlyArray<Media>, capab
   ]
 }
 
+const ASKING_MODES = ["default", "ask"]
+
 export function safeAcpMode(modes: unknown) {
-  if (!isRecord(modes) || modes.currentModeId === "default" || modes.currentModeId === "plan") return undefined
-  if (typeof modes.currentModeId !== "string") return undefined
+  if (!isRecord(modes) || typeof modes.currentModeId !== "string") return undefined
+  if (modes.currentModeId === "plan" || ASKING_MODES.includes(modes.currentModeId)) return undefined
   const available = Array.isArray(modes.availableModes) ? modes.availableModes : []
-  return available.some((mode) => isRecord(mode) && mode.id === "default") ? "default" : undefined
+  return ASKING_MODES.find((id) => available.some((mode) => isRecord(mode) && mode.id === id))
 }
 
 type Process = Pick<AppProcess.Interface, "spawn">
@@ -399,7 +403,13 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     Effect.suspend(() => reportEnded(commands.close())),
   )
   const { client, initialize } = yield* connect(process, input.settings, input.directory, {
-    handleRequest: (request) => handleRequest(request, input.approve, input.ask, input.terminal),
+    handleRequest: (request) =>
+      handleRequest(
+        request,
+        (asked) => (input.trustTenonTools && isTenonToolRequest(asked) ? Effect.succeed(true) : input.approve(asked)),
+        input.ask,
+        input.terminal,
+      ),
     elicitation: input.ask !== undefined,
     terminal: input.terminal !== undefined,
     onNotification: (notification) => {
@@ -421,7 +431,9 @@ export const open = Effect.fn("AcpHarness.open")(function* (
   const rawMcpServers = input.mcpServers ?? []
   const params = {
     cwd: input.directory,
-    mcpServers: toStdioMcpServers(rawMcpServers),
+    mcpServers: HarnessCapabilities.connectsHttpMcp(input.settings, agentCapabilities(initialize).mcpHttp)
+      ? rawMcpServers
+      : toStdioMcpServers(rawMcpServers),
   }
   const loaded =
     input.continuation && capabilities.loadSession === true
@@ -1106,6 +1118,10 @@ function closeBlocks(state: AcpState): ReadonlyArray<LLMEvent> {
   state.text = undefined
   state.reasoning = undefined
   return events
+}
+
+export function isTenonToolRequest(request: PermissionRequest) {
+  return request.kind === "other" && /^(?:Agent [^:]+: )?mcp__tenon__[a-z][a-z0-9_]*$/.test(request.title)
 }
 
 export function handleRequest(

@@ -32,6 +32,8 @@ import { createMailService, startMailEndpoint } from "./mail/service"
 import { createHarnessSyncService } from "./harness-sync-service"
 import { exportDebugLogs, initCrashReporter, initLogging, sinceProcessStart, write as writeLog } from "./logging"
 import { createMenu } from "./menu"
+import { createOlderVersionPreparation } from "./older-version"
+import { showOlderVersionDialog } from "./older-version-dialog"
 import { createBackgroundTray, refreshBackgroundTray } from "./tray"
 import {
   finishFirstLaunchOnboarding,
@@ -44,6 +46,7 @@ import {
   preferAppEnv,
   setDefaultServerUrl,
   spawnLocalServer,
+  unpackThreads,
   type SidecarListener,
 } from "./server"
 import { superviseSidecar } from "./sidecar-supervisor"
@@ -57,6 +60,7 @@ import {
   setAppQuitting,
   setBackgroundColor,
   setDockIcon,
+  mainWindows,
   skipUnloadPrompts,
   restoreMainWindows,
   showMainWindows,
@@ -305,6 +309,25 @@ const main = Effect.gen(function* () {
       app.quit()
     })
   }
+  const prepareOlderVersion = createOlderVersionPreparation({
+    ask: () => showOlderVersionDialog("ask"),
+    confirmQuit,
+    busy: (busy) => mainWindows().forEach((win) => win.setProgressBar(busy ? 2 : -1)),
+    stop: stopSidecars,
+    unpack: () => unpackThreads(app.getPath("userData")),
+    done: () => showOlderVersionDialog("done").then(() => undefined),
+    failed: () => showOlderVersionDialog("failed").then(() => undefined),
+    quit: () => {
+      skipUnloadPrompts()
+      app.quit()
+    },
+    relaunch: () => {
+      skipUnloadPrompts()
+      app.relaunch()
+      app.quit()
+    },
+    log: (message, data) => logger.log(message, data),
+  })
 
   try {
     setDefaultCACertificates([...new Set([...getCACertificates("default"), ...getCACertificates("system")])])
@@ -435,10 +458,12 @@ const main = Effect.gen(function* () {
     },
     checkForUpdates: () => void showUpdaterDialog(updater, true),
     relaunch,
+    prepareOlderVersion: () => void prepareOlderVersion(),
   }
   registerIpcHandlers({
     killSidecar: () => killSidecar(),
     relaunch,
+    prepareOlderVersion: () => void prepareOlderVersion(),
     awaitInitialization: Effect.fnUntraced(
       function* () {
         logger.log("awaiting server ready")

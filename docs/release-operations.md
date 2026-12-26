@@ -75,21 +75,32 @@ the build runs with `TENON_BUNDLE_CLI=1` on the development channel; a matching
 fetches it when `TENON_SIDECAR_V2=1` is set. When v2 is requested and the binary
 is missing, the app logs a warning and starts the normal v1 server.
 The server build writes a models.dev snapshot to
-`dist/node/models-snapshot.json`, read lazily at runtime when no
+`dist/node/models-snapshot.json.zst` (zstd), read lazily at runtime when no
 `models.json` cache exists; the desktop build copies it next to the server
 chunk. `MODELS_DEV_API_JSON` names a
 file to use instead; otherwise the build downloads the catalog, saves it to
 `tenon/packages/tenon/dist/models-dev-snapshot.json` and, when the download
 fails, falls back to that copy with a warning. Only a first build with neither
 stops.
+Everything the main process and server import is bundled, so the desktop
+package lists its libraries as `devDependencies` and ships only the native
+modules in `optionalDependencies`. A library that must stay on disk (a native
+addon, or one that loads files next to itself) goes there instead. Syntax
+grammars that both the page and a worker bundle are stored once
+(`tenon/packages/app/vite-shared-grammars.js`): the second copy becomes a
+one-line re-export after its content is checked to match. With this a Linux
+`app.asar` fell from 100 MB to 43 MB.
 Packaged builds leave out `.map` files from `node_modules`, `effect/src`, and
 the Chromium language packs that no app locale can detect, which leaves only
 English (`electronLanguages` in `electron-builder.config.ts`, checked against
 `DESKTOP_NATIVE_LOCALE_TAGS`).
 Do not trim drizzle's dialect folders: `_relations.js` imports `pg-core` at
 runtime under the SQLite driver too.
-The renderer is minified with `keepNames`. The candidate workflow uploads no
-source maps, so logged renderer stacks keep function names but not file lines.
+The renderer is minified without shortening names. The candidate workflow
+uploads no source maps, so logged renderer stacks keep function names but not
+file lines. `keepNames` would keep them too, but it adds a call each time a
+function is created, which slows a page that creates thousands per thread. The
+main process and server create few and use `keepNames` with short names.
 The local server comes from `tenon/packages/tenon/script/build-node.ts`
 (entry `src/node.ts`). The fork doesn't build or ship its own `opencode` CLI
 binary, and the desktop app has no "Install CLI" action.
@@ -450,9 +461,9 @@ up again.
 The database (`tenon.db`) cannot be rebuilt. When a build has schema migrations that an
 existing database has not applied yet, the server first writes a consistent
 snapshot (`VACUUM INTO`) next to it, named
-`tenon.db.pre-<first pending migration id>.bak` (mode `0600`). It keeps the
-newest three backups and deletes older ones. In-memory and new databases are
-not backed up.
+`tenon.db.pre-<first pending migration id>.bak` (mode `0600`). It keeps only
+the newest backup, deleting older ones once the new one is written. In-memory
+and new databases are not backed up.
 
 Each migration runs in its own `immediate` transaction with foreign keys off.
 A migration that fails, including one that adds a foreign key violation, rolls
@@ -475,12 +486,33 @@ statistics. If another server process holds the write lock, startup continues
 and the next start retries. `journal_size_limit` caps the `-wal` file at 64 MB
 once it next resets.
 
-The `event` table only shrinks when a session is deleted. There is no retention
-policy, because transfer, sync and replay need contiguous sequence numbers.
-`tenon debug events` prints rows and stored bytes per event type, for deciding
-whether one is needed.
+Event history is never dropped, because transfer, sync and replay need
+contiguous sequence numbers. Quiet threads are compressed instead
+([Thread packs](architecture/README.md#thread-packs)), so the first start after
+this update spends some minutes in the background packing existing threads.
+Freed pages are reused, and a start that finds at least 16 MB and a quarter of
+the file free runs `VACUUM` once, which needs free disk space for a copy. Until
+the pre-migration backups age out, they still hold the old size.
+`tenon debug events` prints rows and stored bytes per event type.
 
-Migration authors: foreign keys are off while migrations run, so
+A build from before thread packs can't read packed messages. Before installing
+one, choose Prepare for Older Version in the Help menu (Windows and Linux) or
+the Tenon Workbench menu (macOS). It stops the server, turns every pack back
+into plain rows, drops the search index (the older build makes its own) and
+quits; nothing written since the update is lost. The database returns to its
+uncompressed size, so it needs that much free disk space. Opening the current
+build again packs the threads again after 30 seconds.
+
+An older build installed without this step shows errors for packed threads but
+leaves them intact: install the current build again, run the command, and go
+back. The app can't do this by itself, because it isn't running when an older
+installer replaces it. Restoring the pre-migration backup still works, without
+the later data.
+
+Migration authors: `session_message.data`, `message.data` and `part.data` hold
+either JSON text or a pointer blob into `thread_pack`. Copy the column as it is;
+SQL that reads inside it must skip or unpack rows where `typeof(data)` is
+`blob`. Foreign keys are off while migrations run, so
 `ON DELETE CASCADE` does not fire. Delete child rows explicitly, or the foreign
 key check fails the migration.
 
