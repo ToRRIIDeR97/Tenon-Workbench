@@ -20,6 +20,12 @@ describe("Command Centre agent instructions", () => {
     expect(COMMAND_AGENT).toContain("system_stop_terminal")
   })
 
+  test("the agent says what it is about to do and never repeats the request back", () => {
+    expect(COMMAND_AGENT).toContain("before the first tool call")
+    expect(COMMAND_AGENT).toContain("Never repeat the user's request back")
+    expect(COMMAND_AGENT).not.toContain("say back what\n  you understood")
+  })
+
   test("writes AGENTS.md into a new Command Centre folder", () =>
     withFolder(async (folder, file) => {
       await CommandMemory.writeInstructions(folder)

@@ -197,6 +197,12 @@ and offers the shortcut.
   screen. `command-voice.ts` (`converse`) sends what follows the name. After one
   second of silence, counted from the end of the name, it asks "Yes? What do you
   need?" and listens again. A reply that ends in a question is listened to too.
+- **While it works.** `spoken-turn.ts` follows the turn. Text the agent writes
+  before a tool call ("Checking your projects now.") is spoken straight away, one
+  sentence at most, and only what comes after the last tool call is read as the
+  answer. If nothing has been written after 9 seconds, Tenon says "Okay, let me
+  check." The agent's instructions (`tenon/src/agents/command-agent.md`) ask for
+  that short line and forbid repeating the request back.
 
 ## Harness sync
 

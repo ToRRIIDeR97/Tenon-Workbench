@@ -1275,6 +1275,8 @@ export const dict = {
   "secondBrain.commandCentre.wake.on": "Listening for “Hey Tenon”",
   "secondBrain.commandCentre.voice.listening": "Listening…",
   "secondBrain.commandCentre.voice.heard": "I heard: {{text}}",
+  "secondBrain.commandCentre.voice.gotIt": "Got it.",
+  "secondBrain.commandCentre.voice.working": "Okay, let me check.",
   "secondBrain.commandCentre.voice.notSent": "Sorry, I couldn't send that.",
   "secondBrain.commandCentre.voice.answer": "Answer aloud",
   "secondBrain.commandCentre.voice.downloading.title": "Downloading Juniper's voice",

@@ -28,6 +28,7 @@ import { normalizeSessionInfo, type HarnessSession } from "@/utils/session"
 import { playSoundById } from "@/utils/sound"
 import { promptRoute } from "./command-strip-target"
 import { createCommandVoice } from "./command-voice"
+import { followTurn, spokenAnswer, spokenTurn } from "./spoken-turn"
 import { isAgentNotice, isCompactRequest, isQuietReply } from "./quiet"
 
 export type CommandThread = {
@@ -87,7 +88,6 @@ export async function playNudgeSound(settings: ReturnType<typeof useSettings>, u
 
 const DAY = 24 * 60 * 60 * 1000
 const REPLY_LIMIT_MS = 10 * 60_000
-const REPLY_CHECK_MS = 300
 const HOUR = 60 * 60 * 1000
 
 export function commandDirectoryFor(root: string) {
@@ -424,14 +424,19 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
     const working = (sessionID: string | undefined) =>
       !!sessionID &&
       commandWorking(serverSync().session.data.session_status[sessionID]?.type, serverSync().session.data, sessionID)
-    const reply = async (sessionID: string, after: string | undefined, waiting: () => boolean) => {
+    const reply = (
+      sessionID: string,
+      after: string | undefined,
+      waiting: () => boolean,
+      say: (update?: string) => Promise<void>,
+    ) => {
       const until = Date.now() + REPLY_LIMIT_MS
-      while (waiting() && Date.now() < until) {
-        const said = lastSaid(sessionID)
-        if (said && said.id !== after && said.done && said.text.trim() && !working(sessionID)) return said.text
-        await new Promise((resolve) => setTimeout(resolve, REPLY_CHECK_MS))
-      }
-      return undefined
+      return followTurn({
+        turn: () => spokenTurn(serverSync().session.data, sessionID, after),
+        working: () => working(sessionID),
+        waiting: () => waiting() && Date.now() < until,
+        say,
+      })
     }
     const voice = createCommandVoice({
       platform,
@@ -447,6 +452,7 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
     return {
       directory,
       voice,
+      spokenAnswer: (messageID: string) => spokenAnswer(serverSync().session.data, messageID),
       stripRequest,
       requestStrip,
       onNudge(listener: (nudge: CommandNudge) => void) {

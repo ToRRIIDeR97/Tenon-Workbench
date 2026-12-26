@@ -87,12 +87,12 @@ export function CommandStrip() {
     const finished = await voice.speak(text, sessionID)
     if (!finished || !inView() || state.draft.trim() || !asksQuestion(text)) return
     const presence = await platform.reach?.presence().catch(() => undefined)
-    if (presence?.focused && !presence.micBusy && inView()) await voice.listen(sessionID)
+    if (presence?.focused && !presence.micBusy && inView()) await voice.carryOn(sessionID)
   }
 
   const lastDoneAssistant = createMemo(() => {
     const last = history().findLast((message) => message.role === "assistant" && message.done && !!message.text.trim())
-    return last ? { id: last.id, text: last.text } : undefined
+    return last ? { id: last.id, text: centre.spokenAnswer(last.id) } : undefined
   })
 
   createEffect(
