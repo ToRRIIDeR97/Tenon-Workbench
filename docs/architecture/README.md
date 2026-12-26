@@ -4222,8 +4222,8 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   server is a typed form (`mcpEntryFromForm`): a command with each argument
   kept whole, environment variables, folder and timeout; a URL with headers;
   or a pasted JSON entry. The MCP dialog links here (Manage in Settings);
-  `core/src/harness/forwarded-mcp.ts` passes the enabled ones to Codex as `-c`
-  overrides and to ACP agents in `session/new`, so every harness sees them).
+  every harness sees the enabled ones, under **Agent-controlled MCP servers**
+  below).
   A remote server that connects without credentials but publishes OAuth
   metadata (`mcp/auth-probe.ts`, e.g. Google's Drive and Docs MCP endpoints,
   which list tools freely and refuse tool calls) is reported as `needs_auth`,
@@ -4237,8 +4237,8 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   applies without a restart: it reloads the config and, if it changed
   (ignoring `$schema`), disposes the instances like a Settings save. New
   external-harness threads get the new list; a running harness session keeps
-  the servers it started with. Remote servers signed in through Tenon reach
-  Codex and ACP agents with a bearer token (`HarnessForwardedMcp.withSignIn`,
+  the list it started with. Remote servers signed in through Tenon are opened
+  for Codex and ACP agents with a bearer token (`HarnessForwardedMcp.withSignIn`,
   a hook the `tenon` MCP service fills with `forwardedSignIn`, which renews a
   token in its last five minutes through the MCP SDK),
   Skills search and per-harness filters, a VS Code theme import
@@ -4247,6 +4247,22 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
   account" asks for Gmail, Calendar and Tasks in one consent; the mail service
   hands the grant to the Calendar service (`adoptGrant`), which keeps a Calendar
   account when Google granted those scopes (`grantedCalendarAccess`).
+- **Agent-controlled MCP servers.** Enabled servers, local and remote, are
+  offered to agents by name and stay off until an agent turns one on, so idle
+  copies use no memory. Codex and ACP agents get `mcp_list`, `mcp_on`, `mcp_off`
+  and `mcp_call` on the `tenon` MCP endpoint (`core/src/harness/mcp-gateway.ts`);
+  `mcp_on` returns the server's tools and `mcp_call` runs one. Each agent runtime
+  has its own connections, opened by `tenon/src/mcp/gateway-client.ts` through the
+  MCP SDK and closed with the runtime. If the endpoint can't start, the servers
+  are passed to the harness directly (`forwarded-mcp.ts`). The Default agent gets
+  `mcp_on` and `mcp_off` (`tenon/src/mcp/switch-tools.ts`); a server it turns on
+  is shared by the folder's threads and its tools appear in the next step. A
+  server still running a tool is not turned off. At start the desktop only
+  checks whether remote servers need sign-in, then disconnects; other clients
+  (`TENON_CLIENT`) still connect every server. An MCP server's prompts are slash
+  commands while it is on. Windows and macOS stop a local server the same way:
+  the SDK closes its stdin, then ends the process. Commands resolve through
+  `spawnTarget` (PATH and `PATHEXT` on Windows).
 - **Add harness.** The dialog runs discovery then one test prompt and shows a
   checklist (`harness-checklist.ts`); the verify result now carries the agent's
   `capabilities` (MCP over HTTP, images, `loadSession`).

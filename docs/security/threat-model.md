@@ -699,8 +699,17 @@ Agents can start work in another harness through the delegation endpoint
   the dock and a link request is declined. Before this, the unhandled request made Codex
   report every MCP call as rejected.
 - The user's own MCP servers (Settings › MCP servers, from config documents
-  that already drop `mcp` in untrusted folders) are forwarded to Codex and ACP
-  agents too (`harness/forwarded-mcp.ts`). Environment values and headers are
+  that already drop `mcp` in untrusted folders) are offered to Codex and ACP
+  agents through the `tenon` MCP endpoint (`harness/mcp-gateway.ts`). An agent
+  can only name a configured, switched-on server, never a command or URL.
+  Tenon asks its own approval (action `mcp`, saved per server) before every
+  `mcp_call`, because a harness may trust the `tenon` server as a whole
+  (Codetonomy starts with `--auto-approve-mcp tenon`); a harness that asks
+  about its own MCP calls may ask as well. Turning a server on starts it
+  without asking, as opening a thread did before. Servers get the environment
+  without Tenon's own credentials (`ChildEnv`) plus their configured values,
+  which no longer reach the harness. Only when that endpoint can't start are
+  servers forwarded to the harness itself (`harness/forwarded-mcp.ts`). In that case environment values and headers are
   secrets: Codex gets only their variable names in `-c` (`env_vars`,
   `env_http_headers`) with the values in its environment, and ACP agents get
   them over stdio. Switched-off servers, the reserved name `tenon` and names
@@ -710,9 +719,9 @@ Agents can start work in another harness through the delegation endpoint
   service), renewed first when it expires within five minutes; a server whose
   config already sets `Authorization` keeps its own. The token travels like
   configured header secrets (Codex: an environment variable named in `-c`;
-  ACP: stdio) and is never logged. A harness thread keeps the token it started
-  with, so one running past the token's lifetime (an hour for Google) loses
-  access until a new thread starts.
+  ACP: stdio) and is never logged. A server keeps the token it was turned on
+  with, so one on past the token's lifetime (an hour for Google) loses access
+  until the agent turns it off and on again.
 - A delegated agent may delegate once more (depth 2), and a Run may have at
   most four delegated tasks running, which bounds runaway fan-out and cost.
 - The delegated agent receives only the task text the caller wrote, framed as

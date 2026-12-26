@@ -58,6 +58,7 @@ import { HarnessCapabilities } from "./harness/capabilities"
 import { HarnessCatalogCache } from "./harness/catalog-cache"
 import { HarnessDelegation } from "./harness/delegation"
 import { HarnessForwardedMcp } from "./harness/forwarded-mcp"
+import { HarnessMcpGateway } from "./harness/mcp-gateway"
 import { HarnessComputerUse } from "./harness/computer-use"
 import { HarnessRegistry } from "./harness/registry"
 import { HarnessSetup } from "./harness/setup"
@@ -478,6 +479,37 @@ const layer = Layer.effect(
     const workspaceOf = (directory: string) =>
       TenonContext.workspace(directory, global.data).pipe(Effect.provideService(FSUtil.Service, fsUtil))
 
+    const openGateway = Effect.fn("HarnessRuntime.openMcpGateway")(function* (
+      instance: InstanceConfig,
+      input: StreamInput,
+      servers: ReturnType<typeof HarnessForwardedMcp.servers>,
+      guard: (effect: Effect.Effect<boolean>, fallback: boolean) => Effect.Effect<boolean>,
+    ) {
+      if (servers.length === 0 || !HarnessMcpGateway.available()) return undefined
+      return yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          HarnessMcpGateway.make({
+            servers,
+            directory: input.directory,
+            approve: (server, tool) =>
+              Effect.runPromise(
+                guard(
+                  approve(permissions, {
+                    sessionID: input.sessionID,
+                    action: "mcp",
+                    resources: [server],
+                    save: [Wildcard.literal(server)],
+                    metadata: { harness: instance.id, server, tool },
+                  }).pipe(Effect.provideService(Location.Service, location)),
+                  false,
+                ),
+              ),
+          }),
+        ),
+        (gateway) => Effect.promise(() => gateway.close()),
+      )
+    })
+
     const makeRuntime = Effect.fn("HarnessRuntime.makeCodexRuntime")(function* (
       instance: InstanceConfig,
       input: StreamInput,
@@ -490,9 +522,17 @@ const layer = Layer.effect(
         const asker = yield* HarnessAskUser.make(questions, input.sessionID).pipe(
           Effect.provideService(Location.Service, location),
         )
-        const delegation = yield* HarnessDelegation.endpoint(input.sessionID, asker.ask, undefined, input.directory)
+        const servers = HarnessForwardedMcp.servers(yield* config.entries())
+        const gateway = yield* openGateway(instance, input, servers, gate.guard)
+        const delegation = yield* HarnessDelegation.endpoint(
+          input.sessionID,
+          asker.ask,
+          undefined,
+          input.directory,
+          gateway,
+        )
         const forwarded = HarnessForwardedMcp.codex(
-          yield* HarnessForwardedMcp.withSignIn(HarnessForwardedMcp.servers(yield* config.entries())),
+          yield* HarnessForwardedMcp.withSignIn(delegation && gateway ? [] : servers),
           input.directory,
         )
         const opened = yield* openCodex(
@@ -588,6 +628,10 @@ const layer = Layer.effect(
         Effect.provideService(Location.Service, location),
       )
       const longWait = HarnessCapabilities.forInstance(instance.id).askUserLongWait
+      const servers = HarnessForwardedMcp.servers(yield* config.entries())
+      const gateway = yield* openGateway(instance, input, servers, (effect, fallback) =>
+        gate.guard(effect, fallback, () => background()),
+      ).pipe(Effect.provideService(Scope.Scope, runtimeScope))
       const delegation = yield* HarnessDelegation.endpoint(
         input.sessionID,
         (prompts, waitSeconds) =>
@@ -596,6 +640,7 @@ const layer = Layer.effect(
           ? { directory: input.directory, harness: instance.name }
           : undefined,
         input.directory,
+        gateway,
       ).pipe(Effect.provideService(Scope.Scope, runtimeScope))
       const terminal = yield* AcpTerminal.make({
         pty,
@@ -620,9 +665,7 @@ const layer = Layer.effect(
         continuation: continuation?.nativeID,
         mcpServers: [
           ...(delegation ? [HarnessDelegation.acpServer(delegation)] : []),
-          ...HarnessForwardedMcp.acp(
-            yield* HarnessForwardedMcp.withSignIn(HarnessForwardedMcp.servers(yield* config.entries())),
-          ),
+          ...HarnessForwardedMcp.acp(yield* HarnessForwardedMcp.withSignIn(delegation && gateway ? [] : servers)),
         ],
         ask: askInDock(asker),
         terminal,

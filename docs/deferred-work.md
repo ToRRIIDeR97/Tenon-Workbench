@@ -152,10 +152,9 @@ external_directory approval before edit approval.
   while the app runs and only for the workspace selected in the sidebar.
 - `mobile/ios/App/Podfile`: the local-notifications pod was added by
   `cap update ios` on Windows; run `pod install` and build on a Mac.
-- `core/src/harness/forwarded-mcp.ts`: a harness thread gets a signed-in
-  server's token when it starts; one running past the token's lifetime loses
-  access until a new thread. Renewing it would need the harness to accept new
-  MCP headers mid-session.
+- `core/src/harness/mcp-gateway.ts`: a signed-in server keeps the token it was
+  turned on with; one on past the token's lifetime loses access until the agent
+  turns it off and on again.
 - `tenon/src/mcp/index.ts`: a server that starts refusing tool calls after
   connecting (token revoked) stays `connected` until the next connect; a 401
   from `tools/call` could flip it to `needs_auth`.

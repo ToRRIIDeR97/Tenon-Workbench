@@ -1808,11 +1808,12 @@ export const dict = {
   "secondBrain.mcp.state.connectedTools.one": "Connected · {{count}} tool",
   "secondBrain.mcp.state.connectedTools.other": "Connected · {{count}} tools",
   "secondBrain.mcp.tools": "Tools: {{names}}",
-  "secondBrain.mcp.toolsLater": "Tools are listed once it connects.",
+  "secondBrain.mcp.toolsLater": "Tools are listed while it is on.",
   "secondBrain.mcp.rename": "Rename",
   "secondBrain.mcp.renamed": "{{name}} renamed to {{next}}",
   "secondBrain.mcp.secretValue": "{{name}} = ••••",
   "secondBrain.mcp.editKeeps": "Saved values stay as they are: {{names}}. Add one with the same name to replace it.",
+  "secondBrain.mcp.state.ready": "Off · agents turn it on when they need it",
   "secondBrain.mcp.state.needsAuth": "Needs sign-in",
   "secondBrain.mcp.state.needsClient": "Needs sign-in · add your OAuth client first",
   "secondBrain.mcp.client.hint":
