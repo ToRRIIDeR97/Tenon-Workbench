@@ -214,9 +214,15 @@ test("focuses a terminal created from the new-terminal button", async ({ page })
   await expect(composer).toBeFocused()
 
   await page.getByRole("button", { name: "New terminal" }).click()
-  await expect(page.getByRole("tab", { name: /^Terminal/ })).toHaveCount(2)
-  await expect(page.getByRole("tab", { name: "Terminal 2" })).toHaveAttribute("aria-selected", "true")
+  const switcher = page.locator('[data-action="terminal-switcher"]')
+  await expect(switcher).toHaveText("Terminal 2")
   expect(created.count).toBe(2)
+  await expect.poll(() => terminal.evaluate((element) => element.contains(document.activeElement))).toBe(true)
+
+  await switcher.click()
+  await expect(page.getByRole("menuitem", { name: /^Terminal/ })).toHaveCount(2)
+  await page.getByRole("menuitem", { name: "Terminal 1" }).click()
+  await expect(switcher).toHaveText("Terminal 1")
   await expect.poll(() => terminal.evaluate((element) => element.contains(document.activeElement))).toBe(true)
 })
 

@@ -325,9 +325,18 @@ Use `[font-weight:N]` when a weight must differ from the role.
   any other command, or an external harness's subagent, can only end the whole
   turn, so the button reads "Stop turn". Every command detail offers **Show
   terminal** (opening the live PTY tab when backed by one, or focusing that
-  command in the Terminal panel's **Commands** tab alongside the thread's
-  interactive PTY tabs) and shows buffered PTY scrollback when available. New
-  rows enter with the standard enter motion.
+  command in the Terminal panel) and shows buffered PTY scrollback when
+  available. New rows enter with the standard enter motion.
+- **Terminal** (`terminal-panel-v2.tsx`): one 44px header row, then output edge
+  to edge on `bg-base`, with no cards or list beside it. The name of what is on
+  screen is the switcher: a pill with a chevron that opens a 300px menu of
+  **Your shells**, **Running now** and **Finished, run by the agent**, ending
+  with Close for the shell on screen. Agent commands show how long they took,
+  and a failure its exit code in critical text. While something else runs, a
+  quiet "2 running" button with the breathing dot sits beside the name; it
+  opens that command, or the menu when there are several. Icon buttons on the
+  right: Stop (only for a running agent command, "Stop turn" when that is its
+  reach), Copy output, New terminal and Close.
 - **Composer: light tab** (`session-ui` `prompt-input`, both the thread and
   the new-thread composer). At most 560px wide, centred in its column (the
   docks that attach to it share that width); empty, it is about 130px tall.
