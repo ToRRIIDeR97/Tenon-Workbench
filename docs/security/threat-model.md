@@ -1505,29 +1505,35 @@ the user turns it on.
   and so to its model provider, including words said to someone else or played by a
   video. "Only answer to my voice" narrows that to the user's voice (not
   authentication), and the agent is told to stay quiet when it wasn't addressed.
-  The microphone closes within about 5 seconds when the screen locks or another
-  program uses it (on macOS the second is only checked before opening), and at once
-  when Live is switched off.
+  The microphone closes within about 5 seconds when the screen locks, the user is
+  away (idle for 300 s or more) or another program uses it (on macOS the second is
+  only checked before opening), and at once when Live is switched off. While the
+  user is away the ear refuses to open and drops an utterance that finishes after
+  they left.
 - **Renderer microphone.** Live captures in the renderer, for echo cancellation. The
   permission handlers in `windows.ts` allow `media` only for audio
   (`microphone-permission.ts`), only to Tenon's own pages in its own windows; camera
   and screen capture stay refused. `dictation-feed` takes at most 20 s of 16-bit
   samples and is ignored unless a recording is running.
-- **Microphone while Live is off.** It opens by itself only after a spoken question finished, or
-  with the user's shortcut or button while a question waits. A tick sounds when it
-  opens and closes, "Listening…" shows where the question is shown, and it closes
-  after the answer, 8 seconds of silence or 60 seconds. Without Live or
-  "Hey Tenon" there is no background listening. Recording and transcription are those of
-  [local dictation](#local-dictation), and what was heard is sent as an ordinary
-  message in that conversation starting "(spoken)". Someone else in the room can
-  answer. A spoken answer can't approve a permission request.
+- **Microphone while Live is off.** It opens by itself only after a spoken question
+  finished while the user is not away, or with the user's shortcut or button while
+  a question waits. A tick sounds when it opens and closes, "Listening…" shows where
+  the question is shown, and it closes after the answer, 8 seconds of silence or 60
+  seconds. The Command Centre does not open the microphone by itself, listen for a
+  question back or continue a spoken conversation while the user is away (idle for
+  300 s or more). Without Live or "Hey Tenon" there is no background listening.
+  Recording and transcription are those of [local dictation](#local-dictation), and
+  what was heard is sent as an ordinary message in that conversation starting
+  "(spoken)". Someone else in the room can answer. A spoken answer can't approve a
+  permission request.
 - **Hey Tenon.** Off until the user turns it on; Windows only. While on, the
   microphone stays open and Windows shows its microphone icon. The engine keeps
   the last 10 seconds in memory and overwrites them; nothing is written to disk,
   logged or sent before the name is heard twice, by the keyword spotter and by
-  the dictation model. It closes the microphone while the screen is locked or
-  another app uses the microphone, within about 5 seconds. What follows the name
-  is sent as a "(spoken)" message. Until the user
+  the dictation model. It closes the microphone while the screen is locked, the
+  user is away (idle for 300 s or more) or another app uses the microphone, within
+  about 5 seconds. What follows the name is sent as a "(spoken)" message; while
+  the user is away it sends nothing and cancels the wake recording. Until the user
   teaches Tenon their voice, anyone in the room, or a video, can say the name.
   Afterwards other voices are mostly ignored (about 1 in 25 strangers saying the
   name still passed in tests), so this is a convenience and not authentication;

@@ -11,6 +11,7 @@ export function createWake(input: {
   busy: () => boolean
   microphoneTaken: () => Promise<boolean>
   locked: () => boolean
+  away: () => boolean
   onState: (state: WakeState, error?: string) => void
   now?: () => number
 }) {
@@ -32,7 +33,7 @@ export function createWake(input: {
 
   const look = async () => {
     if (!wanted) return
-    const taken = input.locked() || (await input.microphoneTaken().catch(() => true))
+    const taken = input.locked() || input.away() || (await input.microphoneTaken().catch(() => true))
     if (!wanted) return
     if (taken) {
       input.stop()

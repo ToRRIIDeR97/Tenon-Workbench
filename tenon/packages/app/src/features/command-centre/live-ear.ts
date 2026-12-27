@@ -67,6 +67,7 @@ export async function openEar(input: {
   microphone: MicrophonePlatform
   language: () => string | undefined
   talking: () => boolean
+  away: () => Promise<boolean>
   onSpeech: () => void
   onHeard: (text: string | undefined) => void
   onLost: () => void
@@ -122,7 +123,13 @@ export async function openEar(input: {
       const result = await dictation.stop().catch(() => ({ text: undefined }))
       if (closed) return
       const text = result.text?.trim()
-      input.onHeard(text && wordsOf(text).length ? text : undefined)
+      const heard = text && wordsOf(text).length ? text : undefined
+      if (heard && (await input.away())) {
+        if (closed) return
+        return input.onHeard(undefined)
+      }
+      if (closed) return
+      input.onHeard(heard)
     })()
   }
 

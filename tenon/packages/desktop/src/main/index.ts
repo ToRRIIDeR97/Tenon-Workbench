@@ -28,7 +28,7 @@ import { createDesktopThreadSync, threadSyncServerEnv } from "./thread-sync/elec
 import { createRemoteAccess } from "./remote-access/controller"
 import { getStore } from "./store"
 import { createDictationService } from "./dictation-service"
-import { createReachService } from "./reach"
+import { AWAY_SECONDS, createReachService } from "./reach"
 import { createOwnerVoice } from "./owner-voice"
 import { createWakeService } from "./wake-service"
 import { createSpeechService } from "./speech-service"
@@ -512,6 +512,7 @@ const main = Effect.gen(function* () {
       voice: ownerVoice,
       microphoneTaken: reach.otherAppUsesMicrophone,
       locked: reach.locked,
+      away: () => reach.idle() >= AWAY_SECONDS,
     }),
     mail,
     harnessSync,

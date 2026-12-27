@@ -5,7 +5,7 @@ import type { useLanguage } from "@/context/language"
 import type { Platform, WakeHeard } from "@/context/platform"
 import type { useSettings } from "@/context/settings"
 import { isEcho, isHush, openEar, type LiveEar } from "./live-ear"
-import { asksQuestion } from "./reach-policy"
+import { asksQuestion, AWAY_SECONDS } from "./reach-policy"
 import { SILENT_AFTER_MS } from "./endpointer"
 import {
   canListen,
@@ -128,15 +128,21 @@ export function createCommandVoice(input: {
   }
 
   const available = () => canListen(platform.dictation)
+  const away = async () => {
+    if (!platform.reach) return false
+    return (await platform.reach.idle().catch(() => 0)) >= AWAY_SECONDS
+  }
 
   const listen = async (sessionID: string): Promise<VoiceOutcome> => {
+    if (await away()) return "unanswered"
     if (ear) {
       setState({ sessionID, spokeAt: Date.now() })
       return (await nextAsk()) ? "answered" : "unanswered"
     }
     const dictation = platform.dictation
+    if (!dictation) return "unanswered"
     const mine = begin(sessionID)
-    if (!dictation || !(await available())) return "unanswered"
+    if (!(await available())) return "unanswered"
     if (mine !== turn) return "stopped"
     const heard = await hear(listenOnce(dictation, { language: spokenLanguage(), voice: nameLoudness }), mine)
     if (mine !== turn) return "stopped"
@@ -206,6 +212,10 @@ export function createCommandVoice(input: {
   const talk = async (sessionID: string | undefined, named?: WakeHeard): Promise<VoiceOutcome> => {
     const dictation = platform.dictation
     if (!dictation) return "unanswered"
+    if (await away()) {
+      if (named) void dictation.cancel().catch(() => undefined)
+      return "unanswered"
+    }
     const mine = begin(sessionID ?? "")
     const here = () => mine === turn
     if (named?.voice) nameLoudness = named.voice
@@ -214,6 +224,7 @@ export function createCommandVoice(input: {
 
     let text = await (named ? hear(hearAfterName(dictation, named), mine) : again())
     if (!here()) return "stopped"
+    if (await away()) return finish("unanswered", mine)
     if (!text && named) {
       if (named.ducked) await new Promise((resolve) => setTimeout(resolve, SOUND_RETURNS_MS))
       if (!here()) return "stopped"
@@ -221,11 +232,14 @@ export function createCommandVoice(input: {
         const outcome = await askLive(mine)
         if (outcome) return outcome
       }
+      if (await away()) return finish("unanswered", mine)
       await aloud(prompt(), mine)
       if (!here()) return "stopped"
+      if (await away()) return finish("unanswered", mine)
       text = await again()
     }
     if (text && named && canStayLive()) {
+      if (await away()) return finish("unanswered", mine)
       setLive(true)
       conversation = respond(text, sessionID)
       return conversation
@@ -233,18 +247,21 @@ export function createCommandVoice(input: {
     let thread = sessionID
     let outcome: VoiceOutcome = "unanswered"
     while (text && here()) {
+      if (await away()) return finish(outcome, mine)
       const done = await exchange(text, thread, mine)
       if (!here()) return "stopped"
       if (!done) return finish("unanswered", mine)
       outcome = "answered"
       thread = done.thread
       if (!done.reply || !asksQuestion(done.reply)) break
+      if (await away()) break
       text = await again()
     }
     return finish(outcome, mine)
   }
 
   const respond = async (text: string, sessionID: string | undefined): Promise<VoiceOutcome> => {
+    if (await away()) return "unanswered"
     const mine = begin(sessionID ?? "")
     setState("talking", true)
     const done = await exchange(text, sessionID, mine)
@@ -254,13 +271,34 @@ export function createCommandVoice(input: {
   const canStayLive = () => !!platform.microphone && !!platform.dictation?.feed
 
   const askLive = async (mine: number): Promise<VoiceOutcome | undefined> => {
+    if (await away()) {
+      finish("unanswered", mine)
+      return "unanswered"
+    }
     setState("phase", "idle")
     setLive(true)
     await openLive()
     if (mine !== turn) return "stopped"
-    if (!ear) return void setLive(false, false)
+    if (!ear) {
+      setLive(false, false)
+      if (await away()) {
+        finish("unanswered", mine)
+        return "unanswered"
+      }
+      return undefined
+    }
+    if (await away()) {
+      closeLive("paused")
+      finish("unanswered", mine)
+      return "unanswered"
+    }
     const before = asked
     await aloud(prompt(), mine)
+    if (await away()) {
+      closeLive("paused")
+      finish("unanswered", mine)
+      return "unanswered"
+    }
     if (asked === before) {
       if (mine !== turn) return "stopped"
       finish("unanswered", mine)
@@ -301,12 +339,19 @@ export function createCommandVoice(input: {
 
   const openLive = () => {
     const dictation = platform.dictation
-    if (ear || !dictation || !platform.microphone || !canStayLive()) return Promise.resolve()
+    if (ear || !dictation || !platform.microphone || !canStayLive())
+      return away().then((isAway) => {
+        if (isAway) closeLive("paused")
+      })
     if (opening?.turn === earTurn) return opening.done
     const mine = ++earTurn
     const earlier = opening?.done
     const run = async () => {
       await earlier
+      if (await away()) {
+        if (mine === earTurn) closeLive("paused")
+        return
+      }
       if (!(await available()) || mine !== earTurn) return
       void dictation.warm?.().catch(() => undefined)
       const off = captions()
@@ -320,6 +365,7 @@ export function createCommandVoice(input: {
         microphone: platform.microphone!,
         language: spokenLanguage,
         talking: () => state.phase === "speaking",
+        away,
         onSpeech: () => {
           const speaking = state.phase === "speaking"
           echoOf = speaking || Date.now() - state.spokeAt < ECHO_FADES_MS ? saying : undefined

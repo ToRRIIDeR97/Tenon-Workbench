@@ -26,6 +26,7 @@ const CARD_CHECK_MS = 1_000
 const MAC_CARD_CHECK_MS = 3_000
 const LIVE_FOR_MS = 12_000
 const LOCKED_SECONDS = 24 * 60 * 60
+export const AWAY_SECONDS = 300
 
 const output = (command: string, args: string[]) =>
   new Promise<string | undefined>((resolve) =>
@@ -123,7 +124,7 @@ export function createReachService(input: { dictating: () => boolean }) {
     },
     async microphoneFree(open: boolean) {
       liveUntil = open ? Date.now() + LIVE_FOR_MS : 0
-      if (idle() === LOCKED_SECONDS) return false
+      if (idle() >= AWAY_SECONDS) return false
       if (process.platform === "win32") return !(await this.otherAppUsesMicrophone())
       return open || !(await surroundings()).micBusy
     },

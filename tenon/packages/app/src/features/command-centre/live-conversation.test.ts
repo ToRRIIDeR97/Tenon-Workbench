@@ -13,7 +13,12 @@ const until = async (check: () => boolean, within = 6_000) => {
   expect(check()).toBe(true)
 }
 
-function room(input: { transcripts: (string | undefined)[]; replies?: (string | undefined)[]; live?: boolean }) {
+function room(input: {
+  transcripts: (string | undefined)[]
+  replies?: (string | undefined)[]
+  live?: boolean
+  idle?: () => number
+}) {
   const saved = { voice: true, live: input.live ?? true }
   const seen = { said: [] as string[], sent: [] as [string, string | undefined][], fed: 0, starts: [] as unknown[] }
   let loud = 0
@@ -58,6 +63,7 @@ function room(input: { transcripts: (string | undefined)[]; replies?: (string | 
         },
         stop: async () => speaking?.({ audio: undefined, error: "stopped" }),
       },
+      ...(input.idle ? { reach: { idle: async () => input.idle!() } } : {}),
     } as never,
     language: { t: (key: string) => key, intl: () => "en" } as never,
     settings: {
@@ -186,6 +192,34 @@ test("Live can be closed while the microphone is still opening", async () => {
   expect(listening()).toBe(false)
   await voice.openLive()
   expect(listening()).toBe(true)
+})
+
+test("Live does not open the microphone while the user is away", async () => {
+  const { voice, listening } = room({ transcripts: [], idle: () => 600 })
+  await voice.openLive()
+  expect(voice.ear()).toBe("paused")
+  expect(listening()).toBe(false)
+})
+
+test("an utterance that finishes while the user is away is dropped", async () => {
+  let idle = 0
+  const { voice, seen, level, recording } = room({
+    transcripts: ["what is on today"],
+    idle: () => idle,
+  })
+  await voice.openLive()
+  expect(voice.ear()).toBe("open")
+  await Bun.sleep(30)
+  level(0.05)
+  await until(recording)
+  idle = 600
+  await Bun.sleep(40)
+  level(0)
+  await until(() => !recording())
+  await Bun.sleep(200)
+  expect(seen.sent).toEqual([])
+  expect(seen.said).toEqual([])
+  expect(voice.talking()).toBe(false)
 })
 
 test("an echo is most of what was just said, and a short answer never is", () => {
