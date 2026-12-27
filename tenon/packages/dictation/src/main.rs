@@ -284,9 +284,9 @@ impl Engine {
                 if stopped.is_cancelled() {
                     return;
                 }
-                if !detector.feed(&audio) {
+                let Some(sounded) = detector.feed(&audio) else {
                     continue;
-                }
+                };
                 let mut late = 0;
                 while late < wake::LAST_SOUND_SAMPLES {
                     let Ok(audio) = heard.recv() else {
@@ -300,12 +300,12 @@ impl Engine {
                 };
                 let more = {
                     let mut guard = session.lock().unwrap_or_else(|p| p.into_inner());
-                    guard
-                        .as_mut()
-                        .and_then(|model| model.run(&audio::louder(&clip), &options).ok())
-                        .and_then(|result| {
-                            wake::confirmed_name(&result.text).map(|rest| !rest.is_empty())
+                    guard.as_mut().and_then(|model| {
+                        wake::words_after_name(&clip, sounded, |part| {
+                            let written = model.run(&audio::louder(part), &options).ok()?;
+                            Some(written.text)
                         })
+                    })
                 };
                 if stopped.is_cancelled() {
                     return;

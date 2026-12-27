@@ -170,8 +170,11 @@ and offers the shortcut.
   must write a form of "Hey Tenon" from the last 3 s before the engine sends
   `woke`; otherwise it sends `not_the_name`. With room noise the models often
   misspell the name ("Hey, Tana.", "He turned on."), so `confirmed_name` also
-  takes a near spelling, but only when nothing else was said: "Hey Tina, can
-  you…" is turned down, a lone "Hey Tina." is not. The same
+  takes a near spelling, but only when nothing else was said and the spotter
+  itself heard the name rather than one of the similar names it also listens for
+  (`RIVALS`: "Hey Tina", "Hey Tony", "Hey tenant"). If the 3 s don't give the
+  name, the last 1.6 s are written once more. "Hey Tanner" on its own can still
+  wake it. The same
   recording then carries on, so words spoken in the same breath are kept if they
   are about as loud as the name; the name is cut from the final text. The question
   itself may be much softer (about 15 dB): `endpointer.ts` counts anything above a

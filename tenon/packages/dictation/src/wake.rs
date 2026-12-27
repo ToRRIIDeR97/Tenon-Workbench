@@ -2,6 +2,7 @@ use std::path::Path;
 
 pub const KEEP_SAMPLES: usize = 10 * 16_000;
 pub const CHECK_SAMPLES: usize = 3 * 16_000;
+const RECHECK_SAMPLES: usize = 25_600;
 pub const LAST_SOUND_SAMPLES: usize = 5_600;
 
 const NAME_STARTS: [&str; 5] = ["hey", "hay", "hi", "he", "a"];
@@ -18,16 +19,49 @@ const SPELLINGS: [&str; 5] = [
     "▁HE Y ▁T EN AN",
     "▁HE Y ▁T EN N IN",
 ];
+const RIVALS: [&str; 7] = [
+    "▁HE Y ▁T IN A",
+    "▁HE Y ▁TO N Y",
+    "▁HE Y ▁T EN ANT",
+    "▁HE Y ▁T AN N ER",
+    "▁HE Y ▁T AN Y A",
+    "▁HE ▁TURN ED ▁ON",
+    "▁HE Y ▁DE N N IS",
+];
+const NAME_LABEL: &str = "HEY_TENON";
+const RIVAL_LABEL: &str = "SOMETHING_ELSE";
 const BOOST: f32 = 3.0;
+const RIVAL_BOOST: f32 = 1.0;
 const THRESHOLD: f32 = 0.005;
 const PATHS: i32 = 24;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sounded {
+    LikeTheName,
+    LikeAnotherName,
+}
+
+fn sounded(label: &str) -> Option<Sounded> {
+    match label {
+        NAME_LABEL => Some(Sounded::LikeTheName),
+        RIVAL_LABEL => Some(Sounded::LikeAnotherName),
+        _ => None,
+    }
+}
+
 pub fn keywords() -> String {
-    SPELLINGS
-        .iter()
-        .map(|tokens| format!("{tokens} :{BOOST} #{THRESHOLD} @HEY_TENON"))
-        .collect::<Vec<_>>()
-        .join("\n")
+    let lines = |spellings: &[&str], boost: f32, label: &str| {
+        spellings
+            .iter()
+            .map(|tokens| format!("{tokens} :{boost} #{THRESHOLD} @{label}"))
+            .collect::<Vec<_>>()
+    };
+    [
+        lines(&SPELLINGS, BOOST, NAME_LABEL),
+        lines(&RIVALS, RIVAL_BOOST, RIVAL_LABEL),
+    ]
+    .concat()
+    .join("\n")
 }
 
 fn is_name(word: &str) -> bool {
@@ -86,8 +120,22 @@ fn after_loose_name(text: &str) -> Option<&str> {
     })
 }
 
-pub fn confirmed_name(text: &str) -> Option<&str> {
-    after_name(text).or_else(|| after_loose_name(text).filter(|rest| rest.is_empty()))
+fn confirmed_name(text: &str, sounded: Sounded) -> Option<&str> {
+    after_name(text).or_else(|| {
+        after_loose_name(text).filter(|rest| rest.is_empty() && sounded == Sounded::LikeTheName)
+    })
+}
+
+pub fn words_after_name(
+    clip: &[f32],
+    sounded: Sounded,
+    mut write: impl FnMut(&[f32]) -> Option<String>,
+) -> Option<bool> {
+    let looks = [CHECK_SAMPLES, RECHECK_SAMPLES];
+    looks.into_iter().find_map(|length| {
+        let text = write(&clip[clip.len().saturating_sub(length)..])?;
+        confirmed_name(&text, sounded).map(|rest| !rest.is_empty())
+    })
 }
 
 pub fn without_name(text: &str) -> &str {
@@ -162,18 +210,18 @@ impl Detector {
         })
     }
 
-    pub fn feed(&mut self, samples: &[f32]) -> bool {
+    pub fn feed(&mut self, samples: &[f32]) -> Option<Sounded> {
         self.stream
             .accept_waveform(16_000, &self.leveller.level(samples));
-        let mut found = false;
+        let mut found = None;
         while self.spotter.is_ready(&self.stream) {
             self.spotter.decode(&self.stream);
             let heard = self
                 .spotter
                 .get_result(&self.stream)
-                .is_some_and(|result| !result.keyword.is_empty());
-            if heard {
-                found = true;
+                .and_then(|result| sounded(&result.keyword));
+            if heard.is_some() {
+                found = found.or(heard);
                 self.spotter.reset(&self.stream);
             }
         }
@@ -190,8 +238,8 @@ impl Detector {
         None
     }
 
-    pub fn feed(&mut self, _samples: &[f32]) -> bool {
-        false
+    pub fn feed(&mut self, _samples: &[f32]) -> Option<Sounded> {
+        None
     }
 }
 
@@ -255,7 +303,16 @@ mod tests {
             "Eight ten on.",
             "Heat 10 on.",
         ] {
-            assert_eq!(confirmed_name(spelled), Some(""), "{spelled}");
+            assert_eq!(
+                confirmed_name(spelled, Sounded::LikeTheName),
+                Some(""),
+                "{spelled}"
+            );
+            assert_eq!(
+                confirmed_name(spelled, Sounded::LikeAnotherName),
+                None,
+                "{spelled}"
+            );
         }
         for other in [
             "Hey Tina, can you come here?",
@@ -269,8 +326,36 @@ mod tests {
             "Hey Dennis.",
             "Hey there.",
         ] {
-            assert_eq!(confirmed_name(other), None, "{other}");
+            assert_eq!(confirmed_name(other, Sounded::LikeTheName), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_second_shorter_look_is_taken_only_when_the_first_misses_the_name() {
+        let clip = vec![0.0; CHECK_SAMPLES];
+        let ask = |answers: &[&str]| {
+            let mut lengths = Vec::new();
+            let woke = words_after_name(&clip, Sounded::LikeAnotherName, |part| {
+                lengths.push(part.len());
+                answers.get(lengths.len() - 1).map(|text| text.to_string())
+            });
+            (woke, lengths)
+        };
+        assert_eq!(ask(&["Hey Tenon."]), (Some(false), vec![CHECK_SAMPLES]));
+        assert_eq!(
+            ask(&["Town he turned on.", "Hey Tenon, stop."]),
+            (Some(true), vec![CHECK_SAMPLES, RECHECK_SAMPLES])
+        );
+        assert_eq!(ask(&["Hey Tina.", "Hey Tina."]).0, None);
+    }
+
+    #[test]
+    fn the_spotter_tells_the_name_from_names_that_sound_like_it() {
+        let lines = keywords();
+        assert_eq!(lines.lines().count(), SPELLINGS.len() + RIVALS.len());
+        assert_eq!(sounded(NAME_LABEL), Some(Sounded::LikeTheName));
+        assert_eq!(sounded(RIVAL_LABEL), Some(Sounded::LikeAnotherName));
+        assert_eq!(sounded(""), None);
     }
 
     #[test]
@@ -308,7 +393,7 @@ mod tests {
                     samples.extend(vec![0.0; 16_000]);
                     samples
                         .chunks(480)
-                        .fold(false, |found, part| detector.feed(part) || found)
+                        .fold(false, |found, part| detector.feed(part).is_some() || found)
                 })
                 .count();
             (woke, files.len())
@@ -343,19 +428,24 @@ mod tests {
                     let samples = crate::audio::read_wav_16k_mono(&file.to_string_lossy()).unwrap();
                     let mut detector = Detector::open(Path::new(&model)).unwrap();
                     let mut texts = Vec::new();
+                    let mut confirmed = false;
                     for end in (480..samples.len()).step_by(480) {
-                        if detector.feed(&samples[end - 480..end]) {
+                        if let Some(sounded) = detector.feed(&samples[end - 480..end]) {
                             let end = (end + LAST_SOUND_SAMPLES).min(samples.len());
                             let clip = &samples[end.saturating_sub(CHECK_SAMPLES)..end];
-                            let text = session
-                                .run(&crate::audio::louder(clip), &options)
-                                .unwrap()
-                                .text;
-                            texts.push(text);
+                            let woke = words_after_name(clip, sounded, |part| {
+                                let text = session
+                                    .run(&crate::audio::louder(part), &options)
+                                    .ok()?
+                                    .text;
+                                texts.push(text.clone());
+                                Some(text)
+                            });
+                            confirmed |= woke.is_some();
                         }
                     }
                     println!("{:?} {texts:?}", file.file_name().unwrap());
-                    texts.iter().any(|text| confirmed_name(text).is_some())
+                    confirmed
                 })
                 .count()
         };
