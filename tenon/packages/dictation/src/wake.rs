@@ -19,6 +19,7 @@ const SPELLINGS: [&str; 5] = [
     "▁HE Y ▁T EN AN",
     "▁HE Y ▁T EN N IN",
 ];
+const OTHER_WORD_ENDINGS: [&str; 2] = ["r", "nt"];
 const RIVALS: [&str; 7] = [
     "▁HE Y ▁T IN A",
     "▁HE Y ▁TO N Y",
@@ -99,30 +100,51 @@ fn sounds_like_name(word: &str) -> bool {
         && LOOSE_ENDINGS.contains(&ending)
 }
 
-fn after_loose_name(text: &str) -> Option<&str> {
-    let words = words_of(text);
-    if !LOOSE_STARTS.contains(&words.first()?.0.as_str()) {
-        return None;
-    }
+struct NearName<'a> {
+    name: String,
+    rest: &'a str,
+}
+
+fn near_name(text: &str) -> Option<NearName<'_>> {
+    let words = spoken_words(text);
+    let start = &words.first()?.0;
     (2..=words.len().min(3)).rev().find_map(|count| {
-        let name: String = words[1..count]
-            .iter()
-            .map(|word| if word.0 == "10" { "ten" } else { &word.0 })
-            .collect();
+        let name: String = words[1..count].iter().map(|word| word.0.as_str()).collect();
         let rest = &text[words[count - 1].1..];
         let set_apart = rest
             .trim_start()
             .chars()
             .next()
             .is_none_or(|letter| ".,!?".contains(letter));
-        (set_apart && sounds_like_name(&name))
-            .then(|| rest.trim_start_matches(|letter: char| !letter.is_alphanumeric()))
+        let near = LOOSE_STARTS.contains(&start.as_str()) && sounds_like_name(&name);
+        (set_apart && (near || is_name(&name))).then(|| NearName {
+            name,
+            rest: rest.trim_start_matches(|letter: char| !letter.is_alphanumeric()),
+        })
     })
+}
+
+fn spoken_words(text: &str) -> Vec<(String, usize)> {
+    words_of(text)
+        .into_iter()
+        .flat_map(|(word, end)| match word.as_str() {
+            "810" => vec![("eight".to_string(), end), ("ten".to_string(), end)],
+            "10" => vec![("ten".to_string(), end)],
+            _ => vec![(word, end)],
+        })
+        .collect()
 }
 
 fn confirmed_name(text: &str, sounded: Sounded) -> Option<&str> {
     after_name(text).or_else(|| {
-        after_loose_name(text).filter(|rest| rest.is_empty() && sounded == Sounded::LikeTheName)
+        near_name(text)
+            .filter(|near| {
+                let another_word = OTHER_WORD_ENDINGS
+                    .iter()
+                    .any(|ending| near.name.ends_with(ending));
+                sounded == Sounded::LikeTheName && (near.rest.is_empty() || !another_word)
+            })
+            .map(|near| near.rest)
     })
 }
 
@@ -140,7 +162,7 @@ pub fn words_after_name(
 
 pub fn without_name(text: &str) -> &str {
     after_name(text)
-        .or_else(|| after_loose_name(text))
+        .or_else(|| near_name(text).map(|near| near.rest))
         .unwrap_or(text)
 }
 
@@ -290,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn a_misspelt_name_counts_only_when_nothing_else_was_said() {
+    fn a_misspelt_name_counts_only_when_the_spotter_heard_the_name() {
         for spelled in [
             "Hey, Tana.",
             "Hey, Tina.",
@@ -315,7 +337,6 @@ mod tests {
             );
         }
         for other in [
-            "Hey Tina, can you come here?",
             "Hey Tanner, how are you?",
             "Hey tenant, pay the rent.",
             "Hey, ten of them are here.",
@@ -327,6 +348,33 @@ mod tests {
             "Hey there.",
         ] {
             assert_eq!(confirmed_name(other, Sounded::LikeTheName), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_request_in_the_same_breath_as_a_misspelt_name_is_heard() {
+        for (spelled, request) in [
+            ("Hey Tana, what is on today?", "what is on today?"),
+            ("Hey, Tina. Open my notes.", "Open my notes."),
+            ("810 on. What is on?", "What is on?"),
+            ("Take 10 on. What is on?", "What is on?"),
+            ("King Tenon, open my", "open my"),
+        ] {
+            assert_eq!(
+                confirmed_name(spelled, Sounded::LikeTheName),
+                Some(request),
+                "{spelled}"
+            );
+            assert_eq!(confirmed_name(spelled, Sounded::LikeAnotherName), None);
+            assert_eq!(without_name(spelled), request, "{spelled}");
+        }
+        for other in [
+            "The tenon fits the mortise.",
+            "It ends at 8.10 on Friday.",
+            "810 on Friday.",
+        ] {
+            assert_eq!(confirmed_name(other, Sounded::LikeTheName), None, "{other}");
+            assert_eq!(without_name(other), other);
         }
     }
 
