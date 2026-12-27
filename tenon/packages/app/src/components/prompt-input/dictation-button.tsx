@@ -2,7 +2,7 @@ import { useParams } from "@solidjs/router"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { createStore } from "solid-js/store"
-import { Index, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, Index, on, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Icon } from "@tenon/ui/v2/icon"
 import { motionDuration, prefersReducedMotion } from "@tenon/ui/v2/motion"
@@ -10,6 +10,7 @@ import { makeEventListener } from "@solid-primitives/event-listener"
 import type { DictationFailure, DictationPlatform } from "@/context/platform"
 import { useLanguage } from "@/context/language"
 import { useSettings } from "@/context/settings"
+import { useMicrophone } from "@/features/command-centre/dictation-use"
 import { showToast } from "@/utils/toast"
 import { dictationLanguage } from "./dictation-language"
 import { mergeCaption } from "./dictation-caption"
@@ -103,6 +104,18 @@ export function PromptDictationButton(props: {
     void finish("stop")
   })
   let disposed = false
+  let release: (() => void) | undefined
+  createEffect(
+    on(
+      () => state.phase,
+      (phase) => {
+        if (phase !== "idle") return
+        release?.()
+        release = undefined
+      },
+    ),
+  )
+  onCleanup(() => release?.())
   onCleanup(() => {
     disposed = true
     offLevel()
@@ -239,6 +252,7 @@ export function PromptDictationButton(props: {
     if (state.phase === "idle") {
       thread = params.id
       const spoken = dictationLanguage(settings.dictation.language(), language.intl())
+      release = useMicrophone()
       setState({ phase: "starting", partial: "", language: dictationLanguageName(spoken, language.intl()) })
       const result = await props.dictation.start({ language: spoken })
       if (disposed) {

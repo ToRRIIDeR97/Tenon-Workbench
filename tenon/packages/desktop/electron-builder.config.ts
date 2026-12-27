@@ -152,7 +152,8 @@ const getBase = (appId: string): Configuration => ({
     entitlementsInherit: macEntitlements,
     signIgnore: ["/cua-driver/CuaDriver\\.app/"],
     extendInfo: {
-      NSMicrophoneUsageDescription: "Tenon Workbench uses the microphone for dictation, transcribed on this Mac.",
+      NSMicrophoneUsageDescription:
+        "Tenon Workbench uses the microphone for dictation and spoken conversation, transcribed on this Mac.",
     },
     ...(hasMacIdentity ? { notarize: true } : { identity: "-", notarize: false }),
     target: ["dmg", "zip"],

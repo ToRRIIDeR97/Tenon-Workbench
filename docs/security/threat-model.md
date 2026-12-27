@@ -1440,7 +1440,7 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   transcript text, and the engine's stderr is drained without logging.
 - **Microphone access per platform.** The microphone opens only between
   `start` and `stop`/`cancel`, so the OS recording indicator shows only while
-  dictating, or all the time while "Hey Tenon" is on. macOS asks once through `systemPreferences.askForMediaAccess`
+  dictating, or all the time while Live or "Hey Tenon" is on. macOS asks once through `systemPreferences.askForMediaAccess`
   (`NSMicrophoneUsageDescription` in `Info.plist`, the
   `com.apple.security.device.audio-input` entitlement under the hardened
   runtime); the engine inherits the app's grant. Windows checks
@@ -1453,7 +1453,7 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   `resources/dictation/`, the cargo output in development, or
   `TENON_DICTATION_ENGINE` from the environment). The renderer can only call
   `dictation-*` IPC handlers with no arguments, a model ID checked against a
-  fixed list, or (for `dictation-start`) a spoken-language code that main keeps
+  fixed list, audio samples (`dictation-feed`), or (for `dictation-start`) a spoken-language code that main keeps
   only if it is 2–3 ASCII letters (`dictationLanguageCode`); it can't name a
   binary, a model path or a URL. `dictation-warm` only starts the engine and
   loads the active downloaded model; it never opens the microphone, which still
@@ -1496,11 +1496,28 @@ the user turns it on.
   Logs record codes, never spoken text or transcripts. On macOS and Windows the
   text is an argument of the engine's process while it runs, so other programs of
   the same user can read it there, as they can read the vault.
-- **Microphone.** It opens by itself only after a spoken question finished, or
+- **Live.** Off until the user turns it on, with the Live pill or by saying "Hey
+  Tenon"; it is remembered, so the microphone opens again when Tenon starts. While
+  on, the microphone stays open and the system shows its microphone icon, as does
+  Tenon beside the slit. Audio stays in memory: the last 1.2 s are kept and
+  overwritten, and an utterance is written out on this computer and dropped. Every
+  utterance with words becomes a "(spoken)" message to the Command Centre's agent
+  and so to its model provider, including words said to someone else or played by a
+  video. "Only answer to my voice" narrows that to the user's voice (not
+  authentication), and the agent is told to stay quiet when it wasn't addressed.
+  The microphone closes within about 5 seconds when the screen locks or another
+  program uses it (on macOS the second is only checked before opening), and at once
+  when Live is switched off.
+- **Renderer microphone.** Live captures in the renderer, for echo cancellation. The
+  permission handlers in `windows.ts` allow `media` only for audio
+  (`microphone-permission.ts`), only to Tenon's own pages in its own windows; camera
+  and screen capture stay refused. `dictation-feed` takes at most 20 s of 16-bit
+  samples and is ignored unless a recording is running.
+- **Microphone while Live is off.** It opens by itself only after a spoken question finished, or
   with the user's shortcut or button while a question waits. A tick sounds when it
   opens and closes, "Listening…" shows where the question is shown, and it closes
-  after the answer, 8 seconds of silence or 60 seconds. Without "Hey Tenon" there is
-  no background listening. Recording and transcription are those of
+  after the answer, 8 seconds of silence or 60 seconds. Without Live or
+  "Hey Tenon" there is no background listening. Recording and transcription are those of
   [local dictation](#local-dictation), and what was heard is sent as an ordinary
   message in that conversation starting "(spoken)". Someone else in the room can
   answer. A spoken answer can't approve a permission request.

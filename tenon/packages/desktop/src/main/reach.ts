@@ -24,6 +24,7 @@ const GAMES_FOR_MS = 60_000
 const PENDING_FOR_MS = 5 * 60_000
 const CARD_CHECK_MS = 1_000
 const MAC_CARD_CHECK_MS = 3_000
+const LIVE_FOR_MS = 12_000
 const LOCKED_SECONDS = 24 * 60 * 60
 
 const output = (command: string, args: string[]) =>
@@ -42,7 +43,10 @@ export function createReachService(input: { dictating: () => boolean }) {
   let pending: { sender: number; until: number } | undefined
   let cardRequest = 0
   let owner: number | undefined
+  let liveUntil = 0
   let watching: ReturnType<typeof setInterval> | undefined
+
+  const ownMicrophone = () => process.platform === "darwin" && Date.now() < liveUntil
 
   const focused = () => {
     const win = BrowserWindow.getFocusedWindow()
@@ -117,12 +121,18 @@ export function createReachService(input: { dictating: () => boolean }) {
       const listed = await registry([MICROPHONE_KEY, "/s"])
       return listed === undefined || microphoneBusy(listed, Date.now() - uptime() * 1000)
     },
+    async microphoneFree(open: boolean) {
+      liveUntil = open ? Date.now() + LIVE_FOR_MS : 0
+      if (idle() === LOCKED_SECONDS) return false
+      if (process.platform === "win32") return !(await this.otherAppUsesMicrophone())
+      return open || !(await surroundings()).micBusy
+    },
     async presence(): Promise<ReachPresence> {
       const front = focused()
       const around = await surroundings()
       return {
         ...around,
-        micBusy: around.micBusy || input.dictating(),
+        micBusy: (around.micBusy && !ownMicrophone()) || input.dictating(),
         ...(front ? { screen: "clear" as const, game: false } : {}),
         idleSeconds: idle(),
         focused: front,

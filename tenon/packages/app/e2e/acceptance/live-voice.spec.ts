@@ -18,6 +18,7 @@ const thread = {
 type Fake = {
   level: number
   recording: boolean
+  microphone: boolean
   calls: string[]
   said: string[]
   wakeSet: unknown[]
@@ -67,6 +68,7 @@ async function start(page: Page, input: { settings?: Record<string, unknown>; fo
       const state = {
         level: 0,
         recording: false,
+        microphone: false,
         calls: [],
         said: [],
         wakeSet: [],
@@ -100,7 +102,20 @@ async function start(page: Page, input: { settings?: Record<string, unknown>; fo
       Object.assign(window, {
         __fake: state,
         __platform: {
+          microphone: {
+            open: async (onChunk: (samples: Int16Array, rms: number) => void) => {
+              state.microphone = true
+              const timer = setInterval(() => onChunk(new Int16Array(480), state.level), 30)
+              return {
+                close: () => {
+                  state.microphone = false
+                  clearInterval(timer)
+                },
+              }
+            },
+          },
           dictation: {
+            feed: async () => undefined,
             start: async () => {
               state.calls.push("start")
               state.recording = true
@@ -254,10 +269,15 @@ test("Live switches the conversation between spoken and typed", async ({ page })
   await start(page, { settings: { voice: true } })
   await page.goto(`/command?thread=${thread.id}`)
   const live = page.locator('[data-action="command-live"]:visible')
+  await expect(live).toHaveAttribute("aria-checked", "false")
+  expect(await fake(page, (value) => value.microphone)).toBe(false)
+  await live.click()
   await expect(live).toHaveAttribute("aria-checked", "true")
+  await expect.poll(() => fake(page, (value) => value.microphone)).toBe(true)
   await page.screenshot({ path: test.info().outputPath("thread-live.png") })
   await live.click()
   await expect(live).toHaveAttribute("aria-checked", "false")
+  await expect.poll(() => fake(page, (value) => value.microphone)).toBe(false)
   const saved = await page.evaluate(() => Object.values(localStorage).find((value) => value.includes('"live":false')))
   expect(saved).toContain('"voice":true')
 })
@@ -271,13 +291,52 @@ test("Hey Tenon then silence opens the bar and asks what is needed", async ({ pa
   await fake(page, (value) => value.heard!({ quietMs: 300, more: false }))
   await expect(commandBar(page)).toBeVisible()
   await expect.poll(() => fake(page, (value) => value.said)).toContain("Yes? What do you need?")
-  await expect.poll(() => fake(page, (value) => value.calls)).toContain("start")
+  await expect(page.locator('[data-action="command-live"]:visible')).toHaveAttribute("aria-checked", "true")
+  await expect.poll(() => fake(page, (value) => value.microphone)).toBe(true)
+  await expect.poll(() => fake(page, (value) => value.wakeSet.at(-1))).toMatchObject({ on: false })
+  await page.waitForTimeout(300)
   await page.screenshot({ path: test.info().outputPath("wake-listening.png") })
   await fake(page, (value) => void (value.level = 0.3))
   await page.waitForTimeout(600)
   await fake(page, (value) => void (value.level = 0))
   await expect.poll(() => prompts.length).toBe(1)
   expect(JSON.stringify(prompts[0]!.body)).toContain("(spoken) move the meeting to Friday")
+})
+
+test("with Live on, talking shows the words and sends them without a click", async ({ page }) => {
+  const prompts = await start(page, { settings: { voice: true, live: true } })
+  await page.goto("/")
+  await expect(page.getByRole("textbox").first()).toBeVisible()
+  await expect.poll(() => fake(page, (value) => value.microphone)).toBe(true)
+  await page.waitForTimeout(300)
+  const words = page.locator('[data-slot="command-live-words"]')
+  await expect(words).toHaveCount(0)
+  await fake(page, (value) => void (value.level = 0.3))
+  await expect.poll(() => fake(page, (value) => value.calls)).toContain("start")
+  await fake(page, (value) => value.partial!("move the"))
+  await expect(words).toContainText("move the")
+  await fake(page, (value) => value.partial!("move the meeting to"))
+  await expect(words).toContainText("move the meeting to")
+  await page.screenshot({ path: test.info().outputPath("live-words.png") })
+  await page.keyboard.press("Control+j")
+  await expect(page.locator('[data-slot="command-bar-voice"]')).toContainText("move the meeting to")
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: test.info().outputPath("live-words-bar.png") })
+  await fake(page, (value) => void (value.level = 0))
+  await expect.poll(() => prompts.length).toBe(1)
+  expect(JSON.stringify(prompts[0]!.body)).toContain("(spoken) move the meeting to Friday")
+  expect(await fake(page, (value) => value.microphone)).toBe(true)
+})
+
+test("the manual microphone takes over from Live and hands it back", async ({ page }) => {
+  await start(page, { settings: { voice: true, live: true } })
+  await page.goto(`/command?thread=${thread.id}`)
+  await expect.poll(() => fake(page, (value) => value.microphone)).toBe(true)
+  await mic(page).first().click()
+  await expect(bar(page)).toBeVisible()
+  expect(await fake(page, (value) => value.microphone)).toBe(false)
+  await page.keyboard.press("Escape")
+  await expect.poll(() => fake(page, (value) => value.microphone)).toBe(true)
 })
 
 test("Hey Tenon from another app shows the corner card, and saying nothing clears it", async ({ page }) => {

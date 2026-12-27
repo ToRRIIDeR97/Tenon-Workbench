@@ -17,12 +17,15 @@ export function LivePill() {
     if (voice.phase() === "speaking") return language.t("secondBrain.commandCentre.strip.speaking")
     return language.t("secondBrain.commandCentre.live")
   }
+  const hint = () => {
+    if (!on()) return "secondBrain.commandCentre.live.off"
+    if (voice.ear() === "open") return "secondBrain.commandCentre.live.listening"
+    if (voice.ear() === "paused") return "secondBrain.commandCentre.live.paused"
+    return "secondBrain.commandCentre.live.on"
+  }
   return (
     <Show when={ttsSupported() || platform.speech}>
-      <TooltipV2
-        placement="top"
-        value={language.t(on() ? "secondBrain.commandCentre.live.on" : "secondBrain.commandCentre.live.off")}
-      >
+      <TooltipV2 placement="top" value={language.t(hint())}>
         <button
           type="button"
           role="switch"

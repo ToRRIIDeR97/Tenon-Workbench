@@ -1,9 +1,12 @@
 import { createStore } from "solid-js/store"
+import { mergeCaption } from "@/components/prompt-input/dictation-caption"
 import { dictationLanguage } from "@/components/prompt-input/dictation-language"
 import type { useLanguage } from "@/context/language"
 import type { Platform, WakeHeard } from "@/context/platform"
 import type { useSettings } from "@/context/settings"
+import { isEcho, isHush, openEar, type LiveEar } from "./live-ear"
 import { asksQuestion } from "./reach-policy"
+import { SILENT_AFTER_MS } from "./endpointer"
 import {
   canListen,
   hearAfterName,
@@ -19,9 +22,14 @@ import {
 export const SPOKEN_PREFIX = "(spoken) "
 
 export type VoicePhase = "idle" | "speaking" | "listening" | "heard" | "thinking"
+export type EarState = "closed" | "open" | "paused"
 export type VoiceOutcome = "answered" | "unanswered" | "stopped"
 
 const THINKING_SHOWN_MS = 45_000
+const ECHO_FADES_MS = 500
+const SAME_TALK_MS = 60_000
+const ANSWER_CHECK_MS = 100
+const EMPTY_CUTS = 2
 
 export function createCommandVoice(input: {
   platform: Platform
@@ -35,17 +43,35 @@ export function createCommandVoice(input: {
     say: (update?: string) => Promise<void>,
   ) => Promise<string | undefined>
   lastReplyID: (sessionID: string | undefined) => string | undefined
+  thread: () => string | undefined
 }) {
   const { platform, language, settings } = input
   const [state, setState] = createStore({
     phase: "idle" as VoicePhase,
     heard: "",
+    hearing: "",
     sessionID: "",
     spokeAt: 0,
     talking: false,
+    userTalking: false,
+    ear: "closed" as EarState,
   })
   let turn = 0
+  let nameLoudness: number | undefined
   let microphone: ReturnType<typeof listenOnce> | undefined
+  let ear: LiveEar | undefined
+  let opening: { turn: number; done: Promise<void> } | undefined
+  let earTurn = 0
+  let utterances = 0
+  let asked = 0
+  let cuts = 0
+  let emptyCuts = 0
+  let saying = ""
+  let echoOf: string | undefined
+  let conversation: Promise<VoiceOutcome> | undefined
+  let floorFree: (() => void)[] = []
+
+  const phase = (): VoicePhase => (state.userTalking ? "listening" : state.phase)
 
   const stop = () => {
     turn += 1
@@ -61,35 +87,65 @@ export function createCommandVoice(input: {
     return turn
   }
 
+  const captions = () =>
+    platform.dictation?.onPartial?.((text) => {
+      if (phase() === "listening") setState("hearing", (shown) => mergeCaption(shown, text))
+    })
+  const giveFloorBack = () => {
+    setState({ userTalking: false, hearing: "" })
+    floorFree.splice(0).forEach((free) => free())
+  }
+  const userFinished = () =>
+    state.userTalking ? new Promise<void>((resolve) => floorFree.push(resolve)) : Promise.resolve()
+
+  const aloud = async (text: string, mine: number) => {
+    let rest = text
+    emptyCuts = 0
+    while (true) {
+      await userFinished()
+      if (mine !== turn) return false
+      setState("phase", "speaking")
+      saying = rest
+      const before = cuts
+      let at = 0
+      const finished = await say(platform.speech, rest, (index) => (at = index))
+      if (mine !== turn) return false
+      if (cuts === before) {
+        setState("spokeAt", Date.now())
+        return finished
+      }
+      emptyCuts += 1
+      rest = speechChunks(rest).slice(at).join(" ")
+    }
+  }
+
   const speak = async (text: string, sessionID: string) => {
     const mine = begin(sessionID)
-    setState("phase", "speaking")
-    const finished = await say(platform.speech, text)
+    const finished = await aloud(text, mine)
     if (mine !== turn) return false
-    setState({ phase: "idle", spokeAt: Date.now() })
+    setState("phase", "idle")
     return finished
   }
 
   const available = () => canListen(platform.dictation)
 
   const listen = async (sessionID: string): Promise<VoiceOutcome> => {
+    if (ear) {
+      setState({ sessionID, spokeAt: Date.now() })
+      return (await nextAsk()) ? "answered" : "unanswered"
+    }
     const dictation = platform.dictation
     const mine = begin(sessionID)
     if (!dictation || !(await available())) return "unanswered"
     if (mine !== turn) return "stopped"
-    setState("phase", "listening")
-    microphone = listenOnce(dictation, {
-      language: spokenLanguage(),
-    })
-    const heard = await microphone.heard
+    const heard = await hear(listenOnce(dictation, { language: spokenLanguage(), voice: nameLoudness }), mine)
     if (mine !== turn) return "stopped"
-    microphone = undefined
-    if (!("text" in heard)) {
+    if (!heard) {
       setState("phase", "idle")
       return "unanswered"
     }
-    setState({ phase: "heard", heard: heard.text })
-    const sent = await input.send(`${SPOKEN_PREFIX}${heard.text}`, sessionID)
+    setState({ phase: "heard", heard })
+    const sent = await input.send(`${SPOKEN_PREFIX}${heard}`, sessionID)
     if (mine !== turn) return sent ? "answered" : "stopped"
     await say(
       platform.speech,
@@ -101,97 +157,237 @@ export function createCommandVoice(input: {
 
   const prompt = () => language.t("secondBrain.commandCentre.wake.prompt")
 
+  const hear = async (listening: { heard: Promise<Heard>; stop: () => void }, mine: number) => {
+    setState({ phase: "listening", hearing: "" })
+    microphone = listening
+    const off = captions()
+    const heard = await listening.heard
+    off?.()
+    if (mine !== turn) return undefined
+    microphone = undefined
+    return "text" in heard ? heard.text : undefined
+  }
+
+  const exchange = async (text: string, sessionID: string | undefined, mine: number) => {
+    const here = () => mine === turn
+    setState({ phase: "heard", heard: text })
+    const before = input.lastReplyID(sessionID)
+    const thread = await input.send(`${SPOKEN_PREFIX}${text}`, sessionID)
+    if (!here()) return undefined
+    if (!thread) {
+      await aloud(language.t("secondBrain.commandCentre.voice.notSent"), mine)
+      return undefined
+    }
+    setState({ phase: "thinking", sessionID: thread })
+    let othersMaySpeak = false
+    let said: string | undefined
+    const letOthersSpeak = setTimeout(() => {
+      othersMaySpeak = true
+      if (here() && state.phase === "thinking") setState("phase", "idle")
+    }, THINKING_SHOWN_MS)
+    const reply = await input.reply(thread, before, here, async (update) => {
+      const lines = speechChunks(update ?? language.t("secondBrain.commandCentre.voice.working"))
+      if (!here() || !lines[0]) return
+      if (lines.length === 1) said = update
+      await aloud(lines[0], mine)
+      if (here()) setState("phase", othersMaySpeak ? "idle" : "thinking")
+    })
+    clearTimeout(letOthersSpeak)
+    if (here() && reply && reply !== said) await aloud(reply, mine)
+    return { thread, reply }
+  }
+
+  const finish = (outcome: VoiceOutcome, mine: number): VoiceOutcome => {
+    if (mine !== turn) return "stopped"
+    setState({ phase: "idle", heard: "", talking: false })
+    return outcome
+  }
+
   const talk = async (sessionID: string | undefined, named?: WakeHeard): Promise<VoiceOutcome> => {
     const dictation = platform.dictation
     if (!dictation) return "unanswered"
     const mine = begin(sessionID ?? "")
     const here = () => mine === turn
+    if (named?.voice) nameLoudness = named.voice
     setState("talking", true)
-    const hear = async (listening: { heard: Promise<Heard>; stop: () => void }) => {
-      setState("phase", "listening")
-      microphone = listening
-      const heard = await listening.heard
-      if (!here()) return undefined
-      microphone = undefined
-      return "text" in heard ? heard.text : undefined
-    }
-    const again = () => hear(listenOnce(dictation, { language: spokenLanguage(), voice: named?.voice }))
-    const aloud = async (text: string) => {
-      setState("phase", "speaking")
-      await say(platform.speech, text)
-      if (here()) setState("spokeAt", Date.now())
-    }
-    const finish = (outcome: VoiceOutcome) => {
-      if (!here()) return "stopped"
-      setState({ phase: "idle", heard: "", talking: false })
-      return outcome
-    }
+    const again = () => hear(listenOnce(dictation, { language: spokenLanguage(), voice: nameLoudness }), mine)
 
-    let text = await (named ? hear(hearAfterName(dictation, named)) : again())
+    let text = await (named ? hear(hearAfterName(dictation, named), mine) : again())
     if (!here()) return "stopped"
     if (!text && named) {
       if (named.ducked) await new Promise((resolve) => setTimeout(resolve, SOUND_RETURNS_MS))
       if (!here()) return "stopped"
-      await aloud(prompt())
+      if (canStayLive()) {
+        const outcome = await askLive(mine)
+        if (outcome) return outcome
+      }
+      await aloud(prompt(), mine)
       if (!here()) return "stopped"
       text = await again()
+    }
+    if (text && named && canStayLive()) {
+      setLive(true)
+      conversation = respond(text, sessionID)
+      return conversation
     }
     let thread = sessionID
     let outcome: VoiceOutcome = "unanswered"
     while (text && here()) {
-      setState({ phase: "heard", heard: text })
-      const before = input.lastReplyID(thread)
-      thread = await input.send(`${SPOKEN_PREFIX}${text}`, thread)
+      const done = await exchange(text, thread, mine)
       if (!here()) return "stopped"
-      if (!thread) {
-        await aloud(language.t("secondBrain.commandCentre.voice.notSent"))
-        return finish("unanswered")
-      }
+      if (!done) return finish("unanswered", mine)
       outcome = "answered"
-      setState({ phase: "thinking", sessionID: thread })
-      let othersMaySpeak = false
-      let said: string | undefined
-      const letOthersSpeak = setTimeout(() => {
-        othersMaySpeak = true
-        if (here() && state.phase === "thinking") setState("phase", "idle")
-      }, THINKING_SHOWN_MS)
-      const reply = await input.reply(thread, before, here, async (update) => {
-        const lines = speechChunks(update ?? language.t("secondBrain.commandCentre.voice.working"))
-        if (!here() || !lines[0]) return
-        if (lines.length === 1) said = update
-        await aloud(lines[0])
-        if (here()) setState("phase", othersMaySpeak ? "idle" : "thinking")
-      })
-      clearTimeout(letOthersSpeak)
-      if (!here()) return "stopped"
-      if (!reply) break
-      if (reply !== said) await aloud(reply)
-      if (!here()) return "stopped"
-      if (!asksQuestion(reply)) break
+      thread = done.thread
+      if (!done.reply || !asksQuestion(done.reply)) break
       text = await again()
     }
-    return finish(outcome)
+    return finish(outcome, mine)
+  }
+
+  const respond = async (text: string, sessionID: string | undefined): Promise<VoiceOutcome> => {
+    const mine = begin(sessionID ?? "")
+    setState("talking", true)
+    const done = await exchange(text, sessionID, mine)
+    return finish(done ? "answered" : "unanswered", mine)
+  }
+
+  const canStayLive = () => !!platform.microphone && !!platform.dictation?.feed
+
+  const askLive = async (mine: number): Promise<VoiceOutcome | undefined> => {
+    setState("phase", "idle")
+    setLive(true)
+    await openLive()
+    if (mine !== turn) return "stopped"
+    if (!ear) return void setLive(false, false)
+    const before = asked
+    await aloud(prompt(), mine)
+    if (asked === before) {
+      if (mine !== turn) return "stopped"
+      finish("unanswered", mine)
+      if (!(await nextAsk())) {
+        if (live()) setLive(false)
+        return "unanswered"
+      }
+    }
+    return conversation ?? "unanswered"
+  }
+
+  const nextAsk = async () => {
+    const before = asked
+    let until = Date.now() + SILENT_AFTER_MS
+    while (ear && asked === before && Date.now() < until) {
+      if (state.userTalking) until = Date.now() + SILENT_AFTER_MS
+      await new Promise((resolve) => setTimeout(resolve, ANSWER_CHECK_MS))
+    }
+    return asked !== before
+  }
+
+  const threadFor = () =>
+    state.sessionID && Date.now() - state.spokeAt < SAME_TALK_MS ? state.sessionID : input.thread()
+
+  const heardUser = (text: string | undefined) => {
+    utterances -= 1
+    const echo = !!text && !!echoOf && isEcho(text, echoOf)
+    const interrupted = state.phase === "speaking"
+    if (text && !echo) {
+      if (interrupted && isHush(text)) stop()
+      else {
+        asked += 1
+        conversation = respond(text, threadFor())
+      }
+    }
+    if (utterances <= 0) giveFloorBack()
+  }
+
+  const openLive = () => {
+    const dictation = platform.dictation
+    if (ear || !dictation || !platform.microphone || !canStayLive()) return Promise.resolve()
+    if (opening?.turn === earTurn) return opening.done
+    const mine = ++earTurn
+    const earlier = opening?.done
+    const run = async () => {
+      await earlier
+      if (!(await available()) || mine !== earTurn) return
+      void dictation.warm?.().catch(() => undefined)
+      const off = captions()
+      const release = () => {
+        off?.()
+        utterances = 0
+        giveFloorBack()
+      }
+      const opened = await openEar({
+        dictation,
+        microphone: platform.microphone!,
+        language: spokenLanguage,
+        talking: () => state.phase === "speaking",
+        onSpeech: () => {
+          const speaking = state.phase === "speaking"
+          echoOf = speaking || Date.now() - state.spokeAt < ECHO_FADES_MS ? saying : undefined
+          utterances += 1
+          setState({ userTalking: true, hearing: "" })
+          if (!speaking || emptyCuts >= EMPTY_CUTS) return
+          cuts += 1
+          stopVoice()
+        },
+        onHeard: heardUser,
+        onLost: () => closeLive("paused"),
+      }).catch(() => undefined)
+      if (!opened) {
+        off?.()
+        if (mine === earTurn) setState("ear", "paused")
+        return
+      }
+      const close = () => {
+        opened.close()
+        release()
+      }
+      if (mine !== earTurn) return close()
+      ear = { close }
+      setState("ear", "open")
+    }
+    const done = run().finally(() => {
+      if (opening?.turn === mine) opening = undefined
+    })
+    opening = { turn: mine, done }
+    return done
+  }
+
+  const closeLive = (reason: Exclude<EarState, "open"> = "closed") => {
+    earTurn += 1
+    const open = ear
+    ear = undefined
+    open?.close()
+    setState("ear", reason)
   }
 
   const converse = (named: WakeHeard, sessionID: string | undefined) => talk(sessionID, named)
   const carryOn = (sessionID: string) => talk(sessionID)
 
-  const live = () => settings.commandCentre.current().voice === true && settings.commandCentre.current().live !== false
+  const live = () => settings.commandCentre.current().voice === true && settings.commandCentre.current().live === true
+  const setLive = (on: boolean, hush = true) => {
+    settings.commandCentre.set(on ? { voice: true, live: true } : { live: false })
+    if (on) return
+    closeLive()
+    if (hush) stop()
+  }
 
   return {
     converse,
     carryOn,
     spokenLanguage,
     prepare: () => rememberLine(platform.speech, prompt()),
-    talking: () => state.talking,
+    talking: () => state.talking || state.userTalking,
+    recording: () => state.phase === "listening",
     live,
-    setLive(on: boolean) {
-      settings.commandCentre.set(on ? { voice: true, live: true } : { live: false })
-      if (!on) stop()
-    },
+    setLive: (on: boolean) => setLive(on),
+    showing: () => state.talking || (state.userTalking && !!state.hearing),
+    canStayLive,
+    openLive,
+    closeLive,
+    ear: () => state.ear,
     wake: () => settings.commandCentre.current().voice === true && settings.commandCentre.current().wake === true,
-    phase: () => state.phase,
-    heard: () => state.heard,
+    phase,
+    heard: () => (phase() === "listening" ? state.hearing : state.heard),
     sessionID: () => state.sessionID,
     spokeAt: () => state.spokeAt,
     enabled: () => settings.commandCentre.current().voice === true,

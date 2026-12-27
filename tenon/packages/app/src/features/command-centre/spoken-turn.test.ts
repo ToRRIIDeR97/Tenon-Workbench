@@ -66,3 +66,15 @@ test("a silent agent is covered once, and stopping ends the wait", async () => {
   expect(said).toEqual([undefined])
   expect(answer).toBeUndefined()
 })
+
+test("a reply that says nothing ends the wait", async () => {
+  const began = Date.now()
+  const answer = await followTurn({
+    turn: () => ({ answer: "", done: true }),
+    working: () => false,
+    waiting: () => Date.now() - began < 4_000,
+    say: async () => undefined,
+  })
+  expect(answer).toBeUndefined()
+  expect(Date.now() - began).toBeLessThan(3_000)
+})

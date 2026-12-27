@@ -20,6 +20,7 @@ import { createWindowRegistry } from "./window-registry"
 import { safeWindowURL } from "./window-state"
 import { isSubframeDocumentURL, redactURL, resolveExternalURL, resolveLocalFilePath } from "./external-url"
 import { localFileAction } from "./local-file-policy"
+import { microphoneOnly } from "./microphone-permission"
 import { fileViewerScheme, isFileViewerFrameURL } from "./file-viewer"
 
 const root = dirname(fileURLToPath(import.meta.url))
@@ -639,14 +640,16 @@ function wireSession(session: Electron.Session) {
   wiredSessions.add(session)
 
   session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const microphone = microphoneOnly(permission, "mediaTypes" in details ? details.mediaTypes : undefined)
     callback(
-      rendererPermissions.has(permission) &&
+      (rendererPermissions.has(permission) || microphone) &&
         isTrustedRendererUrl(details.requestingUrl) &&
         isAppWindowContents(webContents),
     )
   })
   session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
-    if (!rendererPermissions.has(permission)) return false
+    if (!rendererPermissions.has(permission) && !microphoneOnly(permission, details.mediaType && [details.mediaType]))
+      return false
     if (webContents && !isAppWindowContents(webContents)) return false
     return isTrustedRendererUrl(details.requestingUrl) || isTrustedRendererUrl(requestingOrigin)
   })

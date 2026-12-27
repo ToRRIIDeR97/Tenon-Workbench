@@ -9,6 +9,7 @@ import { usePlatform, type SpeechStatus } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
 import { canListen, learnPhrase } from "@/features/command-centre/voice"
+import { useMicrophone } from "@/features/command-centre/dictation-use"
 import { createWakeStatus } from "@/features/command-centre/wake-status"
 import { memoryDays, useSettings } from "@/context/settings"
 import { listHarnessesForServer } from "@/utils/server"
@@ -201,6 +202,7 @@ function MyVoiceRow() {
   const [failed, setFailed] = createSignal(false)
   let running = 0
   let ear: ReturnType<typeof learnPhrase> | undefined
+  let release: (() => void) | undefined
   const text = (key: string, params?: Record<string, string | number>) =>
     language.t(`secondBrain.commandCentre.settings.myVoice.${key}` as Parameters<typeof language.t>[0], params as never)
 
@@ -209,6 +211,8 @@ function MyVoiceRow() {
     ear?.stop()
     ear = undefined
     setLesson(undefined)
+    release?.()
+    release = undefined
     void platform.wake?.voice?.stop()
   }
   onCleanup(() => lesson() && stop())
@@ -220,6 +224,7 @@ function MyVoiceRow() {
     const mine = ++running
     setFailed(false)
     setLesson({ at: 0 })
+    release ??= useMicrophone()
     const started = await voice.teach().catch(() => ({ error: "failed" }))
     if (mine !== running) return
     let silent = 0
