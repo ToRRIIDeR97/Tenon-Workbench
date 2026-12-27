@@ -304,7 +304,7 @@ impl Engine {
                         .as_mut()
                         .and_then(|model| model.run(&audio::louder(&clip), &options).ok())
                         .and_then(|result| {
-                            wake::after_name(&result.text).map(|rest| !rest.is_empty())
+                            wake::confirmed_name(&result.text).map(|rest| !rest.is_empty())
                         })
                 };
                 if stopped.is_cancelled() {
@@ -532,7 +532,7 @@ impl Engine {
                 Ok(result) => {
                     let text = result.text.trim();
                     let text = match woken {
-                        true => wake::after_name(text).unwrap_or(text),
+                        true => wake::without_name(text),
                         false => text,
                     };
                     events.send(json!({ "type": "final", "id": id, "text": text }))

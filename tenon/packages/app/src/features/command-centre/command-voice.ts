@@ -45,6 +45,7 @@ export function createCommandVoice(input: {
     talking: false,
   })
   let turn = 0
+  let nameLoudness: number | undefined
   let microphone: ReturnType<typeof listenOnce> | undefined
 
   const stop = () => {
@@ -80,6 +81,7 @@ export function createCommandVoice(input: {
     setState("phase", "listening")
     microphone = listenOnce(dictation, {
       language: spokenLanguage(),
+      voice: nameLoudness,
     })
     const heard = await microphone.heard
     if (mine !== turn) return "stopped"
@@ -106,6 +108,7 @@ export function createCommandVoice(input: {
     if (!dictation) return "unanswered"
     const mine = begin(sessionID ?? "")
     const here = () => mine === turn
+    if (named?.voice) nameLoudness = named.voice
     setState("talking", true)
     const hear = async (listening: { heard: Promise<Heard>; stop: () => void }) => {
       setState("phase", "listening")
@@ -115,7 +118,7 @@ export function createCommandVoice(input: {
       microphone = undefined
       return "text" in heard ? heard.text : undefined
     }
-    const again = () => hear(listenOnce(dictation, { language: spokenLanguage(), voice: named?.voice }))
+    const again = () => hear(listenOnce(dictation, { language: spokenLanguage(), voice: nameLoudness }))
     const aloud = async (text: string) => {
       setState("phase", "speaking")
       await say(platform.speech, text)

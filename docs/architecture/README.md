@@ -165,13 +165,18 @@ and offers the shortcut.
 - **Hearing the name.** `dictation/src/wake.rs` runs a small keyword spotter
   (`sherpa-onnx`) over the microphone with a 10 s rolling buffer. The spotter is
   sensitive to loudness, so `Leveller` (`audio.rs`) first raises a quiet
-  microphone up to 15 times. It is set loose on purpose: when it fires, the
-  active dictation model must write a form of "Hey Tenon" from the last 3 s
-  before the engine sends `woke`; otherwise it sends `not_the_name`. The same
+  microphone up to 15 times, ignoring sounds under about 90 ms such as a key
+  press. It is set loose on purpose: when it fires, the active dictation model
+  must write a form of "Hey Tenon" from the last 3 s before the engine sends
+  `woke`; otherwise it sends `not_the_name`. With room noise the models often
+  misspell the name ("Hey, Tana.", "He turned on."), so `confirmed_name` also
+  takes a near spelling, but only when nothing else was said: "Hey Tina, can
+  you…" is turned down, a lone "Hey Tina." is not. The same
   recording then carries on, so words spoken in the same breath are kept if they
   are about as loud as the name; the name is cut from the final text. The question
   itself may be much softer (about 15 dB): `endpointer.ts` counts anything above a
-  tenth of the name's loudness, and never asks for more than 0.008 rms. The log
+  tenth of the name's loudness, between 0.0005 and 0.008 rms (0.0015 when no name
+  has been heard yet; later turns reuse the last name's loudness). The log
   keeps each recording's length, loudest level and share of other voices, no words.
 - **Other sound.** While a spoken turn is recorded and something is playing,
   `duck.rs` holds a silent call stream open, so Windows lowers other programs

@@ -6,6 +6,11 @@ pub const LAST_SOUND_SAMPLES: usize = 5_600;
 
 const NAME_STARTS: [&str; 5] = ["hey", "hay", "hi", "he", "a"];
 const MISHEARD: [&str; 4] = ["hating on", "hate and on", "pay 10 on", "pay ten on"];
+const LOOSE_STARTS: [&str; 10] = [
+    "hey", "hay", "hi", "he", "a", "hate", "heat", "hit", "eight", "ate",
+];
+const LOOSE_NAMES: [&str; 1] = ["turnedon"];
+const LOOSE_ENDINGS: [&str; 8] = ["", "n", "nn", "ng", "nt", "m", "r", "w"];
 const SPELLINGS: [&str; 5] = [
     "▁HE Y ▁T EN ON",
     "▁HE Y ▁T EN N ON",
@@ -42,7 +47,56 @@ fn is_name(word: &str) -> bool {
         && matches!(after_second, "n" | "nn" | "ng")
 }
 
-pub fn after_name(text: &str) -> Option<&str> {
+fn sounds_like_name(word: &str) -> bool {
+    if LOOSE_NAMES.contains(&word) {
+        return true;
+    }
+    let vowel = |letter: char| "aeiouyw".contains(letter);
+    let nasal = |letter: char| "nm".contains(letter);
+    let Some(rest) = word.strip_prefix('t') else {
+        return false;
+    };
+    let after_first = rest.trim_start_matches(vowel);
+    let after_nasal = after_first.trim_start_matches(nasal);
+    let ending = after_nasal.trim_start_matches(|letter: char| "aeiouy".contains(letter));
+    (1..=2).contains(&(rest.len() - after_first.len()))
+        && (1..=2).contains(&(after_first.len() - after_nasal.len()))
+        && after_nasal.len() - ending.len() <= 2
+        && LOOSE_ENDINGS.contains(&ending)
+}
+
+fn after_loose_name(text: &str) -> Option<&str> {
+    let words = words_of(text);
+    if !LOOSE_STARTS.contains(&words.first()?.0.as_str()) {
+        return None;
+    }
+    (2..=words.len().min(3)).rev().find_map(|count| {
+        let name: String = words[1..count]
+            .iter()
+            .map(|word| if word.0 == "10" { "ten" } else { &word.0 })
+            .collect();
+        let rest = &text[words[count - 1].1..];
+        let set_apart = rest
+            .trim_start()
+            .chars()
+            .next()
+            .is_none_or(|letter| ".,!?".contains(letter));
+        (set_apart && sounds_like_name(&name))
+            .then(|| rest.trim_start_matches(|letter: char| !letter.is_alphanumeric()))
+    })
+}
+
+pub fn confirmed_name(text: &str) -> Option<&str> {
+    after_name(text).or_else(|| after_loose_name(text).filter(|rest| rest.is_empty()))
+}
+
+pub fn without_name(text: &str) -> &str {
+    after_name(text)
+        .or_else(|| after_loose_name(text))
+        .unwrap_or(text)
+}
+
+fn words_of(text: &str) -> Vec<(String, usize)> {
     let mut words: Vec<(String, usize)> = Vec::new();
     let mut start = None;
     for (at, letter) in text.char_indices().chain([(text.len(), ' ')]) {
@@ -52,6 +106,11 @@ pub fn after_name(text: &str) -> Option<&str> {
             words.push((text[from..at].to_lowercase(), at));
         }
     }
+    words
+}
+
+fn after_name(text: &str) -> Option<&str> {
+    let words = words_of(text);
     let rest =
         |end: usize| text[end..].trim_start_matches(|letter: char| !letter.is_alphanumeric());
     let misheard = MISHEARD.iter().find_map(|phrase| {
@@ -183,6 +242,51 @@ mod tests {
     }
 
     #[test]
+    fn a_misspelt_name_counts_only_when_nothing_else_was_said() {
+        for spelled in [
+            "Hey, Tana.",
+            "Hey, Tina.",
+            "Hey, Tenno.",
+            "Hey, Tanner.",
+            "Hey, Tennant.",
+            "Hey, tenor.",
+            "Hey, Town.",
+            "He turned on.",
+            "Eight ten on.",
+            "Heat 10 on.",
+        ] {
+            assert_eq!(confirmed_name(spelled), Some(""), "{spelled}");
+        }
+        for other in [
+            "Hey Tina, can you come here?",
+            "Hey Tanner, how are you?",
+            "Hey tenant, pay the rent.",
+            "Hey, ten of them are here.",
+            "He turned on the light.",
+            "Then he turned on.",
+            "Hey, tennis.",
+            "Hey, tent.",
+            "Hey Dennis.",
+            "Hey there.",
+        ] {
+            assert_eq!(confirmed_name(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_misspelt_name_is_cut_from_the_question_that_follows() {
+        assert_eq!(
+            without_name("Hey, Tana. What is on today?"),
+            "What is on today?"
+        );
+        assert_eq!(
+            without_name("He turned on the light."),
+            "He turned on the light."
+        );
+        assert_eq!(without_name("What is on today?"), "What is on today?");
+    }
+
+    #[test]
     fn spoken_samples_wake_it_and_near_misses_do_not() {
         let (Ok(model), Ok(clips)) = (
             std::env::var("TENON_WAKE_MODEL"),
@@ -251,7 +355,7 @@ mod tests {
                         }
                     }
                     println!("{:?} {texts:?}", file.file_name().unwrap());
-                    texts.iter().any(|text| after_name(text).is_some())
+                    texts.iter().any(|text| confirmed_name(text).is_some())
                 })
                 .count()
         };
