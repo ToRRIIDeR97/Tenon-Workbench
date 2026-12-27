@@ -15,7 +15,7 @@ export type ListenState = "listening" | "done" | "silent"
 
 export function createEndpointer(
   startedAt: number,
-  options: { silentAfter?: number; now?: number; voice?: number } = {},
+  options: { silentAfter?: number; now?: number; voice?: number; speaking?: boolean } = {},
 ) {
   const silentAfter = options.silentAfter ?? SILENT_AFTER_MS
   const quietest = options.voice
@@ -24,8 +24,8 @@ export function createEndpointer(
   let recent: { at: number; rms: number }[] = []
   let last = options.now ?? startedAt
   let voiced = 0
-  let heardAt: number | undefined
-  let speaking = false
+  let heardAt = options.speaking ? startedAt : undefined
+  let speaking = options.speaking === true
   return {
     level(rms: number, at: number, other = false): ListenState {
       const step = Math.min(FORGET_MS, Math.max(0, at - last))

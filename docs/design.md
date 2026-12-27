@@ -551,12 +551,15 @@ Use `[font-weight:N]` when a weight must differ from the role.
   composer's tab, where other threads show the folder and branch.
 - **Live pill** (`live-pill.tsx`): a 28px switch in the Ctrl+J bar and in Command
   Centre threads. On: volume icon, "Live" (or "Listening…" / "Speaking…") on
-  `bg-accent-container`. Off: muted, no fill, and the thread is an ordinary chat
-  box. While "Hey Tenon" listens, a 12px muted mic sits beside the slit.
+  `bg-accent-container`, and the microphone stays open. Off: muted, no fill, and the
+  thread is an ordinary chat box. While Live or "Hey Tenon" listens, a 12px muted mic
+  sits beside the slit.
 - **Voice states:** speaking, listening and what was heard are one `type-meta`
   line under the message (`VoiceStatus`), with the running dot while the voice or
-  microphone is live. No waveform, no colour of its own. The same line shows in
-  the bar, the message above the slit and the corner card.
+  microphone is live. No waveform, no colour of its own. While the user talks the
+  line shows their words in `text-base`, the last three lines at most; sound without
+  words shows nothing. The same line shows above the input in the bar, in a floating
+  pill above the slit when the bar is closed, in the message and in the corner card.
 - **Started by Command Centre:** a thread the Command Centre started (a task
   it delegated into a Project, or `thread_start`) shows the Command Centre's
   rail icon (`console`, muted, small) in its sidebar row before the status

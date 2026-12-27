@@ -68,7 +68,9 @@ platform exposes `dictation` (desktop); the web build has no mic.
   `wake` (`model` folder, optional `language`; see [Hey Tenon](#hey-tenon)),
   `stop`, `cancel`, `transcribe_file` (`path`, a PCM WAV file), `voice` (the
   user's voiceprint, or none) and `learn` (ends a recording with its
-  voiceprint), each with an `id`. `start` also takes `duck` and `mine`. Events: `ready` (at launch and after a load), `level` (`rms`, about every
+  voiceprint), each with an `id`. `start` also takes `duck`, `mine` and
+  `fed`; a `fed` recording doesn't open the microphone and takes its sound from
+  `audio` requests (`samples`, 16-bit, 16 kHz mono; see [Spoken voice](#spoken-voice)). Events: `ready` (at launch and after a load), `level` (`rms`, about every
   90 ms while recording), `bands` (`values`, 24 frequency bands from 80 Hz to
   6 kHz, 0 to 1, every 30 ms chunk, for the composer's voice wave; one
   Hann-windowed Goertzel filter per bin in `audio.rs`), `partial` (`text`, the
@@ -148,9 +150,39 @@ Listening reuses [local dictation](#local-dictation). `endpointer.ts` decides fr
 the level events when the user has finished: 1.4 s after speech stops, or 8 s
 without any. `command-voice.ts` holds the one voice state the bar, the message and
 the corner card show. The Live pill (`live-pill.tsx`) in the Ctrl+J bar and in
-Command Centre threads turns the spoken conversation on or off (`live`, on unless
-switched off while "Speak to me" is on); off leaves an ordinary chat box, and
-questions the Command Centre brings up are still read aloud.
+Command Centre threads turns the spoken conversation on or off (`live`, off until
+the user turns it on); off leaves an ordinary chat box, and questions the Command
+Centre brings up are still read aloud.
+
+**While Live is on, the microphone stays open.**
+
+- **Why the renderer captures.** Tenon must hear the user over its own voice, and
+  the engine's microphone has no echo cancellation. `microphone.ts` opens Chromium's
+  echo-cancelled capture (asking for `echoCancellation: "all"`, which also takes out
+  other programs' sound where the system supports it) and hands on 30 ms chunks of
+  16 kHz mono. It works the same way on Windows and macOS.
+- **One utterance.** `live-ear.ts` keeps the last 1.2 s in memory. When a voice
+  rises over the room for about 180 ms (270 ms, and louder, while Tenon speaks) it
+  starts an engine recording with `fed`, sends the kept audio and what follows
+  (`dictation-feed`, engine request `audio`), and ends it after 1.4 s of silence.
+  The engine never opens the microphone for these. With a saved voiceprint, only the
+  user's words are written down. Other programs are not lowered.
+- **Cutting in.** Speech over a reply stops the voice at once. If words come out,
+  they are the next message, and the agent takes them at its next safe point
+  (`steer`). A cough or Tenon's own echo (`isEcho`) makes the reply carry on from the
+  sentence it was in; after two such false stops the rest of that reply only stops
+  for real words. "Stop", "be quiet" and the like just end the reply.
+- **Words on screen.** `partial` events (every 0.45 s, or as long as the last one took
+  on a slow computer) show above the slit, in the bar and in the corner card. They
+  also run after "Hey Tenon", without the name.
+- **When it pauses.** `live-listening.tsx` checks every 5 s
+  (`reach-microphone-free`) and closes the microphone while the screen is locked or
+  another program uses it. The mic button and teaching Tenon your voice take over at
+  once. A Web Lock (`tenon-live-microphone`) keeps it to one window, the one last in
+  front. On macOS the "other program" check can't tell Tenon's open microphone from
+  another's, so it only runs before opening.
+- **Not meant for Tenon.** The agent answers `[quiet]` to words clearly meant for
+  someone else, which shows and says nothing.
 
 It runs on Windows 10 and later (x64) and macOS 15 and later (Apple silicon and
 Intel). Elsewhere, including the web build, Settings says so and the system's own
@@ -181,7 +213,7 @@ and offers the shortcut.
   tenth of the name's loudness, between 0.0005 and 0.008 rms (0.0015 when no name
   has been heard yet; later turns reuse the last name's loudness). The log
   keeps each recording's length, loudest level and share of other voices, no words.
-- **Other sound.** While a spoken turn is recorded and something is playing,
+- **Other sound.** While a spoken turn outside Live is recorded and something is playing,
   `duck.rs` holds a silent call stream open, so Windows lowers other programs
   (its own call setting, 80% by default) and restores them when the stream
   closes, also after a crash. Tenon's own voice is lowered too, so the prompt
@@ -203,11 +235,14 @@ and offers the shortcut.
 - **Service.** `wake-service.ts` downloads the model (18 MB archive pinned in
   `wake-assets.ts`, 5 MB kept in `<userData>/wake/`) and owns `wake-status`,
   `wake-set` and the `wake-voice-*` handlers. `wake-heard` goes only to the window that turned it on.
+- **Turning Live on.** "Hey Tenon" is for when Live is off. It turns Live on, so the
+  conversation carries on without the name, and the spotter stops while Live has the
+  microphone. If nobody says anything for 8 s after the prompt, Live goes off again.
 - **Conversation.** `CommandReach` opens the Ctrl+J bar when Tenon is in front,
   shows the corner card over an uncovered screen, and draws nothing over a full
   screen. `command-voice.ts` (`converse`) sends what follows the name. After one
   second of silence, counted from the end of the name, it asks "Yes? What do you
-  need?" and listens again. A reply that ends in a question is listened to too.
+  need?" and listens again.
 - **While it works.** `spoken-turn.ts` follows the turn. Text the agent writes
   before a tool call ("Checking your projects now.") is spoken straight away, one
   sentence at most, and only what comes after the last tool call is read as the

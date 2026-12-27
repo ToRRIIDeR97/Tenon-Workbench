@@ -1270,7 +1270,10 @@ export const dict = {
   "secondBrain.commandCentre.strip.speaking": "Speaking…",
   "secondBrain.commandCentre.live": "Live",
   "secondBrain.commandCentre.live.on": "Live conversation is on. Turn it off to just type and read.",
-  "secondBrain.commandCentre.live.off": "Turn on to hear replies and answer questions aloud",
+  "secondBrain.commandCentre.live.off": "Turn on to talk with Tenon. The microphone stays on until you turn it off",
+  "secondBrain.commandCentre.live.listening": "Live is on and the microphone is open. Just talk, even over a reply",
+  "secondBrain.commandCentre.live.paused":
+    "Live is waiting for the microphone. It listens again when nothing else is using it",
   "secondBrain.commandCentre.wake.prompt": "Yes? What do you need?",
   "secondBrain.commandCentre.wake.on": "Listening for “Hey Tenon”",
   "secondBrain.commandCentre.voice.listening": "Listening…",
@@ -1511,9 +1514,9 @@ export const dict = {
     "Juniper reads questions and the daily brief aloud, then listens for your answer. Voice and dictation run on this computer.",
   "secondBrain.commandCentre.settings.wake": "Listen for “Hey Tenon”",
   "secondBrain.commandCentre.settings.wake.description":
-    "Say it at any time to start talking. Keeps the microphone on and listens on this computer only.",
+    "Say it to turn Live on and start talking. Keeps the microphone on and listens on this computer only.",
   "secondBrain.commandCentre.settings.wake.size":
-    "Say it at any time to start talking. Keeps the microphone on and listens on this computer only. Downloads {{size}} MB.",
+    "Say it to turn Live on and start talking. Keeps the microphone on and listens on this computer only. Downloads {{size}} MB.",
   "secondBrain.commandCentre.settings.wake.progress": "Downloading: {{percent}}%",
   "secondBrain.commandCentre.settings.wake.listening":
     "Listening on this computer only. Pauses while another app uses the microphone or the screen is locked.",

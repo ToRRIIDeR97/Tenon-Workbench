@@ -70,6 +70,7 @@ function room(input: {
       return input.replies.shift()
     },
     lastReplyID: () => undefined,
+    thread: () => "ses_1",
   })
   return { voice, seen, saved, talkFor, play: (loudness: number) => (video = loudness) }
 }
@@ -192,14 +193,14 @@ test("answering a question carries the conversation on without repeating what wa
   expect(seen.said).toEqual(["Moved it."])
 }, 15_000)
 
-test("Live follows Speak to me until it is switched off, and only Live changes", () => {
+test("Live opens the microphone only once it is switched on, and only Live changes", () => {
   const { voice, saved } = room({ transcripts: [], replies: [], voice: true })
-  expect(voice.live()).toBe(true)
-  voice.setLive(false)
   expect(voice.live()).toBe(false)
-  expect(saved).toEqual({ voice: true, live: false })
   voice.setLive(true)
+  expect(voice.live()).toBe(true)
   expect(saved).toEqual({ voice: true, live: true })
+  voice.setLive(false)
+  expect(saved).toEqual({ voice: true, live: false })
   const quiet = room({ transcripts: [], replies: [] })
   expect(quiet.voice.live()).toBe(false)
   quiet.voice.setLive(true)

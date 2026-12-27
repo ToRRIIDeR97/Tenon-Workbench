@@ -65,24 +65,42 @@ export function VoiceStatus(props: { phase: string; heard?: string }) {
   const language = useLanguage()
   const label = () => {
     if (props.phase === "speaking") return language.t("secondBrain.commandCentre.strip.speaking")
-    if (props.phase === "listening") return language.t("secondBrain.commandCentre.voice.listening")
+    if (props.phase === "listening") return props.heard || language.t("secondBrain.commandCentre.voice.listening")
     if (props.phase === "thinking") return language.t("secondBrain.commandCentre.working")
     if (props.phase === "heard" && props.heard)
       return language.t("secondBrain.commandCentre.voice.heard", { text: props.heard })
     return ""
   }
+  const live = () => props.phase === "listening" && !!props.heard
   return (
     <Show when={label()}>
       <span
         data-slot="command-voice-status"
         data-phase={props.phase}
-        role="status"
-        class="inline-flex items-center gap-1.5 type-meta text-v2-text-text-muted"
+        class="inline-flex min-w-0 items-center gap-1.5 type-meta text-v2-text-text-muted"
       >
         <Show when={props.phase !== "heard"}>
           <span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
         </Show>
-        <span class="line-clamp-2">{label()}</span>
+        <Show
+          when={live()}
+          fallback={
+            <span role="status" class="line-clamp-2">
+              {label()}
+            </span>
+          }
+        >
+          <span class="sr-only" role="status">
+            {language.t("secondBrain.commandCentre.voice.listening")}
+          </span>
+          <span
+            aria-hidden="true"
+            data-slot="command-voice-words"
+            class="flex max-h-[3lh] flex-col justify-end overflow-hidden"
+          >
+            <span class="text-v2-text-text-base">{label()}</span>
+          </span>
+        </Show>
       </span>
     </Show>
   )

@@ -183,7 +183,7 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
       onLevel: (rms: number, other: boolean) => void,
       onLimit: () => void,
       onPartial?: (text: string) => void,
-      options: { language?: string; duck?: boolean; mine?: boolean } = {},
+      options: { language?: string; duck?: boolean; mine?: boolean; fed?: boolean } = {},
       onBands?: (values: number[]) => void,
     ): Promise<{ error?: DictationFailure }> {
       await ready
@@ -199,7 +199,12 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
       partialTarget = onPartial
       bandsTarget = onBands
       return dictation
-        .start({ language: dictationLanguageCode(options.language), duck: options.duck, mine: options.mine })
+        .start({
+          language: dictationLanguageCode(options.language),
+          duck: options.duck,
+          mine: options.mine,
+          fed: options.fed,
+        })
         .then(
           () => ({}),
           (error: unknown) => ({ error: failure(error) }),
@@ -214,6 +219,7 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
         (error: unknown) => ({ error: failure(error) }),
       )
     },
+    feed: (samples: Int16Array) => dictation.feed(samples),
     voiceChanged: () => dictation.voiceChanged(),
     async learn(model: string): Promise<{ print?: number[]; error?: string }> {
       levelTarget = undefined

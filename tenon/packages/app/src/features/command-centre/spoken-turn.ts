@@ -5,6 +5,7 @@ import { isQuietReply } from "./quiet"
 
 const QUIET_WORK_MS = 9_000
 const CHECK_MS = 300
+const QUIET_REPLY_MS = 1_500
 
 export type SpokenTurn = { update?: { id: string; text: string }; answer: string; done: boolean }
 
@@ -51,9 +52,12 @@ export async function followTurn(input: {
 }) {
   const began = Date.now()
   let said: string | undefined
+  let silentSince: number | undefined
   while (input.waiting()) {
     const turn = input.turn()
     if (turn.done && turn.answer && !input.working()) return turn.answer
+    silentSince = turn.done && !turn.answer && !input.working() ? (silentSince ?? Date.now()) : undefined
+    if (silentSince !== undefined && Date.now() - silentSince >= QUIET_REPLY_MS) return undefined
     if (turn.update && turn.update.id !== said) {
       said = turn.update.id
       await input.say(turn.update.text)

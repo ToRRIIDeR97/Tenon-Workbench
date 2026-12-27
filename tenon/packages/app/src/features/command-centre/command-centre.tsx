@@ -445,9 +445,13 @@ export const { use: useCommandCentre, provider: CommandCentreProvider } = create
       reply,
       lastReplyID: (sessionID) => lastSaid(sessionID)?.id,
       send: (text, sessionID) => send(text, sessionID),
+      thread: () => latest()?.id,
     })
     const [stripRequest, requestStrip] = createSignal<"open" | "close" | undefined>(undefined, { equals: false })
-    onCleanup(voice.stop)
+    onCleanup(() => {
+      voice.closeLive()
+      voice.stop()
+    })
 
     return {
       directory,

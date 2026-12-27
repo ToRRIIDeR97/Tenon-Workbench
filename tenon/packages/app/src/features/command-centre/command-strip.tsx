@@ -75,17 +75,22 @@ export function CommandStrip() {
 
   const voice = centre.voice
   const wakeStatus = createWakeStatus(platform.wake)
+  const microphoneLabel = () =>
+    language.t(
+      voice.ear() === "open" ? "secondBrain.commandCentre.live.listening" : "secondBrain.commandCentre.wake.on",
+    )
   const reading = () => !!targetID() && location.pathname.endsWith(`/session/${targetID()}`)
   const inView = () => state.open || reading()
   const speaking = () => voice.phase() === "speaking" && voice.sessionID() === targetID()
   const inConversation = () => voice.phase() !== "idle" && voice.sessionID() === targetID()
+  const conversing = () => voice.showing() || (inConversation() && voice.phase() !== "listening")
   const stopSpeaking = () => inConversation() && voice.stop()
 
   onCleanup(stopSpeaking)
 
   const speakText = async (text: string, sessionID: string) => {
     const finished = await voice.speak(text, sessionID)
-    if (!finished || !inView() || state.draft.trim() || !asksQuestion(text)) return
+    if (!finished || voice.ear() === "open" || !inView() || state.draft.trim() || !asksQuestion(text)) return
     const presence = await platform.reach?.presence().catch(() => undefined)
     if (presence?.focused && !presence.micBusy && inView()) await voice.carryOn(sessionID)
   }
@@ -259,6 +264,15 @@ export function CommandStrip() {
           {(active) => <CommandNudgeCard nudge={active} onOpen={() => openPopover(true)} />}
         </Show>
 
+        <Show when={!state.open && !nudge() && voice.live() && conversing()}>
+          <span
+            data-slot="command-live-words"
+            class="flex max-w-[min(540px,calc(100vw-32px))] rounded-[18px] bg-v2-background-bg-floating px-3.5 py-2 shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong"
+          >
+            <VoiceStatus phase={voice.phase()} heard={voice.heard()} />
+          </span>
+        </Show>
+
         <button
           type="button"
           data-slot="command-trigger-slit"
@@ -269,14 +283,14 @@ export function CommandStrip() {
           class="group flex h-5 min-w-20 items-center justify-center rounded-full px-2 outline-none focus-visible:ring-2 focus-visible:ring-v2-border-border-focus"
           onClick={() => openPopover()}
         >
-          <Show when={wakeStatus()?.state === "listening"}>
+          <Show when={voice.ear() === "open" || wakeStatus()?.state === "listening"}>
             <span
               data-slot="wake-listening"
-              title={language.t("secondBrain.commandCentre.wake.on")}
+              title={microphoneLabel()}
               class="order-last ml-1.5 text-v2-icon-icon-muted [&_svg]:size-3"
             >
               <MicIcon />
-              <span class="sr-only">{language.t("secondBrain.commandCentre.wake.on")}</span>
+              <span class="sr-only">{microphoneLabel()}</span>
             </span>
           </Show>
           <span
@@ -336,9 +350,6 @@ export function CommandStrip() {
             <div data-slot="command-bar-drawer" class="flex flex-col border-b border-v2-border-border-muted">
               <div class="flex items-center justify-between gap-2 border-b border-v2-border-border-muted px-3 py-1.5">
                 <div class="flex min-w-0 items-center gap-2">
-                  <Show when={inConversation()}>
-                    <VoiceStatus phase={voice.phase()} heard={voice.heard()} />
-                  </Show>
                   <Show when={centre.lastWriteOf(targetID())} keyed>
                     {(write) => (
                       <Show
@@ -438,6 +449,11 @@ export function CommandStrip() {
             </div>
           </Show>
 
+          <Show when={state.open && conversing()}>
+            <div data-slot="command-bar-voice" class="flex px-4 pt-3">
+              <VoiceStatus phase={voice.phase()} heard={voice.heard()} />
+            </div>
+          </Show>
           <div class="flex items-center gap-1.5 pl-4 pr-3 pt-3">
             <Show
               when={working() || centre.sending() || speaking()}
@@ -455,7 +471,7 @@ export function CommandStrip() {
               value={state.draft}
               onInput={(event) => {
                 setState("draft", event.currentTarget.value)
-                if (voice.phase() === "listening") stopSpeaking()
+                if (voice.phase() === "listening" && voice.ear() !== "open") stopSpeaking()
               }}
               onKeyDown={handleKeyDown}
               class="max-h-28 min-h-[24px] flex-1 resize-none border-none bg-transparent py-0.5 text-[14px] leading-6 text-v2-text-text-base outline-none placeholder:text-v2-text-text-faint disabled:opacity-50"

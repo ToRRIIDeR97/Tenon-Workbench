@@ -15,6 +15,7 @@ export {
 export { useCommand } from "./context/command"
 export { loadLocaleDict, normalizeLocale, type Locale, useLanguage } from "./context/language"
 export { useWslServers } from "./wsl/context"
+export { microphone } from "./features/command-centre/microphone"
 export {
   type DictationPlatform,
   type ReachCard,

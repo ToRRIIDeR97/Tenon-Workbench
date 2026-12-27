@@ -241,6 +241,7 @@ const api: ElectronAPI = {
   reach: {
     idle: () => ipcRenderer.invoke("reach-idle"),
     presence: () => ipcRenderer.invoke("reach-presence"),
+    microphoneFree: (open) => ipcRenderer.invoke("reach-microphone-free", open),
     claim: (id) => ipcRenderer.invoke("reach-claim", id),
     pending: (waiting) => ipcRenderer.invoke("reach-pending", waiting),
     card: (card) => ipcRenderer.invoke("reach-card", card),
@@ -264,6 +265,7 @@ const api: ElectronAPI = {
   },
   dictation: {
     start: (options) => ipcRenderer.invoke("dictation-start", options),
+    feed: (samples) => ipcRenderer.invoke("dictation-feed", samples),
     stop: () => ipcRenderer.invoke("dictation-stop"),
     transcribe: (samples) => ipcRenderer.invoke("dictation-transcribe", samples),
     cancel: () => ipcRenderer.invoke("dictation-cancel"),

@@ -55,7 +55,13 @@ export type DictationModelState = {
 }
 export type DictationDownloadProgress = { id: DictationModelID; received: number; total: number }
 export type DictationPlatform = {
-  start(options?: { language?: string; duck?: boolean; mine?: boolean }): Promise<{ error?: DictationFailure }>
+  start(options?: {
+    language?: string
+    duck?: boolean
+    mine?: boolean
+    fed?: boolean
+  }): Promise<{ error?: DictationFailure }>
+  feed?(samples: Int16Array): Promise<void>
   stop(): Promise<{ text?: string; error?: DictationFailure }>
   cancel(): Promise<void>
   warm?(): Promise<void>
@@ -81,6 +87,11 @@ export type DictationPlatform = {
   cancelDownload(id: DictationModelID): Promise<void>
   onDownloadProgress(cb: (progress: DictationDownloadProgress) => void): () => void
   openPermissionSettings(): Promise<void>
+}
+
+export type MicrophoneChunk = (samples: Int16Array, rms: number) => void
+export type MicrophonePlatform = {
+  open(onChunk: MicrophoneChunk, onEnded: () => void): Promise<{ close(): void }>
 }
 
 export type SpeechStatus = {
@@ -143,6 +154,7 @@ export type ReachCardAction = "open" | "dismiss" | "listen"
 export type ReachPlatform = {
   idle(): Promise<number>
   presence(): Promise<ReachPresence>
+  microphoneFree?(open: boolean): Promise<boolean>
   claim(id: string): Promise<boolean>
   pending(waiting: boolean): Promise<void>
   card(card: ReachCard | null): Promise<void>
@@ -399,6 +411,8 @@ type PlatformBase = {
   googleCalendar?: GoogleCalendarPlatform
 
   dictation?: DictationPlatform
+
+  microphone?: MicrophonePlatform
 
   speech?: SpeechPlatform
 

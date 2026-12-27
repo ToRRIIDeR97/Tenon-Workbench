@@ -92,7 +92,11 @@ export function stopVoice() {
   }
 }
 
-export async function say(speech: SpeechPlatform | undefined, text: string): Promise<boolean> {
+export async function say(
+  speech: SpeechPlatform | undefined,
+  text: string,
+  onChunk?: (index: number) => void,
+): Promise<boolean> {
   stopVoice()
   const mine = generation
   const current = () => mine === generation
@@ -117,6 +121,7 @@ export async function say(speech: SpeechPlatform | undefined, text: string): Pro
     if (!current()) return false
     if (!made?.audio) return made?.error === "engine_failed" ? systemVoice(chunks.slice(index).join(" ")) : false
     next = make(index + 1)
+    onChunk?.(index)
     await play(made.audio).catch(() => undefined)
     if (!current()) return false
   }
