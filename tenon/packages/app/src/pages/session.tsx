@@ -77,7 +77,6 @@ import {
   createSessionComposerController,
   createSessionComposerRegionController,
   SessionComposerRegion,
-  SessionRevertTray,
 } from "@/pages/session/composer"
 import {
   SECTION_TAB,
@@ -2312,7 +2311,6 @@ export default function Page() {
                     controller={promptController}
                     harness={sessionHarness}
                     borderUnderlay
-                    header={<SessionRevertTray dock={controller.revert} />}
                     boxHeader={
                       commandThread() ? (
                         <CommandSetupPill instances={sessionHarness.instances()} />

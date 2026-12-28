@@ -137,7 +137,7 @@ export function SessionComposerRegion(props: {
               <Show
                 when={controller.promptReady()}
                 fallback={
-                  <div>
+                  <div class="flex flex-col gap-2">
                     <SessionRevertTray dock={controller.revert} />
                     <div class="w-full min-h-32 md:min-h-40 rounded-[28px] bg-v2-background-bg-layer-01 px-5 py-4 text-v2-text-text-muted whitespace-pre-wrap pointer-events-none">
                       {controller.handoffPrompt() || language.t("prompt.loading")}
@@ -147,7 +147,7 @@ export function SessionComposerRegion(props: {
               >
                 <div
                   classList={{
-                    "relative z-(--z-composer)": true,
+                    "relative z-(--z-composer) flex flex-col gap-2": true,
                     "animate-enter": handedOff,
                   }}
                 >
@@ -158,6 +158,9 @@ export function SessionComposerRegion(props: {
                       )}
                     </Show>
                   </Reveal>
+                  <Show when={!controller.child()}>
+                    <SessionRevertTray dock={controller.revert} />
+                  </Show>
                   <Show when={controller.child()} fallback={props.promptInput}>
                     <div
                       ref={controller.setPromptRef}
