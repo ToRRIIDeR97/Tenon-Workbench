@@ -236,7 +236,11 @@ export function AgentHands(props: { ctrl: SidebarController; queue: WaitingReque
         ? "secondBrain.commandCentre.hands.steered"
         : action.kind === "stop"
           ? "secondBrain.commandCentre.hands.stopped"
-          : "secondBrain.commandCentre.hands.started",
+          : action.kind === "permission"
+            ? action.reply === "reject"
+              ? "secondBrain.commandCentre.hands.denied"
+              : "secondBrain.commandCentre.hands.approved"
+            : "secondBrain.commandCentre.hands.started",
     )
 
   return (

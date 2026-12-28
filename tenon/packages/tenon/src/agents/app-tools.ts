@@ -19,12 +19,15 @@ import { Global } from "@tenon/core/global"
 import { HarnessAppTools } from "@tenon/core/harness/app-tools"
 import { Location } from "@tenon/core/location"
 import { LocationServiceMap, locationServiceMapLayer } from "@tenon/core/location-services"
+import { PermissionV2 } from "@tenon/core/permission"
 import { Pty } from "@tenon/core/pty"
 import { PtyID } from "@tenon/core/pty/schema"
+import { QuestionV2 } from "@tenon/core/question"
 import { AbsolutePath } from "@tenon/core/schema"
 import { SessionV2 } from "@tenon/core/session"
 import type { SessionMessage } from "@tenon/core/session/message"
 import { canonicalDirectory } from "@tenon/core/util/directory"
+import type { PermissionV1 } from "@tenon/core/v1/permission"
 import { Harness } from "@tenon/schema/harness"
 import { Cause, Context, Effect, Exit, Layer, Option, Schema } from "effect"
 import { randomBytes } from "node:crypto"
@@ -56,6 +59,14 @@ const STUCK_MINUTES = 10
 const UNDO_LIMIT = 500
 const UNDO_TTL_MS = 24 * 60 * 60_000
 const LOG_AUTHOR = "agent"
+
+type PendingPermission = {
+  readonly id: string
+  readonly sessionID: string
+  readonly permission: string
+  readonly patterns: ReadonlyArray<string>
+}
+type RootPermission = { readonly root: string; readonly request: PendingPermission }
 
 const projectIdField = {
   type: "string",
@@ -367,7 +378,7 @@ export const COMMAND_TOOLS: ReadonlyArray<HarnessAppTools.Tool> = [
       name: "threads_overview",
       annotations: readOnly,
       description:
-        "List the workspace's Projects (id, name and folder, including Projects with no threads yet) and the root threads of every Project (and the workspace's own threads), newest first, with title, Project, updated time and state: needs_you (waiting on the user), running or idle. Use a Project's id as project_lead's or delegate_to_project's project_id.",
+        "List the workspace's Projects (id, name and folder, including Projects with no threads yet) and the root threads of every Project (and the workspace's own threads), newest first, with title, Project, updated time, state (needs_you while a permission or question waits on the user, running or idle) and pendingPermissions: permission requests the thread or its agents are waiting on (id, sessionID, permission and patterns). Use a Project's id as project_lead's or delegate_to_project's project_id, and pass a thread's id and a pending permission's id to permission_reply.",
       inputSchema: {
         type: "object",
         properties: {
@@ -392,7 +403,7 @@ export const COMMAND_TOOLS: ReadonlyArray<HarnessAppTools.Tool> = [
     {
       name: "thread_message",
       description:
-        "Send a steering message to a Project thread: it is delivered at the thread's next safe point and the thread carries on with it. The user sees it in the thread and in the Command Centre's log. This cannot answer a permission request or a question the thread is waiting on.",
+        "Send a steering message to a Project thread: it is delivered at the thread's next safe point and the thread carries on with it. The user sees it in the thread and in the Command Centre's log. This cannot answer a question the thread is waiting on or a pending permission request; use permission_reply for permission requests.",
       inputSchema: {
         type: "object",
         properties: { threadId: threadIdField, text: { type: "string" } },
@@ -408,6 +419,26 @@ export const COMMAND_TOOLS: ReadonlyArray<HarnessAppTools.Tool> = [
         type: "object",
         properties: { threadId: threadIdField },
         required: ["threadId"],
+        additionalProperties: false,
+      },
+    },
+    {
+      name: "permission_reply",
+      permission: { action: "permission_reply", field: "threadId" },
+      description:
+        "Approve or deny a permission request (shell, edit, web, MCP or an app tool) that a Project thread or one of its agents is waiting on. Pass the threadId and requestId from threads_overview's pendingPermissions. Use once to allow just this request, always to allow it and matching requests from now on, or reject to deny it (an optional message says why). Always is not offered for external_directory. Every reply is logged for the user.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: threadIdField,
+          requestId: {
+            type: "string",
+            description: "A pending permission request id (per_…) from threads_overview's pendingPermissions.",
+          },
+          reply: { type: "string", enum: ["once", "always", "reject"], description: "once, always or reject." },
+          message: { type: "string", description: "Why it was denied; shown to the thread when reply is reject." },
+        },
+        required: ["threadId", "requestId", "reply"],
         additionalProperties: false,
       },
     },
@@ -433,6 +464,12 @@ const commandArgs = {
   thread_read: Schema.Struct({ threadId: Schema.String, limit: Schema.optional(Schema.Number) }),
   thread_message: Schema.Struct({ threadId: Schema.String, text: Schema.String }),
   thread_stop: Schema.Struct({ threadId: Schema.String }),
+  permission_reply: Schema.Struct({
+    threadId: Schema.String,
+    requestId: Schema.String,
+    reply: Schema.Literals(["once", "always", "reject"]),
+    message: Schema.optional(Schema.String),
+  }),
 }
 
 const Args = {
@@ -1077,6 +1114,10 @@ const commandTool = Effect.fnUntraced(function* (
     const args = yield* decode(name, commandArgs.thread_stop, input)
     return yield* threadStop(yield* commandScope(sessionID, input), args)
   }
+  if (name === "permission_reply") {
+    const args = yield* decode(name, commandArgs.permission_reply, input)
+    return yield* permissionReply(yield* commandScope(sessionID, input), args)
+  }
   if (name === "mail_search") {
     const args = yield* decode(name, MailTools.Args.mail_search, input)
     return yield* mail("/search", args)
@@ -1172,8 +1213,8 @@ const threadStates = Effect.fnUntraced(function* (folders: ReadonlyArray<ThreadF
   const sessions = yield* Session.Service
   const store = yield* InstanceStore.Service
   const statuses = yield* SessionStatus.Service
-  const permissions = yield* Permission.Service
-  const questions = yield* Question.Service
+  const legacyPermissions = yield* Permission.Service
+  const legacyQuestions = yield* Question.Service
   const modern = yield* SessionV2.Service
   const roots = new Map<string, string>()
   const rootOf = (id: SessionID): Effect.Effect<string> =>
@@ -1194,25 +1235,80 @@ const threadStates = Effect.fnUntraced(function* (folders: ReadonlyArray<ThreadF
   const inFolders = yield* Effect.forEach(
     folders,
     (folder) =>
-      store
-        .provide(
-          { directory: folder.directory },
-          Effect.all({ status: statuses.list(), asked: permissions.list(), questions: questions.list() }),
+      Effect.gen(function* () {
+        const legacy = yield* store
+          .provide(
+            { directory: folder.directory },
+            Effect.all({ status: statuses.list(), asked: legacyPermissions.list(), questions: legacyQuestions.list() }),
+          )
+          .pipe(
+            Effect.orElseSucceed(() => ({
+              status: new Map<SessionID, SessionStatus.Info>(),
+              asked: [] as ReadonlyArray<PermissionV1.Request>,
+              questions: [] as ReadonlyArray<{ sessionID: SessionID }>,
+            })),
+          )
+        const current = yield* inDirectory(
+          folder.directory,
+          Effect.gen(function* () {
+            const permissions = yield* PermissionV2.Service
+            const questions = yield* QuestionV2.Service
+            return { asked: yield* permissions.list(), questions: yield* questions.list() }
+          }),
+        ).pipe(
+          Effect.orElseSucceed(() => ({
+            asked: [] as ReadonlyArray<PermissionV2.Request>,
+            questions: [] as ReadonlyArray<QuestionV2.Request>,
+          })),
         )
-        .pipe(
-          Effect.flatMap((found) =>
-            Effect.all({
-              running: rootsOf(found.status.keys()),
-              asked: rootsOf([...found.asked, ...found.questions].map((request) => request.sessionID)),
-            }),
+        const pending: PendingPermission[] = [
+          ...legacy.asked.map((request) => ({
+            id: String(request.id),
+            sessionID: String(request.sessionID),
+            permission: request.permission,
+            patterns: [...request.patterns],
+          })),
+          ...current.asked.map((request) => ({
+            id: String(request.id),
+            sessionID: String(request.sessionID),
+            permission: request.action,
+            patterns: [...request.resources],
+          })),
+        ]
+        const mapped = yield* Effect.forEach(pending, (request) => {
+          const id = Option.getOrUndefined(Schema.decodeUnknownOption(SessionID)(request.sessionID))
+          return id ? rootOf(id).pipe(Effect.map((root) => ({ root, request }))) : Effect.succeed(undefined)
+        })
+        return {
+          running: yield* rootsOf(legacy.status.keys()),
+          asked: yield* rootsOf(
+            [...legacy.asked, ...legacy.questions, ...current.asked, ...current.questions].map(
+              (request) => request.sessionID,
+            ),
           ),
-          Effect.orElseSucceed(() => ({ running: [] as string[], asked: [] as string[] })),
-        ),
+          permissions: mapped.filter((item): item is RootPermission => item !== undefined),
+        }
+      }).pipe(
+        Effect.orElseSucceed(() => ({
+          running: [] as string[],
+          asked: [] as string[],
+          permissions: [] as RootPermission[],
+        })),
+      ),
     { concurrency: 4 },
   )
   const running = new Set([...active, ...inFolders.flatMap((item) => item.running)])
   const asked = new Set(inFolders.flatMap((item) => item.asked))
-  return (id: string) => (asked.has(id) ? "needs_you" : running.has(id) ? "running" : "idle")
+  const permissions = new Map<string, PendingPermission[]>()
+  for (const item of inFolders.flatMap((found) => found.permissions)) {
+    const list = permissions.get(item.root)
+    if (list) list.push(item.request)
+    else permissions.set(item.root, [item.request])
+  }
+  return {
+    stateOf: (id: string) => (asked.has(id) ? "needs_you" : running.has(id) ? "running" : "idle"),
+    permissions,
+  }
 })
 
 const notifyUser = Effect.fnUntraced(function* (sessionID: string, args: typeof commandArgs.notify_user.Type) {
@@ -1246,7 +1342,7 @@ const notifyUser = Effect.fnUntraced(function* (sessionID: string, args: typeof 
 const systemDiagnostics = Effect.fnUntraced(function* (scope: Scope) {
   const sessions = yield* Session.Service
   const folders = yield* threadFolders(scope.workspace)
-  const stateOf = yield* threadStates(folders)
+  const { stateOf } = yield* threadStates(folders)
   const now = Date.now()
   const listed = yield* Effect.forEach(
     folders,
@@ -1385,7 +1481,7 @@ const threadsOverview = Effect.fnUntraced(function* (scope: Scope, args: typeof 
     )
     .sort((left, right) => right.session.time.updated - left.session.time.updated)
     .slice(0, limit)
-  const stateOf = yield* threadStates(folders)
+  const states = yield* threadStates(folders)
   return {
     workspace: scope.workspace,
     projects: folders
@@ -1398,7 +1494,8 @@ const threadsOverview = Effect.fnUntraced(function* (scope: Scope, args: typeof 
       project: folderName(item.project, item.session.directory),
       ...(item.project ? { projectId: item.project.id } : {}),
       updatedAt: item.session.time.updated,
-      state: stateOf(item.session.id),
+      state: states.stateOf(item.session.id),
+      pendingPermissions: states.permissions.get(item.session.id) ?? [],
     })),
   }
 })
@@ -1517,6 +1614,107 @@ const threadStop = Effect.fnUntraced(function* (scope: Scope, args: typeof comma
   yield* logAction(scope, "stop", target)
   announce(scope, "stop", target.session.title, {}, { session: target.session.id })
   return { stopped: true, threadId: target.session.id, title: target.session.title }
+})
+
+const threadTree = Effect.fnUntraced(function* (root: Session.Info) {
+  const sessions = yield* Session.Service
+  const walk = (session: Session.Info, seen: Set<string>): Effect.Effect<Session.Info[]> =>
+    Effect.gen(function* () {
+      if (seen.has(session.id)) return []
+      seen.add(session.id)
+      const children = yield* sessions.children(session.id).pipe(Effect.orElseSucceed(() => []))
+      const rest = yield* Effect.forEach(children, (child) => walk(child, seen))
+      return [session, ...rest.flat()]
+    })
+  return yield* walk(root, new Set())
+})
+
+const permissionReply = Effect.fnUntraced(function* (scope: Scope, args: typeof commandArgs.permission_reply.Type) {
+  const target = yield* projectThread(scope, "permission_reply", args.threadId)
+  const tree = yield* threadTree(target.session)
+  const ids = new Set(tree.map((session) => String(session.id)))
+  const store = yield* InstanceStore.Service
+  const legacyPermission = yield* Permission.Service
+  const modern = yield* Effect.forEach([...new Set(tree.map((session) => session.workspaceID))], (workspaceID) =>
+    inDirectory(
+      target.session.directory,
+      PermissionV2.Service.pipe(Effect.flatMap((service) => service.list())),
+      workspaceID,
+    ).pipe(
+      Effect.orElseSucceed(() => [] as ReadonlyArray<PermissionV2.Request>),
+      Effect.map((requests) => ({ workspaceID, requests })),
+    ),
+  )
+  const modernFound = modern
+    .flatMap((item) =>
+      item.requests
+        .filter((request) => String(request.id) === args.requestId && ids.has(String(request.sessionID)))
+        .map((request) => ({ request, workspaceID: item.workspaceID })),
+    )
+    .at(0)
+  const legacyFound = modernFound
+    ? undefined
+    : (yield* store
+        .provide({ directory: target.session.directory }, legacyPermission.list())
+        .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<PermissionV1.Request>))).find(
+        (request) => String(request.id) === args.requestId && ids.has(String(request.sessionID)),
+      )
+  if (!modernFound && !legacyFound)
+    return yield* new ToolError({
+      message: `No pending permission request ${args.requestId} is waiting on that thread.`,
+    })
+  const permission = modernFound ? modernFound.request.action : legacyFound!.permission
+  const patterns = modernFound ? modernFound.request.resources : legacyFound!.patterns
+  if (args.reply === "always" && permission === "external_directory")
+    return yield* new ToolError({
+      message: "Always allow isn't offered for access outside the workspace folder; reply once or reject instead.",
+    })
+  const message = args.message?.trim()
+  if (modernFound) {
+    yield* inDirectory(
+      target.session.directory,
+      Effect.gen(function* () {
+        const service = yield* PermissionV2.Service
+        return yield* service.reply({
+          requestID: modernFound.request.id,
+          reply: args.reply,
+          ...(message ? { message } : {}),
+        })
+      }),
+      modernFound.workspaceID,
+    ).pipe(Effect.mapError(() => new ToolError({ message: "That permission request is no longer waiting." })))
+  } else {
+    yield* store
+      .provide(
+        { directory: target.session.directory },
+        legacyPermission.reply({
+          requestID: legacyFound!.id,
+          reply: args.reply,
+          ...(message ? { message } : {}),
+        }),
+      )
+      .pipe(Effect.mapError(() => new ToolError({ message: "That permission request is no longer waiting." })))
+  }
+  const summary = patterns.length > 0 ? `${permission}: ${patterns.join(" · ")}` : permission
+  yield* recordAction({
+    id: `act_${ulid()}`,
+    at: Date.now(),
+    kind: "permission",
+    sessionID: target.session.id,
+    title: target.session.title,
+    ...(target.project ? { project: target.project.name } : {}),
+    reply: args.reply,
+    text: summary,
+    by: scope.session.id,
+  })
+  return {
+    replied: true,
+    threadId: target.session.id,
+    requestId: args.requestId,
+    reply: args.reply,
+    permission,
+    patterns: [...patterns],
+  }
 })
 
 const logAction = (scope: Scope, kind: "message" | "stop", target: ThreadTarget, text?: string) =>
@@ -1717,12 +1915,23 @@ const projectFor = Effect.fnUntraced(function* (
   return found.find((item) => key(item.directory) === target)?.card
 })
 
-const inDirectory = <A, E, R>(directory: string, effect: Effect.Effect<A, E, R>) =>
+const inDirectory = <A, E, R>(
+  directory: string,
+  effect: Effect.Effect<A, E, R>,
+  workspaceID?: NonNullable<Session.Info["workspaceID"]>,
+) =>
   Effect.gen(function* () {
     const locations = yield* LocationServiceMap.Service
     return yield* effect.pipe(
       Effect.provideService(Global.Service, Global.make()),
-      Effect.provide(locations.get(Location.Ref.make({ directory: AbsolutePath.make(directory) }))),
+      Effect.provide(
+        locations.get(
+          Location.Ref.make({
+            directory: AbsolutePath.make(directory),
+            ...(workspaceID === undefined ? {} : { workspaceID }),
+          }),
+        ),
+      ),
     )
   })
 

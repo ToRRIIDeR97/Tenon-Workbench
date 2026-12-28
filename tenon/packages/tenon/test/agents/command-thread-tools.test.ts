@@ -70,7 +70,53 @@ const actions = (headers: Record<string, string>, since?: number) =>
   )
 
 type Result = { isError: boolean; value: unknown }
-type Overview = { threads: { id: string; title: string; project: string; projectId?: string; state: string }[] }
+type Overview = {
+  threads: {
+    id: string
+    title: string
+    project: string
+    projectId?: string
+    state: string
+    pendingPermissions: { id: string; sessionID: string; permission: string; patterns: string[] }[]
+  }[]
+}
+
+const warmLocation = (headers: Record<string, string>, directory: string) =>
+  request(`/api/model?location[directory]=${encodeURIComponent(directory)}`, { headers }).pipe(
+    Effect.flatMap(json<unknown>),
+    Effect.asVoid,
+  )
+
+const modernThread = (headers: Record<string, string>, directory: string) =>
+  request("/api/session", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ location: { directory } }),
+  }).pipe(
+    Effect.flatMap(json<{ data: { id: string; title: string } }>),
+    Effect.map((value) => value.data),
+    Effect.tap(() => warmLocation(headers, directory)),
+  )
+
+const askPermission = (
+  headers: Record<string, string>,
+  sessionID: string,
+  input: { id: string; action: string; resources: string[]; save?: string[] },
+) =>
+  request(`/api/session/${sessionID}/permission`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(input),
+  }).pipe(
+    Effect.flatMap(json<{ data: { id: string; effect: string } }>),
+    Effect.map((value) => value.data),
+  )
+
+const pendingIn = (headers: Record<string, string>, folder: string) =>
+  request(`/api/permission/request?location[directory]=${encodeURIComponent(folder)}`, { headers }).pipe(
+    Effect.flatMap(json<{ data: { id: string; sessionID: string }[] }>),
+    Effect.map((value) => value.data),
+  )
 
 const say = (sessionID: SessionID, role: "user" | "assistant", text: string) =>
   Effect.gen(function* () {
@@ -239,6 +285,14 @@ describe("Command Centre thread tools", () => {
           expect(`${name} ${target.title}: ${result.isError}`).toBe(`${name} ${target.title}: true`)
         }
       }
+      for (const target of [stray, other, command]) {
+        const result = yield* call("permission_reply", {
+          threadId: target.id,
+          requestId: "per_missing",
+          reply: "once",
+        })
+        expect(`permission_reply ${target.title}: ${result.isError}`).toBe(`permission_reply ${target.title}: true`)
+      }
       expect(String((yield* call("thread_stop", { threadId: command.id })).value)).toContain("own thread")
       expect(String((yield* call("thread_stop", { threadId: other.id })).value)).toContain("Command Centre thread")
       expect(String((yield* call("thread_read", { threadId: stray.id })).value)).toContain("root threads")
@@ -267,9 +321,17 @@ describe("Command Centre thread tools", () => {
       for (const caller of [alpha, general]) {
         const names = AgentAppTools.list({ sessionID: caller.id }).map((tool) => tool.name)
         expect(names).not.toContain("thread_message")
+        expect(names).not.toContain("permission_reply")
         const result = yield* call("thread_stop", { threadId: general.id }, caller.id)
         expect(result.isError).toBe(true)
         expect(String(result.value)).toContain("only available in the Command Centre")
+        const permission = yield* call(
+          "permission_reply",
+          { threadId: general.id, requestId: "per_missing", reply: "once" },
+          caller.id,
+        )
+        expect(permission.isError).toBe(true)
+        expect(String(permission.value)).toContain("only available in the Command Centre")
       }
       expect(yield* CommandActionLog.read).toEqual([])
     }),
@@ -410,5 +472,143 @@ describe("Command Centre thread tools", () => {
       expect((yield* call("thread_stop", {})).isError).toBe(true)
       expect(yield* CommandActionLog.read).toEqual([])
     }),
+  )
+
+  it.instance(
+    "a modern thread's pending permission is listed by threads_overview and answered by permission_reply",
+    () =>
+      Effect.gen(function* () {
+        const { headers, command, alpha, call } = yield* setup
+        const thread = yield* modernThread(headers, alpha.directory)
+        const asked = yield* askPermission(headers, thread.id, {
+          id: "per_v2_pending",
+          action: "bash",
+          resources: ["git status"],
+          save: ["git status"],
+        })
+        expect(asked).toEqual({ id: "per_v2_pending", effect: "ask" })
+        const overview = (yield* call("threads_overview", {})).value as Overview
+        expect(overview.threads.find((item) => item.id === thread.id)).toMatchObject({
+          state: "needs_you",
+          pendingPermissions: [
+            { id: "per_v2_pending", sessionID: thread.id, permission: "bash", patterns: ["git status"] },
+          ],
+        })
+
+        const replied = yield* call("permission_reply", {
+          threadId: thread.id,
+          requestId: "per_v2_pending",
+          reply: "once",
+        })
+        expect(replied.isError).toBe(false)
+        expect(replied.value).toMatchObject({
+          replied: true,
+          threadId: thread.id,
+          requestId: "per_v2_pending",
+          reply: "once",
+          permission: "bash",
+          patterns: ["git status"],
+        })
+        expect(yield* pendingIn(headers, alpha.directory)).toEqual([])
+        const after = (yield* call("threads_overview", {})).value as Overview
+        expect(after.threads.find((item) => item.id === thread.id)).toMatchObject({
+          state: "idle",
+          pendingPermissions: [],
+        })
+        expect((yield* CommandActionLog.read)[0]).toMatchObject({
+          kind: "permission",
+          sessionID: thread.id,
+          title: thread.title,
+          project: "Alpha",
+          reply: "once",
+          text: "bash: git status",
+          by: command.id,
+        })
+      }),
+  )
+
+  it.instance(
+    "permission_reply refuses another thread's request and external_directory always, and answers child agents",
+    () =>
+      Effect.gen(function* () {
+        const { test, headers, alpha, call } = yield* setup
+        const thread = yield* modernThread(headers, alpha.directory)
+        yield* askPermission(headers, thread.id, { id: "per_alpha", action: "bash", resources: ["git status"] })
+        const child = yield* Session.use
+          .create({ title: "Worker", parentID: alpha.id })
+          .pipe(provideInstanceEffect(alpha.directory))
+        yield* askPermission(headers, child.id, { id: "per_child", action: "edit", resources: ["src/app.ts"] })
+
+        const overview = (yield* call("threads_overview", {})).value as Overview
+        expect(overview.threads.find((item) => item.id === alpha.id)).toMatchObject({
+          state: "needs_you",
+          pendingPermissions: [{ id: "per_child", sessionID: child.id, permission: "edit", patterns: ["src/app.ts"] }],
+        })
+
+        const beta = yield* request("/second-brain/projects", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ name: "Beta", outcome: "y" }),
+        }).pipe(Effect.flatMap(json<{ id: string; location?: { path?: string } }>))
+        const betaFolder = path.join(test.directory, beta.location?.path ?? "projects/Beta")
+        yield* Effect.promise(() => mkdir(betaFolder, { recursive: true }))
+        const betaThread = yield* modernThread(headers, betaFolder)
+        yield* askPermission(headers, betaThread.id, { id: "per_beta", action: "bash", resources: ["rm -rf build"] })
+
+        const foreign = yield* call("permission_reply", {
+          threadId: thread.id,
+          requestId: "per_beta",
+          reply: "once",
+        })
+        expect(foreign.isError).toBe(true)
+        expect(yield* pendingIn(headers, betaFolder)).toHaveLength(1)
+
+        yield* askPermission(headers, thread.id, {
+          id: "per_external",
+          action: "external_directory",
+          resources: ["/etc/*"],
+        })
+        const always = yield* call("permission_reply", {
+          threadId: thread.id,
+          requestId: "per_external",
+          reply: "always",
+        })
+        expect(always.isError).toBe(true)
+        expect(String(always.value)).toContain("Always allow")
+        expect((yield* pendingIn(headers, alpha.directory)).map((item) => item.id).toSorted()).toEqual(
+          ["per_alpha", "per_child", "per_external"].toSorted(),
+        )
+
+        const rejected = yield* call("permission_reply", {
+          threadId: thread.id,
+          requestId: "per_external",
+          reply: "reject",
+          message: "Keep inside the folder.",
+        })
+        expect(rejected.isError).toBe(false)
+        expect(rejected.value).toMatchObject({
+          reply: "reject",
+          permission: "external_directory",
+          patterns: ["/etc/*"],
+        })
+        expect((yield* pendingIn(headers, alpha.directory)).map((item) => item.id)).toEqual(["per_child"])
+
+        const childReply = yield* call("permission_reply", {
+          threadId: alpha.id,
+          requestId: "per_child",
+          reply: "once",
+        })
+        expect(childReply.isError).toBe(false)
+        expect(childReply.value).toMatchObject({ replied: true, threadId: alpha.id, requestId: "per_child" })
+
+        const missing = yield* call("permission_reply", {
+          threadId: thread.id,
+          requestId: "per_missing",
+          reply: "once",
+        })
+        expect(missing.isError).toBe(true)
+        expect(yield* pendingIn(headers, alpha.directory)).toEqual([])
+        expect((yield* CommandActionLog.read).map((action) => action.kind)).toEqual(["permission", "permission"])
+      }),
   )
 })

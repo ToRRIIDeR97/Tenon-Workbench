@@ -238,6 +238,7 @@ describe("AC-9 her instructions", () => {
       "Command Centre/Projects.md",
       "Command Centre/Decisions.md",
       "spoken",
+      "permission_reply",
     ])
       expect(COMMAND_AGENT).toContain(phrase)
   })
