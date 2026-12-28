@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   hasExistingWebState,
   initialAgentVisibility,
+  migratePermissions,
   migrateSounds,
   modelProvider,
   newThreadChoice,
@@ -99,5 +100,27 @@ describe("sound defaults", () => {
     expect(migrateSounds(moved)).toBe(moved)
     expect(migrateSounds({ general: {} })).toEqual({ general: {} })
     expect(migrateSounds(null)).toBe(null)
+  })
+})
+
+describe("permission settings migration", () => {
+  test("moves the earlier auto-approve flag to a permission mode", () => {
+    expect(migratePermissions({ permissions: { autoApprove: true } })).toEqual({ permissions: { mode: "full" } })
+    expect(migratePermissions({ permissions: { autoApprove: false } })).toEqual({ permissions: { mode: "ask" } })
+  })
+
+  test("keeps a saved mode and drops the earlier flag", () => {
+    expect(migratePermissions({ permissions: { autoApprove: true, mode: "edit" } })).toEqual({
+      permissions: { mode: "edit" },
+    })
+    expect(migratePermissions({ permissions: { mode: "full" } })).toEqual({ permissions: { mode: "full" } })
+    expect(migratePermissions({ permissions: { mode: "unknown" } })).toEqual({ permissions: { mode: "ask" } })
+  })
+
+  test("leaves profiles without permissions untouched", () => {
+    const profile = { general: {} }
+    expect(migratePermissions(profile)).toBe(profile)
+    expect(migratePermissions(null)).toBe(null)
+    expect(migratePermissions({ permissions: "allow" })).toEqual({ permissions: "allow" })
   })
 })

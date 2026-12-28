@@ -14,6 +14,7 @@ import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { useUpdaterAction } from "../updater-action"
 import { useSettings, type ThreadWidth } from "@/context/settings"
+import { permissionModes, type PermissionMode } from "@/context/permission-auto-respond"
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
 import {
@@ -24,7 +25,6 @@ import {
   createSoundSettingsController,
   soundOptions,
   type AppearanceSettingsController,
-  type PermissionScopeController,
   type ShellSettingsController,
   type SoundSettingsController,
 } from "./general-controllers"
@@ -66,23 +66,32 @@ const soundSettings = {
   },
 } as const
 
-const PermissionScopeSetting: Component<{ controller: PermissionScopeController }> = (props) => {
+const PermissionModeSetting: Component<{
+  title: string
+  description: string
+  action: string
+  value: PermissionMode
+  onChange: (mode: PermissionMode) => void
+}> = (props) => {
   const language = useLanguage()
   return (
-    <SettingsRowV2
-      title={language.t("command.permissions.autoaccept.enable")}
-      description={props.controller.enabled() ? undefined : language.t("secondBrain.settings.autoAcceptNeedsThread")}
-    >
-      <div data-action="settings-auto-accept-permissions">
-        <Switch
-          checked={props.controller.accepting()}
-          disabled={!props.controller.enabled()}
-          onChange={props.controller.set}
-          hideLabel
-        >
-          {language.t("command.permissions.autoaccept.enable")}
-        </Switch>
-      </div>
+    <SettingsRowV2 title={props.title} description={props.description}>
+      <SegmentedControlV2
+        data-action={props.action}
+        aria-label={props.title}
+        value={props.value}
+        onChange={(value) => {
+          if (value === "ask" || value === "edit" || value === "full") props.onChange(value)
+        }}
+      >
+        <For each={permissionModes}>
+          {(mode) => (
+            <SegmentedControlItemV2 value={mode} title={language.t(`secondBrain.permissionMode.${mode}.detail`)}>
+              {language.t(`secondBrain.permissionMode.${mode}`)}
+            </SegmentedControlItemV2>
+          )}
+        </For>
+      </SegmentedControlV2>
     </SettingsRowV2>
   )
 }
@@ -505,7 +514,23 @@ export const SettingsGeneralV2: Component<{
       <SettingsListV2>
         <LanguageSetting />
 
-        <PermissionScopeSetting controller={permissionScope} />
+        <PermissionModeSetting
+          title={language.t("secondBrain.settings.permissions.default.title")}
+          description={language.t("secondBrain.settings.permissions.default.description")}
+          action="settings-permission-mode"
+          value={settings.permissions.mode()}
+          onChange={(mode) => settings.permissions.setMode(mode)}
+        />
+
+        <Show when={permissionScope.enabled()}>
+          <PermissionModeSetting
+            title={language.t("secondBrain.settings.permissions.thread.title")}
+            description={language.t("secondBrain.settings.permissions.thread.description")}
+            action="settings-thread-permission-mode"
+            value={permissionScope.mode()}
+            onChange={(mode) => permissionScope.set(mode)}
+          />
+        </Show>
 
         <DeliverySetting />
 
