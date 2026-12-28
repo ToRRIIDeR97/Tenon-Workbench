@@ -9,6 +9,7 @@ import { For, Show, createEffect, createMemo, onCleanup, type JSX } from "solid-
 import { Portal } from "solid-js/web"
 import { createStore } from "solid-js/store"
 import { createComposerContext } from "@/components/prompt-input/context-strip"
+import { applyAutoCompactLimit, contextCompactAt } from "@/components/prompt-input/context-strip-model"
 import {
   changeTotals,
   connectorRows,
@@ -30,6 +31,7 @@ import { useLanguage } from "@/context/language"
 import { usePermission } from "@/context/permission"
 import { useSDK } from "@/context/sdk"
 import { useServerSync } from "@/context/server-sync"
+import { useSettings } from "@/context/settings"
 import { useSync } from "@/context/sync"
 import { useTerminal } from "@/context/terminal"
 import { useSessionLayout } from "@/pages/session/session-layout"
@@ -230,12 +232,19 @@ const SHADE: Record<ContextPartKey, string> = {
 }
 
 function ContextSection(props: { context: ReturnType<typeof createComposerContext>; harness?: ThreadHarness }) {
+  const settings = useSettings()
+  const compactAt = createMemo(() => contextCompactAt(props.context.context(), settings.harnesses.autoCompact))
+  const displayed = createMemo(() => {
+    const value = props.context.context()
+    return value && applyAutoCompactLimit(value, compactAt())
+  })
+  const contextWindow = () => props.context.context()?.limit
   const language = useLanguage()
   const sync = useSync()
   const formatter = createMemo(() => createSessionContextFormatter(language.intl()))
   const external = () => isExternal(props.harness)
   const parts = createMemo(() => {
-    const value = props.context.context()
+    const value = displayed()
     if (!value?.reported || value.compacted) return []
     return contextBreakdown({
       messages: props.context.messages(),
@@ -255,7 +264,7 @@ function ContextSection(props: { context: ReturnType<typeof createComposerContex
   }
   const filled = () => parts().filter((part) => part.key !== "free")
   return (
-    <Show when={props.context.context()}>
+    <Show when={displayed()}>
       {(value) => (
         <Section title={language.t("secondBrain.environment.context")}>
           <Show
@@ -315,6 +324,14 @@ function ContextSection(props: { context: ReturnType<typeof createComposerContex
                     )}
                   </For>
                 </div>
+                <Show when={compactAt() ? contextWindow() : undefined}>
+                  {(window) => (
+                    <div class="flex items-center gap-2 text-v2-text-text-muted">
+                      <span class="min-w-0 flex-1 truncate">{language.t("secondBrain.contextMenu.windowSize")}</span>
+                      <span>{formatter().number(window())}</span>
+                    </div>
+                  )}
+                </Show>
                 <p class="m-0 text-v2-text-text-muted">
                   {language.t(
                     external()
