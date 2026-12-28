@@ -56,26 +56,43 @@ platform exposes `dictation` (desktop); the web build has no mic.
   on Handy's stack: `handy-recorder` captures the microphone as 16 kHz mono,
   `earshot` trims silence (all-silence returns empty text instead of running
   the model), and `transcribe-cpp` runs the GGUF Whisper or Parakeet model. It
-  opens the microphone on `start` and closes it on `stop` or `cancel`. While
-  recording, a preview thread re-transcribes the last 28 s every 1.2 s, when the
-  model is free, and sends the text as `partial`; the final run covers the whole
-  recording, and stopping cancels a preview run in flight (`CancelToken`) so the
-  final run isn't held up by it. Runs pass the spoken `language` when the model lists it
-  (`src/language.rs`): Whisper guessing the language per clip sometimes answered
-  in another language.
+  opens the microphone on `start` and closes it on `stop` or `cancel`, and
+  opens the chosen device (`RecorderConfig::device`) or the system default.
+  While recording, a preview thread re-transcribes the last 28 s every 1.2 s,
+  when the model is free, and sends the text as `partial`; the final run covers
+  the whole recording, and stopping cancels a preview run in flight
+  (`CancelToken`) so the final run isn't held up by it. Runs pass the spoken
+  `language` when the model lists it (`src/language.rs`): Whisper guessing the
+  language per clip sometimes answered in another language. When the recorder's
+  failure callback fires (the device was unplugged or its stream broke), the
+  engine drops that recorder instead of holding it until the next request, so a
+  later `start`, `wake` or `test` opens a fresh microphone. A dictation that
+  loses its device transcribes the words captured so far and answers `final`
+  for the original `start` id; a test or wake listener gets an `error` instead.
 - **Protocol.** JSON lines on stdio. Requests: `load` (`model` path), `start`
-  (optional `language`, an ISO 639 code; missing or `auto` detects),
-  `wake` (`model` folder, optional `language`; see [Hey Tenon](#hey-tenon)),
-  `stop`, `cancel`, `transcribe_file` (`path`, a PCM WAV file), `voice` (the
+  (optional `language`, an ISO 639 code; missing or `auto` detects, and optional
+  `device`, an id from `devices`), `wake` (`model` folder, optional `language`
+  and `device`; see [Hey Tenon](#hey-tenon)), `stop`, `cancel`,
+  `devices` (lists input devices with `{id, name, default}` and the default's
+  name), `test` (opens the chosen or default microphone and streams `level`
+  and `bands` without transcribing, answering `test` with the device name),
+  `test_stop`, `transcribe_file` (`path`, a PCM WAV file), `voice` (the
   user's voiceprint, or none) and `learn` (ends a recording with its
   voiceprint), each with an `id`. `start` also takes `duck` and `mine`. Events: `ready` (at launch and after a load), `level` (`rms`, about every
-  90 ms while recording), `bands` (`values`, 24 frequency bands from 80 Hz to
-  6 kHz, 0 to 1, every 30 ms chunk, for the composer's voice wave; one
-  Hann-windowed Goertzel filter per bin in `audio.rs`), `partial` (`text`, the
-  recording so far, while recording), `waiting` (`id`), `woke` (`quiet_ms`, `more`), `not_the_name`, `final` (`id`, `text`), and `error` (`id` when it
-  answers a request, `code`, `message`). Malformed lines and unknown types get
-  `bad_request`; the engine keeps running. Stdout carries only events; native
-  logs go to stderr, which the supervisor drains without logging.
+  90 ms while recording or testing), `bands` (`values`, 24 frequency bands from 80 Hz to
+  6 kHz, 0 to 1, every 30 ms chunk, for the composer's voice wave and the
+  microphone check; one Hann-windowed Goertzel filter per bin in `audio.rs`),
+  `partial` (`text`, the recording so far, while recording), `waiting` (`id`),
+  `woke` (`quiet_ms`, `more`), `not_the_name`, `final` (`id`, `text`),
+  `devices`, `test`, `test_stopped`, `device` (`state`: `lost` or `back`, with
+  the device's `name`), and `error` (`id` when it answers a request, `code`,
+  `message`). A failure callback reports `microphone_lost` for
+  `DeviceLost`/`StreamInvalidated`, `no_microphone`, `microphone_busy`,
+  `permission_denied` or `microphone_failed`. After a loss the engine polls for
+  a default input device and sends `device` `back` when one is available again.
+  Malformed lines and unknown types get `bad_request`; the engine keeps
+  running. Stdout carries only events; native logs go to stderr, which the
+  supervisor drains without logging.
 - **Supervisor.** `desktop/src/main/dictation.ts` (`createDictation`) spawns the
   engine on the first `start`, loads the active model, and maps events to
   `start({ language })`, `stop(): Promise<string>`, `cancel()`, `status()`,
@@ -114,7 +131,17 @@ platform exposes `dictation` (desktop); the web build has no mic.
   for that same startup instead of spawning a second engine. Only a caller that
   passes `idleTimeout` gets the old idle exit. If the composer unmounts or moves to another
   thread mid-dictation, the transcript goes to a toast with a Copy action instead
-  of the focused element.
+  of the focused element. A `final` that answers the active `start` without a
+  pending `stop` (the device was lost) becomes the recording's kept text and is
+  reported to `onError` as `microphone_lost`, so the next `stop()` returns it
+  and the renderer can finish the recording instead of waiting on a dead meter.
+  `onDevice` reports `lost`/`back` changes; `devices()`, `test()`/`stopTest()`
+  (status `testing`, levels and bands forwarded) and `reset()` back the
+  microphone check. `reset()` clears the supervisor's state, kills the engine
+  process and lets the next `start`/`warm` spawn a fresh one, which recovers
+  from a wedged recorder as well as a stale audio stack. A `device` `back`
+  lets [Hey Tenon](#hey-tenon) retry at once instead of waiting out its one
+  minute pause.
 - **Service and IPC.** `dictation-service.ts` resolves the binary
   (`resources/dictation/` when packaged, `packages/dictation/target/release/` in
   development, or `TENON_DICTATION_ENGINE`), checks microphone access, keeps the
@@ -131,7 +158,15 @@ platform exposes `dictation` (desktop); the web build has no mic.
   and a short failure reason, picks
   the active model, and credits Handy by CJ Pais. Licences are in
   `THIRD_PARTY_NOTICES.md`; build steps in
-  [release operations](../release-operations.md#dictation-engine-rust).
+  [release operations](../release-operations.md#dictation-engine-rust). Its
+  **Microphone** card (`dictation-microphone.tsx`) lists input devices from the
+  engine, saves the chosen device id in `<userData>/dictation/settings.json`
+  beside the active model, runs a live level test with Test microphone/Stop
+  test, and offers Check again, Open settings or Reset microphone with the
+  status line for no microphone, denied access or a stuck engine. The composer
+  wears one strip above it (`dictation-strip.tsx`) only when it must: device
+  lost (warning, with a Settings link), device back (status, with Dismiss) or
+  dictation stuck (warning, with Reset microphone).
 
 ## Spoken voice
 
@@ -1751,19 +1786,28 @@ assistant that spans workspaces, with its own threads, memory and routines.
   and the Command Centre card says when the latest thread is waiting on an approval or a question.
 - **Thread tools and the action log.** `threads_overview` lists the root
   threads of every Project in the workspace (and the workspace's own threads,
-  named for its folder) with state `needs_you`, `running` or `idle` (pending permissions and questions and running
-  state are read per thread folder through `InstanceStore.provide`);
-  `thread_read` returns a thread's latest messages as capped text;
+  named for its folder) with state `needs_you`, `running` or `idle` and each
+  thread's `pendingPermissions` (request id, the waiting session, action and
+  patterns). Pending permissions and questions are read per thread folder from
+  both the legacy instance-scoped services (`InstanceStore.provide`) and the
+  location-scoped modern ones (`PermissionV2` and `QuestionV2` through
+  `LocationServiceMap`, where current and harness sessions keep them), resolved
+  to their root thread; running state comes from `InstanceStore` and
+  `SessionV2.active`. `thread_read` returns a thread's latest messages as capped text;
   `thread_message` sends a steering message (a harness thread through
   `SessionV2.prompt` with `delivery: "steer"`, a built-in one through
   `SessionPrompt.prompt` in the thread's folder, not waited for) and
   `thread_stop` cancels it (`SessionPrompt.cancel` and `SessionV2.interrupt`).
-  The reachable set is computed by `threadFolders` and checked by
-  `projectThread`; see the [threat model](../security/threat-model.md#command-centre-memory-and-routines).
-  No tool replies to a permission request or a question. Each message and stop
+  `permission_reply` answers one pending permission request of a reachable
+  thread or one of its child agents (`once`, `always` or `reject` with an
+  optional message), refusing `always` for `external_directory`. The reachable
+  set is computed by `threadFolders` and checked by `projectThread`; see the
+  [threat model](../security/threat-model.md#command-centre-memory-and-routines).
+  No tool replies to a question. Each message, stop and permission reply
   is recorded by `CommandActionLog` (`agents/command-action-log.ts`, pure list
   logic in `command-actions.ts`) in `<vault root>/.command-centre/actions.json`,
-  which `GET /command-centre/actions` serves. On the page, the "Waiting on you"
+  which `GET /command-centre/actions` serves; permission entries carry `kind:
+  "permission"` and the reply. On the page, the "Waiting on you"
   view (`features/command-centre/agent-hands-view.tsx`, queue order from the pure
   `approval-queue.ts`) lists the pending requests of the board's threads from the
   synced `permission` and `question` data (no extra request), answers
@@ -4261,9 +4305,12 @@ From the 11 Nov feedback list ([triage](../product/FEEDBACK-2026-11-11.md)):
 
 - **Permission modes.** A pill beside the model pill (`permission-mode-pill.tsx`)
   sets Ask, Auto-edit or Full auto for the open thread, or for its folder before
-  the thread exists. `context/permission.tsx` keeps `autoAccept` (Full auto) and
-  `autoEdit` records keyed like before; a subagent follows its thread
-  (`permissionMode`). `modeAllows` answers `edit` requests in Auto-edit and
+  the thread exists. Settings General also offers a default mode (persisted as
+  `permissions.mode` in `settings.v3`, migrated from the old `autoApprove`
+  boolean) for threads and folders with no override; an explicit override,
+  including Ask, wins over the default. `context/permission.tsx` keeps
+  `autoAccept` (Full auto) and `autoEdit` records keyed like before; a subagent
+  follows its thread (`permissionMode`). `modeAllows` answers `edit` requests in Auto-edit and
   everything in Full auto, except `external_directory`, which always asks. Every
   harness maps its approvals to these kinds (Codex `commandExecution` → `bash`,
   `fileChange` → `edit`, MCP tool approvals → `mcp`; ACP `execute` → `bash`,

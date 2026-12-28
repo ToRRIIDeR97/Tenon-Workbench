@@ -288,6 +288,21 @@ const api: ElectronAPI = {
       ipcRenderer.on("dictation-limit", handler)
       return () => ipcRenderer.removeListener("dictation-limit", handler)
     },
+    onError: (cb) => {
+      const handler = (_: unknown, error: Parameters<typeof cb>[0]) => cb(error)
+      ipcRenderer.on("dictation-error", handler)
+      return () => ipcRenderer.removeListener("dictation-error", handler)
+    },
+    onDevice: (cb) => {
+      const handler = (_: unknown, change: Parameters<typeof cb>[0]) => cb(change)
+      ipcRenderer.on("dictation-device", handler)
+      return () => ipcRenderer.removeListener("dictation-device", handler)
+    },
+    devices: () => ipcRenderer.invoke("dictation-devices"),
+    setDevice: (device) => ipcRenderer.invoke("dictation-set-device", device),
+    test: () => ipcRenderer.invoke("dictation-test"),
+    stopTest: () => ipcRenderer.invoke("dictation-test-stop"),
+    reset: () => ipcRenderer.invoke("dictation-reset"),
     models: () => ipcRenderer.invoke("dictation-models"),
     lookupHf: (repository) => ipcRenderer.invoke("dictation-lookup-hf", repository),
     addCustom: (input) => ipcRenderer.invoke("dictation-add-custom", input),

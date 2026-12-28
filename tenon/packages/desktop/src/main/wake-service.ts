@@ -22,6 +22,7 @@ export function createWakeService(input: {
   voice: OwnerVoice
   microphoneTaken: () => Promise<boolean>
   locked: () => boolean
+  away: () => boolean
 }) {
   const supported = wakeSupported(process.platform, process.arch)
   const root = join(app.getPath("userData"), "wake")
@@ -44,6 +45,7 @@ export function createWakeService(input: {
     busy: input.dictation.busy,
     microphoneTaken: input.microphoneTaken,
     locked: () => !!teaching || input.locked(),
+    away: input.away,
     onState: (state, error) => {
       writeLog("wake", "wake word state", { state, ...(error ? { error } : {}) })
       changed()
@@ -88,6 +90,9 @@ export function createWakeService(input: {
     send("wake-heard", heard)
   })
   input.dictation.onIdle(() => wake.released())
+  input.dictation.onDevice((change) => {
+    if (change.state === "back") wake.found()
+  })
   app.once("will-quit", () => {
     download?.controller.abort()
     void wake.set(false)

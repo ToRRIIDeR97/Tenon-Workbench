@@ -119,6 +119,8 @@ export function PromptDictationButton(props: {
       "engine_exited",
       "no_microphone",
       "microphone_busy",
+      "microphone_lost",
+      "microphone_failed",
       "transcribe_timeout",
       "already_recording",
       "transcribing",
@@ -225,6 +227,19 @@ export function PromptDictationButton(props: {
       ],
     })
   }
+
+  const offError = props.dictation.onError?.((error) => {
+    if (state.phase !== "recording") return
+    if (error.code === "microphone_lost") {
+      void finish("stop")
+      return
+    }
+    row(false)
+    dropGhost()
+    setState({ phase: "idle", level: 0, partial: "", ending: undefined })
+    report(error)
+  })
+  onCleanup(() => offError?.())
 
   const inComposer = (target: EventTarget | null) =>
     target === document.body ||

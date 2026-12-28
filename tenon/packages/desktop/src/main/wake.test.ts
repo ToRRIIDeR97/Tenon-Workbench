@@ -52,7 +52,7 @@ test("a refused wake ends waiting with its code and dictation still works", asyn
 })
 
 function loop() {
-  const world = { taken: false, locked: false, busy: false, waiting: false, starts: 0, error: "", at: 0 }
+  const world = { taken: false, locked: false, away: false, busy: false, waiting: false, starts: 0, error: "", at: 0 }
   const states: WakeState[] = []
   const wake = createWake({
     start: async () => {
@@ -66,6 +66,7 @@ function loop() {
     busy: () => world.busy,
     microphoneTaken: async () => world.taken,
     locked: () => world.locked,
+    away: () => world.away,
     onState: (state) => states.push(state),
     now: () => world.at,
   })
@@ -90,6 +91,22 @@ test("listening pauses for a call or a locked screen and comes back after", asyn
   expect(wake.state().state).toBe("off")
 })
 
+test("listening pauses while the user is away and comes back when they return", async () => {
+  const { world, wake } = loop()
+  await wake.set(true)
+  expect(world.waiting).toBe(true)
+  expect(wake.state().state).toBe("listening")
+  world.away = true
+  await wake.check()
+  expect(world.waiting).toBe(false)
+  expect(wake.state().state).toBe("paused")
+  world.away = false
+  await wake.check()
+  expect(world.waiting).toBe(true)
+  expect(wake.state().state).toBe("listening")
+  await wake.set(false)
+})
+
 test("a recording in progress is left alone", async () => {
   const { world, wake } = loop()
   world.busy = true
@@ -111,6 +128,22 @@ test("a failure waits a minute before the next try", async () => {
   world.error = ""
   world.at = 60_001
   await wake.check()
+  expect(wake.state()).toEqual({ state: "listening" })
+  await wake.set(false)
+})
+
+test("a device that comes back lets listening retry at once", async () => {
+  const { world, wake } = loop()
+  await wake.set(true)
+  expect(world.starts).toBe(1)
+  world.waiting = false
+  wake.ended("microphone_lost")
+  expect(wake.state()).toEqual({ state: "paused", error: "microphone_lost" })
+  await wake.check()
+  expect(world.starts).toBe(1)
+  wake.found()
+  await wake.check()
+  expect(world.starts).toBe(2)
   expect(wake.state()).toEqual({ state: "listening" })
   await wake.set(false)
 })

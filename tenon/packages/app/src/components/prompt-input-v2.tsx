@@ -1,8 +1,6 @@
 import { THREAD_REFERENCE_MIME, threadReferenceURI } from "@/utils/thread-reference"
 import { SKILL_REFERENCE_MIME, pickerSkills, skillReferenceURI } from "@/utils/skill-reference"
 import { rememberingHarness } from "@/components/prompt-input/harness-choice"
-import { subagentCounts, threadSubagents } from "@/components/session/subagent-list"
-import { commandBackground, threadBackgroundTasks } from "@/components/session/background-tasks"
 import { PermissionModePill } from "@/components/prompt-input/permission-mode-pill"
 import type { Skill } from "@tenon/schema/skill"
 import { sessionTitle } from "@/utils/session-title"
@@ -25,12 +23,13 @@ import type { ModelKey } from "@/context/local"
 import { PromptModelPill } from "@/components/prompt-input/model-pill"
 import { HarnessIcon } from "@/components/harness-icon"
 import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
+import { DictationStrip } from "@/components/prompt-input/dictation-strip"
 import type { PromptInputProps } from "@/components/prompt-input/contracts"
 import type { PromptInputHarnessController } from "@/components/prompt-input/harness-controls"
 import { normalizePromptHistoryEntry, promptLength, type PromptHistoryComment } from "@/components/prompt-input/history"
 import { createPersistedPromptInputHistory } from "@/components/prompt-input/history-store"
 import { promptDesignPlaceholder, promptPlaceholder } from "@/components/prompt-input/placeholder"
-import { createPromptSubmit, followupPreference } from "@/components/prompt-input/submit"
+import { createPromptSubmit } from "@/components/prompt-input/submit"
 import { registerReplySender } from "@/components/prompt-input/reply-bridge"
 import { createPersistedPromptStash, type PromptStash } from "@/components/prompt-input/stash-store"
 import { selectionFromLines, type SelectedLineRange, useFile } from "@/context/file"
@@ -121,6 +120,7 @@ export function PromptInputV2Composer(props: PromptInputV2ComposerProps) {
   return (
     <div class="mx-auto flex w-full max-w-[560px] flex-col">
       {props.header}
+      <DictationStrip />
       <PromptInputV2
         controller={props.controller}
         headerControl={props.boxHeader}
@@ -264,19 +264,6 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
     )
   })
   const working = createMemo(() => sync().data.session_working(props.controls.session.id ?? ""))
-  const runningSubagents = createMemo(() => {
-    const id = props.controls.session.id
-    if (!id) return 0
-    return subagentCounts(threadSubagents(sync().data.message[id] ?? [], (messageID) => sync().data.part[messageID]))
-      .running
-  })
-  const runningBackground = createMemo(() => {
-    const id = props.controls.session.id
-    if (!id) return 0
-    return threadBackgroundTasks(sync().data.message[id] ?? [], (messageID) => sync().data.part[messageID]).filter(
-      (task) => task.kind === "command" && commandBackground(task.part)?.state === "running",
-    ).length
-  })
   const attachments = createMemo(() =>
     prompt.current().filter((part): part is ImageAttachmentPart => part.type === "image"),
   )
@@ -386,16 +373,7 @@ export function usePromptInputV2Controller(props: PromptInputV2ControllerProps):
     harnessDriver: () => props.harnessDriver,
     harnessSettled: () => props.harnessSettled?.(),
     onNewSessionWorktreeReset: props.onNewSessionWorktreeReset,
-    followup: () =>
-      followupPreference({
-        preference: settings.general.followup(),
-        external:
-          !!props.harnessDriver &&
-          props.harnessDriver !== Harness.OpenCodeDriver &&
-          props.harnessDriver !== Harness.CodexDriver,
-        runningSubagents: runningSubagents(),
-        runningBackground: runningBackground(),
-      }),
+    followup: settings.general.followup,
     onAbort: props.onAbort,
     onSubmit: props.onSubmit,
     model: props.controls.model.selection,

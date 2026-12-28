@@ -47,6 +47,29 @@ mock.module("electron-log/main.js", () => ({
 }))
 mock.module("electron-log", () => ({}))
 
+test("the chosen microphone is sanitized and persists in dictation settings", async () => {
+  const userData = await mkdtemp(join(tmpdir(), "dictation-service-device-"))
+  process.env.TENON_TEST_USERDATA = userData
+  try {
+    const { createDictationService, dictationDeviceId } = await import("./dictation-service")
+    expect(dictationDeviceId("  usb  ")).toBe("usb")
+    expect(dictationDeviceId("   ")).toBeUndefined()
+    expect(dictationDeviceId("x".repeat(513))).toBeUndefined()
+    expect(dictationDeviceId(42)).toBeUndefined()
+    const service = createDictationService()
+    expect(await service.setDevice("  usb  ")).toEqual({ selected: "usb" })
+    const file = join(userData, "dictation", "settings.json")
+    expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ device: "usb" })
+    const reloaded = createDictationService()
+    expect((await reloaded.devices()).selected).toBe("usb")
+    await service.setDevice("")
+    expect(JSON.parse(await readFile(file, "utf8"))).not.toHaveProperty("device")
+  } finally {
+    delete process.env.TENON_TEST_USERDATA
+    await rm(userData, { recursive: true, force: true })
+  }
+})
+
 test("custom Hugging Face and local models list, download, activate, persist, and remove", async () => {
   const userData = await mkdtemp(join(tmpdir(), "dictation-service-"))
   process.env.TENON_TEST_USERDATA = userData
