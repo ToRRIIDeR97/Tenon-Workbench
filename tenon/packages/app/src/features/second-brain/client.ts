@@ -424,13 +424,14 @@ export type MemoryHit = { sessionID?: string; text: string; at: number }
 export type CommandAction = {
   id: string
   at: number
-  kind: "message" | "stop" | "start" | "answer"
+  kind: "message" | "stop" | "start" | "answer" | "permission"
   sessionID: string
   title: string
   project?: string
   text?: string
   question?: string
   reason?: string
+  reply?: "once" | "always" | "reject"
   by: string
 }
 

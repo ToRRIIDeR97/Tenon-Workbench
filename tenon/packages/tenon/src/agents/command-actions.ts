@@ -5,13 +5,14 @@ import { Schema } from "effect"
 export const Action = Schema.Struct({
   id: Schema.String,
   at: Schema.Number,
-  kind: Schema.Literals(["message", "stop", "start", "answer"]),
+  kind: Schema.Literals(["message", "stop", "start", "answer", "permission"]),
   sessionID: Schema.String,
   title: Schema.String,
   project: Schema.optional(Schema.String),
   text: Schema.optional(Schema.String),
   question: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
+  reply: Schema.optional(Schema.Literals(["once", "always", "reject"])),
   by: Schema.String,
 })
 export type Action = typeof Action.Type

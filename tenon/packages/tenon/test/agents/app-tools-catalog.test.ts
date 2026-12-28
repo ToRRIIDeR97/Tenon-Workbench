@@ -26,6 +26,7 @@ describe("AgentAppTools.catalogFor", () => {
       "thread_read",
       "thread_message",
       "thread_stop",
+      "permission_reply",
       "mail_search",
       "mail_read",
       "mail_draft",
@@ -36,7 +37,14 @@ describe("AgentAppTools.catalogFor", () => {
   test("the Command Centre folder gets memory, setup and (with the endpoint) mail tools", () => {
     process.env.TENON_VAULT_DIR = root
     expect(names(path.join(root, ".command-centre"))).toEqual(
-      expect.arrayContaining(["memory_search", "project_setup", "threads_overview", "thread_message", "thread_stop"]),
+      expect.arrayContaining([
+        "memory_search",
+        "project_setup",
+        "threads_overview",
+        "thread_message",
+        "thread_stop",
+        "permission_reply",
+      ]),
     )
     expect(names(path.join(root, ".command-centre"))).not.toContain("mail_search")
     process.env.TENON_MAIL_URL = "http://127.0.0.1:9/mail"
@@ -48,14 +56,18 @@ describe("AgentAppTools.catalogFor", () => {
 })
 
 describe("AgentAppTools names", () => {
-  test("no tool answers a permission request or a question", () => {
+  test("only the Command Centre has permission_reply, and no tool answers a question", () => {
     process.env.TENON_MAIL_URL = "http://127.0.0.1:9/mail"
     process.env.TENON_MAIL_TOKEN = "t"
     const names = [...AgentAppTools.TOOLS, ...AgentAppTools.COMMAND_TOOLS, ...AgentAppTools.catalog()].map(
       (tool) => tool.name,
     )
     expect(names.length).toBeGreaterThan(0)
-    expect(names.filter((name) => /approve|permission|allow|answer/i.test(name))).toEqual([])
+    expect(names).toContain("permission_reply")
+    expect(AgentAppTools.TOOLS.map((tool) => tool.name)).not.toContain("permission_reply")
+    expect(
+      names.filter((name) => name !== "permission_reply" && /approve|permission|allow|question|answer/i.test(name)),
+    ).toEqual([])
   })
 })
 

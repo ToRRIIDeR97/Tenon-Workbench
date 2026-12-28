@@ -775,7 +775,17 @@ export function CommandHub(props: {
                           </span>
                         )}
                       </Show>
-                      <Show when={action.text}>
+                      <Show when={action.kind === "permission"}>
+                        <span class="block text-v2-text-text-base">
+                          {language.t(
+                            action.reply === "reject"
+                              ? "secondBrain.commandCentre.hands.denied"
+                              : "secondBrain.commandCentre.hands.approved",
+                          )}
+                          <Show when={action.text}>{`: ${action.text}`}</Show>
+                        </span>
+                      </Show>
+                      <Show when={action.kind !== "permission" && action.text}>
                         {(text) =>
                           action.kind === "answer" ? (
                             <span class="block text-v2-text-text-base">
