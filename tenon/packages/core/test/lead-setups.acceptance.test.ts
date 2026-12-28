@@ -184,6 +184,58 @@ describe("AC-3 a chosen setup runs the Project", () => {
     )
   })
 
+  test("an explicit orchestrator from the Command Centre switches an existing lead off the chosen setup", async () => {
+    const env = await world()
+    await HarnessLeadSetups.write(env.folder, { active: setup.id, setups: [setup] })
+    await env.run(
+      Effect.gen(function* () {
+        const first = yield* lead("Ship M6")
+        expect(env.rows.get(first.taskID)!.harnessInstanceID).toBe("antigravity")
+        env.finish.get(first.taskID)?.()
+        yield* tick
+        const second = yield* lead("Polish the HUD", {
+          agent: "claude-code",
+          model: "opus",
+          reasoning_effort: "medium",
+        })
+        expect(second.taskID).toBe(first.taskID)
+        expect(env.rows.get(first.taskID)).toMatchObject({
+          harnessInstanceID: "claude-code",
+          harnessModel: { id: "opus", reasoningEffort: "medium" },
+        })
+        expect(env.switched).toEqual([
+          {
+            sessionID: first.taskID,
+            instanceID: "claude-code",
+            model: { id: "opus", reasoningEffort: "medium" },
+          },
+        ])
+        const goal = env.prompts.at(-1)!.text
+        expect(goal).toContain("Polish the HUD")
+        expect(goal).not.toContain("sonnet-5.6")
+      }),
+    )
+  })
+
+  test("a chosen setup whose orchestrator uses the same agent's default model still switches the lead", async () => {
+    const env = await world()
+    await HarnessLeadSetups.write(env.folder, { active: setup.id, setups: [setup] })
+    await env.run(
+      Effect.gen(function* () {
+        const first = yield* lead("Ship M6")
+        env.finish.get(first.taskID)?.()
+        yield* tick
+        const defaultModel = { id: "neon-default", name: "", lead: { agent: "antigravity" }, workers: [] }
+        yield* Effect.promise(() =>
+          HarnessLeadSetups.write(env.folder, { active: defaultModel.id, setups: [defaultModel] }),
+        )
+        yield* lead("Polish the HUD")
+        expect(env.switched).toEqual([{ sessionID: first.taskID, instanceID: "antigravity" }])
+        expect(env.rows.get(first.taskID)!.harnessModel).toBeUndefined()
+      }),
+    )
+  })
+
   test("an explicit agent and model still win", async () => {
     const env = await world()
     await HarnessLeadSetups.write(env.folder, { active: setup.id, setups: [setup] })

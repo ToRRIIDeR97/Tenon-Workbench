@@ -279,7 +279,7 @@ export const TOOLS = [
   {
     name: "project_lead",
     description:
-      "For the Command Centre: give a goal to a Project's lead agent. Each Project has one lead thread in its folder. Tenon starts it on first use (on agent and model if given, else your own) and sends every later goal to the same lead. The lead plans the work, hands steps to its own delegates, checks their work and reports back to you; you don't manage its delegates. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically when the lead checks in, asks a question, or finishes — end your turn instead of polling.",
+      "For the Command Centre: give a goal to a Project's lead agent. Each Project has one lead thread in its folder. Tenon starts it on first use on agent and model if given, else the chosen setup's orchestrator, else your own. Every later goal goes to the same lead; when a setup is chosen in the composer, the lead switches to that setup's orchestrator, or to agent and model given here instead, before the goal. The lead plans the work, hands steps to its own delegates, checks their work and reports back to you; you don't manage its delegates. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically when the lead checks in, asks a question, or finishes — end your turn instead of polling.",
     inputSchema: {
       type: "object",
       properties: {
@@ -292,8 +292,16 @@ export const TOOLS = [
           description:
             "The outcome you want, the context the lead needs and what to report back. The lead can't see this conversation.",
         },
-        agent: { type: "string", description: "Agent ID from list_agents for a new lead. Omit to use your own." },
-        model: { type: "string", description: "Model ID from list_agents for a new lead." },
+        agent: {
+          type: "string",
+          description:
+            "Agent ID from list_agents for the lead's orchestrator; overrides a setup chosen in the composer.",
+        },
+        model: {
+          type: "string",
+          description:
+            "Model ID from list_agents for the lead's orchestrator; overrides a setup chosen in the composer.",
+        },
         reasoning_effort: { type: "string", description: "One of the model's reasoning efforts." },
         title: { type: "string", description: "Title for a new lead thread." },
         wait_seconds: {

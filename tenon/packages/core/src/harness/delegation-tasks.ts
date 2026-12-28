@@ -284,19 +284,13 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
           })
         })
 
-      const moveLead = (
-        session: SessionSchema.Info,
-        lead: SessionSchema.Info,
-        setup: HarnessLeadSetups.Setup | undefined,
-      ) =>
+      const moveLead = (session: SessionSchema.Info, lead: SessionSchema.Info, wanted: LeadTarget | undefined) =>
         Effect.gen(function* () {
-          if (!setup) return lead
-          const wanted = leadModel(setup)
+          if (!wanted) return lead
           const same =
             lead.harnessInstanceID === wanted.agent &&
-            (wanted.model === undefined ||
-              (lead.harnessModel?.id === wanted.model &&
-                (wanted.reasoningEffort === undefined || lead.harnessModel.reasoningEffort === wanted.reasoningEffort)))
+            lead.harnessModel?.id === wanted.model &&
+            (wanted.model === undefined || lead.harnessModel?.reasoningEffort === wanted.reasoningEffort)
           if (same) return lead
           const picked = yield* pick(session, wanted).pipe(Effect.catch(() => Effect.succeed(undefined)))
           if (!picked) return lead
@@ -468,18 +462,18 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
                   ),
                 )
               const project = yield* projectFolder(session, input.projectId)
-              const setup =
-                input.agent || input.model
-                  ? undefined
-                  : HarnessLeadSetups.active(
-                      yield* Effect.promise(() => HarnessLeadSetups.read(session.location.directory)),
-                    )
+              const chosen = HarnessLeadSetups.active(
+                yield* Effect.promise(() => HarnessLeadSetups.read(session.location.directory)),
+              )
+              const requested = input.agent || input.model ? leadTarget(session, input) : undefined
+              const setup = requested ? undefined : chosen
+              const wanted = chosen ? (requested ?? leadModel(chosen)) : undefined
               const goal = [HarnessLeadSetups.teamBrief(setup), input.goal].filter(Boolean).join("\n\n")
               const lead = yield* leadLock.withPermit(
                 Effect.gen(function* () {
                   const current = yield* findLead(project.directory)
                   const lead = current
-                    ? yield* moveLead(session, current, setup)
+                    ? yield* moveLead(session, current, wanted)
                     : yield* startLead(session, project.directory, setup ? { ...input, ...leadModel(setup) } : input)
                   const entry = running.get(lead.id)
                   const busy = (entry !== undefined && !entry.finished) || (yield* sessions.active).has(lead.id)
@@ -578,10 +572,22 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
 const selection = (id: string, reasoningEffort: string | undefined) =>
   Harness.ModelSelection.make({ id, ...(reasoningEffort ? { reasoningEffort } : {}) })
 
-const leadModel = (setup: HarnessLeadSetups.Setup) => ({
+type LeadTarget = {
+  readonly agent: string
+  readonly model?: string
+  readonly reasoningEffort?: string
+}
+
+const leadModel = (setup: HarnessLeadSetups.Setup): LeadTarget => ({
   agent: setup.lead.agent,
   ...(setup.lead.model ? { model: setup.lead.model } : {}),
   ...(setup.lead.effort ? { reasoningEffort: setup.lead.effort } : {}),
+})
+
+const leadTarget = (session: SessionSchema.Info, input: HarnessDelegation.LeadInput): LeadTarget => ({
+  agent: input.agent ?? session.harnessInstanceID,
+  ...(input.model ? { model: input.model } : {}),
+  ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
 })
 
 export const layer = layerWith({ checkInMs: CHECK_IN_MS, wakeDelayMs: 5_000 })
