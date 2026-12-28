@@ -100,15 +100,8 @@ export interface CompleteInput {
   readonly model?: Harness.ModelSelection
 }
 
-export interface SteerPrompt {
-  readonly text: string
-  readonly media: ReadonlyArray<AcpHarness.Media>
-}
-
-export interface LiveSteer {
-  readonly wait: Effect.Effect<void>
-  readonly accept: (deliver: (prompt: SteerPrompt) => Effect.Effect<boolean>) => Effect.Effect<boolean>
-}
+export type SteerPrompt = AcpHarness.SteerPrompt
+export type LiveSteer = AcpHarness.LiveSteer
 
 export interface StreamInput {
   readonly sessionID: SessionID
@@ -846,6 +839,7 @@ const layer = Layer.effect(
                   model: input.model?.id,
                   reasoningEffort: input.model?.reasoningEffort,
                   steer: input.steer,
+                  liveSteer: compacting ? undefined : input.liveSteer,
                   watch: { name: instance.name, waiting: runtime.waiting },
                 })
                 .pipe(
@@ -1841,10 +1835,7 @@ function steerCodexTurn<A, E>(
   turnID: string,
   state: CodexState,
 ) {
-  const interrupt = Effect.suspend(() =>
-    runtime.client.request("turn/interrupt", { threadId: runtime.threadID, turnId: turnID }),
-  )
-  if (!input.liveSteer) return AcpHarness.stopOnSteer(events, input.steer, interrupt)
+  if (!input.liveSteer) return events
   const live = input.liveSteer
   const loop = Effect.gen(function* () {
     while (!state.finished) {
@@ -1871,7 +1862,6 @@ function steerCodexTurn<A, E>(
         state.startedReasoning.clear()
         continue
       }
-      yield* interrupt.pipe(Effect.ignore)
       return
     }
   })

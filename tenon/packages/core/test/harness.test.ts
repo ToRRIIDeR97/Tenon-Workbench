@@ -275,18 +275,20 @@ describe("Codex harness", () => {
     expect(events.flatMap((event) => (event.type === "text-delta" ? [event.text] : []))).toEqual(["Before", "After"])
   })
 
-  test("falls back to turn/interrupt when Codex rejects turn/steer", async () => {
+  test("lets the Codex turn finish without turn/interrupt when Codex rejects turn/steer", async () => {
     const requests: string[] = []
     const queue = Effect.runSync(Queue.unbounded<{ method: string; params?: unknown }>())
     const steerReady = Effect.runSync(Deferred.make<void>())
-    const interrupted = Effect.runSync(Deferred.make<void>())
+    const steered = Effect.runSync(Deferred.make<void>())
     let promoted = 0
     const client = {
       request: (method: string) => {
         requests.push(method)
         if (method === "turn/start") return Effect.succeed({ turn: { id: "turn_1" } })
-        if (method === "turn/steer") return Effect.fail(new ProtocolError("turn/steer unsupported"))
-        if (method === "turn/interrupt") return Deferred.succeed(interrupted, undefined).pipe(Effect.as({}))
+        if (method === "turn/steer")
+          return Deferred.succeed(steered, undefined).pipe(
+            Effect.andThen(Effect.fail(new ProtocolError("turn/steer unsupported"))),
+          )
         return Effect.succeed({})
       },
       notify: () => Effect.void,
@@ -321,16 +323,16 @@ describe("Codex harness", () => {
     )
 
     await Effect.runPromise(Deferred.succeed(steerReady, undefined))
-    await Effect.runPromise(Deferred.await(interrupted))
+    await Effect.runPromise(Deferred.await(steered))
     await Effect.runPromise(
       Queue.offer(queue, {
         method: "turn/completed",
-        params: { threadId: "thread_1", turn: { id: "turn_1", status: "interrupted" } },
+        params: { threadId: "thread_1", turn: { id: "turn_1", status: "completed" } },
       }),
     )
     await Effect.runPromise(Fiber.join(fiber))
     expect(promoted).toBe(0)
-    expect(requests).toEqual(["turn/start", "turn/steer", "turn/interrupt"])
+    expect(requests).toEqual(["turn/start", "turn/steer"])
   })
 
   test("keeps long items open for the silence check, and records a retry without failing", () => {
