@@ -1248,19 +1248,32 @@ const threadStates = Effect.fnUntraced(function* (folders: ReadonlyArray<ThreadF
               questions: [] as ReadonlyArray<{ sessionID: SessionID }>,
             })),
           )
-        const current = yield* inDirectory(
-          folder.directory,
-          Effect.gen(function* () {
-            const permissions = yield* PermissionV2.Service
-            const questions = yield* QuestionV2.Service
-            return { asked: yield* permissions.list(), questions: yield* questions.list() }
-          }),
-        ).pipe(
-          Effect.orElseSucceed(() => ({
-            asked: [] as ReadonlyArray<PermissionV2.Request>,
-            questions: [] as ReadonlyArray<QuestionV2.Request>,
-          })),
+        const folderSessions = yield* sessions
+          .listGlobal({ directory: folder.directory, limit: THREAD_FOLDER_LIMIT })
+          .pipe(Effect.orElseSucceed(() => []))
+        const workspaceIDs = [
+          ...new Set<Session.Info["workspaceID"]>([undefined, ...folderSessions.map((item) => item.workspaceID)]),
+        ]
+        const currentByWorkspace = yield* Effect.forEach(workspaceIDs, (workspaceID) =>
+          inDirectory(
+            folder.directory,
+            Effect.gen(function* () {
+              const permissions = yield* PermissionV2.Service
+              const questions = yield* QuestionV2.Service
+              return { asked: yield* permissions.list(), questions: yield* questions.list() }
+            }),
+            workspaceID,
+          ).pipe(
+            Effect.orElseSucceed(() => ({
+              asked: [] as ReadonlyArray<PermissionV2.Request>,
+              questions: [] as ReadonlyArray<QuestionV2.Request>,
+            })),
+          ),
         )
+        const current = {
+          asked: currentByWorkspace.flatMap((item) => item.asked),
+          questions: currentByWorkspace.flatMap((item) => item.questions),
+        }
         const pending: PendingPermission[] = [
           ...legacy.asked.map((request) => ({
             id: String(request.id),

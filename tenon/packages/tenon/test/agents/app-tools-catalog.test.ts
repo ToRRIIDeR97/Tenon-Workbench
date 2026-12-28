@@ -65,7 +65,9 @@ describe("AgentAppTools names", () => {
     expect(names.length).toBeGreaterThan(0)
     expect(names).toContain("permission_reply")
     expect(AgentAppTools.TOOLS.map((tool) => tool.name)).not.toContain("permission_reply")
-    expect(names.filter((name) => /question|answer/i.test(name))).toEqual([])
+    expect(
+      names.filter((name) => name !== "permission_reply" && /approve|permission|allow|question|answer/i.test(name)),
+    ).toEqual([])
   })
 })
 
