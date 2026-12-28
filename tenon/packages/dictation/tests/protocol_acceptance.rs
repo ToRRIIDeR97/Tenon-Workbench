@@ -38,6 +38,23 @@ fn unknown_requests_get_bad_request_and_the_engine_keeps_running() {
 }
 
 #[test]
+fn fed_audio_outside_a_recording_is_ignored() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_tenon-dictation"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start tenon-dictation");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    read_event(&mut lines, "ready");
+    writeln!(stdin, r#"{{"type":"audio","samples":[1,2,3]}}"#).unwrap();
+    writeln!(stdin, r#"{{"id":"3","type":"start","fed":true}}"#).unwrap();
+    let error = read_event(&mut lines, "error");
+    assert_eq!((&error["id"], &error["code"]), (&"3".into(), &"no_model".into()));
+    child.kill().ok();
+}
+
+#[test]
 fn transcribe_file_without_a_loaded_model_reports_an_error() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_tenon-dictation"))
         .stdin(Stdio::piped())

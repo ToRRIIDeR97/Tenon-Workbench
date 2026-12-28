@@ -11,6 +11,8 @@ function room(input: {
   transcripts: string[]
   voice?: boolean
   live?: boolean
+  idle?: () => number
+  onSend?: (text: string) => void
 }) {
   let level = 0
   let video = 0
@@ -55,6 +57,7 @@ function room(input: {
         },
         stop: async () => undefined,
       },
+      ...(input.idle ? { reach: { idle: async () => input.idle!() } } : {}),
     } as never,
     language: { t: (key: string) => key, intl: () => "en" } as never,
     settings: {
@@ -63,6 +66,7 @@ function room(input: {
     } as never,
     send: async (text) => {
       seen.sent.push(text)
+      input.onSend?.(text)
       return "ses_1"
     },
     reply: async (_session, _after, _waiting, say) => {
@@ -70,6 +74,7 @@ function room(input: {
       return input.replies.shift()
     },
     lastReplyID: () => undefined,
+    thread: () => "ses_1",
   })
   return { voice, seen, saved, talkFor, play: (loudness: number) => (video = loudness) }
 }
@@ -138,6 +143,20 @@ test("a question asked far more softly than the name is still heard to its end",
   }
 })
 
+test("a question on a quiet microphone is heard, and the quiet room is not", () => {
+  for (const voice of [0.0012, 0.0024, 0.006, undefined]) {
+    const hear = (speech: number) => {
+      const endpointer = createEndpointer(0, { voice })
+      for (let at = 90; at < 10_000; at += 90) {
+        const speaking = at > 500 && at < 4_000 && at % 540 !== 0
+        const state = endpointer.level(speaking ? speech : 0.0002, at)
+        if (state !== "listening") return state
+      }
+    }
+    expect({ voice, asked: hear(voice ?? 0.002), room: hear(0.0003) }).toEqual({ voice, asked: "done", room: "silent" })
+  }
+})
+
 test("a phone talking nearby does not hold the turn open", () => {
   const endpointer = createEndpointer(0)
   let ended: string | undefined
@@ -178,14 +197,52 @@ test("answering a question carries the conversation on without repeating what wa
   expect(seen.said).toEqual(["Moved it."])
 }, 15_000)
 
-test("Live follows Speak to me until it is switched off, and only Live changes", () => {
+test("a wake conversation does not start while the user is away", async () => {
+  const { voice, seen } = room({
+    transcripts: ["what is on today"],
+    replies: [undefined],
+    idle: () => 600,
+  })
+  expect(await voice.converse({ quietMs: 100, more: false }, "ses_1")).toBe("unanswered")
+  expect(seen.sent).toEqual([])
+  expect(seen.started).toBe(0)
+  expect(seen.said).toEqual([])
+  expect(seen.cancelled).toBe(1)
+}, 15_000)
+
+test("a question back is not listened to once the user is away", async () => {
+  let idle = 0
+  const { voice, seen, talkFor } = room({
+    transcripts: ["what is on today", "the slide"],
+    replies: ["Dash or slide first?", "Done."],
+    idle: () => idle,
+    onSend: () => (idle = 600),
+  })
+  talkFor(500)
+  expect(await voice.converse({ quietMs: 100, more: false }, "ses_1")).toBe("answered")
+  expect(seen.sent).toEqual(["(spoken) what is on today"])
+  expect(seen.started).toBe(0)
+}, 15_000)
+
+test("an answer is not listened for while the user is away", async () => {
+  const { voice, seen } = room({
+    transcripts: ["the slide"],
+    replies: [undefined],
+    idle: () => 600,
+  })
+  expect(await voice.listen("ses_1")).toBe("unanswered")
+  expect(seen.sent).toEqual([])
+  expect(seen.started).toBe(0)
+}, 15_000)
+
+test("Live opens the microphone only once it is switched on, and only Live changes", () => {
   const { voice, saved } = room({ transcripts: [], replies: [], voice: true })
-  expect(voice.live()).toBe(true)
-  voice.setLive(false)
   expect(voice.live()).toBe(false)
-  expect(saved).toEqual({ voice: true, live: false })
   voice.setLive(true)
+  expect(voice.live()).toBe(true)
   expect(saved).toEqual({ voice: true, live: true })
+  voice.setLive(false)
+  expect(saved).toEqual({ voice: true, live: false })
   const quiet = room({ transcripts: [], replies: [] })
   expect(quiet.voice.live()).toBe(false)
   quiet.voice.setLive(true)

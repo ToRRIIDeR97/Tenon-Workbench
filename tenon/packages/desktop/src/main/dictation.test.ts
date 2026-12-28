@@ -64,6 +64,16 @@ test("a recording that ends without words logs how loud it was", async () => {
   expect(Object.keys(ended[0]!.meta!).sort()).toEqual(["loudest", "otherVoicePercent", "seconds"])
 })
 
+test("audio is fed to the engine only while it records", async () => {
+  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
+  dictation.feed(new Int16Array(480))
+  await dictation.start({ fed: true })
+  dictation.feed(new Int16Array(480))
+  dictation.feed(new Int16Array(160))
+  expect(await dictation.stop()).toBe("heard 640")
+  dictation.dispose()
+})
+
 test("a recording that reaches the limit stops itself and stop collects the transcript", async () => {
   const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {}, maxRecording: 30 })
   const limit = new Promise<void>((resolve) => dictation.onLimit(resolve))

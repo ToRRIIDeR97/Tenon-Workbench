@@ -10,6 +10,7 @@ use crate::Events;
 
 pub const SAMPLE_RATE: u32 = 16_000;
 const VAD_FRAME: usize = 256;
+const LEVEL_FRAME: usize = 480;
 const VAD_THRESHOLD: f32 = 0.5;
 const VAD_PADDING_FRAMES: usize = 15;
 const LEVEL_EVERY_CHUNKS: u32 = 3;
@@ -23,6 +24,7 @@ const BAND_FLOOR_DB: f32 = 60.0;
 const VOICE_PEAK: f32 = 0.4;
 const MOST_GAIN: f32 = 15.0;
 const PEAK_HALVES_AFTER: f32 = 2.0;
+const VOICE_LASTS_CHUNKS: usize = 3;
 const SAME_VOICE: f32 = 0.4;
 const NEAR_VOICE: f32 = 0.3;
 const LONGEST_GAP_FRAMES: usize = 12;
@@ -183,6 +185,7 @@ fn goertzel(windowed: &[f32], frequency: f32) -> f32 {
 }
 
 pub struct Leveller {
+    recent: [f32; VOICE_LASTS_CHUNKS],
     peak: f32,
     gain: Option<f32>,
 }
@@ -190,6 +193,7 @@ pub struct Leveller {
 impl Leveller {
     pub fn new() -> Self {
         Self {
+            recent: [0.0; VOICE_LASTS_CHUNKS],
             peak: 0.0,
             gain: None,
         }
@@ -197,7 +201,9 @@ impl Leveller {
 
     pub fn level(&mut self, samples: &[f32]) -> Vec<f32> {
         let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
-        self.peak = peak_of(samples)
+        self.recent.rotate_left(1);
+        self.recent[VOICE_LASTS_CHUNKS - 1] = peak_of(samples);
+        self.peak = lasting_peak(&self.recent)
             .max(self.peak * 0.5f32.powf(seconds / PEAK_HALVES_AFTER))
             .max(VOICE_PEAK / MOST_GAIN);
         let gain = VOICE_PEAK / self.peak;
@@ -207,7 +213,7 @@ impl Leveller {
         samples
             .iter()
             .enumerate()
-            .map(|(index, sample)| sample * (from + step * index as f32))
+            .map(|(index, sample)| (sample * (from + step * index as f32)).clamp(-1.0, 1.0))
             .collect()
     }
 }
@@ -218,13 +224,28 @@ fn peak_of(samples: &[f32]) -> f32 {
         .fold(0.0, |peak, sample| peak.max(sample.abs()))
 }
 
+fn lasting_peak(peaks: &[f32]) -> f32 {
+    peaks
+        .windows(VOICE_LASTS_CHUNKS)
+        .map(|near| near.iter().copied().fold(f32::INFINITY, f32::min))
+        .fold(0.0, f32::max)
+}
+
 fn quiet_voice_gain(samples: &[f32]) -> f32 {
-    (VOICE_PEAK / peak_of(samples).max(f32::MIN_POSITIVE)).clamp(1.0, MOST_GAIN)
+    let peaks: Vec<f32> = samples.chunks(LEVEL_FRAME).map(peak_of).collect();
+    let peak = match peaks.len() < VOICE_LASTS_CHUNKS {
+        true => peak_of(samples),
+        false => lasting_peak(&peaks),
+    };
+    (VOICE_PEAK / peak.max(f32::MIN_POSITIVE)).clamp(1.0, MOST_GAIN)
 }
 
 pub fn louder(samples: &[f32]) -> Vec<f32> {
     let gain = quiet_voice_gain(samples);
-    samples.iter().map(|sample| sample * gain).collect()
+    samples
+        .iter()
+        .map(|sample| (sample * gain).clamp(-1.0, 1.0))
+        .collect()
 }
 
 fn voiced_frames(samples: &[f32]) -> Vec<usize> {
@@ -377,10 +398,26 @@ mod tests {
     }
 
     #[test]
-    fn a_sudden_loud_word_is_never_pushed_past_the_target() {
+    fn a_sudden_loud_word_is_never_distorted_for_long() {
         let mut leveller = Leveller::new();
         leveller.level(&sine(300.0, 0.01));
-        assert!(peak_of(&leveller.level(&sine(300.0, 0.9))) <= VOICE_PEAK + 0.001);
+        let word = sine(300.0, 0.9);
+        let peaks: Vec<f32> = (0..4).map(|_| peak_of(&leveller.level(&word))).collect();
+        assert!(peaks.iter().all(|peak| *peak <= 1.0));
+        assert!(peaks[3] <= VOICE_PEAK + 0.001);
+    }
+
+    #[test]
+    fn a_key_press_does_not_turn_a_quiet_voice_down() {
+        let voice = sine(300.0, 0.03);
+        let mut press = voice.clone();
+        press[100..200].fill(0.8);
+        let mut leveller = Leveller::new();
+        (0..5).for_each(|_| drop(leveller.level(&voice)));
+        leveller.level(&press);
+        assert!((peak_of(&leveller.level(&voice)) - VOICE_PEAK).abs() < 0.01);
+        let clip = [voice.repeat(5), press, voice.repeat(5)].concat();
+        assert!((peak_of(&louder(&clip)[..BAND_WINDOW]) - VOICE_PEAK).abs() < 0.01);
     }
 
     fn sine(freq: f32, amplitude: f32) -> Vec<f32> {

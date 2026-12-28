@@ -5,6 +5,7 @@
 // FAKE_DICTATION_SPAWN_LOG appends a line per spawn; FAKE_DICTATION_LOAD_MS delays the "load" answer;
 // FAKE_DICTATION_NEEDS_LOAD=1 refuses "start" until a model has loaded.
 // A "wake" answers "waiting", then "woke" after FAKE_DICTATION_WAKE_MS; FAKE_DICTATION_FAIL_WAKE=1 refuses it.
+// A "fed" recording ends with the number of samples its "audio" requests held.
 // A "voice" is remembered, and "learn" ends the recording with that print.
 import { appendFileSync } from "node:fs"
 import { createInterface } from "node:readline"
@@ -16,6 +17,7 @@ send({ type: "ready" })
 let recording = false
 let loaded = false
 let language
+let fed
 let waiting
 let print = null
 let testing = false
@@ -53,6 +55,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return send({ type: "error", id: request.id, code: "no_model", message: "No speech model is loaded" })
     recording = true
     startRequest = request.id
+    fed = request.fed ? 0 : undefined
     language = request.language
     if (process.env.FAKE_DICTATION_CRASH === "1") process.exit(3)
     send({ type: "level", rms: 0.4 })
@@ -80,10 +83,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({
       type: "final",
       id: request.id,
-      text: language ? `hello (${language})` : "hello from the fake engine",
+      text: fed !== undefined ? `heard ${fed}` : language ? `hello (${language})` : "hello from the fake engine",
     })
     // A preview that finished after stop (FAKE_DICTATION_LATE_PARTIAL=1): the supervisor must drop it.
     if (process.env.FAKE_DICTATION_LATE_PARTIAL === "1") send({ type: "partial", text: "too late" })
+    return
+  }
+  if (request.type === "audio") {
+    if (recording && fed !== undefined) fed += request.samples.length
     return
   }
   if (request.type === "voice") {
@@ -102,8 +109,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return
   }
   if (request.type === "devices") {
-    if (process.env.FAKE_DICTATION_NO_DEVICES === "1")
-      return send({ type: "devices", id: request.id, devices: [] })
+    if (process.env.FAKE_DICTATION_NO_DEVICES === "1") return send({ type: "devices", id: request.id, devices: [] })
     return send({
       type: "devices",
       id: request.id,

@@ -9,19 +9,22 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use handy_recorder::{
-    list_input_devices, Error as RecorderError, ErrorKind, Recorder, RecorderConfig,
+    list_input_devices, AudioChunk, Error as RecorderError, ErrorKind, Recorder, RecorderConfig,
+    Sink,
 };
 use serde_json::{json, Value};
 use transcribe_cpp::{CancelToken, Model, RunOptions, Session};
 
-use audio::{LevelSink, SharedSamples, WakeFeed};
+use audio::{LevelSink, SharedSamples, WakeFeed, SAMPLE_RATE};
 
 const PREVIEW_EVERY: Duration = Duration::from_millis(1200);
+const LIVE_PREVIEW_EVERY: Duration = Duration::from_millis(450);
 const DUCKING_TAKES: Duration = Duration::from_millis(700);
 const WHO_EVERY: Duration = Duration::from_millis(400);
+const FED_CHUNK: usize = 480;
 const PREVIEW_MIN_SAMPLES: usize = 12_800;
 const PREVIEW_MAX_SAMPLES: usize = 28 * 16_000;
 const DEVICE_POLL: Duration = Duration::from_millis(1_200);
@@ -59,10 +62,35 @@ impl Events {
 type SharedDuck = Arc<Mutex<Option<duck::Ducked>>>;
 type SharedSession = Arc<Mutex<Option<Session>>>;
 
+enum Capture {
+    Microphone(Recorder<LevelSink>),
+    Fed(LevelSink),
+}
+
+impl Capture {
+    fn end(self) -> Result<Vec<f32>, (&'static str, String)> {
+        match self {
+            Self::Fed(sink) => Ok(sink.into_samples()),
+            Self::Microphone(recorder) => recorder
+                .stop()
+                .map(|stopped| stopped.sink.into_samples())
+                .map_err(|error| (microphone_code(error.kind()), error.to_string())),
+        }
+    }
+}
+
+struct StartOptions {
+    language: Option<String>,
+    duck: bool,
+    mine: bool,
+    fed: bool,
+    device: Option<String>,
+}
+
 struct Engine {
     events: Events,
     session: SharedSession,
-    recorder: Option<Recorder<LevelSink>>,
+    recorder: Option<Capture>,
     languages: Arc<Vec<String>>,
     language: Option<String>,
     preview: Option<CancelToken>,
@@ -140,17 +168,21 @@ impl Engine {
             },
             Some("start") => self.start(
                 id,
-                request
-                    .get("language")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                request.get("duck").and_then(Value::as_bool) == Some(true),
-                request.get("mine").and_then(Value::as_bool) == Some(true),
-                request
-                    .get("device")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                StartOptions {
+                    language: request
+                        .get("language")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    duck: request.get("duck").and_then(Value::as_bool) == Some(true),
+                    mine: request.get("mine").and_then(Value::as_bool) == Some(true),
+                    fed: request.get("fed").and_then(Value::as_bool) == Some(true),
+                    device: request
+                        .get("device")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                },
             ),
+            Some("audio") => self.feed(&request),
             Some("wake") => match request.get("model").and_then(Value::as_str) {
                 Some(path) => self.wake(
                     id,
@@ -222,20 +254,13 @@ impl Engine {
         self.session.lock().map(|s| s.is_some()).unwrap_or(false)
     }
 
-    fn start(
-        &mut self,
-        id: Option<&str>,
-        language: Option<String>,
-        duck: bool,
-        mine: bool,
-        device: Option<String>,
-    ) {
+    fn start(&mut self, id: Option<&str>, options: StartOptions) {
         if self.recorder.is_some() {
             return self
                 .events
                 .error(id, "already_recording", "Already recording");
         }
-        self.language = language;
+        self.language = options.language;
         self.waking = false;
         self.testing = None;
         if !self.has_model() {
@@ -243,21 +268,29 @@ impl Engine {
                 .events
                 .error(id, "no_model", "No speech model is loaded");
         }
-        if duck && duck::others_are_playing() {
+        if options.duck && duck::others_are_playing() {
             duck_others(&self.ducked);
             std::thread::sleep(DUCKING_TAKES);
         }
         let sink = LevelSink::new(self.events.clone());
         let samples = sink.shared();
         let someone_else = sink.someone_else();
-        self.only_owner = mine;
+        self.only_owner = options.mine;
         self.start_id = id.map(str::to_owned);
-        if !self.record(id, sink, device) {
+        let recording = if options.fed {
+            self.recorder = Some(Capture::Fed(sink));
+            true
+        } else {
+            self.record(id, sink, options.device)
+        };
+        if !recording {
             self.start_id = None;
             stop_ducking(&self.ducked);
         } else {
-            let stopped = self.start_preview(samples.clone());
-            if let Some(owner) = self.owner.clone().filter(|_| mine) {
+            let stopped = CancelToken::new();
+            self.preview(options.fed)
+                .start(samples.clone(), stopped.clone());
+            if let Some(owner) = self.owner.clone().filter(|_| options.mine) {
                 follow_voice(owner, samples, someone_else, stopped.clone());
             }
             self.preview = Some(stopped);
@@ -288,7 +321,7 @@ impl Engine {
             );
             return false;
         }
-        self.recorder = Some(recorder);
+        self.recorder = Some(Capture::Microphone(recorder));
         true
     }
 
@@ -336,10 +369,10 @@ impl Engine {
             self.testing = None;
             return;
         }
-        let name = self
-            .recorder
-            .as_ref()
-            .map(|recorder| recorder.info().device.name.clone());
+        let name = match self.recorder.as_ref() {
+            Some(Capture::Microphone(recorder)) => Some(recorder.info().device.name.clone()),
+            _ => None,
+        };
         let mut event = json!({ "type": "test", "id": request });
         if let Some(name) = name {
             event["name"] = json!(name);
@@ -350,7 +383,7 @@ impl Engine {
     fn stop_test(&mut self, id: Option<&str>) {
         self.testing = None;
         if let Some(recorder) = self.recorder.take() {
-            let _ = recorder.stop();
+            let _ = recorder.end();
         }
         let mut event = json!({ "type": "test_stopped" });
         if let Some(id) = id {
@@ -369,7 +402,7 @@ impl Engine {
         self.stop_preview();
         stop_ducking(&self.ducked);
         let recorder = self.recorder.take();
-        let stopped = recorder.map(|recorder| recorder.stop());
+        let stopped = recorder.map(Capture::end);
         self.watch_for_device();
         let mut event = json!({ "type": "device", "state": "lost" });
         if let Some(name) = name {
@@ -387,8 +420,7 @@ impl Engine {
             return self.events.error(None, code, message);
         }
         match stopped {
-            Some(Ok(stopped)) => {
-                let samples = stopped.sink.into_samples();
+            Some(Ok(samples)) => {
                 let owner = self.owner.clone().filter(|_| mine);
                 self.transcribe(start_id.as_deref(), samples, waking, owner);
             }
@@ -423,6 +455,45 @@ impl Engine {
             events.send(json!({ "type": "device", "state": "back", "name": default.name }));
             return;
         });
+    }
+
+    fn feed(&mut self, request: &Value) {
+        let Some(Capture::Fed(sink)) = self.recorder.as_mut() else {
+            return;
+        };
+        let samples: Vec<f32> = request
+            .get("samples")
+            .and_then(Value::as_array)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(Value::as_i64)
+                    .map(|value| (value as f32 / 32_768.0).clamp(-1.0, 1.0))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for chunk in samples.chunks(FED_CHUNK) {
+            sink.process_chunk(AudioChunk {
+                samples: chunk,
+                sample_rate: SAMPLE_RATE,
+                channels: 1,
+                valid_frames: chunk.len(),
+            });
+        }
+    }
+
+    fn preview(&self, live: bool) -> Preview {
+        Preview {
+            events: self.events.clone(),
+            session: self.session.clone(),
+            options: self.run_options(),
+            every: if live {
+                LIVE_PREVIEW_EVERY
+            } else {
+                PREVIEW_EVERY
+            },
+            woken: false,
+        }
     }
 
     fn wake(
@@ -486,14 +557,18 @@ impl Engine {
         let ducked = self.ducked.clone();
         let owner = self.owner.clone();
         let options = language::run_options(Some("en"), &self.languages);
+        let preview = Preview {
+            woken: true,
+            ..self.preview(true)
+        };
         std::thread::spawn(move || {
             while let Ok(audio) = heard.recv() {
                 if stopped.is_cancelled() {
                     return;
                 }
-                if !detector.feed(&audio) {
+                let Some(sounded) = detector.feed(&audio) else {
                     continue;
-                }
+                };
                 let mut late = 0;
                 while late < wake::LAST_SOUND_SAMPLES {
                     let Ok(audio) = heard.recv() else {
@@ -507,12 +582,12 @@ impl Engine {
                 };
                 let more = {
                     let mut guard = session.lock().unwrap_or_else(|p| p.into_inner());
-                    guard
-                        .as_mut()
-                        .and_then(|model| model.run(&audio::louder(&clip), &options).ok())
-                        .and_then(|result| {
-                            wake::after_name(&result.text).map(|rest| !rest.is_empty())
+                    guard.as_mut().and_then(|model| {
+                        wake::words_after_name(&clip, sounded, |part| {
+                            let written = model.run(&audio::louder(part), &options).ok()?;
+                            Some(written.text)
                         })
+                    })
                 };
                 if stopped.is_cancelled() {
                     return;
@@ -548,15 +623,16 @@ impl Engine {
                     )
                 };
                 if let Some(owner) = owner {
-                    follow_voice(owner, samples.clone(), someone_else, stopped);
+                    follow_voice(owner, samples.clone(), someone_else, stopped.clone());
                 }
-                return events.send(json!({
+                events.send(json!({
                     "type": "woke",
                     "quiet_ms": quiet,
                     "more": more,
                     "voice": voice,
                     "ducked": playing,
                 }));
+                return preview.start(samples, stopped);
             }
         });
     }
@@ -571,53 +647,6 @@ impl Engine {
         }
     }
 
-    fn start_preview(&self, samples: SharedSamples) -> CancelToken {
-        let stopped = CancelToken::new();
-        let token = stopped.clone();
-        let events = self.events.clone();
-        let session = self.session.clone();
-        let options = self.run_options();
-        std::thread::spawn(move || {
-            let mut last = String::new();
-            loop {
-                std::thread::sleep(PREVIEW_EVERY);
-                if token.is_cancelled() {
-                    return;
-                }
-                let clip = {
-                    let all = samples.lock().unwrap_or_else(|p| p.into_inner());
-                    all[all.len().saturating_sub(PREVIEW_MAX_SAMPLES)..].to_vec()
-                };
-                if clip.len() < PREVIEW_MIN_SAMPLES {
-                    continue;
-                }
-                let speech = audio::trim_to_speech(&clip);
-                if speech.is_empty() {
-                    continue;
-                }
-                let Ok(mut guard) = session.try_lock() else {
-                    continue;
-                };
-                let Some(model) = guard.as_mut() else { return };
-                model.set_cancel_token(&token);
-                let result = model.run(speech, &options);
-                model.clear_cancel_token();
-                drop(guard);
-                if token.is_cancelled() {
-                    return;
-                }
-                let Ok(result) = result else { continue };
-                let text = result.text.trim().to_owned();
-                if text.is_empty() || text == last {
-                    continue;
-                }
-                events.send(json!({ "type": "partial", "text": text }));
-                last = text;
-            }
-        });
-        stopped
-    }
-
     fn stop(&mut self, id: Option<&str>) {
         self.stop_preview();
         stop_ducking(&self.ducked);
@@ -626,15 +655,9 @@ impl Engine {
         };
         self.start_id = None;
         self.testing = None;
-        let stopped = recorder.stop();
-        drop(recorder);
-        let samples = match stopped {
-            Ok(stopped) => stopped.sink.into_samples(),
-            Err(error) => {
-                return self
-                    .events
-                    .error(id, microphone_code(error.kind()), error.to_string())
-            }
+        let samples = match recorder.end() {
+            Ok(samples) => samples,
+            Err((code, message)) => return self.events.error(id, code, message),
         };
         let waking = std::mem::take(&mut self.waking);
         let mine = std::mem::take(&mut self.only_owner);
@@ -649,7 +672,7 @@ impl Engine {
         self.stop_preview();
         stop_ducking(&self.ducked);
         if let Some(recorder) = self.recorder.take() {
-            let _ = recorder.stop();
+            let _ = recorder.end();
         }
     }
 
@@ -701,13 +724,9 @@ impl Engine {
         };
         self.start_id = None;
         self.testing = None;
-        let samples = match recorder.stop() {
-            Ok(stopped) => stopped.sink.into_samples(),
-            Err(error) => {
-                return self
-                    .events
-                    .error(id, microphone_code(error.kind()), error.to_string())
-            }
+        let samples = match recorder.end() {
+            Ok(samples) => samples,
+            Err((code, message)) => return self.events.error(id, code, message),
         };
         let Some(voices) = voice::Voices::open(&model) else {
             return self
@@ -745,12 +764,71 @@ impl Engine {
                 Ok(result) => {
                     let text = result.text.trim();
                     let text = match woken {
-                        true => wake::after_name(text).unwrap_or(text),
+                        true => wake::without_name(text),
                         false => text,
                     };
                     events.send(json!({ "type": "final", "id": id, "text": text }))
                 }
                 Err(error) => events.error(id.as_deref(), "transcribe_failed", error.to_string()),
+            }
+        });
+    }
+}
+
+struct Preview {
+    events: Events,
+    session: SharedSession,
+    options: RunOptions,
+    every: Duration,
+    woken: bool,
+}
+
+impl Preview {
+    fn start(self, samples: SharedSamples, token: CancelToken) {
+        std::thread::spawn(move || {
+            let mut last = String::new();
+            let mut took = Duration::ZERO;
+            loop {
+                std::thread::sleep(self.every.max(took));
+                if token.is_cancelled() {
+                    return;
+                }
+                let clip = {
+                    let all = samples.lock().unwrap_or_else(|p| p.into_inner());
+                    all[all.len().saturating_sub(PREVIEW_MAX_SAMPLES)..].to_vec()
+                };
+                if clip.len() < PREVIEW_MIN_SAMPLES {
+                    continue;
+                }
+                let speech = audio::trim_to_speech(&clip);
+                if speech.is_empty() {
+                    continue;
+                }
+                let Ok(mut guard) = self.session.try_lock() else {
+                    continue;
+                };
+                let Some(model) = guard.as_mut() else { return };
+                model.set_cancel_token(&token);
+                let began = Instant::now();
+                let result = model.run(speech, &self.options);
+                took = began.elapsed();
+                model.clear_cancel_token();
+                drop(guard);
+                if token.is_cancelled() {
+                    return;
+                }
+                let Ok(result) = result else { continue };
+                let text = result.text.trim();
+                let text = if self.woken {
+                    wake::without_name(text)
+                } else {
+                    text
+                };
+                if text.is_empty() || text == last {
+                    continue;
+                }
+                self.events.send(json!({ "type": "partial", "text": text }));
+                last = text.to_owned();
             }
         });
     }

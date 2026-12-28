@@ -486,7 +486,7 @@ export function createDictation(input: {
     })
 
   return {
-    async start(options: { language?: string; duck?: boolean; mine?: boolean } = {}) {
+    async start(options: { language?: string; duck?: boolean; mine?: boolean; fed?: boolean } = {}) {
       if (status !== "idle") throw new DictationError("already_recording", "Dictation is already running")
       status = "starting"
       recordingError = undefined
@@ -512,7 +512,11 @@ export function createDictation(input: {
         ...(options.duck ? { duck: true } : {}),
         ...(options.mine ? { mine: true } : {}),
         ...(device ? { device } : {}),
+        ...(options.fed ? { fed: true } : {}),
       })
+    },
+    feed(samples: Int16Array) {
+      if (status === "recording" && engine) send(engine, { type: "audio", samples: Array.from(samples) })
     },
     async waitForName(options: { folder: string; language?: string }) {
       if (status !== "idle" || waiting) return false

@@ -53,6 +53,8 @@ import { currentCard } from "./widget"
 import type { MailService } from "./mail/service"
 import type { HarnessSyncService } from "./harness-sync/service"
 
+const LONGEST_FEED = 20 * 16_000
+
 const assertTrustedSender = (event: IpcMainInvokeEvent | IpcMainEvent) => {
   const win = BrowserWindow.fromWebContents(event.sender)
   if (!win || win.isDestroyed() || win.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) {
@@ -252,7 +254,7 @@ export function registerIpcHandlers(deps: Deps) {
   )
   trustedHandle(
     "dictation-start",
-    (event, options: { language?: unknown; duck?: unknown; mine?: unknown } | undefined) => {
+    (event, options: { language?: unknown; duck?: unknown; mine?: unknown; fed?: unknown } | undefined) => {
       trackDictationWindow(event.sender)
       return deps.dictation.start(
         (rms, other) => !event.sender.isDestroyed() && event.sender.send("dictation-level", rms, other),
@@ -262,6 +264,7 @@ export function registerIpcHandlers(deps: Deps) {
           language: typeof options?.language === "string" ? options.language : undefined,
           duck: options?.duck === true,
           mine: options?.mine === true,
+          fed: options?.fed === true,
         },
         (values) => !event.sender.isDestroyed() && event.sender.send("dictation-bands", values),
       )
@@ -285,6 +288,9 @@ export function registerIpcHandlers(deps: Deps) {
     if (!(samples instanceof Float32Array) || samples.length > 30 * 60 * 16_000)
       return { error: { code: "bad_request" } }
     return deps.dictation.transcribe(samples)
+  })
+  trustedHandle("dictation-feed", (_event, samples: unknown) => {
+    if (samples instanceof Int16Array && samples.length <= LONGEST_FEED) deps.dictation.feed(samples)
   })
   trustedHandle("dictation-stop", () => deps.dictation.stop())
   trustedHandle("dictation-cancel", () => deps.dictation.cancel())
@@ -334,6 +340,7 @@ export function registerIpcHandlers(deps: Deps) {
   trustedHandle("wake-voice-forget", () => deps.wake.forget())
   trustedHandle("wake-set", (event, options: unknown) => deps.wake.set(event.sender, options))
   trustedHandle("reach-idle", () => deps.reach.idle())
+  trustedHandle("reach-microphone-free", (_event, open: unknown) => deps.reach.microphoneFree(open === true))
   trustedHandle("reach-presence", () => deps.reach.presence())
   trustedHandle("reach-claim", (_event, id: unknown) => deps.reach.claim(id))
   trustedHandle("reach-pending", (event, waiting: unknown) => deps.reach.pending(event.sender.id, waiting))

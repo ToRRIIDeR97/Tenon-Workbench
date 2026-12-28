@@ -135,7 +135,8 @@ and the target is ambiguous, ask in one line before writing.
 - A message that starts with "(spoken)" was heard by the microphone, and your reply is read aloud. Write it to
   be listened to: plain sentences, no lists, symbols, file names or ids. It may contain mishearings: go with
   the likely meaning without saying back what you heard. If it makes no sense, or a wrong guess would change
-  something, ask one short question instead.
+  something, ask one short question instead. The microphone may stay on all day, so if the words were clearly
+  meant for someone else or came from a video, reply with exactly `[quiet]`.
 
 ## How to work and boundaries
 

@@ -16,6 +16,7 @@ import { showToast } from "@/utils/toast"
 import { playNudgeSound, useCommandCentre, type CommandNudge } from "./command-centre"
 import { CommandNudgeCard, VoiceStatus } from "./command-nudge-card"
 import { asksQuestion, AWAY_SECONDS, combineHeld, dayKey, decideReach, rhythmDue, tidyDue } from "./reach-policy"
+import { LiveListening } from "./live-listening"
 import { BRIEF_PROMPT, createRhythm, TIDY_PROMPT, wrapPrompt } from "./rhythm"
 
 const HELD_CHECK_MS = 15_000
@@ -34,10 +35,11 @@ export function CommandReach() {
   return (
     <>
       <VoiceDownload />
+      <LiveListening />
       <Show when={platform.wake && platform.reach}>{(_) => <NameWatch />}</Show>
-      <Show when={location.pathname === "/command" && centre.voice.talking()}>
-        <div class="pointer-events-none absolute inset-x-0 bottom-20 z-(--z-command-strip) flex justify-center">
-          <span class="rounded-full bg-v2-background-bg-floating px-3.5 py-2 shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong">
+      <Show when={location.pathname === "/command" && centre.voice.showing()}>
+        <div class="pointer-events-none absolute inset-x-0 bottom-20 z-(--z-command-strip) flex justify-center px-4">
+          <span class="flex max-w-[min(540px,100%)] rounded-[18px] bg-v2-background-bg-floating px-3.5 py-2 shadow-[var(--v2-elevation-floating)] ring-1 ring-v2-border-border-strong">
             <VoiceStatus phase={centre.voice.phase()} heard={centre.voice.heard()} />
           </span>
         </div>
@@ -59,7 +61,7 @@ function NameWatch() {
   const { voice } = useCommandCentre()
   const wake = platform.wake!
   createEffect(
-    on([voice.wake, voice.spokenLanguage], ([listening, language]) => {
+    on([() => voice.wake() && voice.ear() !== "open", voice.spokenLanguage], ([listening, language]) => {
       void wake.set({ on: listening, language }).catch(() => undefined)
       if (listening) void platform.speech?.prepare().then(voice.prepare, () => undefined)
     }),
@@ -137,6 +139,30 @@ function Coordinator(props: { reach: ReachPlatform }) {
     clearTimeout(cardTimer)
     cardTimer = setTimeout(() => showCard(undefined), NEWS_CARD_MS)
   }
+  const endTalkSoon = () => {
+    clearTimeout(cardTimer)
+    cardTimer = setTimeout(() => {
+      talk = undefined
+      showCard(undefined)
+    }, NEWS_CARD_MS)
+  }
+  const openTalkCard = (mine: string, onFocused?: () => void) =>
+    void reach.presence().then(
+      (presence) => {
+        if (disposed || talk !== mine || !voice.talking()) return
+        if (presence.focused) return onFocused?.()
+        if (presence.screen !== "clear") return
+        const phase = voice.phase()
+        showCard({
+          id: mine,
+          summary: "",
+          phase: phase === "idle" ? "message" : phase,
+          canListen: false,
+          heard: voice.heard() || undefined,
+        })
+      },
+      () => undefined,
+    )
   const waitForAnswer = (nudge: CommandNudge | undefined) => {
     question = nudge
     if (nudge) askedAt = Date.now()
@@ -145,18 +171,28 @@ function Coordinator(props: { reach: ReachPlatform }) {
 
   createEffect(
     on([voice.phase, voice.heard], ([phase, heard]) => {
+      if (!talk && !card && phase === "listening" && heard && voice.ear() === "open") {
+        talk = `live:${Date.now()}`
+        openTalkCard(talk)
+      }
+      if (talk && voice.ear() === "open") {
+        clearTimeout(cardTimer)
+        if (phase === "idle") endTalkSoon()
+      }
       if (talk && card?.id === talk) {
         const said = phase === "speaking" ? centre.replyOf(voice.sessionID() || centre.latest()?.id) : undefined
         showCard({
           ...card,
           phase: phase === "idle" ? "message" : phase,
-          ...(heard ? { heard, ...(said ? { summary: said } : {}) } : {}),
+          heard: heard || undefined,
+          ...(heard && said ? { summary: said } : {}),
         })
+        if (phase === "idle" && voice.ear() === "open") endTalkSoon()
         return
       }
       const nudge = centre.nudge()
       if (!nudge || card?.id !== nudge.id || voice.sessionID() !== nudge.sessionID) return
-      showCard({ ...card, phase: phase === "idle" ? "message" : phase, ...(heard ? { heard } : {}) })
+      showCard({ ...card, phase: phase === "idle" ? "message" : phase, heard: heard || undefined })
       if (phase === "idle") leaveSoon(nudge)
     }),
   )
@@ -178,27 +214,20 @@ function Coordinator(props: { reach: ReachPlatform }) {
     waitForAnswer(undefined)
     const mine = `wake:${Date.now()}`
     talk = mine
-    void reach.presence().then(
-      (presence) => {
-        if (disposed || talk !== mine || !voice.talking()) return
-        if (presence.focused) return centre.requestStrip("open")
-        if (presence.screen === "clear") showCard({ id: mine, summary: "", phase: "listening", canListen: false })
-      },
-      () => undefined,
-    )
+    openTalkCard(mine, () => centre.requestStrip("open"))
     const outcome = await voice.converse(named, centre.latest()?.id)
     if (talk !== mine) return
     if (outcome === "unanswered") centre.requestStrip("close")
-    if (card?.id !== mine) return
+    if (outcome === "stopped" && voice.live()) return
+    if (card?.id !== mine) {
+      talk = undefined
+      return
+    }
     if (outcome !== "answered") {
       talk = undefined
       return showCard(undefined)
     }
-    clearTimeout(cardTimer)
-    cardTimer = setTimeout(() => {
-      talk = undefined
-      showCard(undefined)
-    }, NEWS_CARD_MS)
+    endTalkSoon()
   }
   if (platform.wake) onCleanup(platform.wake.onHeard((named) => void converse(named)))
 
@@ -270,7 +299,7 @@ function Coordinator(props: { reach: ReachPlatform }) {
         if (id || !before) return
         waitForAnswer(undefined)
         showCard(undefined)
-        if (voice.phase() !== "heard") voice.stop()
+        if (voice.phase() !== "heard" && !voice.talking()) voice.stop()
       },
     ),
   )
