@@ -1273,7 +1273,7 @@ export const dict = {
   "secondBrain.commandCentre.live.off": "Turn on to talk with Tenon. The microphone stays on until you turn it off",
   "secondBrain.commandCentre.live.listening": "Live is on and the microphone is open. Just talk, even over a reply",
   "secondBrain.commandCentre.live.paused":
-    "Live is waiting for the microphone. It listens again when nothing else is using it",
+    "Paused while another app uses the microphone or you're away. Live listens again once nothing is in the way.",
   "secondBrain.commandCentre.wake.prompt": "Yes? What do you need?",
   "secondBrain.commandCentre.wake.on": "Listening for “Hey Tenon”",
   "secondBrain.commandCentre.voice.listening": "Listening…",
@@ -1519,8 +1519,8 @@ export const dict = {
     "Say it to turn Live on and start talking. Keeps the microphone on and listens on this computer only. Downloads {{size}} MB.",
   "secondBrain.commandCentre.settings.wake.progress": "Downloading: {{percent}}%",
   "secondBrain.commandCentre.settings.wake.listening":
-    "Listening on this computer only. Pauses while another app uses the microphone or the screen is locked.",
-  "secondBrain.commandCentre.settings.wake.paused": "Paused while another app uses the microphone.",
+    "Listening on this computer only. Pauses while another app uses the microphone, the screen is locked or you're away.",
+  "secondBrain.commandCentre.settings.wake.paused": "Paused while another app uses the microphone or you're away.",
   "secondBrain.commandCentre.settings.wake.failed": "Couldn't start listening. Trying again in a minute.",
   "secondBrain.commandCentre.settings.wake.downloadFailed":
     "The download didn't finish. Turn it off and on to try again.",

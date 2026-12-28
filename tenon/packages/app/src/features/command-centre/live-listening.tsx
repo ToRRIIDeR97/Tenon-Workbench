@@ -3,6 +3,7 @@ import { createEffect, createMemo, onCleanup } from "solid-js"
 import { usePlatform } from "@/context/platform"
 import { useCommandCentre } from "./command-centre"
 import { dictationInUse } from "./dictation-use"
+import { AWAY_SECONDS } from "./reach-policy"
 
 const CHECK_MS = 5_000
 const LOCK = "tenon-live-microphone"
@@ -51,6 +52,9 @@ export function LiveListening() {
       if (checking) return
       checking = true
       try {
+        const idle = (await platform.reach?.idle().catch(() => 0)) ?? 0
+        if (gone) return
+        if (idle >= AWAY_SECONDS) return letGo()
         const free = (await platform.reach?.microphoneFree?.(!!release).catch(() => false)) ?? true
         if (gone) return
         if (!free) return letGo()

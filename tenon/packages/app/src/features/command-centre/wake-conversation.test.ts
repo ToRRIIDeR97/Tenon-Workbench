@@ -11,6 +11,8 @@ function room(input: {
   transcripts: string[]
   voice?: boolean
   live?: boolean
+  idle?: () => number
+  onSend?: (text: string) => void
 }) {
   let level = 0
   let video = 0
@@ -55,6 +57,7 @@ function room(input: {
         },
         stop: async () => undefined,
       },
+      ...(input.idle ? { reach: { idle: async () => input.idle!() } } : {}),
     } as never,
     language: { t: (key: string) => key, intl: () => "en" } as never,
     settings: {
@@ -63,6 +66,7 @@ function room(input: {
     } as never,
     send: async (text) => {
       seen.sent.push(text)
+      input.onSend?.(text)
       return "ses_1"
     },
     reply: async (_session, _after, _waiting, say) => {
@@ -191,6 +195,44 @@ test("answering a question carries the conversation on without repeating what wa
   expect(await voice.carryOn("ses_1")).toBe("answered")
   expect(seen.sent).toEqual(["(spoken) the slide"])
   expect(seen.said).toEqual(["Moved it."])
+}, 15_000)
+
+test("a wake conversation does not start while the user is away", async () => {
+  const { voice, seen } = room({
+    transcripts: ["what is on today"],
+    replies: [undefined],
+    idle: () => 600,
+  })
+  expect(await voice.converse({ quietMs: 100, more: false }, "ses_1")).toBe("unanswered")
+  expect(seen.sent).toEqual([])
+  expect(seen.started).toBe(0)
+  expect(seen.said).toEqual([])
+  expect(seen.cancelled).toBe(1)
+}, 15_000)
+
+test("a question back is not listened to once the user is away", async () => {
+  let idle = 0
+  const { voice, seen, talkFor } = room({
+    transcripts: ["what is on today", "the slide"],
+    replies: ["Dash or slide first?", "Done."],
+    idle: () => idle,
+    onSend: () => (idle = 600),
+  })
+  talkFor(500)
+  expect(await voice.converse({ quietMs: 100, more: false }, "ses_1")).toBe("answered")
+  expect(seen.sent).toEqual(["(spoken) what is on today"])
+  expect(seen.started).toBe(0)
+}, 15_000)
+
+test("an answer is not listened for while the user is away", async () => {
+  const { voice, seen } = room({
+    transcripts: ["the slide"],
+    replies: [undefined],
+    idle: () => 600,
+  })
+  expect(await voice.listen("ses_1")).toBe("unanswered")
+  expect(seen.sent).toEqual([])
+  expect(seen.started).toBe(0)
 }, 15_000)
 
 test("Live opens the microphone only once it is switched on, and only Live changes", () => {

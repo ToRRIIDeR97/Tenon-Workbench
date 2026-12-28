@@ -175,12 +175,14 @@ Centre brings up are still read aloud.
 - **Words on screen.** `partial` events (every 0.45 s, or as long as the last one took
   on a slow computer) show above the slit, in the bar and in the corner card. They
   also run after "Hey Tenon", without the name.
-- **When it pauses.** `live-listening.tsx` checks every 5 s
-  (`reach-microphone-free`) and closes the microphone while the screen is locked or
-  another program uses it. The mic button and teaching Tenon your voice take over at
-  once. A Web Lock (`tenon-live-microphone`) keeps it to one window, the one last in
-  front. On macOS the "other program" check can't tell Tenon's open microphone from
-  another's, so it only runs before opening.
+- **When it pauses.** `live-listening.tsx` checks every 5 s (`reach-idle` and
+  `reach-microphone-free`) and closes the microphone while the screen is locked,
+  the user is away (idle for 300 s or more) or another program uses it. The mic
+  button and teaching Tenon your voice take over at once. `openLive` refuses to
+  open while the user is away, and `live-ear.ts` drops an utterance that finishes
+  after they went away. A Web Lock (`tenon-live-microphone`) keeps it to one
+  window, the one last in front. On macOS the "other program" check can't tell
+  Tenon's open microphone from another's, so it only runs before opening.
 - **Not meant for Tenon.** The agent answers `[quiet]` to words clearly meant for
   someone else, which shows and says nothing.
 
@@ -229,9 +231,10 @@ and offers the shortcut.
   voice is written down. Less than 0.4 s of speech can't be judged and is kept.
   The mic button ignores all of this.
 - **When it listens.** `desktop/src/main/wake.ts` checks every 5 s: it waits only
-  while the switch is on, the engine is free, no other app uses the microphone
-  and the screen is unlocked. Pressing the mic takes over at once, and waiting
-  resumes afterwards. A failure is retried after a minute.
+  while the switch is on, the engine is free, no other app uses the microphone,
+  the screen is unlocked and the user is not away (idle under 300 s). Pressing
+  the mic takes over at once, and waiting resumes afterwards. A failure is retried
+  after a minute.
 - **Service.** `wake-service.ts` downloads the model (18 MB archive pinned in
   `wake-assets.ts`, 5 MB kept in `<userData>/wake/`) and owns `wake-status`,
   `wake-set` and the `wake-voice-*` handlers. `wake-heard` goes only to the window that turned it on.
@@ -242,7 +245,9 @@ and offers the shortcut.
   shows the corner card over an uncovered screen, and draws nothing over a full
   screen. `command-voice.ts` (`converse`) sends what follows the name. After one
   second of silence, counted from the end of the name, it asks "Yes? What do you
-  need?" and listens again.
+  need?" and listens again. While the user is away (idle for 300 s or more) it
+  sends nothing and cancels a wake recording, and it does not listen again for a
+  question back or carry the conversation on.
 - **While it works.** `spoken-turn.ts` follows the turn. Text the agent writes
   before a tool call ("Checking your projects now.") is spoken straight away, one
   sentence at most, and only what comes after the last tool call is read as the
