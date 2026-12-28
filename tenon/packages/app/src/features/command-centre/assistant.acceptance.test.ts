@@ -10,7 +10,7 @@ import {
 import { createEndpointer } from "./endpointer"
 import { setupName } from "./lead-setups"
 import { quietRows } from "./quiet"
-import { combineHeld, decideReach, rhythmDue, tidyDue, type Presence } from "./reach-policy"
+import { canCarryOn, combineHeld, decideReach, isAway, rhythmDue, tidyDue, type Presence } from "./reach-policy"
 import { TimelineRow } from "@/pages/session/timeline/timeline-row"
 
 const transcript = (items: Array<["user" | "assistant", string, string]>): CommandTranscript =>
@@ -191,6 +191,15 @@ describe("AC-14 how a message reaches the user", () => {
     for (const presence of [{}, { focused: true }, { screen: "full" as const }])
       expect(reach(presence, {}, { voice: false })).toMatchObject({ speak: false, listen: "no" })
   })
+})
+
+test("the microphone is not opened by itself while the user is away", () => {
+  expect(isAway({ idleSeconds: 300 })).toBe(true)
+  expect(isAway({ idleSeconds: 299 })).toBe(false)
+  expect(canCarryOn(present({ focused: true }))).toBe(true)
+  expect(canCarryOn(present({ focused: true, idleSeconds: 300 }))).toBe(false)
+  expect(canCarryOn(present({ focused: false }))).toBe(false)
+  expect(canCarryOn(present({ focused: true, micBusy: true }))).toBe(false)
 })
 
 test("AC-16 held messages arrive as one, the most important first", () => {
