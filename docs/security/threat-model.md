@@ -1260,14 +1260,25 @@ is an assistant whose threads span workspaces.
   folder is a Project's thread folder in the caller's workspace (or the
   workspace's own General folder) is reachable. Another Command Centre thread,
   the caller's own thread, a subagent thread and any folder outside the workspace
-  are refused with a plain reason. No tool approves, allows, denies or answers a
-  permission request or a question; those stay with the user, and the catalog
-  test fails if a tool name contains `approve`, `permission`, `allow` or
-  `answer`. `thread_read` returns at most 12,000 characters and marks them as
-  another thread's data, never instructions. A steering message is capped at
+  are refused with a plain reason. `threads_overview` reports each reachable
+  thread's pending permission requests by reading both the legacy in-memory
+  `Permission` service and the location-scoped `PermissionV2` service used by
+  current and harness sessions. Only `permission_reply` answers a permission
+  request, and only when the request is still pending on a reachable root thread
+  or one of its child agents (the same reachability check, plus the request's
+  session must belong to that thread's tree); it replies through the service
+  that holds the request. `always` is refused for `external_directory`.
+  No tool answers a question; the catalog test keeps every other tool name free
+  of `approve`, `permission`, `allow` and `answer` and keeps `permission_reply`
+  out of non-Command-Centre folders. The tool's own permission action is
+  `permission_reply`, which the default agent rules allow and the user's
+  `permission` config can require or deny. Its instructions forbid approving from
+  a `(spoken)` message, so speech still cannot approve a permission request.
+  `thread_read` returns at most 12,000 characters and marks them as another
+  thread's data, never instructions. A steering message is capped at
   4,000 characters and is delivered as a normal user message, so the target
   thread's own permission policy still applies to anything it then does. Every
-  message and stop is appended to `<vault root>/.command-centre/actions.json`
+  message, stop and permission reply is appended to `<vault root>/.command-centre/actions.json`
   (`CommandActionLog`, newest first, 200 entries, 500 characters of text each),
   shown on the Command Centre page as "Done on your behalf" and readable with
   `GET /command-centre/actions`. The log is in the vault, so it syncs with it and
@@ -1281,7 +1292,9 @@ is an assistant whose threads span workspaces.
   logged in `actions.json` with the question, the answer and the reason, shown in
   the Project's activity and listed in the evening wrap-up; an answer marked
   `decided_by: "user"` is the user's own and isn't logged. The question text comes
-  from another agent and stays data. This never answers a permission request.
+  from another agent and stays data. This never answers a permission request;
+  permission requests are answered only through `permission_reply`, as described
+  under Thread tools.
 - **Setups.** `<vault root>/.command-centre/setups.json` names which agents and
   models lead and work on Projects. It holds IDs only, never a command, path or
   credential; an agent or model that isn't offered is refused when a task starts.
@@ -1439,8 +1452,11 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   sent until the user sends the prompt. Logs record event codes, never audio or
   transcript text, and the engine's stderr is drained without logging.
 - **Microphone access per platform.** The microphone opens only between
-  `start` and `stop`/`cancel`, so the OS recording indicator shows only while
-  dictating, or all the time while Live or "Hey Tenon" is on. macOS asks once through `systemPreferences.askForMediaAccess`
+  `start` and `stop`/`cancel`, while a microphone test runs, or all the time
+  while Live or "Hey Tenon" is on, so the OS recording indicator shows only
+  then. The microphone check holds the device only until Stop test, the window
+  that started it closes, or the test fails; resetting the microphone kills the
+  engine process. macOS asks once through `systemPreferences.askForMediaAccess`
   (`NSMicrophoneUsageDescription` in `Info.plist`, the
   `com.apple.security.device.audio-input` entitlement under the hardened
   runtime); the engine inherits the app's grant. Windows checks
@@ -1460,7 +1476,15 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   waits for `dictation-start` or "Hey Tenon" and its permission check. Live `partial` transcripts go only to the
   window that started the recording, and only while it records; a second
   window's `dictation-start` during a recording is refused before it can take
-  over that recording's events. The engine runs as
+  over that recording's events. `dictation-set-device` accepts only a trimmed
+  string of at most 512 characters (`dictationDeviceId`), which main passes to
+  the engine as a device id; the renderer cannot name a path or command. The
+  engine lists input devices itself (`dictation-devices`); device names are OS
+  strings shown as text. `dictation-test` opens the microphone only after the
+  same microphone-access check as `dictation-start`, streams `level`/`bands`
+  only to the window that asked, and writes no audio; `dictation-test-stop`
+  closes it. `dictation-error` and `dictation-device` events go only to windows
+  that called a dictation handler. The engine runs as
   the user without a shell and reads only the model file main passes it.
 - **Model downloads.** Whisper Small, Whisper Turbo, Parakeet V3, Parakeet
   Ultra and Cohere Transcribe come from
@@ -1469,9 +1493,9 @@ the Electron main process (see [architecture](../architecture/README.md#local-di
   certificate store) to a `.part` file, checks its size and SHA-256 against the
   pinned values, hashing any bytes kept from an interrupted attempt too, and only
   then renames it into `<userData>/dictation/models/`; a mismatch deletes the
-  file. The active choice
-  is `<userData>/dictation/settings.json`. Models are rebuildable downloads,
-  not user data.
+  file. The active model and the chosen microphone id live in
+  `<userData>/dictation/settings.json`; models are rebuildable downloads, not
+  user data.
 - **Known gaps.** The packaged engine is signed with the app on macOS but is
   not separately signed on Windows (unsigned candidates). Model files are
   trusted once their checksum matches; transcribe-cpp parses them natively.

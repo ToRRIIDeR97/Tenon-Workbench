@@ -7,6 +7,7 @@ import { DICTATION_LANGUAGES, dictationLanguage } from "@/components/prompt-inpu
 import { useLanguage } from "@/context/language"
 import { usePlatform, type DictationHfLookup, type DictationModelID } from "@/context/platform"
 import { useSettings } from "@/context/settings"
+import { DictationMicrophone } from "./dictation-microphone"
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
 import "./settings-v2.css"
@@ -145,6 +146,7 @@ export function SettingsDictationV2() {
           when={platform.dictation}
           fallback={<div class="settings-v2-provider-empty">{language.t("dictation.settings.desktopOnly")}</div>}
         >
+          <DictationMicrophone />
           <div class="settings-v2-section">
             <SettingsListV2>
               <SettingsRowV2

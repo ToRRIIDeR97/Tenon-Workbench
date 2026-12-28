@@ -8,6 +8,8 @@ import {
   createDictation,
   dictationPermissionHelp,
   DictationError,
+  type DictationDevice,
+  type DictationDeviceChange,
   type MicrophoneAccess,
   type OwnerPrint,
   type WakeHeard,
@@ -44,6 +46,13 @@ export type DictationModelState = {
 }
 export type DictationDownloadProgress = { id: DictationModelID; received: number; total: number }
 export type DictationDownloadResult = { error?: DictationDownloadCode }
+export type DictationDeviceList = {
+  devices: DictationDevice[]
+  defaultName?: string
+  selected?: string
+  error?: DictationFailure
+}
+export type DictationTestResult = { name?: string; error?: DictationFailure }
 
 export function createDictationService(input: { voice?: () => OwnerPrint | undefined } = {}) {
   const folder = join(app.getPath("userData"), "dictation", "models")
@@ -53,10 +62,13 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
   let customModels: CustomDictationModel[] = []
   const downloads = new Map<DictationModelID, { task: Promise<DictationDownloadResult>; controller: AbortController }>()
   let active: DictationModelID | undefined
+  let chosenDevice: string | undefined
   let levelTarget: ((rms: number, other: boolean) => void) | undefined
   let limitTarget: (() => void) | undefined
   let partialTarget: ((text: string) => void) | undefined
   let bandsTarget: ((values: number[]) => void) | undefined
+  const errorListeners = new Set<(failure: DictationFailure) => void>()
+  const deviceListeners = new Set<(change: DictationDeviceChange) => void>()
 
   const findModel = (id: string): DictationModel | CustomDictationModel | undefined =>
     DICTATION_MODELS.find((model) => model.id === id) ?? customModels.find((model) => model.id === id)
@@ -83,11 +95,17 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
     log: (message, meta) => writeLog("dictation", message, meta),
     model: activePath,
     voice: input.voice,
+    device: () => chosenDevice,
   })
   dictation.onLevel((rms, other) => levelTarget?.(rms, other))
   dictation.onPartial((text) => partialTarget?.(text))
   dictation.onBands((values) => bandsTarget?.(values))
   dictation.onLimit(() => limitTarget?.())
+  dictation.onError((error) => {
+    const reported = failure(error)
+    errorListeners.forEach((listener) => listener(reported))
+  })
+  dictation.onDevice((change) => deviceListeners.forEach((listener) => listener(change)))
   app.once("will-quit", () => dictation.dispose())
 
   const ready = (async () => {
@@ -102,16 +120,17 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
     try {
       const text = await readFile(settingsFile, "utf8")
       const value: unknown = JSON.parse(text)
-      const id = (value as { active?: unknown }).active
-      if (typeof id === "string" && findModel(id)) active = id
+      const saved = value as { active?: unknown; device?: unknown }
+      if (typeof saved.active === "string" && findModel(saved.active)) active = saved.active
+      chosenDevice = dictationDeviceId(saved.device)
     } catch {
       // No saved settings yet.
     }
   })()
 
-  const persistActive = async () => {
+  const persistSettings = async () => {
     await mkdir(join(settingsFile, ".."), { recursive: true })
-    await writeFile(settingsFile, JSON.stringify({ active }))
+    await writeFile(settingsFile, JSON.stringify({ active, ...(chosenDevice ? { device: chosenDevice } : {}) }))
   }
   const replaceCustomModels = async (next: CustomDictationModel[]) => {
     await persistCustomModels(customFile, next)
@@ -150,6 +169,72 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
     },
     busy: () => dictation.status() !== "idle",
     onIdle: (listener: () => void) => dictation.onIdle(listener),
+    onError(listener: (failure: DictationFailure) => void) {
+      errorListeners.add(listener)
+      return () => void errorListeners.delete(listener)
+    },
+    onDevice(listener: (change: DictationDeviceChange) => void) {
+      deviceListeners.add(listener)
+      return () => void deviceListeners.delete(listener)
+    },
+    async devices(): Promise<DictationDeviceList> {
+      await ready
+      const selected = chosenDevice
+      if (!existsSync(engine)) return { devices: [], ...(selected ? { selected } : {}) }
+      return dictation.devices().then(
+        (list) => ({
+          devices: list.devices,
+          ...(list.defaultName ? { defaultName: list.defaultName } : {}),
+          ...(selected ? { selected } : {}),
+        }),
+        (error: unknown) => ({
+          devices: [],
+          ...(selected ? { selected } : {}),
+          error: failure(error),
+        }),
+      )
+    },
+    async setDevice(value: unknown) {
+      await ready
+      chosenDevice = dictationDeviceId(value)
+      await persistSettings()
+      return { ...(chosenDevice ? { selected: chosenDevice } : {}) }
+    },
+    async test(
+      onLevel: (rms: number, other: boolean) => void,
+      onBands: (values: number[]) => void,
+    ): Promise<DictationTestResult> {
+      await ready
+      if (!existsSync(engine)) return { error: { code: "engine_unavailable" } }
+      const access = await microphoneAccess()
+      const help = dictationPermissionHelp(process.platform, access)
+      if (help) return { error: { code: "permission_denied", help } }
+      levelTarget = onLevel
+      limitTarget = undefined
+      partialTarget = undefined
+      bandsTarget = onBands
+      return dictation.test().then(
+        ({ name }) => ({ ...(name ? { name } : {}) }),
+        (error: unknown) => {
+          levelTarget = undefined
+          bandsTarget = undefined
+          return { error: failure(error) }
+        },
+      )
+    },
+    stopTest() {
+      levelTarget = undefined
+      bandsTarget = undefined
+      dictation.stopTest()
+    },
+    reset() {
+      levelTarget = undefined
+      limitTarget = undefined
+      partialTarget = undefined
+      bandsTarget = undefined
+      dictation.reset()
+      return {}
+    },
     wake: {
       waiting: () => dictation.waiting(),
       onHeard: (listener: (heard: WakeHeard) => void) => dictation.onWake(listener),
@@ -249,7 +334,7 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
       await ready
       if (!findModel(id)) throw new Error("Unknown dictation model")
       active = id
-      await persistActive()
+      await persistSettings()
       await dictation.reload().catch((error: unknown) =>
         writeLog("dictation", "model reload failed", {
           code: error instanceof DictationError ? error.code : "unknown",
@@ -333,7 +418,7 @@ export function createDictationService(input: { voice?: () => OwnerPrint | undef
       await rm(target, { force: true })
       if (active === id) {
         active = undefined
-        await persistActive().catch((error: unknown) =>
+        await persistSettings().catch((error: unknown) =>
           writeLog("dictation", "dictation settings could not be saved", {
             error: error instanceof Error ? error.message : String(error),
           }),
@@ -364,6 +449,13 @@ function engineCommand() {
   const file = dictationEngineFile(process.platform)
   if (app.isPackaged) return join(process.resourcesPath, "dictation", file)
   return join(app.getAppPath(), "..", "dictation", "target", "release", file)
+}
+
+export function dictationDeviceId(value: unknown) {
+  if (typeof value !== "string") return undefined
+  const id = value.trim()
+  if (!id || id.length > 512) return undefined
+  return id
 }
 
 export function dictationLanguageCode(value: unknown) {

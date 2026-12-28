@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createDictation, dictationPermissionHelp } from "./dictation"
+import { createDictation, dictationPermissionHelp, type DictationDeviceChange } from "./dictation"
 import { dictationEngineFile, dictationModelURL, DICTATION_MODELS } from "./dictation-models"
 
 const engine = join(import.meta.dir, "fixtures", "fake-dictation-engine.mjs")
@@ -177,6 +177,124 @@ test("without an idle timeout a warmed engine stays loaded", async () => {
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(messages).not.toContain("dictation engine stopped")
   dictation.dispose()
+})
+
+test("a microphone lost mid-recording keeps the words heard so far and the next start works", async () => {
+  const errors: string[] = []
+  const changes: DictationDeviceChange[] = []
+  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
+  dictation.onError((error) => errors.push(error.code))
+  dictation.onDevice((change) => changes.push(change))
+  await withEnv({ FAKE_DICTATION_DROP: "1" }, async () => {
+    await dictation.start()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(changes).toContainEqual({ state: "lost", name: "USB Microphone" })
+    expect(errors).toContain("microphone_lost")
+    expect(dictation.status()).toBe("idle")
+    expect(await dictation.stop()).toBe("words heard so far")
+  })
+  await dictation.start()
+  expect(await dictation.stop()).toBe("hello from the fake engine")
+  dictation.dispose()
+})
+
+test("a microphone that comes back is announced", async () => {
+  const changes: DictationDeviceChange[] = []
+  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
+  dictation.onDevice((change) => changes.push(change))
+  await withEnv({ FAKE_DICTATION_DROP: "1", FAKE_DICTATION_BACK_MS: "10" }, async () => {
+    await dictation.start()
+    await new Promise((resolve) => setTimeout(resolve, 120))
+  })
+  expect(changes).toEqual([
+    { state: "lost", name: "USB Microphone" },
+    { state: "back", name: "USB Microphone" },
+  ])
+  dictation.dispose()
+})
+
+test("reset discards the engine and the next start spawns a fresh one", async () => {
+  const log = join(mkdtempSync(join(tmpdir(), "tenon-dictation-")), "spawns.log")
+  const messages: string[] = []
+  await withEnv({ FAKE_DICTATION_SPAWN_LOG: log }, async () => {
+    const dictation = createDictation({
+      command: process.execPath,
+      args: [engine],
+      log: (message) => messages.push(message),
+      model: () => "model.bin",
+    })
+    await dictation.start()
+    expect(dictation.status()).toBe("recording")
+    dictation.reset()
+    expect(dictation.status()).toBe("idle")
+    await dictation.start()
+    expect(await dictation.stop()).toBe("hello from the fake engine")
+    expect(spawns(log)).toBe(2)
+    expect(messages).toContain("dictation engine reset")
+    dictation.dispose()
+  })
+})
+
+test("devices lists microphones and the test probe streams levels and stops", async () => {
+  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
+  const levels: number[] = []
+  const bands: number[][] = []
+  dictation.onLevel((rms) => levels.push(rms))
+  dictation.onBands((values) => bands.push(values))
+  const listed = await dictation.devices()
+  expect(listed.devices.map((device) => device.name)).toEqual(["USB Microphone", "Built-in Microphone"])
+  expect(listed.devices[0]).toEqual({ id: "usb", name: "USB Microphone", isDefault: true })
+  expect(listed.defaultName).toBe("USB Microphone")
+  const started = await dictation.test()
+  expect(started.name).toBe("USB Microphone")
+  expect(dictation.status()).toBe("testing")
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  expect(levels).toContain(0.4)
+  expect(bands.some((values) => values.length === 24)).toBe(true)
+  dictation.stopTest()
+  expect(dictation.status()).toBe("idle")
+  await dictation.start()
+  expect(await dictation.stop()).toBe("hello from the fake engine")
+  dictation.dispose()
+})
+
+test("devices reports an empty list when no microphone is connected", async () => {
+  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
+  await withEnv({ FAKE_DICTATION_NO_DEVICES: "1" }, async () => {
+    const listed = await dictation.devices()
+    expect(listed.devices).toEqual([])
+    expect(listed.defaultName).toBeUndefined()
+  })
+  dictation.dispose()
+})
+
+test("a failed microphone test returns its error and leaves the engine idle", async () => {
+  const dictation = createDictation({ command: process.execPath, args: [engine], log: () => {} })
+  await withEnv({ FAKE_DICTATION_FAIL_TEST: "no_microphone" }, async () => {
+    await expect(dictation.test()).rejects.toMatchObject({ code: "no_microphone" })
+    expect(dictation.status()).toBe("idle")
+  })
+  expect((await dictation.devices()).devices).toHaveLength(2)
+  dictation.dispose()
+})
+
+test("the chosen microphone is sent with starts and tests", async () => {
+  const log = join(mkdtempSync(join(tmpdir(), "tenon-dictation-")), "devices.log")
+  await withEnv({ FAKE_DICTATION_DEVICE_LOG: log }, async () => {
+    const dictation = createDictation({
+      command: process.execPath,
+      args: [engine],
+      log: () => {},
+      device: () => "builtin",
+    })
+    await dictation.start()
+    await dictation.stop()
+    await dictation.test()
+    dictation.stopTest()
+    dictation.dispose()
+  })
+  expect(spawns(log)).toBe(2)
+  expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(["start:builtin", "test:builtin"])
 })
 
 test("platforms without a microphone switch get no permission help", () => {

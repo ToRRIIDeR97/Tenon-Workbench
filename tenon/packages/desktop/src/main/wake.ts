@@ -87,5 +87,12 @@ export function createWake(input: {
       soon = setTimeout(() => void check(), SOON_MS)
       soon.unref?.()
     },
+    found() {
+      if (!wanted) return
+      retryAt = 0
+      clearTimeout(soon)
+      soon = setTimeout(() => void check(), SOON_MS)
+      soon.unref?.()
+    },
   }
 }

@@ -20,6 +20,9 @@ let language
 let fed
 let waiting
 let print = null
+let testing = false
+let startRequest
+const BANDS = Array.from({ length: 24 }, (_, index) => index / 23)
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line)
@@ -51,10 +54,25 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (process.env.FAKE_DICTATION_NEEDS_LOAD === "1" && !loaded)
       return send({ type: "error", id: request.id, code: "no_model", message: "No speech model is loaded" })
     recording = true
+    startRequest = request.id
     fed = request.fed ? 0 : undefined
     language = request.language
     if (process.env.FAKE_DICTATION_CRASH === "1") process.exit(3)
     send({ type: "level", rms: 0.4 })
+    if (process.env.FAKE_DICTATION_DEVICE_LOG)
+      appendFileSync(process.env.FAKE_DICTATION_DEVICE_LOG, `start:${request.device ?? "default"}\n`)
+    if (process.env.FAKE_DICTATION_DROP === "1")
+      return setTimeout(() => {
+        if (!recording) return
+        recording = false
+        send({ type: "device", state: "lost", name: "USB Microphone" })
+        send({ type: "final", id: startRequest, text: "words heard so far" })
+        if (process.env.FAKE_DICTATION_BACK_MS)
+          setTimeout(
+            () => send({ type: "device", state: "back", name: "USB Microphone" }),
+            Number(process.env.FAKE_DICTATION_BACK_MS),
+          )
+      }, 30)
     // A live transcript while recording (harness-ux-batch-2, AC-6).
     return setTimeout(() => recording && send({ type: "partial", text: "hello from" }), 20)
   }
@@ -87,7 +105,35 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (request.type === "cancel") {
     clearTimeout(waiting)
     recording = false
+    testing = false
     return
+  }
+  if (request.type === "devices") {
+    if (process.env.FAKE_DICTATION_NO_DEVICES === "1") return send({ type: "devices", id: request.id, devices: [] })
+    return send({
+      type: "devices",
+      id: request.id,
+      default: "USB Microphone",
+      devices: [
+        { id: "usb", name: "USB Microphone", default: true },
+        { id: "builtin", name: "Built-in Microphone", default: false },
+      ],
+    })
+  }
+  if (request.type === "test") {
+    if (process.env.FAKE_DICTATION_DEVICE_LOG)
+      appendFileSync(process.env.FAKE_DICTATION_DEVICE_LOG, `test:${request.device ?? "default"}\n`)
+    const failure = process.env.FAKE_DICTATION_FAIL_TEST
+    if (failure) return send({ type: "error", id: request.id, code: failure, message: `test failed: ${failure}` })
+    testing = true
+    send({ type: "test", id: request.id, name: "USB Microphone" })
+    send({ type: "level", rms: 0.4 })
+    send({ type: "bands", values: BANDS })
+    return
+  }
+  if (request.type === "test_stop") {
+    testing = false
+    return send({ type: "test_stopped", id: request.id })
   }
   send({ type: "error", id: request.id, code: "bad_request", message: `Unknown request ${request.type}` })
 })

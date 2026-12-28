@@ -54,6 +54,15 @@ export type DictationModelState = {
   models: DictationModelEntry[]
 }
 export type DictationDownloadProgress = { id: DictationModelID; received: number; total: number }
+export type DictationDevice = { id: string; name: string; isDefault: boolean }
+export type DictationDeviceList = {
+  devices: DictationDevice[]
+  defaultName?: string
+  selected?: string
+  error?: DictationFailure
+}
+export type DictationDeviceChange = { state: "lost" | "back"; name?: string }
+export type DictationTestResult = { name?: string; error?: DictationFailure }
 export type DictationPlatform = {
   start(options?: {
     language?: string
@@ -70,6 +79,13 @@ export type DictationPlatform = {
   transcribe?(samples: Float32Array): Promise<{ text?: string; error?: DictationFailure }>
   onBands?(cb: (values: number[]) => void): () => void
   onLimit(cb: () => void): () => void
+  onError?(cb: (error: DictationFailure) => void): () => void
+  onDevice?(cb: (change: DictationDeviceChange) => void): () => void
+  devices?(): Promise<DictationDeviceList>
+  setDevice?(device: string): Promise<{ selected?: string }>
+  test?(): Promise<DictationTestResult>
+  stopTest?(): Promise<void>
+  reset?(): Promise<{ error?: DictationFailure }>
   models(): Promise<DictationModelState>
   lookupHf?(repository: string): Promise<DictationHfLookup>
   addCustom?(input: {

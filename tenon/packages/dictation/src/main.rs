@@ -6,12 +6,15 @@ mod wake;
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use handy_recorder::{AudioChunk, ErrorKind, Recorder, RecorderConfig, Sink};
+use handy_recorder::{
+    list_input_devices, AudioChunk, Error as RecorderError, ErrorKind, Recorder, RecorderConfig,
+    Sink,
+};
 use serde_json::{json, Value};
 use transcribe_cpp::{CancelToken, Model, RunOptions, Session};
 
@@ -24,6 +27,16 @@ const WHO_EVERY: Duration = Duration::from_millis(400);
 const FED_CHUNK: usize = 480;
 const PREVIEW_MIN_SAMPLES: usize = 12_800;
 const PREVIEW_MAX_SAMPLES: usize = 28 * 16_000;
+const DEVICE_POLL: Duration = Duration::from_millis(1_200);
+
+enum Incoming {
+    Line(String),
+    Failed {
+        generation: u64,
+        error: RecorderError,
+    },
+    Eof,
+}
 
 #[derive(Clone)]
 pub struct Events(Arc<Mutex<std::io::Stdout>>);
@@ -71,6 +84,7 @@ struct StartOptions {
     duck: bool,
     mine: bool,
     fed: bool,
+    device: Option<String>,
 }
 
 struct Engine {
@@ -84,10 +98,29 @@ struct Engine {
     ducked: SharedDuck,
     owner: Option<Arc<voice::Owner>>,
     only_owner: bool,
+    inbox: Sender<Incoming>,
+    start_id: Option<String>,
+    testing: Option<String>,
+    generation: u64,
+    watching: Arc<AtomicU64>,
 }
 
 fn main() {
     let events = Events(Arc::new(Mutex::new(std::io::stdout())));
+    let (inbox, messages) = channel::<Incoming>();
+    let lines = inbox.clone();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            if lines.send(Incoming::Line(line)).is_err() {
+                return;
+            }
+        }
+        let _ = lines.send(Incoming::Eof);
+    });
     let mut engine = Engine {
         events: events.clone(),
         session: Arc::new(Mutex::new(None)),
@@ -99,15 +132,20 @@ fn main() {
         ducked: Arc::new(Mutex::new(None)),
         owner: None,
         only_owner: false,
+        inbox,
+        start_id: None,
+        testing: None,
+        generation: 0,
+        watching: Arc::new(AtomicU64::new(0)),
     };
     events.send(json!({ "type": "ready" }));
 
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
+    while let Ok(message) = messages.recv() {
+        match message {
+            Incoming::Line(line) => engine.handle(&line),
+            Incoming::Failed { generation, error } => engine.device_failed(generation, error),
+            Incoming::Eof => break,
         }
-        engine.handle(&line);
     }
 }
 
@@ -138,6 +176,10 @@ impl Engine {
                     duck: request.get("duck").and_then(Value::as_bool) == Some(true),
                     mine: request.get("mine").and_then(Value::as_bool) == Some(true),
                     fed: request.get("fed").and_then(Value::as_bool) == Some(true),
+                    device: request
+                        .get("device")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                 },
             ),
             Some("audio") => self.feed(&request),
@@ -149,12 +191,25 @@ impl Engine {
                         .get("language")
                         .and_then(Value::as_str)
                         .map(str::to_owned),
+                    request
+                        .get("device")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                 ),
                 None => self
                     .events
                     .error(id, "bad_request", "wake needs a model folder"),
             },
             Some("stop") => self.stop(id),
+            Some("devices") => self.devices(id),
+            Some("test") => self.test(
+                id,
+                request
+                    .get("device")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            ),
+            Some("test_stop") => self.stop_test(id),
             Some("cancel") => self.cancel(),
             Some("voice") => self.know_voice(id, &request),
             Some("learn") => match request.get("model").and_then(Value::as_str) {
@@ -207,6 +262,7 @@ impl Engine {
         }
         self.language = options.language;
         self.waking = false;
+        self.testing = None;
         if !self.has_model() {
             return self
                 .events
@@ -220,13 +276,15 @@ impl Engine {
         let samples = sink.shared();
         let someone_else = sink.someone_else();
         self.only_owner = options.mine;
+        self.start_id = id.map(str::to_owned);
         let recording = if options.fed {
             self.recorder = Some(Capture::Fed(sink));
             true
         } else {
-            self.record(id, sink)
+            self.record(id, sink, options.device)
         };
         if !recording {
+            self.start_id = None;
             stop_ducking(&self.ducked);
         } else {
             let stopped = CancelToken::new();
@@ -239,10 +297,13 @@ impl Engine {
         }
     }
 
-    fn record(&mut self, id: Option<&str>, sink: LevelSink) -> bool {
-        let failures = self.events.clone();
-        let opened = Recorder::open_with_failure_handler(RecorderConfig::speech(), move |error| {
-            failures.error(None, microphone_code(error.kind()), error.to_string());
+    fn record(&mut self, id: Option<&str>, sink: LevelSink, device: Option<String>) -> bool {
+        let inbox = self.inbox.clone();
+        self.generation += 1;
+        let generation = self.generation;
+        self.watching.fetch_add(1, Ordering::AcqRel);
+        let opened = Recorder::open_with_failure_handler(speech_config(device), move |error| {
+            let _ = inbox.send(Incoming::Failed { generation, error });
         });
         let recorder = match opened {
             Ok(recorder) => recorder,
@@ -262,6 +323,138 @@ impl Engine {
         }
         self.recorder = Some(Capture::Microphone(recorder));
         true
+    }
+
+    fn devices(&self, id: Option<&str>) {
+        match list_input_devices() {
+            Ok(devices) => {
+                let default = devices
+                    .iter()
+                    .find(|device| device.is_default && !device.is_monitor)
+                    .map(|device| device.name.clone());
+                let listed: Vec<Value> = devices
+                    .into_iter()
+                    .filter(|device| !device.is_monitor)
+                    .map(|device| json!({ "id": device.id, "name": device.name, "default": device.is_default }))
+                    .collect();
+                let mut event = json!({ "type": "devices", "devices": listed });
+                if let Some(id) = id {
+                    event["id"] = json!(id);
+                }
+                if let Some(default) = default {
+                    event["default"] = json!(default);
+                }
+                self.events.send(event);
+            }
+            Err(error) => self
+                .events
+                .error(id, microphone_code(error.kind()), error.to_string()),
+        }
+    }
+
+    fn test(&mut self, id: Option<&str>, device: Option<String>) {
+        if self.recorder.is_some() {
+            return self
+                .events
+                .error(id, "already_recording", "Already recording");
+        }
+        let Some(request) = id else {
+            return self.events.error(None, "bad_request", "test needs an id");
+        };
+        let sink = LevelSink::new(self.events.clone());
+        self.waking = false;
+        self.start_id = None;
+        self.testing = Some(request.to_owned());
+        if !self.record(Some(request), sink, device) {
+            self.testing = None;
+            return;
+        }
+        let name = match self.recorder.as_ref() {
+            Some(Capture::Microphone(recorder)) => Some(recorder.info().device.name.clone()),
+            _ => None,
+        };
+        let mut event = json!({ "type": "test", "id": request });
+        if let Some(name) = name {
+            event["name"] = json!(name);
+        }
+        self.events.send(event);
+    }
+
+    fn stop_test(&mut self, id: Option<&str>) {
+        self.testing = None;
+        if let Some(recorder) = self.recorder.take() {
+            let _ = recorder.end();
+        }
+        let mut event = json!({ "type": "test_stopped" });
+        if let Some(id) = id {
+            event["id"] = json!(id);
+        }
+        self.events.send(event);
+    }
+
+    fn device_failed(&mut self, generation: u64, error: RecorderError) {
+        if generation != self.generation || self.recorder.is_none() {
+            return;
+        }
+        let code = microphone_code(error.kind());
+        let message = error.to_string();
+        let name = error.device().map(|device| device.name.clone());
+        self.stop_preview();
+        stop_ducking(&self.ducked);
+        let recorder = self.recorder.take();
+        let stopped = recorder.map(Capture::end);
+        self.watch_for_device();
+        let mut event = json!({ "type": "device", "state": "lost" });
+        if let Some(name) = name {
+            event["name"] = json!(name);
+        }
+        self.events.send(event);
+        let testing = self.testing.take();
+        let waking = std::mem::take(&mut self.waking);
+        let mine = std::mem::take(&mut self.only_owner);
+        let start_id = self.start_id.take();
+        if let Some(id) = testing {
+            return self.events.error(Some(&id), code, message);
+        }
+        if start_id.is_none() {
+            return self.events.error(None, code, message);
+        }
+        match stopped {
+            Some(Ok(samples)) => {
+                let owner = self.owner.clone().filter(|_| mine);
+                self.transcribe(start_id.as_deref(), samples, waking, owner);
+            }
+            _ => self.events.error(start_id.as_deref(), code, message),
+        }
+    }
+
+    fn watch_for_device(&self) {
+        let token = self.watching.fetch_add(1, Ordering::AcqRel) + 1;
+        let watching = self.watching.clone();
+        let events = self.events.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(DEVICE_POLL);
+            if watching.load(Ordering::Acquire) != token {
+                return;
+            }
+            let Ok(devices) = list_input_devices() else {
+                continue;
+            };
+            let Some(default) = devices
+                .into_iter()
+                .find(|device| device.is_default && !device.is_monitor)
+            else {
+                continue;
+            };
+            if watching
+                .compare_exchange(token, token + 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                return;
+            }
+            events.send(json!({ "type": "device", "state": "back", "name": default.name }));
+            return;
+        });
     }
 
     fn feed(&mut self, request: &Value) {
@@ -303,7 +496,13 @@ impl Engine {
         }
     }
 
-    fn wake(&mut self, id: Option<&str>, folder: PathBuf, language: Option<String>) {
+    fn wake(
+        &mut self,
+        id: Option<&str>,
+        folder: PathBuf,
+        language: Option<String>,
+        device: Option<String>,
+    ) {
         if self.recorder.is_some() {
             return self
                 .events
@@ -331,7 +530,9 @@ impl Engine {
         );
         let samples = sink.shared();
         let someone_else = sink.someone_else();
-        if !self.record(id, sink) {
+        self.start_id = None;
+        self.testing = None;
+        if !self.record(id, sink, device) {
             return;
         }
         self.waking = true;
@@ -452,6 +653,8 @@ impl Engine {
         let Some(recorder) = self.recorder.take() else {
             return self.events.error(id, "not_recording", "Not recording");
         };
+        self.start_id = None;
+        self.testing = None;
         let samples = match recorder.end() {
             Ok(samples) => samples,
             Err((code, message)) => return self.events.error(id, code, message),
@@ -464,6 +667,8 @@ impl Engine {
 
     fn cancel(&mut self) {
         self.waking = false;
+        self.start_id = None;
+        self.testing = None;
         self.stop_preview();
         stop_ducking(&self.ducked);
         if let Some(recorder) = self.recorder.take() {
@@ -517,6 +722,8 @@ impl Engine {
         let Some(recorder) = self.recorder.take() else {
             return self.events.error(id, "not_recording", "Not recording");
         };
+        self.start_id = None;
+        self.testing = None;
         let samples = match recorder.end() {
             Ok(samples) => samples,
             Err((code, message)) => return self.events.error(id, code, message),
@@ -653,11 +860,41 @@ fn stop_ducking(ducked: &SharedDuck) {
     ducked.lock().unwrap_or_else(|p| p.into_inner()).take();
 }
 
+fn speech_config(device: Option<String>) -> RecorderConfig {
+    let mut config = RecorderConfig::speech();
+    config.device = device;
+    config
+}
+
 fn microphone_code(kind: ErrorKind) -> &'static str {
     match kind {
         ErrorKind::PermissionDenied => "permission_denied",
         ErrorKind::DeviceUnavailable => "no_microphone",
         ErrorKind::DeviceBusy => "microphone_busy",
+        ErrorKind::DeviceLost | ErrorKind::StreamInvalidated => "microphone_lost",
         _ => "microphone_failed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_device_is_reported_as_microphone_lost() {
+        assert_eq!(microphone_code(ErrorKind::DeviceLost), "microphone_lost");
+        assert_eq!(
+            microphone_code(ErrorKind::StreamInvalidated),
+            "microphone_lost"
+        );
+        assert_eq!(
+            microphone_code(ErrorKind::DeviceUnavailable),
+            "no_microphone"
+        );
+        assert_eq!(microphone_code(ErrorKind::DeviceBusy), "microphone_busy");
+        assert_eq!(
+            microphone_code(ErrorKind::PermissionDenied),
+            "permission_denied"
+        );
     }
 }

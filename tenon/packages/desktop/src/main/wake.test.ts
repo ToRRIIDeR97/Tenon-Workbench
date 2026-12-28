@@ -132,6 +132,22 @@ test("a failure waits a minute before the next try", async () => {
   await wake.set(false)
 })
 
+test("a device that comes back lets listening retry at once", async () => {
+  const { world, wake } = loop()
+  await wake.set(true)
+  expect(world.starts).toBe(1)
+  world.waiting = false
+  wake.ended("microphone_lost")
+  expect(wake.state()).toEqual({ state: "paused", error: "microphone_lost" })
+  await wake.check()
+  expect(world.starts).toBe(1)
+  wake.found()
+  await wake.check()
+  expect(world.starts).toBe(2)
+  expect(wake.state()).toEqual({ state: "listening" })
+  await wake.set(false)
+})
+
 test("turning it off while it starts leaves the microphone closed", async () => {
   const { world, wake } = loop()
   const starting = wake.set(true)

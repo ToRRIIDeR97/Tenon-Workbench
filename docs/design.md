@@ -127,7 +127,18 @@ Use `[font-weight:N]` when a weight must differ from the role.
   menus, floating windows).
 - **Cards:** page-level cards are 16px radius on `bg-layer-01` with an inset
   muted edge. Use 12px cards inside the sidebar and side panels, and 24px for
-  dock cards (the composer and approval dock).
+  dock cards (the composer and the approval, question, queued and rolled-back
+  docks).
+- **Queued and rolled-back docks:** both prompts are dock cards — 24px corners
+  on `bg-base` with the inset `border-muted` ring — and stack above the
+  composer with an 8px gap, never tucked behind the where-row tab. They share
+  one header (44px disclosure button with `aria-expanded` / `aria-controls`,
+  muted icon, 13px weight-500 title, muted first-line preview when collapsed,
+  28px circular chevron) and 36px rows split by hairlines, with a neutral 24px
+  primary pill (Send now / Restore message) and a ghost-muted Remove. Queued
+  messages open expanded and rolled-back messages open collapsed; while a row
+  is being sent or restored its primary pill shows an inline spinner and every
+  row's actions are disabled.
 - **Popovers and menus:** small surfaces open from the control that owns
   them (`Popover`, `MenuV2`), anchored `bottom-end` with a 6px gutter, at most
   `min(340px, 100vw - 32px)` wide, and scroll inside themselves. The composer's
@@ -458,6 +469,20 @@ Use `[font-weight:N]` when a weight must differ from the role.
   click outside closes it only while empty. A sent reply puts each passage and
   its answer in an inset box (layer-02 on the layer-01 bubble; layer-03 on
   layer-02 in light) inside the user's bubble.
+- **Microphone check** (`dictation-microphone.tsx`, `dictation-strip.tsx`):
+  the full check is a Microphone card at the top of Settings › Dictation: the
+  input device select, a 24-bar level meter in the accent colour, the status
+  line (ready, listening, no microphone, permission, reset), and one action
+  (Test microphone / Stop test, Check again, Open settings or Reset
+  microphone). Warnings use the warning colour and readable `type-meta` text.
+  The thread only ever shows a single strip above the composer, and only when
+  it must: 40px, 12px corners on `bg-raised` with a hairline, a warning glyph
+  and the sentence ("Microphone disconnected. Dictation stopped. Any words
+  heard so far are kept.") with a Settings link; after the device returns, the
+  same strip in muted state with Dismiss ("Microphone is back · {device}.
+  Dictate again when ready."); when dictation is stuck, the warning sentence
+  with a Reset microphone pill. The strip never covers the timeline and
+  announces through `role="alert"`/`role="status"`.
 - **Dictation** (`dictation-button.tsx`, `dictation-ghost.ts`,
   `dictation.css`): while recording, a bar takes the place of the composer's
   controls and rises 6px into place (`--v2-duration-medium`): a × Discard, the

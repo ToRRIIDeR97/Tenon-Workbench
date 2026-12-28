@@ -143,6 +143,18 @@ const settle = (work: () => Promise<unknown>) =>
 
 export function registerIpcHandlers(deps: Deps) {
   const speechListeners = new Set<number>()
+  const dictationWindows = new Map<number, Electron.WebContents>()
+  const trackDictationWindow = (sender: Electron.WebContents) => {
+    if (dictationWindows.has(sender.id)) return
+    dictationWindows.set(sender.id, sender)
+    sender.once("destroyed", () => dictationWindows.delete(sender.id))
+  }
+  deps.dictation.onError((failure) =>
+    dictationWindows.forEach((sender) => !sender.isDestroyed() && sender.send("dictation-error", failure)),
+  )
+  deps.dictation.onDevice((change) =>
+    dictationWindows.forEach((sender) => !sender.isDestroyed() && sender.send("dictation-device", change)),
+  )
   const drafts = createDesktopDraftStore(
     join(app.getPath("userData"), "drafts.sqlite"),
     (error) =>
@@ -242,8 +254,9 @@ export function registerIpcHandlers(deps: Deps) {
   )
   trustedHandle(
     "dictation-start",
-    (event, options: { language?: unknown; duck?: unknown; mine?: unknown; fed?: unknown } | undefined) =>
-      deps.dictation.start(
+    (event, options: { language?: unknown; duck?: unknown; mine?: unknown; fed?: unknown } | undefined) => {
+      trackDictationWindow(event.sender)
+      return deps.dictation.start(
         (rms, other) => !event.sender.isDestroyed() && event.sender.send("dictation-level", rms, other),
         () => !event.sender.isDestroyed() && event.sender.send("dictation-limit"),
         (text) => !event.sender.isDestroyed() && event.sender.send("dictation-partial", text),
@@ -254,8 +267,23 @@ export function registerIpcHandlers(deps: Deps) {
           fed: options?.fed === true,
         },
         (values) => !event.sender.isDestroyed() && event.sender.send("dictation-bands", values),
-      ),
+      )
+    },
   )
+  trustedHandle("dictation-devices", (event) => {
+    trackDictationWindow(event.sender)
+    return deps.dictation.devices()
+  })
+  trustedHandle("dictation-set-device", (_event, device: unknown) => deps.dictation.setDevice(device))
+  trustedHandle("dictation-test", (event) => {
+    trackDictationWindow(event.sender)
+    return deps.dictation.test(
+      (rms, other) => !event.sender.isDestroyed() && event.sender.send("dictation-level", rms, other),
+      (values) => !event.sender.isDestroyed() && event.sender.send("dictation-bands", values),
+    )
+  })
+  trustedHandle("dictation-test-stop", () => deps.dictation.stopTest())
+  trustedHandle("dictation-reset", () => deps.dictation.reset())
   trustedHandle("dictation-transcribe", (_event, samples: unknown) => {
     if (!(samples instanceof Float32Array) || samples.length > 30 * 60 * 16_000)
       return { error: { code: "bad_request" } }

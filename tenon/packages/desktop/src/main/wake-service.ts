@@ -90,6 +90,9 @@ export function createWakeService(input: {
     send("wake-heard", heard)
   })
   input.dictation.onIdle(() => wake.released())
+  input.dictation.onDevice((change) => {
+    if (change.state === "back") wake.found()
+  })
   app.once("will-quit", () => {
     download?.controller.abort()
     void wake.set(false)
