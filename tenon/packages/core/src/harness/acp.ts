@@ -63,6 +63,19 @@ export interface AcpCommand {
   readonly description?: string
 }
 
+export const STEER_METHOD = "_session/steering"
+const STEER_TIMEOUT = "5 seconds"
+
+export interface SteerPrompt {
+  readonly text: string
+  readonly media: ReadonlyArray<Media>
+}
+
+export interface LiveSteer {
+  readonly wait: Effect.Effect<void>
+  readonly accept: (deliver: (prompt: SteerPrompt) => Effect.Effect<boolean>) => Effect.Effect<boolean>
+}
+
 export interface Session {
   readonly sessionId: string
   readonly resumed: boolean
@@ -78,20 +91,10 @@ export interface Session {
     readonly model?: string
     readonly reasoningEffort?: string
     readonly steer?: Effect.Effect<void>
+    readonly liveSteer?: LiveSteer
     readonly watch?: { readonly name: string; readonly waiting: () => boolean }
   }) => Stream.Stream<LLMEvent, LLMError>
 }
-
-export const stopOnSteer = <A, E>(
-  events: Stream.Stream<A, E>,
-  steer: Effect.Effect<void> | undefined,
-  stop: Effect.Effect<unknown, unknown>,
-) =>
-  steer
-    ? events.pipe(
-        Stream.merge(Stream.fromEffectDrain(steer.pipe(Effect.andThen(stop), Effect.ignore)), { haltStrategy: "left" }),
-      )
-    : events
 
 export const SILENCE_LIMIT_MINUTES = 10
 const SILENCE_LIMIT = SILENCE_LIMIT_MINUTES * 60_000
@@ -172,6 +175,7 @@ type Process = Pick<AppProcess.Interface, "spawn">
 
 type Item =
   | { readonly type: "update"; readonly notification: Notification }
+  | { readonly type: "steer"; readonly done: Deferred.Deferred<boolean> }
   | { readonly type: "done"; readonly exit: Exit.Exit<unknown, ProtocolError> }
 
 const decodeAcp = Schema.decodeUnknownOption(ConfigHarness.Acp)
@@ -253,6 +257,12 @@ export function startError(command: string, cause: PlatformError) {
   if (reason === "PermissionDenied")
     return new ProtocolError(`Tenon isn't allowed to run ${command}. Check that file's permissions.`, { cause })
   return new ProtocolError(`Could not start ${command}.`, { cause })
+}
+
+export function supportsSteering(initialize: Record<string, unknown>) {
+  const meta = isRecord(initialize._meta) ? initialize._meta : {}
+  const steering = isRecord(meta.steering) ? meta.steering : {}
+  return steering.supported === true
 }
 
 export function agentCapabilities(initialize: Record<string, unknown>) {
@@ -428,6 +438,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
   )
   const capabilities = isRecord(initialize.agentCapabilities) ? initialize.agentCapabilities : {}
   const promptCapabilities = isRecord(capabilities.promptCapabilities) ? capabilities.promptCapabilities : {}
+  const steeringSupported = supportsSteering(initialize)
   const rawMcpServers = input.mcpServers ?? []
   const params = {
     cwd: input.directory,
@@ -538,6 +549,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     readonly model?: string
     readonly reasoningEffort?: string
     readonly steer?: Effect.Effect<void>
+    readonly liveSteer?: LiveSteer
     readonly watch?: { readonly name: string; readonly waiting: () => boolean }
   }) =>
     Stream.unwrap(
@@ -597,9 +609,11 @@ export const open = Effect.fn("AcpHarness.open")(function* (
         )
         const follow = {
           active: false,
+          promptDone: false,
           steered: false,
           leave: yield* Deferred.make<void>(),
           reported: new Set<string>(),
+          pendingSteer: undefined as Deferred.Deferred<boolean> | undefined,
         }
         const callOf = (child: string) =>
           [...parser.tools].find(([, tool]) => tool.background === child)?.[0] ?? state.calls.get(child)
@@ -624,7 +638,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
               const stopReason = Exit.isSuccess(exit) && isRecord(exit.value) ? exit.value.stopReason : undefined
               if (follow.steered || !messageLookup || out.length === 0 || stopReason !== "end_turn") return Stream.empty
               const first = yield* messageLookup(session.sessionId)
-              if (!first) return Stream.empty
+              if (!first || follow.steered) return Stream.empty
               follow.active = true
               const pending = new Set(out)
               const seen = new Set(first.map((message) => String(message.id)))
@@ -688,6 +702,43 @@ export const open = Effect.fn("AcpHarness.open")(function* (
               )
             }),
           )
+        const live = steeringSupported ? turnInput.liveSteer : undefined
+        const deliverSteer = (done: Deferred.Deferred<boolean>) => {
+          const settle = (delivered: boolean) =>
+            Effect.sync(() => {
+              if (follow.pendingSteer === done) follow.pendingSteer = undefined
+            }).pipe(Effect.andThen(Deferred.succeed(done, delivered)))
+          if (!live) return settle(false)
+          return live
+            .accept((prompt) =>
+              client
+                .request(
+                  STEER_METHOD,
+                  {
+                    sessionId: session.sessionId,
+                    prompt: acpPromptBlocks(prompt.text, prompt.media, promptCapabilities),
+                    _meta: { steering: { idleBehavior: "promptRequired" } },
+                  },
+                  STEER_TIMEOUT,
+                )
+                .pipe(
+                  Effect.map((response) => isRecord(response) && response.outcome === "injected"),
+                  Effect.catch(() => Effect.succeed(false)),
+                ),
+            )
+            .pipe(
+              Effect.tap((delivered) =>
+                delivered
+                  ? Effect.sync(() => {
+                      parser.text = undefined
+                      parser.reasoning = undefined
+                    })
+                  : Effect.void,
+              ),
+              Effect.flatMap(settle),
+              Effect.catch(() => settle(false)),
+            )
+        }
         const body = (heard: Effect.Effect<void>) =>
           Stream.fromQueue(items).pipe(
             Stream.tap(() => heard),
@@ -697,41 +748,74 @@ export const open = Effect.fn("AcpHarness.open")(function* (
                 Stream.fromEffect(withSubagentUsage(list, parser, usageLookup)).pipe(
                   Stream.flatMap((each) => Stream.fromIterable(each)),
                 )
+              if (item.type === "steer") return Stream.fromEffectDrain(deliverSteer(item.done))
               if (item.type !== "done")
                 return events(
                   claimBackground(parseAcpNotification(item.notification, session.sessionId, parser), commands),
                 )
-              return Stream.concat(
-                followBackground(item.exit),
-                Stream.suspend(() => events(finishAcpTurn(item.exit, parser))),
+              return Stream.unwrap(
+                Effect.suspend(() => {
+                  follow.promptDone = true
+                  const pending = follow.pendingSteer
+                  follow.pendingSteer = undefined
+                  return pending ? Deferred.succeed(pending, false) : Effect.void
+                }).pipe(
+                  Effect.as(
+                    Stream.concat(
+                      followBackground(item.exit),
+                      Stream.suspend(() => events(finishAcpTurn(item.exit, parser))),
+                    ),
+                  ),
+                ),
               )
             }),
           )
-        const hasBackground = () =>
-          commands.active() ||
-          backgroundWorking(state.background, Date.now()) ||
-          [...parser.tools.values()].some((tool) => tool.background !== undefined)
         const watch = turnInput.watch
-        const stoppable = stopOnSteer(
-          watch
-            ? failOnSilence(
-                body,
-                () =>
-                  watch.waiting() ||
-                  follow.active ||
-                  [...parser.tools.values()].some((tool) => !tool.done) ||
-                  backgroundWorking(state.background, Date.now()),
-                llmError(`${watch.name} stopped responding for ${SILENCE_LIMIT_MINUTES} minutes.`),
-              )
-            : body(Effect.void),
-          turnInput.steer,
-          Effect.suspend(() => {
-            follow.steered = true
-            if (follow.active) return Deferred.succeed(follow.leave, undefined)
-            if (hasBackground()) return Effect.void
-            return client.notify("session/cancel", { sessionId: session.sessionId })
-          }),
-        )
+        const watched = watch
+          ? failOnSilence(
+              body,
+              () =>
+                watch.waiting() ||
+                follow.active ||
+                [...parser.tools.values()].some((tool) => !tool.done) ||
+                backgroundWorking(state.background, Date.now()),
+              llmError(`${watch.name} stopped responding for ${SILENCE_LIMIT_MINUTES} minutes.`),
+            )
+          : body(Effect.void)
+        const steerWatcher = live
+          ? Effect.gen(function* () {
+              while (!parser.finished) {
+                yield* live.wait
+                if (parser.finished) return
+                const done = yield* Deferred.make<boolean>()
+                if (follow.promptDone) {
+                  follow.steered = true
+                  yield* Deferred.succeed(follow.leave, undefined)
+                  return
+                }
+                follow.pendingSteer = done
+                yield* Queue.offer(items, { type: "steer", done })
+                const delivered = yield* Deferred.await(done)
+                if (!delivered) {
+                  follow.steered = true
+                  if (follow.promptDone) yield* Deferred.succeed(follow.leave, undefined)
+                  return
+                }
+              }
+            })
+          : (turnInput.liveSteer?.wait ?? turnInput.steer)?.pipe(
+              Effect.andThen(
+                Effect.suspend(() => {
+                  follow.steered = true
+                  return Deferred.succeed(follow.leave, undefined)
+                }),
+              ),
+            )
+        const stoppable = steerWatcher
+          ? watched.pipe(
+              Stream.merge(Stream.fromEffectDrain(steerWatcher.pipe(Effect.ignore)), { haltStrategy: "left" }),
+            )
+          : watched
         return Stream.concat(Stream.make(LLMEvent.stepStart({ index: 0 })), stoppable).pipe(
           Stream.ensuring(
             Effect.suspend(() => {
