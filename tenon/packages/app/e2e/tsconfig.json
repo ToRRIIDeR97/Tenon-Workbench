@@ -16,6 +16,7 @@
     "./regression/brain-home-routing.spec.ts",
     "./regression/new-session-panel-corner.spec.ts",
     "./regression/project-picker-recent-search.spec.ts",
+    "./regression/session-composer-dock-cards.spec.ts",
     "./regression/session-list-path-loading.spec.ts",
     "./regression/session-timeline-context-resize.spec.ts",
     "./smoke/session-timeline.fixture.ts",

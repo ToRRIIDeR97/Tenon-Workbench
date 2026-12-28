@@ -1,12 +1,11 @@
 import { For, Show, createEffect, createMemo } from "solid-js"
 import { createStore } from "solid-js/store"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
-import { Icon as IconV2 } from "@tenon/ui/v2/icon"
-import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
-import { Reveal, RevealShow } from "@tenon/ui/v2/reveal"
-import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
+import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
+import { Reveal } from "@tenon/ui/v2/reveal"
 import { useLanguage } from "@/context/language"
 import { createExitList } from "./exit-list"
+import { SessionDockCard } from "./session-dock-card"
 import type { SessionComposerRevertDock } from "./session-composer-region-controller"
 
 export function SessionRevertTray(props: { dock: () => SessionComposerRevertDock | undefined }) {
@@ -54,96 +53,44 @@ export function SessionRevertDock(props: {
     (item) => item.id,
   )
 
-  const onHeaderKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" && event.key !== " ") return
-    event.preventDefault()
-    toggle()
-  }
-
   return (
-    <div
-      data-component="session-revert-dock"
-      class="w-full overflow-hidden rounded-t-[24px] bg-v2-background-bg-layer-01 shadow-[inset_0_1px_0_var(--v2-border-border-muted),inset_1px_0_0_var(--v2-border-border-muted),inset_-1px_0_0_var(--v2-border-border-muted)]"
-      style={{ "margin-bottom": "-14px" }}
+    <SessionDockCard
+      component="session-revert-dock"
+      label={label()}
+      icon="outline-reset"
+      preview={preview()}
+      collapsed={store.collapsed}
+      onToggle={toggle}
     >
-      <div
-        class="flex h-[42px] items-center gap-2 pl-5 pr-3"
-        role="button"
-        tabIndex={0}
-        onClick={toggle}
-        onKeyDown={onHeaderKeyDown}
-      >
-        <IconV2 name="outline-reset" size="normal" class="text-v2-icon-icon-muted" />
-        <span
-          classList={{
-            "[font-weight:450] shrink-0 cursor-default text-[13px] leading-5": true,
-            "text-v2-text-text-base": !store.collapsed,
-            "text-v2-text-text-muted": store.collapsed,
-          }}
-        >
-          {label()}
-        </span>
-        <RevealShow when={store.collapsed && preview()} class="min-w-0 flex-1">
-          {(text) => (
-            <span class="block truncate cursor-default text-[13px] [font-weight:450] leading-5 text-v2-text-text-muted">
-              {text()}
-            </span>
-          )}
-        </RevealShow>
-        <div class="ml-auto shrink-0">
-          <TooltipV2
-            placement="top"
-            value={
-              store.collapsed ? language.t("session.revertDock.expand") : language.t("session.revertDock.collapse")
-            }
-          >
-            <IconButtonV2
-              icon={<IconV2 name="outline-chevron-down" size="small" />}
-              size="large"
-              variant="ghost-muted"
-              class="transition-transform motion-reduce:transition-none"
-              style={{ transform: `rotate(${store.collapsed ? 180 : 0}deg)` }}
-              onMouseDown={(event) => {
-                event.preventDefault()
-                event.stopPropagation()
+      <For each={entries()}>
+        {(entry, index) => (
+          <Reveal open={entry.open}>
+            <div
+              data-pending={props.restoring === entry.key ? "true" : undefined}
+              classList={{
+                "flex min-h-9 items-center gap-2 py-1.5": true,
+                "border-t border-v2-border-border-muted": index() > 0,
               }}
-              onClick={(event) => {
-                event.stopPropagation()
-                toggle()
-              }}
-              aria-label={
-                store.collapsed ? language.t("session.revertDock.expand") : language.t("session.revertDock.collapse")
-              }
-            />
-          </TooltipV2>
-        </div>
-      </div>
-
-      <Reveal open={!store.collapsed}>
-        <div class="flex max-h-42 flex-col overflow-y-auto px-5 pt-px pb-3">
-          <For each={entries()}>
-            {(entry, index) => (
-              <Reveal open={entry.open}>
-                <div classList={{ "flex h-6 min-w-0 items-center gap-2": true, "mt-2": index() > 0 }}>
-                  <span class="min-w-0 flex-1 truncate text-[13px] [font-weight:450] leading-5 text-v2-text-text-muted">
-                    {entry.item.text}
-                  </span>
-                  <ButtonV2
-                    size="small"
-                    variant="neutral"
-                    class="shrink-0"
-                    disabled={props.disabled || !!props.restoring}
-                    onClick={() => props.onRestore(entry.key)}
-                  >
-                    {language.t("session.revertDock.restore")}
-                  </ButtonV2>
-                </div>
-              </Reveal>
-            )}
-          </For>
-        </div>
-      </Reveal>
-      <div class="h-[14px]" aria-hidden="true" />
-    </div>
+            >
+              <span class="min-w-0 flex-1 truncate text-[13px] leading-5 text-v2-text-text-muted">
+                {entry.item.text}
+              </span>
+              <ButtonV2
+                size="small"
+                variant="neutral"
+                class="shrink-0"
+                disabled={props.disabled || !!props.restoring}
+                onClick={() => props.onRestore(entry.key)}
+              >
+                <Show when={props.restoring === entry.key}>
+                  <LoaderV2 width={12} height={12} />
+                </Show>
+                {language.t("session.revertDock.restore")}
+              </ButtonV2>
+            </div>
+          </Reveal>
+        )}
+      </For>
+    </SessionDockCard>
   )
 }
