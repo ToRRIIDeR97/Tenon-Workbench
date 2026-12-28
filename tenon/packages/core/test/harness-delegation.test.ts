@@ -338,4 +338,25 @@ describe("harness delegation endpoint", () => {
       uninstall()
     }
   })
+
+  test("exposes skill_load lazily when a skill loader is attached", async () => {
+    const loaded: string[] = []
+    const withSkills: HarnessDelegation.Caller = {
+      sessionID: "ses_parent",
+      loadSkill: async (name) => {
+        loaded.push(name)
+        return `<skill_content name="${name}">Full body</skill_content>`
+      },
+    }
+    const listed = await HarnessDelegation.handleMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      withSkills,
+      undefined,
+    )
+    expect(toolNames(listed)).toEqual(["skill_load"])
+
+    const result = await call("skill_load", { name: "customize-tenon" }, withSkills)
+    expect(loaded).toEqual(["customize-tenon"])
+    expect(text(result)).toContain('<skill_content name="customize-tenon">Full body</skill_content>')
+  })
 })

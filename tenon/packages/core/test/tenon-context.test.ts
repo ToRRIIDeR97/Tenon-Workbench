@@ -103,6 +103,44 @@ describe("TenonContext.render", () => {
     )
     expect(TenonContext.render(request([]))).toContain("No AGENTS.md applies to this thread folder.")
   })
+
+  test("renders a compact lazy-loaded skills index only when skills are provided", () => {
+    const withoutSkills = TenonContext.render(request([baseline]), { workspace, askUser: true })
+    expect(withoutSkills).not.toContain("## Skills")
+    expect(withoutSkills).not.toContain("<tenon-skills>")
+
+    const withSkills = TenonContext.render(request([baseline]), {
+      workspace,
+      askUser: true,
+      skills: [
+        { name: "customize-tenon", description: "Edit Tenon config and skills." },
+        { name: "long-skill", description: "a".repeat(300) },
+      ],
+    })
+    expect(withSkills).toContain("## Skills")
+    expect(withSkills).toContain("skill_load")
+    expect(withSkills).toContain("- `customize-tenon`: Edit Tenon config and skills.")
+    expect(withSkills).toContain("- `long-skill`: " + "a".repeat(239) + "…")
+    expect(withSkills).not.toContain("a".repeat(241))
+  })
+})
+
+describe("TenonContext.deduplicateSkills", () => {
+  test("drops skills already present natively and removes duplicate entries case-insensitively", () => {
+    const result = TenonContext.deduplicateSkills(
+      [
+        { name: "frontend-design", description: "Tenon copy" },
+        { name: "customize-tenon", description: "Configure Tenon" },
+        { name: "Customize-Tenon", description: "Duplicate case" },
+        { name: "brain-notes", description: "Write notes" },
+      ],
+      new Set(["Frontend-Design"]),
+    )
+    expect(result).toEqual([
+      { name: "brain-notes", description: "Write notes" },
+      { name: "customize-tenon", description: "Configure Tenon" },
+    ])
+  })
 })
 
 describe("TenonContext.workspace", () => {

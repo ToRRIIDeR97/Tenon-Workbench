@@ -70,6 +70,7 @@ import { HarnessUpdate } from "./harness/update"
 import { ThreadReference } from "./session/thread-reference"
 import { HarnessUsage } from "./harness/usage"
 import { HarnessSubagentTrace } from "./harness/subagent-trace"
+import { HarnessSkills } from "./harness/skills"
 import { harnessEnvironment } from "./harness/env"
 import { Location } from "./location"
 import { FSUtil } from "./fs-util"
@@ -78,6 +79,8 @@ import { AppProcess } from "./process"
 import { Pty } from "./pty"
 import { QuestionV2 } from "./question"
 import { SessionTable } from "./session/sql"
+import { SkillV2 } from "./skill"
+import { SkillTool } from "./tool/skill"
 import { TenonContext } from "./tenon-context"
 import { ChatDisplay } from "./chat-display"
 import { Token } from "./util/token"
@@ -173,6 +176,7 @@ export interface CodexRuntime {
   readonly name: string
   readonly workspace?: TenonContext.Workspace
   readonly askUser: boolean
+  readonly skills?: ReadonlyArray<TenonContext.SkillSummary>
   readonly endTurn?: Effect.Effect<void>
   readonly beginTurn: () => void
   readonly waiting: () => boolean
@@ -184,6 +188,7 @@ interface AcpRuntime {
   readonly scope: Scope.Closeable
   readonly workspace?: TenonContext.Workspace
   readonly askUser: boolean
+  readonly skills?: ReadonlyArray<TenonContext.SkillSummary>
   readonly endTurn: Effect.Effect<void>
   readonly beginTurn: () => void
   readonly waiting: () => boolean
@@ -222,6 +227,7 @@ const layer = Layer.effect(
     const fsUtil = yield* FSUtil.Service
     const credentials = yield* Credential.Service
     const pty = yield* Pty.Service
+    const skillService = yield* SkillV2.Service
     const entries = yield* config.entries()
     const layerScope = yield* Effect.scope
     const load = Effect.all([
@@ -479,6 +485,50 @@ const layer = Layer.effect(
     const workspaceOf = (directory: string) =>
       TenonContext.workspace(directory, global.data).pipe(Effect.provideService(FSUtil.Service, fsUtil))
 
+    const lazySkillsFor = (instance: InstanceConfig, directory: string, command?: string) =>
+      Effect.gen(function* () {
+        const listed = yield* skillService.list()
+        const tenonSummaries = listed.flatMap((skill) =>
+          skill.description === undefined ? [] : [{ name: skill.name, description: skill.description }],
+        )
+        if (tenonSummaries.length === 0) return [] as TenonContext.SkillSummary[]
+        const scanned = yield* HarnessSkills.scan({
+          home: global.home,
+          directory,
+          harness: { id: instance.id, driver: instance.driver, command },
+          reported: commands.get(instance.id),
+        })
+        const nativeNames = new Set(
+          scanned.skills.filter((skill) => skill.enabled !== false).map((skill) => skill.name),
+        )
+        return TenonContext.deduplicateSkills(tenonSummaries, nativeNames)
+      }).pipe(Effect.catch(() => Effect.succeed([] as TenonContext.SkillSummary[])))
+
+    const loadTenonSkill = (name: string) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const listed = yield* skillService.list()
+          const target = name.trim().toLowerCase()
+          const skill = listed.find((item) => item.name.trim().toLowerCase() === target)
+          if (!skill) {
+            const names = listed.map((item) => item.name).toSorted()
+            const hint = names.length > 0 ? ` Available: ${names.join(", ")}.` : ""
+            return yield* Effect.fail(new Error(`Unknown Tenon skill "${name}".${hint}`))
+          }
+          const directory = path.dirname(skill.location)
+          const files =
+            path.basename(skill.location) === "SKILL.md"
+              ? (yield* fsUtil
+                  .glob("**/*", { cwd: directory, absolute: true, include: "file", dot: true })
+                  .pipe(Effect.catch(() => Effect.succeed([] as string[]))))
+                  .filter((file) => path.basename(file) !== "SKILL.md")
+                  .toSorted()
+                  .slice(0, 10)
+              : []
+          return SkillTool.toModelOutput(skill, files)
+        }),
+      )
+
     const openGateway = Effect.fn("HarnessRuntime.openMcpGateway")(function* (
       instance: InstanceConfig,
       input: StreamInput,
@@ -530,6 +580,7 @@ const layer = Layer.effect(
           undefined,
           input.directory,
           gateway,
+          loadTenonSkill,
         )
         const forwarded = HarnessForwardedMcp.codex(
           yield* HarnessForwardedMcp.withSignIn(delegation && gateway ? [] : servers),
@@ -576,6 +627,7 @@ const layer = Layer.effect(
           name: instance.name,
           workspace: yield* workspaceOf(input.directory),
           askUser: delegation !== undefined,
+          skills: delegation !== undefined ? yield* lazySkillsFor(instance, input.directory) : undefined,
           endTurn: asker.endTurn.pipe(Effect.andThen(gate.end)),
           beginTurn: gate.begin,
           waiting: () => gate.pending() || asker.pending(),
@@ -641,6 +693,7 @@ const layer = Layer.effect(
           : undefined,
         input.directory,
         gateway,
+        loadTenonSkill,
       ).pipe(Effect.provideService(Scope.Scope, runtimeScope))
       const terminal = yield* AcpTerminal.make({
         pty,
@@ -731,11 +784,13 @@ const layer = Layer.effect(
         )
         probes.delete(instanceKey(instance))
       }
+      const mcpAttached = delegation !== undefined && session.mcpAttached
       return {
         session,
         scope: runtimeScope,
         workspace: yield* workspaceOf(input.directory),
-        askUser: delegation !== undefined && session.mcpAttached,
+        askUser: mcpAttached,
+        skills: mcpAttached ? yield* lazySkillsFor(instance, input.directory, settings.command) : undefined,
         endTurn: asker.endTurn.pipe(Effect.andThen(gate.end)),
         beginTurn: () => {
           blocked.clear()
@@ -1411,6 +1466,7 @@ export const node = makeLocationNode({
     FSUtil.node,
     Credential.node,
     Pty.node,
+    SkillV2.node,
   ],
 })
 

@@ -114,7 +114,7 @@ export function skillLocations(harness: {
   }
   if (harness.id === Harness.Antigravity || command === "agy" || command.startsWith("antigravity")) {
     return {
-      global: [".gemini/antigravity-cli/skills", ".agents/skills", ".gemini/skills"],
+      global: [".gemini/antigravity-cli/skills", ".gemini/antigravity/skills", ".agents/skills", ".gemini/skills"],
       project: [".agents/skills", ".gemini/skills"],
     }
   }

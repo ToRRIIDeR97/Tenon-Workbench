@@ -48,10 +48,17 @@ export const workGuidance = [
 export const checklistGuidance =
   "For any task with three or more steps, keep a checklist with your todo or plan tool (todowrite, TodoWrite or update_plan, whichever you have): write it before starting, mark one step in progress at a time, and mark each step completed as soon as it is done. Tenon Workbench shows it above the composer as the user's progress bar, so keep it current until every step is completed or cancelled."
 
+export const delegationGuidance = [
+  "Subagents vs delegates — choose the right mechanism:",
+  "- Subagent (your harness's native subagent tool such as `task`, `Agent`, or `invoke_subagent`): runs inside your current session and current harness; it does not create a new sidebar thread (it appears in this thread's Background tasks panel). Use a subagent for fast, scoped helper work in the same harness (parallel searches, reading files, isolated checks, or sub-steps that only feed back into your current turn).",
+  "- Delegate (`delegate_task`, `delegate_to_project`, `project_lead`): creates a new child or Project thread in Tenon that can run on any harness and model from `list_agents`, visible in the sidebar with its own conversation, approvals, and steering (`message_task`, `ask_orchestrator`). Use a delegate for cross-harness handoffs, substantial self-contained tasks the user should be able to inspect or steer as a separate thread, or work targeting another Project.",
+].join("\n")
+
 export function abilities(agent: keyof typeof askGuidance) {
   return [
     askGuidance[agent],
     checklistGuidance,
+    delegationGuidance,
     workGuidance,
     designGuidance,
     svgGuidance,

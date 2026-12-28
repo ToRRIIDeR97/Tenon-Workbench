@@ -3,6 +3,7 @@ import {
   buildThreadTree,
   childThreadsOpen,
   createThreadNodeCache,
+  descendantCount,
   flattenThreads,
   groupSidebarThreads,
   hasChildThreads,
@@ -250,5 +251,17 @@ describe("sidebar child threads", () => {
     const [root] = groups.projects[0].threads
     expect(root.session.id).toBe("root")
     expect(root.children.map((node) => node.session.id)).toEqual(["child"])
+  })
+
+  test("descendantCount counts nested sub-threads across all levels", () => {
+    const [root] = buildThreadTree([
+      session("root", "/repo", 1),
+      session("c1", "/repo", 2, { parentID: "root" }),
+      session("c2", "/repo", 3, { parentID: "root" }),
+      session("gc1", "/repo", 4, { parentID: "c1" }),
+    ])
+    expect(descendantCount(root)).toBe(3)
+    expect(descendantCount(root.children[0])).toBe(1)
+    expect(descendantCount(root.children[1])).toBe(0)
   })
 })

@@ -54,7 +54,7 @@ import { usePlatform } from "@/context/platform"
 import { showToast } from "@/utils/toast"
 import type { CardSummary, ThreadState } from "@/features/second-brain/sidebar-grouping"
 import type { FinishMark } from "@/features/second-brain/thread-finish"
-import { projectForDirectory, type ThreadNode } from "@/features/second-brain/sidebar-threads"
+import { descendantCount, projectForDirectory, type ThreadNode } from "@/features/second-brain/sidebar-threads"
 import { createFreshItems } from "@/utils/fresh-items"
 import { sessionPinnedAt } from "@/utils/session"
 import { sessionOrigin } from "@/features/command-centre/hub-model"
@@ -1139,6 +1139,9 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
   const session = () => props.node.session
   const approach = warmOnApproach(props.ctrl, () => session().id)
   const active = () => props.ctrl.activeSessionID() === session().id
+  const isChild = () => props.depth > 0
+  const hasChildren = () => props.ctrl.hasChildren(props.node)
+  const childTotal = () => descendantCount(props.node)
   const title = () => sessionTitle(session().title) || session().id
   const untitled = () => !session().title || sessionTitle(session().title) !== session().title
   const pinned = () => sessionPinnedAt(session()) !== undefined
@@ -1170,23 +1173,33 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
   }
 
   return (
-    <>
+    <div class="relative flex flex-col" data-sidebar-thread-depth={props.depth}>
+      <Show when={isChild()}>
+        <span
+          aria-hidden="true"
+          class="pointer-events-none absolute -left-[10px] top-[14px] h-px w-[8px] bg-v2-border-border-muted"
+        />
+      </Show>
       <div
         data-sidebar-thread={session().id}
         data-selected={active() ? "" : undefined}
         class={`${rowClass} grid-cols-[1fr_auto] ${props.enter ? "animate-enter" : ""}`}
-        style={{ "padding-left": `${26 + props.depth * 12}px` }}
+        classList={{
+          "!h-7 text-[12.5px]": isChild(),
+          "pl-[26px]": !isChild(),
+          "pl-[22px]": isChild() && hasChildren(),
+          "pl-1.5": isChild() && !hasChildren(),
+        }}
         onContextMenu={(event) => openRowMenu(event, setMenuOpen)}
       >
-        <Show when={props.ctrl.hasChildren(props.node)}>
+        <Show when={hasChildren()}>
           <button
             type="button"
             data-sidebar-thread-children
-            class="absolute top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus"
-            style={{ left: `${6 + props.depth * 12}px` }}
+            class="absolute left-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus"
             aria-expanded={childrenOpen()}
             aria-label={language.t(
-              childrenOpen() ? "secondBrain.sidebar.hideSubagents" : "secondBrain.sidebar.showSubagents",
+              childrenOpen() ? "secondBrain.sidebar.hideSubthreads" : "secondBrain.sidebar.showSubthreads",
             )}
             onClick={() => props.ctrl.toggleChildren(props.node)}
           >
@@ -1198,7 +1211,8 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
           fallback={
             <button
               type="button"
-              class="flex h-8 min-w-0 items-center gap-1.5 pl-2 pr-1 text-left focus-visible:outline-none"
+              class="flex min-w-0 items-center gap-1.5 pr-1 text-left focus-visible:outline-none"
+              classList={{ "h-7 pl-1": isChild(), "h-8 pl-1.5": !isChild() }}
               data-sidebar-thread-open
               aria-current={active() ? "page" : undefined}
               draggable="true"
@@ -1217,12 +1231,29 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
                 setEditing(true)
               }}
             >
+              <Show when={isChild()}>
+                <span aria-hidden="true" class="flex shrink-0 items-center text-v2-icon-icon-muted opacity-75">
+                  <Icon name="branch" size="small" />
+                </span>
+              </Show>
               <span
                 class="min-w-0 flex-1 truncate"
-                classList={{ italic: untitled(), "text-v2-text-text-base": done() }}
+                classList={{
+                  italic: untitled(),
+                  "text-v2-text-text-base [font-weight:500]": !isChild() && !active(),
+                  "text-v2-text-text-base": isChild() && done(),
+                }}
               >
                 {title()}
               </span>
+              <Show when={childTotal() > 0}>
+                <span
+                  data-sidebar-subthread-count
+                  class="shrink-0 rounded-full bg-v2-background-bg-layer-02 px-1.5 py-px text-[11px] leading-[15px] [font-weight:500] text-v2-text-text-muted tabular-nums"
+                >
+                  {childTotal()}
+                </span>
+              </Show>
               <Show when={pinned()}>
                 <span
                   data-sidebar-pinned
@@ -1303,11 +1334,17 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
       </div>
       <Show when={props.node.children.length > 0}>
         <Reveal open={childrenOpen()}>
-          <For each={props.node.children}>
-            {(child) => <ThreadRow ctrl={props.ctrl} node={child} depth={props.depth + 1} />}
-          </For>
+          <div class="relative ml-[15px] flex flex-col gap-px pl-[10px]">
+            <span
+              aria-hidden="true"
+              class="pointer-events-none absolute bottom-3 left-0 top-0.5 w-px bg-v2-border-border-muted"
+            />
+            <For each={props.node.children}>
+              {(child) => <ThreadRow ctrl={props.ctrl} node={child} depth={props.depth + 1} />}
+            </For>
+          </div>
         </Reveal>
       </Show>
-    </>
+    </div>
   )
 }

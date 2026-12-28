@@ -107,6 +107,7 @@ export interface Caller {
   readonly ask?: HarnessAskUser.Ask
   readonly computer?: { readonly directory: string; readonly harness: string }
   readonly mcp?: HarnessMcpGateway.Gateway
+  readonly loadSkill?: (name: string) => Promise<string>
 }
 
 const COMPUTER_PREFIX = "computer_"
@@ -130,10 +131,11 @@ export const endpoint = (
   computer?: { readonly directory: string; readonly harness: string },
   directory?: string,
   mcp?: HarnessMcpGateway.Gateway,
+  loadSkill?: (name: string) => Promise<string>,
 ) =>
   Effect.acquireRelease(
     Effect.promise(async (): Promise<Endpoint | undefined> => {
-      if (!state.handler && !ask && !HarnessAppTools.installed()) return undefined
+      if (!state.handler && !ask && !HarnessAppTools.installed() && !loadSkill) return undefined
       const listener = await listen().catch(() => undefined)
       if (!listener) return undefined
       const token = randomBytes(32).toString("base64url")
@@ -144,6 +146,7 @@ export const endpoint = (
         ask,
         ...(computer ? { computer } : {}),
         ...(mcp ? { mcp } : {}),
+        ...(loadSkill ? { loadSkill } : {}),
       })
       return { url: listener.url, token }
     }),
@@ -173,7 +176,24 @@ export function acpServer(value: Endpoint) {
   }
 }
 
-export const ASK_USER_TOOL = {
+export const SKILL_LOAD_TOOL = {
+  name: "skill_load",
+  description:
+    "Load the full instructions and bundled file list for a Tenon skill listed in <tenon-skills>. Skills are loaded lazily on demand to keep startup context lean; call this only when a skill matches the current task.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      name: {
+        type: "string",
+        description: "The exact skill name from <tenon-skills>.",
+      },
+    },
+    required: ["name"],
+    additionalProperties: false,
+  },
+} as const
+
+const ASK_USER_TOOL = {
   name: "ask_user",
   description:
     'Ask the user one or more questions in Tenon Workbench and wait for the answers. Use it to clarify ambiguous instructions, get preferences or decisions, or offer choices about what direction to take. Each question is shown with its options; the user can also type their own answer, so do not add an "Other" option. If you recommend an option, list it first and add "(Recommended)" to its label. If the user has not answered within a few minutes, the result says the question is still open: call ask_user again with the same questions to keep waiting.',
@@ -251,7 +271,7 @@ export const TOOLS = [
   {
     name: "delegate_task",
     description:
-      "Hand a self-contained task to an agent in another harness, for example a model that is better at computer use or a different coding style. The agent runs as a child thread in the same folder, with its own tools and approvals, and does not see this conversation: describe the goal, the relevant files and what to report back. For work in a Project from the Command Centre, use project_lead instead; for a one-off Project thread outside Command Centre, use delegate_to_project. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically on check-ins, questions, and completion — end your turn instead of polling task_result in a loop.",
+      "Delegate a self-contained task as a new child thread on any available harness and model from list_agents (for example Codex, Claude Code, or Gemini). Unlike an in-session subagent, a delegate runs as its own visible child thread in the same folder with its own conversation, tools, approvals, and steering, and does not see this conversation: describe the goal, relevant files, and what to report back. Use your harness's native subagent tool instead for quick helper work inside the current session. For work in a Project from the Command Centre, use project_lead; for a one-off Project thread outside Command Centre, use delegate_to_project. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically on check-ins, questions, and completion — end your turn instead of polling task_result in a loop.",
     inputSchema: {
       type: "object",
       properties: TASK_PROPERTIES,
@@ -262,7 +282,7 @@ export const TOOLS = [
   {
     name: "delegate_to_project",
     description:
-      "Like delegate_task, but the agent runs in a Project's folder as one of that Project's threads, where the user sees it. From the Command Centre, prefer project_lead so the Project's own lead/manager agent plans and delegates sub-tasks instead of spawning subagents directly. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically on check-ins, questions, and completion — end your turn instead of polling task_result in a loop. Get the Project's id from threads_overview's projects.",
+      "Like delegate_task, but spawns the new delegated thread on any harness/model in a Project's folder as one of that Project's threads, where the user sees it. From the Command Centre, prefer project_lead so the Project's own lead/manager agent plans and delegates sub-tasks instead of delegating individual child threads directly. Waits up to wait_seconds (default 30) and returns task_id if still running. Tenon wakes you automatically on check-ins, questions, and completion — end your turn instead of polling task_result in a loop. Get the Project's id from threads_overview's projects.",
     inputSchema: {
       type: "object",
       properties: {
@@ -402,9 +422,14 @@ export async function handleMessage(message: Message, caller: Caller, handler: H
       serverInfo: { name: "tenon-workbench", version: "0.1.0" },
       instructions: [
         ...(caller.ask ? ["Use ask_user to ask the user questions in Tenon Workbench."] : []),
+        ...(caller.loadSkill
+          ? [
+              "Tenon skills are loaded lazily: call skill_load with a skill name from <tenon-skills> when a task matches its description.",
+            ]
+          : []),
         ...(handler
           ? [
-              "Use the task tools to delegate a task to an agent in another harness and collect its result. Call list_agents first. When you are running a task another agent delegated to you and you are stuck, ask it with ask_orchestrator instead of guessing.",
+              "Use delegate_task, delegate_to_project, or project_lead to delegate work as a new child or Project thread on any harness and model (call list_agents first); use your harness's native subagent tool instead for scoped helper work inside the current session. When you are running a delegated task and are stuck, ask the delegating agent with ask_orchestrator instead of guessing.",
             ]
           : []),
         ...(HarnessAppTools.installed()
@@ -426,6 +451,7 @@ export async function handleMessage(message: Message, caller: Caller, handler: H
     return reply(message.id, {
       tools: [
         ...(caller.ask ? [ASK_USER_TOOL] : []),
+        ...(caller.loadSkill ? [SKILL_LOAD_TOOL] : []),
         ...(handler ? TOOLS : []),
         ...(caller.mcp?.tools() ?? []),
         ...(HarnessBrowserTools.available() ? HarnessBrowserTools.TOOLS : []),
@@ -481,9 +507,11 @@ export async function handleMessage(message: Message, caller: Caller, handler: H
   const result = await (
     name === ASK_USER_TOOL.name
       ? askUser(args, caller)
-      : handler
-        ? callTool(name, args, caller.sessionID, handler)
-        : Promise.reject(new Error(`${name} is not available: delegation is turned off in this app process.`))
+      : name === SKILL_LOAD_TOOL.name
+        ? loadSkill(args, caller)
+        : handler
+          ? callTool(name, args, caller.sessionID, handler)
+          : Promise.reject(new Error(`${name} is not available: delegation is turned off in this app process.`))
   ).then(
     (value) => ({ content: [{ type: "text", text: resultText(value) }], isError: false }),
     (cause) => ({
@@ -497,6 +525,13 @@ export async function handleMessage(message: Message, caller: Caller, handler: H
 export function invoke(name: string, args: Record<string, unknown>, sessionID: string) {
   if (!state.handler) return Promise.reject(new Error("Delegation is not available in this app process."))
   return callTool(name, args, sessionID, state.handler)
+}
+
+async function loadSkill(args: Record<string, unknown>, caller: Caller) {
+  if (!caller.loadSkill) throw new Error("skill_load is not available for this agent.")
+  const name = text(args.name)
+  if (!name) throw new Error("skill_load needs a skill name from <tenon-skills>.")
+  return caller.loadSkill(name)
 }
 
 async function askUser(args: Record<string, unknown>, caller: Caller) {
