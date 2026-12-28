@@ -43,9 +43,19 @@ export function autoRespondsPermission(
   permission: { sessionID: string },
   directory?: string,
 ) {
+  return resolvedAutoAccept(autoAccept, session, permission, directory) ?? false
+}
+
+function resolvedAutoAccept(
+  autoAccept: Record<string, boolean>,
+  session: { id: string; parentID?: string }[],
+  permission: { sessionID: string },
+  directory?: string,
+) {
   const value = sessionAutoAccept(autoAccept, session, permission, directory)
   if (value !== undefined) return value
-  return directory ? isDirectoryAutoAccepting(autoAccept, directory) : false
+  if (!directory) return undefined
+  return autoAccept[directoryAcceptKey(directory)]
 }
 
 export function sessionAutoAccept(
@@ -61,15 +71,45 @@ export function sessionAutoAccept(
 
 export type PermissionMode = "ask" | "edit" | "full"
 
+export const permissionModes = ["ask", "edit", "full"] as const satisfies readonly PermissionMode[]
+
+export function normalizePermissionMode(value: unknown): PermissionMode {
+  return value === "edit" || value === "full" ? value : "ask"
+}
+
 export function permissionMode(
   stores: { full: Record<string, boolean>; edit: Record<string, boolean> },
   session: { id: string; parentID?: string }[],
   sessionID: string,
   directory?: string,
+  fallback: PermissionMode = "ask",
 ): PermissionMode {
-  if (autoRespondsPermission(stores.full, session, { sessionID }, directory)) return "full"
-  if (autoRespondsPermission(stores.edit, session, { sessionID }, directory)) return "edit"
-  return "ask"
+  return modeFromStores(
+    {
+      full: resolvedAutoAccept(stores.full, session, { sessionID }, directory),
+      edit: resolvedAutoAccept(stores.edit, session, { sessionID }, directory),
+    },
+    fallback,
+  )
+}
+
+export function directoryPermissionMode(
+  stores: { full: Record<string, boolean>; edit: Record<string, boolean> },
+  directory: string,
+  fallback: PermissionMode = "ask",
+): PermissionMode {
+  const key = directoryAcceptKey(directory)
+  return modeFromStores({ full: stores.full[key], edit: stores.edit[key] }, fallback)
+}
+
+function modeFromStores(
+  resolved: { full: boolean | undefined; edit: boolean | undefined },
+  fallback: PermissionMode,
+): PermissionMode {
+  if (resolved.full === true) return "full"
+  if (resolved.edit === true) return "edit"
+  if (resolved.full !== undefined || resolved.edit !== undefined) return "ask"
+  return fallback
 }
 
 export function modeAllows(mode: PermissionMode, permission: { permission: string }) {

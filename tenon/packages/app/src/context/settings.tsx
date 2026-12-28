@@ -1,5 +1,6 @@
 import { type ModelProfile, profileFor } from "@/utils/model-profile"
 import { type AutoCompactLimit, type AutoCompactSetting, withAutoCompactLimit } from "@/context/auto-compact"
+import { normalizePermissionMode, type PermissionMode } from "@/context/permission-auto-respond"
 import { createStore, reconcile } from "solid-js/store"
 import { batch, createEffect, createMemo, createSignal } from "solid-js"
 import { createSimpleContext } from "@tenon/ui/context"
@@ -56,7 +57,7 @@ export interface Settings {
   }
   keybinds: Record<string, string>
   permissions: {
-    autoApprove: boolean
+    mode: PermissionMode
   }
   notifications: NotificationSettings
   sounds: SoundSettings
@@ -250,7 +251,7 @@ const defaultSettings: Settings = {
   },
   keybinds: {},
   permissions: {
-    autoApprove: false,
+    mode: "ask",
   },
   notifications: {
     agent: true,
@@ -280,6 +281,15 @@ export function migrateSounds(value: unknown) {
   return { ...value, sounds: next }
 }
 
+export function migratePermissions(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !("permissions" in value)) return value
+  const permissions = value.permissions
+  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) return value
+  const { autoApprove, ...rest } = permissions as Record<string, unknown>
+  const mode = rest.mode ?? (autoApprove === true ? "full" : "ask")
+  return { ...value, permissions: { ...rest, mode: normalizePermissionMode(mode) } }
+}
+
 function withFallback<T>(read: () => T | undefined, fallback: T) {
   return createMemo(() => read() ?? fallback)
 }
@@ -290,7 +300,7 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
   init: () => {
     const platform = usePlatform()
     const [store, setStore, settingsInit, ready] = persisted(
-      { key: "settings.v3", migrate: migrateSounds },
+      { key: "settings.v3", migrate: (value) => migratePermissions(migrateSounds(value)) },
       createStore<Settings>(defaultSettings),
     )
     const [launch, setLaunch, , launchReady] = persisted(
@@ -460,9 +470,9 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         },
       },
       permissions: {
-        autoApprove: withFallback(() => store.permissions?.autoApprove, defaultSettings.permissions.autoApprove),
-        setAutoApprove(value: boolean) {
-          setStore("permissions", "autoApprove", value)
+        mode: createMemo(() => normalizePermissionMode(store.permissions?.mode)),
+        setMode(value: PermissionMode) {
+          setStore("permissions", "mode", value)
         },
       },
       notifications: {

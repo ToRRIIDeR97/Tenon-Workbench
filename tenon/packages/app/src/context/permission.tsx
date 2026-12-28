@@ -9,14 +9,14 @@ import { useParams, useSearchParams } from "@solidjs/router"
 import { useGlobal } from "./global"
 import { ServerConnection, useServer } from "./server"
 import { useDrafts } from "./drafts"
+import { useSettings } from "./settings"
 import { parseServerKey } from "@/utils/session-route"
 import type { ServerScope } from "@/utils/server-scope"
 import { normalizePermissionRequest } from "./global-sync/utils"
 import {
   acceptKey,
   directoryAcceptKey,
-  isDirectoryAutoAccepting,
-  autoRespondsPermission,
+  directoryPermissionMode,
   modeAllows,
   permissionMode,
   sessionAutoAccept,
@@ -62,6 +62,8 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
     const global = useGlobal()
     const server = useServer()
     const drafts = useDrafts()
+    const settings = useSettings()
+    const defaultMode = () => settings.permissions.mode()
     const owner = getOwner()
     const states = new Map<ServerScope, { key: ServerConnection.Key; dispose: () => void; state: PermissionState }>()
 
@@ -89,7 +91,7 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
         (dispose) => ({
           key,
           dispose,
-          state: createServerPermissionState({ sdk: ctx.sdk, sync: ctx.sync }),
+          state: createServerPermissionState({ sdk: ctx.sdk, sync: ctx.sync, defaultMode }),
         }),
         owner ?? undefined,
       )
@@ -179,6 +181,9 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
         selected().disableAutoAccept(sessionID, directory)
       },
       permissionsEnabled,
+      sessionDirectory(sessionID: string) {
+        return selected().sync.session.lineage.peek(sessionID)?.session.directory
+      },
       isPermissionAllowAll(directory: string) {
         return selected().isPermissionAllowAll(directory)
       },
@@ -189,7 +194,7 @@ export const { use: usePermission, provider: PermissionProvider } = createSimple
 type PermissionState = ReturnType<typeof createServerPermissionState>
 type PermissionEvent = Parameters<Parameters<ServerSDK["event"]["listen"]>[0]>[0]
 
-function createServerPermissionState(input: { sdk: ServerSDK; sync: ServerSync }) {
+function createServerPermissionState(input: { sdk: ServerSDK; sync: ServerSync; defaultMode: () => PermissionMode }) {
   const [store, setStore, _, ready] = persisted(
     {
       ...Persist.serverGlobal(input.sdk.scope, "permission", ["permission.v3"]),
@@ -291,38 +296,23 @@ function createServerPermissionState(input: { sdk: ServerSDK; sync: ServerSync }
   }
 
   function isAutoAccepting(sessionID: string, directory?: string) {
-    return autoRespondsPermission(store.autoAccept, sessions(directory), { sessionID }, directory)
+    return modeOf(sessionID, directory) === "full"
   }
 
   function isAutoAcceptingDirectory(directory: string) {
-    return isDirectoryAutoAccepting(store.autoAccept, directory)
+    return modeOf(undefined, directory) === "full"
   }
 
-  function modeOf(sessionID: string | undefined, directory: string) {
-    if (!sessionID)
-      return isDirectoryAutoAccepting(store.autoAccept, directory)
-        ? "full"
-        : isDirectoryAutoAccepting(store.autoEdit ?? {}, directory)
-          ? "edit"
-          : "ask"
-    return permissionMode(
-      { full: store.autoAccept, edit: store.autoEdit ?? {} },
-      sessions(directory),
-      sessionID,
-      directory,
-    )
+  function modeOf(sessionID: string | undefined, directory?: string) {
+    const stores = { full: store.autoAccept, edit: store.autoEdit ?? {} }
+    if (!sessionID) {
+      return directory ? directoryPermissionMode(stores, directory, input.defaultMode()) : input.defaultMode()
+    }
+    return permissionMode(stores, sessions(directory), sessionID, directory, input.defaultMode())
   }
 
   function shouldAutoRespond(permission: PermissionRequest, directory?: string) {
-    return modeAllows(
-      permissionMode(
-        { full: store.autoAccept, edit: store.autoEdit ?? {} },
-        sessions(directory),
-        permission.sessionID,
-        directory,
-      ),
-      permission,
-    )
+    return modeAllows(modeOf(permission.sessionID, directory), permission)
   }
 
   function isPending(permission: PermissionRequest) {
@@ -494,20 +484,11 @@ function createServerPermissionState(input: { sdk: ServerSDK; sync: ServerSync }
     },
     toggleAutoAccept(sessionID: string, directory: string) {
       if (meta.disposed) return
-      if (isAutoAccepting(sessionID, directory)) {
-        disable(sessionID, directory)
-        return
-      }
-
-      enable(sessionID, directory)
+      setMode(sessionID, directory, modeOf(sessionID, directory) === "full" ? "ask" : "full")
     },
     toggleAutoAcceptDirectory(directory: string) {
       if (meta.disposed) return
-      if (isAutoAcceptingDirectory(directory)) {
-        disableDirectory(directory)
-        return
-      }
-      enableDirectory(directory)
+      setMode(undefined, directory, modeOf(undefined, directory) === "full" ? "ask" : "full")
     },
     enableAutoAccept(sessionID: string, directory: string) {
       if (meta.disposed) return

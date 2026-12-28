@@ -21,13 +21,13 @@ test("session settings use the remote server context", async ({ page }) => {
   await page.keyboard.press("Control+,")
 
   const dialog = page.locator(".settings-v2-dialog")
-  const autoAccept = dialog.locator('[data-action="settings-auto-accept-permissions"]')
-  const input = autoAccept.getByRole("switch")
-  await expect(autoAccept).toBeVisible()
-  await expect(input).toBeEnabled()
+  const threadPermission = dialog.locator('[data-action="settings-thread-permission-mode"]')
+  const fullAuto = threadPermission.getByRole("button", { name: "Full auto", exact: true })
+  await expect(threadPermission).toBeVisible()
+  await expect(fullAuto).toBeEnabled()
   permissionRequests.length = 0
-  await autoAccept.locator('[data-slot="switch-control"]').click()
-  await expect(input).toBeChecked()
+  await fullAuto.click()
+  await expect(fullAuto).toHaveAttribute("aria-pressed", "true")
   await expect
     .poll(() =>
       permissionRequests.some((request) => {
@@ -61,9 +61,12 @@ test("auto-accept responds for an unfocused server session", async ({ page }) =>
   await page.goto(`/server/${base64Encode(serverA)}/session/${sessionA.id}`)
   await expect(page.getByText(sessionA.title).first()).toBeVisible()
   await page.keyboard.press("Control+,")
-  const autoAccept = page.locator(".settings-v2-dialog").locator('[data-action="settings-auto-accept-permissions"]')
-  await autoAccept.locator('[data-slot="switch-control"]').click()
-  await expect(autoAccept.getByRole("switch")).toBeChecked()
+  const threadPermission = page
+    .locator(".settings-v2-dialog")
+    .locator('[data-action="settings-thread-permission-mode"]')
+  const fullAuto = threadPermission.getByRole("button", { name: "Full auto", exact: true })
+  await fullAuto.click()
+  await expect(fullAuto).toHaveAttribute("aria-pressed", "true")
   await expect
     .poll(() =>
       permissionRequests.some((request) => {
