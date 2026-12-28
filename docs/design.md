@@ -318,16 +318,19 @@ Use `[font-weight:N]` when a weight must differ from the role.
 - **Background tasks** (`background-tasks-tab.tsx`, the side panel section that
   was Agents): one list of the thread's subagent runs and shell commands, including the
   long-running ones an agent starts in a terminal tab (`terminal_start`). On
-  top, All / Agents / Commands filter pills with counts (the accent container
+  top, compact 24px All / Agents / Commands filter pills with counts (the accent container
   marks the chosen one). Then **Running** (newest first; "Nothing running in
   the background." when empty) and **Finished** (latest ended first), each a
-  caption with its count over one 16px layer-01 card of rows. A row has the
-  kind's step icon (subagent or shell prompt), the title (a command in
-  monospace), while running the breathing dot and the elapsed time, and a
-  12px status line: the subagent's current step or the command's last output
-  line, then "Done · 48s · exit 0", "Failed · …" (critical text) or
-  "Stopped · …". Kinds differ by icon and typeface, never colour. A running
-  row ends with a Stop icon button. A row opens its detail (`ViewSwitch`) with
+  caption with its count over one 12px layer-01 card of compact rows (the
+  Running card adds an inset muted hairline ring). Running rows (34px min)
+  keep the kind's step icon, title (a command in monospace), live step or last
+  output line inline on wide panels (`@container >= 440px`) or stacked tightly
+  underneath when narrow, the breathing dot, elapsed time and a Stop icon
+  button. Finished rows are single-line (30px min): step icon, title, quiet
+  inline subagent tag text on wide panels (`>= 420px`, no pill), inline
+  exception/exit/token metadata (omitting a redundant "Done" label; "Failed" in
+  critical text, "Stopped" muted), right-aligned tabular duration and a
+  hover-reveal chevron. Kinds differ by icon and typeface, never colour. A row opens its detail (`ViewSwitch`) with
   a Background tasks back link: a command shows its output in a monospace
   layer-01 box that follows the end while it runs, with Copy output and Stop;
   a subagent shows its prompt, steps and result. Stop is honest about its
