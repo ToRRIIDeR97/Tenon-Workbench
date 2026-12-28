@@ -20,7 +20,7 @@ import { createThreadHarness, rememberBuiltInModel } from "./thread-harness"
 import { CommandNudgeCard, VoiceStatus } from "./command-nudge-card"
 import { LivePill } from "./live-pill"
 import { createWakeStatus } from "./wake-status"
-import { asksQuestion } from "./reach-policy"
+import { asksQuestion, AWAY_SECONDS, canCarryOn } from "./reach-policy"
 
 const JUST_SPOKEN_MS = 60_000
 
@@ -89,10 +89,12 @@ export function CommandStrip() {
   onCleanup(stopSpeaking)
 
   const speakText = async (text: string, sessionID: string) => {
+    const idle = await platform.reach?.idle().catch(() => 0)
+    if (idle !== undefined && idle >= AWAY_SECONDS) return
     const finished = await voice.speak(text, sessionID)
     if (!finished || voice.ear() === "open" || !inView() || state.draft.trim() || !asksQuestion(text)) return
     const presence = await platform.reach?.presence().catch(() => undefined)
-    if (presence?.focused && !presence.micBusy && inView()) await voice.carryOn(sessionID)
+    if (presence && canCarryOn(presence) && inView()) await voice.carryOn(sessionID)
   }
 
   const lastDoneAssistant = createMemo(() => {

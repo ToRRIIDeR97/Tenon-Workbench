@@ -21,6 +21,10 @@ const USED_WITHIN_MS = 14 * 86_400_000
 
 export const asksQuestion = (text: string) => /\?["'”’)\]]*$/.test(text.trim())
 
+export const isAway = (presence: Pick<Presence, "idleSeconds">) => presence.idleSeconds >= AWAY_SECONDS
+
+export const canCarryOn = (presence: Presence) => presence.focused && !presence.micBusy && !isAway(presence)
+
 const quietHour = (hour: number) => hour >= QUIET_FROM || hour < QUIET_UNTIL
 
 export function decideReach(input: {
@@ -33,7 +37,7 @@ export function decideReach(input: {
   const { message, presence, voice } = input
   const badge: Reach = { when: "now", surface: "badge", sound: false, speak: false, listen: "no" }
   if (quietHour(input.hour) || input.sentToday >= DAILY_LIMIT) return badge
-  if (presence.idleSeconds >= AWAY_SECONDS) return { ...badge, when: "held" }
+  if (isAway(presence)) return { ...badge, when: "held" }
   const gaming = presence.screen === "full" && presence.game
   if (presence.micBusy && !gaming) return { ...badge, when: "held" }
   if (presence.micBusy) return { ...badge, sound: true, listen: voice && message.asks ? "key" : "no" }
