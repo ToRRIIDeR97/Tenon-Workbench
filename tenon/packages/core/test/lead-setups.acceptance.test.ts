@@ -286,6 +286,61 @@ describe("AC-3 a chosen setup runs the Project", () => {
     )
   })
 
+  test("an explicit orchestrator switches an existing lead when no setup is chosen", async () => {
+    const env = await world()
+    await env.run(
+      Effect.gen(function* () {
+        const first = yield* lead("Ship M6")
+        expect(env.rows.get(first.taskID)!.harnessInstanceID).toBe("claude-code")
+        env.finish.get(first.taskID)?.()
+        yield* tick
+        const second = yield* lead("Polish the HUD", {
+          agent: "antigravity",
+          model: "gemini-4-neon",
+          reasoning_effort: "high",
+        })
+        expect(second.taskID).toBe(first.taskID)
+        expect(env.switched).toEqual([
+          {
+            sessionID: first.taskID,
+            instanceID: "antigravity",
+            model: { id: "gemini-4-neon", reasoningEffort: "high" },
+          },
+        ])
+        expect(env.rows.get(first.taskID)).toMatchObject({
+          harnessInstanceID: "antigravity",
+          harnessModel: { id: "gemini-4-neon", reasoningEffort: "high" },
+        })
+        expect(env.prompts.at(-1)!.text).toContain("Polish the HUD")
+      }),
+    )
+  })
+
+  test("an unknown explicit agent fails instead of keeping the existing lead", async () => {
+    const env = await world()
+    await env.run(
+      Effect.gen(function* () {
+        const first = yield* lead("Ship M6")
+        env.finish.get(first.taskID)?.()
+        yield* tick
+        const error = yield* Effect.promise(() =>
+          HarnessDelegation.invoke(
+            "project_lead",
+            { project_id: "project_alpha", goal: "Polish the HUD", wait_seconds: 0, agent: "missing-agent" },
+            "ses_cc1",
+          ).then(
+            () => "started",
+            (error: Error) => error.message,
+          ),
+        )
+        expect(error).toContain("Unknown agent missing-agent")
+        expect(env.switched).toEqual([])
+        expect(env.rows.get(first.taskID)!.harnessInstanceID).toBe("claude-code")
+        expect(env.prompts.some((prompt) => prompt.text.includes("Polish the HUD"))).toBe(false)
+      }),
+    )
+  })
+
   test("without a setup nothing changes", async () => {
     const env = await world()
     await env.run(

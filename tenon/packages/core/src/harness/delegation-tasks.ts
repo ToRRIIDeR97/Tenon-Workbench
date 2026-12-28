@@ -284,7 +284,12 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
           })
         })
 
-      const moveLead = (session: SessionSchema.Info, lead: SessionSchema.Info, wanted: LeadTarget | undefined) =>
+      const moveLead = (
+        session: SessionSchema.Info,
+        lead: SessionSchema.Info,
+        wanted: LeadTarget | undefined,
+        explicit: boolean,
+      ) =>
         Effect.gen(function* () {
           if (!wanted) return lead
           const same =
@@ -292,7 +297,9 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
             lead.harnessModel?.id === wanted.model &&
             (wanted.model === undefined || lead.harnessModel?.reasoningEffort === wanted.reasoningEffort)
           if (same) return lead
-          const picked = yield* pick(session, wanted).pipe(Effect.catch(() => Effect.succeed(undefined)))
+          const picked = yield* explicit
+            ? pick(session, wanted)
+            : pick(session, wanted).pipe(Effect.catch(() => Effect.succeed(undefined)))
           if (!picked) return lead
           const { target } = picked
           return yield* sessions
@@ -467,13 +474,13 @@ export const layerWith = (options: { readonly checkInMs: number; readonly wakeDe
               )
               const requested = input.agent || input.model ? leadTarget(session, input) : undefined
               const setup = requested ? undefined : chosen
-              const wanted = chosen ? (requested ?? leadModel(chosen)) : undefined
+              const wanted = requested ?? (chosen ? leadModel(chosen) : undefined)
               const goal = [HarnessLeadSetups.teamBrief(setup), input.goal].filter(Boolean).join("\n\n")
               const lead = yield* leadLock.withPermit(
                 Effect.gen(function* () {
                   const current = yield* findLead(project.directory)
                   const lead = current
-                    ? yield* moveLead(session, current, wanted)
+                    ? yield* moveLead(session, current, wanted, requested !== undefined)
                     : yield* startLead(session, project.directory, setup ? { ...input, ...leadModel(setup) } : input)
                   const entry = running.get(lead.id)
                   const busy = (entry !== undefined && !entry.finished) || (yield* sessions.active).has(lead.id)
