@@ -38,8 +38,16 @@ const inputs = {
       description: "Project ID from threads_overview's projects (or the Project's exact name).",
     }),
     goal: Schema.String.annotate({ description: "The outcome, the context the lead needs and what to report." }),
-    agent: Schema.optional(Schema.String.annotate({ description: "Agent ID from list_agents for a new lead." })),
-    model: Schema.optional(Schema.String.annotate({ description: "Model ID from list_agents for a new lead." })),
+    agent: Schema.optional(
+      Schema.String.annotate({
+        description: "Agent ID from list_agents for the lead's orchestrator; overrides a setup chosen in the composer.",
+      }),
+    ),
+    model: Schema.optional(
+      Schema.String.annotate({
+        description: "Model ID from list_agents for the lead's orchestrator; overrides a setup chosen in the composer.",
+      }),
+    ),
     reasoning_effort: Schema.optional(Schema.String),
     title: Schema.optional(Schema.String),
     wait_seconds: wait,

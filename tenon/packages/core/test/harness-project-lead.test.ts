@@ -64,6 +64,19 @@ function fixture() {
       Effect.sync(
         () => void prompts.push({ sessionID: input.sessionID, text: input.prompt.text, delivery: input.delivery }),
       ),
+    switchHarness: (input: {
+      sessionID: string
+      instanceID: string
+      model?: { id: string; reasoningEffort?: string }
+    }) =>
+      Effect.sync(() => {
+        const row = rows.get(input.sessionID)
+        if (!row) return
+        row.harnessInstanceID = input.instanceID
+        if (input.model) row.harnessModel = input.model
+        else delete row.harnessModel
+        return row
+      }),
     resume: (id: string) => Effect.promise(() => new Promise<void>((resolve) => finish.set(id, resolve))),
     interrupt: (id: string) => Effect.sync(() => finish.get(id)?.()),
     messages: () => Effect.succeed([{ type: "assistant", content: [{ type: "text", text: "Milestone done." }] }]),
@@ -147,7 +160,7 @@ test("a later goal from another Command Centre thread goes to the same lead, whi
         yield* tick()
         const second = (yield* lead("ses_cc2", "Polish the HUD", { agent: "codex" })) as HarnessDelegation.TaskResult
         expect(second.taskID).toBe(first.taskID)
-        expect(world.rows.get(first.taskID)!.harnessInstanceID).toBe("claude-code")
+        expect(world.rows.get(first.taskID)!.harnessInstanceID).toBe("codex")
         const goals = world.prompts.filter((prompt) => prompt.sessionID === first.taskID)
         expect(goals).toHaveLength(2)
         expect(goals[1]!.text.startsWith("New goal from the Command Centre:")).toBe(true)
