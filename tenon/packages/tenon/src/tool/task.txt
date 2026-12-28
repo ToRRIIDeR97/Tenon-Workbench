@@ -1,4 +1,4 @@
-Launch a new agent to handle complex, multistep tasks autonomously.
+Launch an in-session subagent inside the current session and harness to handle scoped, multistep helper work autonomously. A subagent does not create a new thread in the sidebar (it runs within this session); to hand off a self-contained task as a new child or Project thread on any harness and model, use delegate_task or delegate_to_project instead.
 
 When using the Task tool, you must specify a subagent_type parameter to select which agent type to use.
 

@@ -17,10 +17,39 @@ export interface InstructionFile {
   readonly content: string
 }
 
+export interface SkillSummary {
+  readonly name: string
+  readonly description: string
+}
+
 export interface Context {
   readonly workspace?: Workspace
   readonly askUser?: boolean
   readonly instructionsInDeveloper?: boolean
+  readonly skills?: ReadonlyArray<SkillSummary>
+}
+
+const MAX_SKILL_DESCRIPTION_CHARS = 240
+
+const normalizeSkillName = (name: string) => name.trim().toLowerCase()
+
+export function deduplicateSkills(
+  skills: ReadonlyArray<SkillSummary>,
+  nativeNames: ReadonlySet<string> = new Set(),
+): SkillSummary[] {
+  const excluded = new Set<string>()
+  for (const name of nativeNames) {
+    const normalized = normalizeSkillName(name)
+    if (normalized) excluded.add(normalized)
+  }
+  const result: SkillSummary[] = []
+  for (const skill of skills) {
+    const normalized = normalizeSkillName(skill.name)
+    if (!normalized || excluded.has(normalized)) continue
+    excluded.add(normalized)
+    result.push(skill)
+  }
+  return result.toSorted((a, b) => a.name.localeCompare(b.name))
 }
 
 export const INSTRUCTIONS_TOKEN_BUDGET = 4_000
@@ -42,6 +71,7 @@ export function render(request: LLMRequest, context: Context = {}, budget = INST
     context.instructionsInDeveloper
       ? "The AGENTS.md files in effect are in your developer instructions."
       : renderInstructions(instructionFiles(request), budget),
+    ...(context.skills && context.skills.length > 0 ? ["", "## Skills", renderSkills(context.skills)] : []),
     "",
     "## Abilities",
     ChatDisplay.abilities(context.askUser ? "harness" : "reply"),
@@ -124,6 +154,23 @@ function messageText(message: Message) {
   return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
 }
 
+function renderSkills(skills: ReadonlyArray<SkillSummary>) {
+  const lines = skills.map((skill) => {
+    const collapsed = skill.description.replace(/\s+/g, " ").trim()
+    const summary =
+      collapsed.length > MAX_SKILL_DESCRIPTION_CHARS
+        ? `${collapsed.slice(0, MAX_SKILL_DESCRIPTION_CHARS - 1).trimEnd()}…`
+        : collapsed
+    return `- \`${escape(skill.name)}\`: ${escape(summary)}`
+  })
+  return [
+    "Tenon skills are loaded lazily to keep startup context lean. Before starting a task, check if any skill below matches and call `skill_load` on the `tenon` MCP server to load its full instructions.",
+    "<tenon-skills>",
+    ...lines,
+    "</tenon-skills>",
+  ].join("\n")
+}
+
 function escape(text: string) {
-  return text.replace(/<(?=\/?(?:tenon-context|agents-md))/gi, "<\\")
+  return text.replace(/<(?=\/?(?:tenon-context|agents-md|tenon-skills))/gi, "<\\")
 }

@@ -48,8 +48,8 @@ describe("SkillGuidance", () => {
 
       expect(initialized.baseline).toBe(
         [
-          "Skills provide specialized instructions and workflows for specific tasks.",
-          "Use the skill tool to load a skill when a task matches its description.",
+          "Skills provide specialized instructions and workflows for specific tasks. Only names and descriptions are shown here to keep context lean.",
+          "Before starting a task, check if any skill below matches; if so, call the skill tool to load its full instructions.",
           "<available_skills>",
           "  <skill>",
           "    <name>effect</name>",

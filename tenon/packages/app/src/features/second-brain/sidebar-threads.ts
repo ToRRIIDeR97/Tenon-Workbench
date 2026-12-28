@@ -199,3 +199,7 @@ const containsSession = (node: ThreadNode, sessionID: string | undefined): boole
 export function flattenThreads<S extends SidebarSession>(nodes: readonly ThreadNode<S>[]): S[] {
   return nodes.flatMap((node) => [node.session, ...flattenThreads(node.children)])
 }
+
+export function descendantCount<S extends SidebarSession>(node: ThreadNode<S>): number {
+  return node.children.reduce((total, child) => total + 1 + descendantCount(child), 0)
+}
