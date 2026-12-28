@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import { designDocument } from "./design-fence"
-import { DESIGN_INSPECT, designInspectScript, pickedDesignElement } from "./design-inspect"
+import {
+  DESIGN_INSPECT,
+  designInspectContextMenu,
+  designInspectDoubleClick,
+  designInspectPanStart,
+  designInspectScript,
+  designInspectWheel,
+  pickedDesignElement,
+} from "./design-inspect"
 
 describe("AC-14 the inspect picker in a design frame", () => {
   test("a finished design gets the picker only when asked", () => {
@@ -62,5 +70,42 @@ describe("AC-14 the inspect picker in a design frame", () => {
     expect(long?.selector.length).toBe(200)
     expect(long?.text.length).toBe(120)
     expect(long?.rect.x).toBe(0)
+  })
+
+  test("context menu, middle-click pan, wheel and double-click messages are parsed cleanly", () => {
+    expect(
+      designInspectContextMenu({
+        type: `${DESIGN_INSPECT}:contextmenu`,
+        selector: "h1.hero",
+        tag: "H1",
+        text: "Hello",
+        rect: { x: 4, y: 8, width: 120, height: 32 },
+        scroll: { x: 0, y: 10 },
+        point: { x: 24, y: 16 },
+      }),
+    ).toEqual({
+      element: {
+        selector: "h1.hero",
+        tag: "h1",
+        text: "Hello",
+        rect: { x: 4, y: 18, width: 120, height: 32 },
+      },
+      point: { x: 24, y: 16 },
+    })
+    expect(designInspectPanStart({ type: `${DESIGN_INSPECT}:panstart`, point: { x: 10, y: 20 } })).toEqual({
+      x: 10,
+      y: 20,
+    })
+    expect(
+      designInspectWheel({
+        type: `${DESIGN_INSPECT}:wheel`,
+        deltaY: -120,
+        deltaMode: 0,
+        ctrlKey: true,
+        point: { x: 5, y: 6 },
+      }),
+    ).toEqual({ deltaY: -120, deltaMode: 0, ctrlKey: true, point: { x: 5, y: 6 } })
+    expect(designInspectDoubleClick({ type: `${DESIGN_INSPECT}:dblclick` })).toBe(true)
+    expect(designInspectDoubleClick({ type: "other" })).toBe(false)
   })
 })

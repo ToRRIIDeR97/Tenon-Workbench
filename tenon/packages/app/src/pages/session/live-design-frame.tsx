@@ -18,11 +18,12 @@ import { useLanguage } from "@/context/language"
 
 const FRAME_INTERVAL = 125
 
-type Inspect = { inspect?: boolean; onInspect?: (data: unknown) => void }
+type Inspect = { inspect?: boolean; board?: boolean; onInspect?: (data: unknown) => void }
 
 function connectInspect(frame: () => HTMLIFrameElement | undefined, props: Inspect) {
-  const tell = () => frame()?.contentWindow?.postMessage({ type: DESIGN_INSPECT, on: !!props.inspect }, "*")
-  createEffect(on(() => props.inspect, tell, { defer: true }))
+  const tell = () =>
+    frame()?.contentWindow?.postMessage({ type: DESIGN_INSPECT, on: !!props.inspect, board: !!props.board }, "*")
+  createEffect(on(() => [props.inspect, props.board] as const, tell, { defer: true }))
   const listen = (event: MessageEvent) => {
     if (event.source === frame()?.contentWindow) props.onInspect?.(event.data)
   }

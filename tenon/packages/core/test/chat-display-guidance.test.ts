@@ -18,4 +18,13 @@ describe("ChatDisplay.abilities", () => {
     expect(text).toContain(".glb")
     expect(text).toContain("Artifacts.md")
   })
+
+  test.each(["harness", "native", "reply"] as const)(
+    "%s agents are instructed to use Claude Code's frontend-design skill for designs",
+    (kind) => {
+      const text = ChatDisplay.abilities(kind)
+      expect(text).toContain(ChatDisplay.designGuidance)
+      expect(text).toContain("frontend-design")
+    },
+  )
 })

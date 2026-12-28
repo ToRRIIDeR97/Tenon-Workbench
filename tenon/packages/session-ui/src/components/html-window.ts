@@ -90,18 +90,6 @@ function mount(
   const title = design.title ?? labels.title
   const large = !streaming && designTooLarge(design.source)
   wrapper.dataset.htmlWindow = design.canvas ? "card" : "window"
-  const sourceToggle = (hidden: string, shown: string, back = labels.source) => {
-    const pressable = back === labels.source
-    const el = button(labels.source, () => {
-      const showing = wrapper.dataset.htmlWindow === shown
-      wrapper.dataset.htmlWindow = showing ? hidden : shown
-      wrapper.dataset.htmlWindowToggled = ""
-      el.textContent = showing ? labels.source : back
-      if (pressable) el.setAttribute("aria-pressed", String(!showing))
-    })
-    if (pressable) el.setAttribute("aria-pressed", "false")
-    return el
-  }
 
   if (design.canvas) {
     const card = element("div", "html-window-card")
@@ -113,7 +101,6 @@ function mount(
       status.textContent = streaming ? labels.streaming : labels.tooLarge
       card.append(status)
     }
-    if (!streaming) card.append(sourceToggle("card", "card-source"))
     if (!streaming && !large && options.space?.open) {
       const open = button(labels.open, () => options.space?.open?.(design))
       open.dataset.action = "open"
@@ -135,12 +122,10 @@ function mount(
     const notice = element("div", "html-window-notice")
     notice.textContent = streaming ? labels.streaming : labels.tooLarge
     if (streaming) notice.dataset.streaming = ""
-    else bar.append(sourceToggle("window", "source"))
     wrapper.insertBefore(notice, pre)
     return
   }
 
-  bar.append(sourceToggle("window", "source", labels.preview))
   const view = frame(design.source, title)
   if (finished) view.dataset.enter = ""
   wrapper.insertBefore(view, pre)
@@ -169,7 +154,6 @@ function unmount(wrapper: HTMLElement) {
     )
     .forEach((el) => el.remove())
   delete wrapper.dataset.htmlWindow
-  delete wrapper.dataset.htmlWindowToggled
   mounted.delete(wrapper)
 }
 
