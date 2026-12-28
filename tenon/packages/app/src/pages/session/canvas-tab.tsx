@@ -8,6 +8,7 @@ import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segment
 import { ViewSwitch } from "@tenon/ui/v2/view-switch"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import {
+  designInspectContextMenu,
   designInspectHover,
   designInspectScroll,
   pickedDesignElement,
@@ -15,9 +16,8 @@ import {
   type Rect,
 } from "@tenon/session-ui/design-inspect"
 import { useLanguage } from "@/context/language"
-import { usePrompt } from "@/context/prompt"
-import { submitComposer } from "@/components/prompt-input/reply-bridge"
-import { canvasNotesStore, notePosition, type CanvasNote } from "@/pages/session/canvas-notes"
+import { canvasNotesStore, notePosition } from "@/pages/session/canvas-notes"
+import { CanvasContextMenu, CanvasPebble, useCanvasNoteSender } from "@/pages/session/canvas-pebble"
 import { useDesignCanvas } from "@/pages/session/design-canvas"
 import { DesignBoard } from "@/pages/session/design-board"
 import { DesignFrame, LiveDesignFrame } from "@/pages/session/live-design-frame"
@@ -112,62 +112,87 @@ function DesignsBoard() {
 function LargeDesign(props: { design: CanvasDesign; designKey: string; title: string }) {
   const canvas = useDesignCanvas()
   const language = useLanguage()
-  const prompt = usePrompt()
+  const sendToComposer = useCanvasNoteSender()
   const [inspect, setInspect] = createStore({
-    on: false,
+    on: !props.design.streaming,
     hover: undefined as Rect | undefined,
     picked: undefined as PickedDesignElement | undefined,
     draft: "",
     scroll: { x: 0, y: 0 },
     chosen: undefined as Rect | undefined,
+    menu: undefined as { x: number; y: number } | undefined,
+    focusToken: 0,
   })
-  let overlay: HTMLDivElement | undefined
+  let stage: HTMLDivElement | undefined
   const notes = () => canvasNotesStore.list(props.designKey)
   const pending = () => canvasNotesStore.pending(props.designKey)
+  const focusPebble = () => setInspect("focusToken", (count) => count + 1)
   const onInspect = (data: unknown) => {
+    const context = designInspectContextMenu(data)
+    if (context) {
+      const box = stage?.getBoundingClientRect()
+      setInspect({
+        on: true,
+        picked: context.element,
+        chosen: {
+          x: context.element.rect.x - inspect.scroll.x,
+          y: context.element.rect.y - inspect.scroll.y,
+          width: context.element.rect.width,
+          height: context.element.rect.height,
+        },
+        hover: undefined,
+        menu: { x: (box?.left ?? 0) + context.point.x, y: (box?.top ?? 0) + context.point.y },
+      })
+      return
+    }
     const picked = pickedDesignElement(data)
-    if (picked) return setInspect({ picked, draft: "", hover: undefined, chosen: picked.rect })
+    if (picked) {
+      setInspect({
+        picked,
+        draft: "",
+        hover: undefined,
+        menu: undefined,
+        chosen: {
+          x: picked.rect.x - inspect.scroll.x,
+          y: picked.rect.y - inspect.scroll.y,
+          width: picked.rect.width,
+          height: picked.rect.height,
+        },
+      })
+      focusPebble()
+      return
+    }
     const hover = designInspectHover(data)
     if (hover !== undefined) return setInspect("hover", hover ?? undefined)
     const scroll = designInspectScroll(data)
     if (scroll) setInspect("scroll", scroll)
   }
-  const addNote = () => {
-    const id = inspect.picked ? canvasNotesStore.add(props.designKey, inspect.picked, inspect.draft) : undefined
-    setInspect({ picked: undefined, draft: "", chosen: undefined })
+  const pinCurrent = () => {
+    if (!inspect.picked) return undefined
+    const id = canvasNotesStore.add(props.designKey, inspect.picked, inspect.draft)
+    if (id) setInspect("draft", "")
     return id
   }
-  const sendNotes = (only?: string) => {
-    const sending = canvasNotesStore.send(props.designKey, only)
+  const sendNotes = () => {
+    if (inspect.picked && inspect.draft.trim()) canvasNotesStore.add(props.designKey, inspect.picked, inspect.draft)
+    const sending = canvasNotesStore.send(props.designKey)
     if (sending.length === 0) return
-    const text = [
-      language.t("secondBrain.canvas.notes.intro", { title: props.title }),
-      ...sending.map((note: CanvasNote) =>
-        note.text
-          ? language.t("secondBrain.canvas.notes.line", {
-              number: note.number,
-              selector: note.selector,
-              text: note.text,
-              note: note.note,
-            })
-          : language.t("secondBrain.canvas.notes.lineNoText", {
-              number: note.number,
-              selector: note.selector,
-              note: note.note,
-            }),
-      ),
-    ].join("\n")
-    const parts = [...prompt.current()]
-    const end = parts.reduce((total, part) => total + ("content" in part ? part.content.length : 0), 0)
-    parts.push({ type: "text", content: `\n${text}\n`, start: end, end: end + text.length + 2 })
-    prompt.set(parts, end + text.length + 2)
-    setInspect({ on: false, hover: undefined })
-    if (only === undefined) submitComposer()
+    sendToComposer(props.title, sending)
+    setInspect({ picked: undefined, draft: "", chosen: undefined, hover: undefined, menu: undefined })
   }
   const live = untrack(() => !!props.design.streaming)
   const [view, setView] = createStore<{ mode: "preview" | "code" }>({ mode: "preview" })
   const large = createMemo(() => designTooLarge(props.design.source))
   let code: HTMLPreElement | undefined
+  createEffect(
+    on(
+      () => props.design.streaming,
+      (streaming, previous) => {
+        if (previous && !streaming) setInspect("on", true)
+      },
+      { defer: true },
+    ),
+  )
   createEffect(
     on(
       () => [props.design.source, view.mode] as const,
@@ -181,6 +206,7 @@ function LargeDesign(props: { design: CanvasDesign; designKey: string; title: st
       {language.t("secondBrain.canvas.tooLarge")}
     </div>
   )
+  const pebbleOpen = () => view.mode === "preview" && (!!inspect.picked || pending().length > 0)
   return (
     <div class="flex h-full min-h-0 flex-col" data-canvas-design={live ? "live" : "history"}>
       <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2">
@@ -216,7 +242,7 @@ function LargeDesign(props: { design: CanvasDesign; designKey: string; title: st
             aria-pressed={inspect.on}
             disabled={!!props.design.streaming || view.mode === "code"}
             data-action="canvas-notes"
-            onClick={() => setInspect({ on: !inspect.on, hover: undefined, picked: undefined })}
+            onClick={() => setInspect({ on: !inspect.on, hover: undefined, picked: undefined, chosen: undefined })}
           >
             {pending().length > 0
               ? language.t("secondBrain.canvas.notes.toggleCount", { count: pending().length })
@@ -250,7 +276,8 @@ function LargeDesign(props: { design: CanvasDesign; designKey: string; title: st
       </div>
       <div class="relative min-h-0 flex-1 px-3 pb-3">
         <div
-          class="relative size-full overflow-hidden rounded-[12px] border border-v2-border-border-muted bg-[#fff]"
+          ref={stage}
+          class="relative size-full overflow-hidden rounded-[12px] border border-v2-border-border-muted bg-v2-background-bg-layer-02"
           classList={{ hidden: view.mode === "code" }}
         >
           <Show
@@ -275,26 +302,41 @@ function LargeDesign(props: { design: CanvasDesign; designKey: string; title: st
               />
             </Show>
           </Show>
-          <div ref={overlay} class="pointer-events-none absolute inset-0" data-slot="canvas-notes-overlay">
-            <Show when={inspect.on && (inspect.chosen ?? inspect.hover)}>
-              {(rect) => (
-                <div
-                  class="absolute rounded-[6px] shadow-[0_0_0_2px_var(--v2-border-border-focus)]"
-                  style={{
-                    left: `${rect().x}px`,
-                    top: `${rect().y}px`,
-                    width: `${rect().width}px`,
-                    height: `${rect().height}px`,
-                  }}
-                />
-              )}
-            </Show>
+          <div class="pointer-events-none absolute inset-0" data-slot="canvas-notes-overlay">
+            <div
+              class="absolute rounded-[8px] border-[1.5px] border-v2-border-border-focus/50 transition-[left,top,width,height,opacity] duration-short ease-emphasized-decelerate motion-reduce:transition-none"
+              classList={{ "opacity-100": inspect.on && !!inspect.hover, "opacity-0": !inspect.on || !inspect.hover }}
+              style={
+                inspect.hover
+                  ? {
+                      left: `${inspect.hover.x - 3}px`,
+                      top: `${inspect.hover.y - 3}px`,
+                      width: `${inspect.hover.width + 6}px`,
+                      height: `${inspect.hover.height + 6}px`,
+                    }
+                  : undefined
+              }
+            />
+            <div
+              class="absolute rounded-[8px] border-2 border-v2-border-border-focus bg-v2-background-bg-accent/5 transition-[left,top,width,height,opacity] duration-medium ease-emphasized-decelerate motion-reduce:transition-none"
+              classList={{ "opacity-100": !!inspect.chosen, "opacity-0": !inspect.chosen }}
+              style={
+                inspect.chosen
+                  ? {
+                      left: `${inspect.chosen.x - 4}px`,
+                      top: `${inspect.chosen.y - 4}px`,
+                      width: `${inspect.chosen.width + 8}px`,
+                      height: `${inspect.chosen.height + 8}px`,
+                    }
+                  : undefined
+              }
+            />
             <For each={notes()}>
               {(note) => {
                 const at = () => notePosition(note, inspect.scroll)
                 return (
                   <span
-                    class="absolute flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-[10px] tabular-nums animate-enter"
+                    class="absolute flex size-[22px] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-v2-background-bg-base text-[10.5px] tabular-nums shadow-sm animate-enter [font-weight:600]"
                     classList={{
                       "bg-v2-background-bg-accent text-v2-text-text-on-accent": !note.sent,
                       "bg-v2-background-bg-layer-02 text-v2-text-text-muted": note.sent,
@@ -306,104 +348,27 @@ function LargeDesign(props: { design: CanvasDesign; designKey: string; title: st
                 )
               }}
             </For>
-            <Show when={inspect.picked}>
-              {(picked) => (
-                <form
-                  class="pointer-events-auto absolute flex w-[240px] max-w-[calc(100%-16px)] flex-col gap-2 rounded-[16px] bg-v2-background-bg-floating p-2.5 shadow-[0_0_0_1px_var(--v2-border-border-muted),var(--v2-elevation-raised)] animate-enter"
-                  style={{
-                    left: `${Math.max(8, Math.min(picked().rect.x - inspect.scroll.x, (overlay?.clientWidth ?? 9999) - 248))}px`,
-                    top: `${Math.max(8, picked().rect.y - inspect.scroll.y + picked().rect.height + 6)}px`,
-                  }}
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    addNote()
-                  }}
-                >
-                  <span class="truncate font-mono text-[11px] text-v2-text-text-muted">
-                    {picked().selector}
-                    {picked().text ? ` · "${picked().text.slice(0, 40)}"` : ""}
-                  </span>
-                  <textarea
-                    ref={(el) => queueMicrotask(() => el.focus())}
-                    rows={2}
-                    class="w-full resize-none rounded-[10px] bg-v2-background-bg-base px-2.5 py-1.5 text-[13px] text-v2-text-text-base shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)] outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--v2-border-border-focus)]"
-                    value={inspect.draft}
-                    placeholder={language.t("secondBrain.canvas.notes.placeholder")}
-                    aria-label={language.t("secondBrain.canvas.notes.placeholder")}
-                    onInput={(event) => setInspect("draft", event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Escape") setInspect({ picked: undefined, draft: "", chosen: undefined })
-                      if (event.key === "Enter" && !event.shiftKey) {
-                        event.preventDefault()
-                        addNote()
-                      }
-                    }}
-                  />
-                  <div class="flex items-center gap-1.5">
-                    <ButtonV2 type="submit" size="small" variant="contrast" disabled={!inspect.draft.trim()}>
-                      {language.t("secondBrain.canvas.notes.add")}
-                    </ButtonV2>
-                    <ButtonV2
-                      type="button"
-                      size="small"
-                      variant="ghost"
-                      disabled={!inspect.draft.trim()}
-                      onClick={() => {
-                        const id = addNote()
-                        if (id) sendNotes(id)
-                      }}
-                    >
-                      {language.t("secondBrain.canvas.notes.sendNow")}
-                    </ButtonV2>
-                  </div>
-                </form>
-              )}
-            </Show>
           </div>
+          <CanvasPebble
+            open={pebbleOpen()}
+            picked={inspect.picked}
+            pending={pending()}
+            draft={inspect.draft}
+            focusToken={inspect.focusToken}
+            onDraft={(value) => setInspect("draft", value)}
+            onPin={pinCurrent}
+            onSend={sendNotes}
+            onRemoveNote={(id) => canvasNotesStore.remove(props.designKey, id)}
+            onClose={() => setInspect({ picked: undefined, draft: "", chosen: undefined, hover: undefined })}
+          />
+          <CanvasContextMenu
+            point={inspect.menu}
+            hasElement={!!inspect.picked}
+            onAddPin={focusPebble}
+            onAsk={focusPebble}
+            onClose={() => setInspect("menu", undefined)}
+          />
         </div>
-        <Show when={notes().length > 0 && view.mode === "preview"}>
-          <div
-            data-slot="canvas-notes-tray"
-            data-motion="rise"
-            class="mt-2 flex animate-enter flex-col rounded-[12px] bg-v2-background-bg-layer-01 py-1"
-          >
-            <For each={notes()}>
-              {(note) => (
-                <div class="flex min-h-9 items-center gap-2 px-3 text-[12px]">
-                  <span class="flex size-5 shrink-0 items-center justify-center rounded-full bg-v2-background-bg-layer-02 text-[10px] tabular-nums">
-                    {note.number}
-                  </span>
-                  <span class="min-w-0 flex-1 truncate" classList={{ "text-v2-text-text-muted": note.sent }}>
-                    <span class="font-mono text-[11px] text-v2-text-text-muted">{note.selector}</span> · {note.note}
-                  </span>
-                  <Show
-                    when={!note.sent}
-                    fallback={
-                      <span class="shrink-0 text-v2-text-text-muted">
-                        {language.t("secondBrain.canvas.notes.sent")}
-                      </span>
-                    }
-                  >
-                    <IconButtonV2
-                      variant="ghost-muted"
-                      size="small"
-                      icon={<Icon name="close" size="small" />}
-                      aria-label={language.t("secondBrain.canvas.notes.remove", { number: note.number })}
-                      onClick={() => canvasNotesStore.remove(props.designKey, note.id)}
-                    />
-                  </Show>
-                </div>
-              )}
-            </For>
-            <Show when={pending().length > 0}>
-              <div class="flex justify-end px-2 pt-1">
-                <ButtonV2 size="small" variant="contrast" data-action="canvas-notes-send" onClick={() => sendNotes()}>
-                  {language.plural("secondBrain.canvas.notes.send", pending().length, { count: pending().length })}
-                </ButtonV2>
-              </div>
-            </Show>
-          </div>
-        </Show>
         <Show when={live}>
           <pre
             ref={code}

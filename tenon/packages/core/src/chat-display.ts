@@ -19,6 +19,7 @@ export const askGuidance = {
 } as const
 
 export const designGuidance = [
+  "When creating designs, mockups, or UI workshops, use Claude Code's `frontend-design` skill (load the `frontend-design` skill if available) for distinctive, intentional visual design rather than generic defaults.",
   "For a small visual (one component or a few variants), write one self-contained ```html fenced block. Inline CSS and JavaScript are fine; no network requests or external resources. It renders inline in a sandboxed window.",
   'For larger design work (whole pages or several screens), write one ```html canvas title="Name" block per artboard. Artboards appear in the Canvas tab of the right panel.',
   "Diagrams stay ```svg blocks.",

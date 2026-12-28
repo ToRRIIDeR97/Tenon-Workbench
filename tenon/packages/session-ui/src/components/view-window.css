@@ -28,6 +28,14 @@
     max-width: 100%;
   }
 
+  [data-slot="view-window"][data-fitted]:is([data-kind="image"], [data-kind="video"]) {
+    width: min(100%, max(calc(var(--view-media-width) + 2px), 160px));
+  }
+
+  [data-slot="view-window"]:is([data-kind="image"], [data-kind="video"]) [data-slot="view-window-body"] {
+    overflow: hidden;
+  }
+
   [data-slot="view-window-bar"] {
     display: flex;
     align-items: center;

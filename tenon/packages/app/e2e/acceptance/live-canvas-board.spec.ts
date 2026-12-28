@@ -205,7 +205,7 @@ test("AC-24 the board follows each design as it draws, then shows them all", asy
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(page.locator('[data-slot="board-label-use"]').first()).toBeVisible()
 
-  await beta.click()
+  await page.locator('[data-slot="board-label-title"]', { hasText: "B · Beta" }).click()
   const opened = page.locator('[data-canvas-design="history"], [data-canvas-design="live"]')
   await expect(opened).toBeVisible()
   await expect(opened.getByText("Beta", { exact: true })).toBeVisible()
@@ -238,9 +238,9 @@ test("AC-24 wheel, buttons and drag move the camera and stop it following", asyn
 
   const panned = await world.getAttribute("style")
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
-  await page.mouse.down()
+  await page.mouse.down({ button: "middle" })
   await page.mouse.move(box!.x + box!.width / 2 - 120, box!.y + box!.height / 2 - 60, { steps: 6 })
-  await page.mouse.up()
+  await page.mouse.up({ button: "middle" })
   await expect(world).not.toHaveAttribute("style", panned!)
   await expect(page.locator("[data-canvas-design]")).toHaveCount(0)
 

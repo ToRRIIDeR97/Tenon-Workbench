@@ -15,6 +15,21 @@ export type ViewRendererLabels = {
 export type ViewPreview = { src: string; name: string; video?: { start: number } }
 
 const CONTROLS_HEIGHT = 56
+const MAX_MEDIA_HEIGHT = 560
+
+export function fittedMediaWidth(width: number, height: number, maxHeight = MAX_MEDIA_HEIGHT) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return undefined
+  return Math.floor(width * Math.min(1, maxHeight / height))
+}
+
+function fitMediaFrame(host: HTMLElement, width: number, height: number) {
+  const rendered = fittedMediaWidth(width, height)
+  if (!rendered) return
+  const frame = host.closest<HTMLElement>('[data-slot="view-window"]')
+  if (!frame) return
+  frame.style.setProperty("--view-media-width", `${rendered}px`)
+  frame.dataset.fitted = ""
+}
 
 const TEXT_TYPES: Partial<Record<ViewItem["kind"], string>> = { model: "model/gltf+json", pdf: "application/pdf" }
 
@@ -37,10 +52,19 @@ export function createViewRenderer(input: {
     return { url: blob, revoke: () => URL.revokeObjectURL(blob) }
   }
 
-  const enlargeable = (kind: "img" | "video", src: string, name: string) => {
+  const enlargeable = (kind: "img" | "video", src: string, name: string, host: HTMLElement) => {
     const el = media(kind, src, name)
     el.tabIndex = 0
     el.dataset.enlarge = ""
+    if (el instanceof HTMLImageElement) {
+      const fit = () => fitMediaFrame(host, el.naturalWidth, el.naturalHeight)
+      el.addEventListener("load", fit)
+      if (el.complete && el.naturalWidth > 0) fit()
+    } else if (el instanceof HTMLVideoElement) {
+      const fit = () => fitMediaFrame(host, el.videoWidth, el.videoHeight)
+      el.addEventListener("loadedmetadata", fit)
+      if (el.readyState >= 1 && el.videoWidth > 0) fit()
+    }
     const open = () => {
       if (!(el instanceof HTMLVideoElement)) return input.preview({ src, name })
       el.pause()
@@ -77,7 +101,7 @@ export function createViewRenderer(input: {
           host.replaceChildren(
             item.kind === "audio"
               ? media("audio", item.src)
-              : enlargeable(item.kind === "image" ? "img" : "video", item.src, item.name),
+              : enlargeable(item.kind === "image" ? "img" : "video", item.src, item.name, host),
           ),
         )
         const wrap = element("div", { "data-slot": "view-window-notice" })
@@ -111,8 +135,8 @@ export function createViewRenderer(input: {
       const revoke = found.revoke
       if (revoke) cleanup = revoke
       const url = found.url
-      if (item.kind === "image") return host.replaceChildren(enlargeable("img", url, item.name))
-      if (item.kind === "video") return host.replaceChildren(enlargeable("video", url, item.name))
+      if (item.kind === "image") return host.replaceChildren(enlargeable("img", url, item.name, host))
+      if (item.kind === "video") return host.replaceChildren(enlargeable("video", url, item.name, host))
       if (item.kind === "audio") return host.replaceChildren(media("audio", url))
       if (item.kind === "pdf") return host.replaceChildren(element("iframe", { src: url, title: item.name }))
       if (item.kind === "model") {
