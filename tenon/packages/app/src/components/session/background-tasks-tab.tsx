@@ -154,8 +154,11 @@ function TaskList(props: { tasks: BackgroundTask[]; onSelect: (partID: string) =
   const running = createMemo(() => ids(sections().running), undefined, { equals: sameList })
   const finished = createMemo(() => ids(sections().finished), undefined, { equals: sameList })
   const filters: TaskFilter[] = ["all", "agent", "command"]
-  const rows = (list: () => string[]) => (
-    <div class="flex flex-col rounded-[16px] bg-v2-background-bg-layer-01 p-1">
+  const rows = (list: () => string[], liveSection: boolean) => (
+    <div
+      class="flex flex-col rounded-[12px] bg-v2-background-bg-layer-01 p-0.5"
+      classList={{ "ring-1 ring-inset ring-v2-border-border-muted": liveSection }}
+    >
       <For each={list()}>
         {(id) => (
           <Show when={findTask(props.tasks, id)}>
@@ -166,8 +169,8 @@ function TaskList(props: { tasks: BackgroundTask[]; onSelect: (partID: string) =
     </div>
   )
   const heading = (label: string, count: number) => (
-    <div class="flex min-w-0 items-center gap-1.5 px-1 text-[12px] leading-4 text-v2-text-text-muted">
-      <span class="shrink-0 [font-weight:500]">{label}</span>
+    <div class="flex min-w-0 items-center gap-1.5 px-1 text-[11.5px] leading-4 text-v2-text-text-faint">
+      <span class="shrink-0 text-v2-text-text-muted [font-weight:500]">{label}</span>
       <span aria-hidden="true">·</span>
       <span class="tabular-nums">{count.toLocaleString(language.intl())}</span>
     </div>
@@ -175,7 +178,7 @@ function TaskList(props: { tasks: BackgroundTask[]; onSelect: (partID: string) =
 
   return (
     <ScrollView class="@container h-full">
-      <div data-slot="tasks-list" class="flex flex-col gap-4 px-4 pt-2 pb-10">
+      <div data-slot="tasks-list" class="flex flex-col gap-3 px-3.5 pt-1.5 pb-8">
         <Show
           when={counts().all > 0}
           fallback={
@@ -187,7 +190,7 @@ function TaskList(props: { tasks: BackgroundTask[]; onSelect: (partID: string) =
           <div
             role="radiogroup"
             aria-label={language.t("secondBrain.backgroundTasks.filter.label")}
-            class="flex flex-wrap gap-1.5"
+            class="flex flex-wrap gap-1"
           >
             <For each={filters}>
               {(filter) => (
@@ -196,11 +199,11 @@ function TaskList(props: { tasks: BackgroundTask[]; onSelect: (partID: string) =
                   role="radio"
                   data-slot="tasks-filter"
                   aria-checked={state.filter === filter}
-                  class="flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] leading-4 transition-colors duration-short ease-standard motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
+                  class="flex h-6 items-center gap-1 rounded-full px-2.5 text-[11.5px] leading-4 transition-colors duration-short ease-standard motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
                   classList={{
-                    "bg-v2-background-bg-accent-container text-v2-text-text-on-accent-container":
+                    "bg-v2-background-bg-accent-container text-v2-text-text-on-accent-container [font-weight:500]":
                       state.filter === filter,
-                    "bg-v2-background-bg-layer-01 text-v2-text-text-base hover:bg-v2-background-bg-layer-02":
+                    "bg-v2-background-bg-layer-01 text-v2-text-text-muted hover:bg-v2-background-bg-layer-02 hover:text-v2-text-text-base":
                       state.filter !== filter,
                   }}
                   onClick={() => setState("filter", filter)}
@@ -211,23 +214,23 @@ function TaskList(props: { tasks: BackgroundTask[]; onSelect: (partID: string) =
               )}
             </For>
           </div>
-          <section data-slot="tasks-section" data-section="running" class="flex flex-col gap-2">
+          <section data-slot="tasks-section" data-section="running" class="flex flex-col gap-1.5">
             {heading(language.t("secondBrain.backgroundTasks.running"), running().length)}
             <Show
               when={running().length > 0}
               fallback={
-                <div class="px-1 text-[13px] leading-5 text-v2-text-text-muted">
+                <div class="px-1 text-[12.5px] leading-5 text-v2-text-text-muted">
                   {language.t("secondBrain.backgroundTasks.nothingRunning")}
                 </div>
               }
             >
-              {rows(running)}
+              {rows(running, true)}
             </Show>
           </section>
           <Show when={finished().length > 0}>
-            <section data-slot="tasks-section" data-section="finished" class="flex flex-col gap-2">
+            <section data-slot="tasks-section" data-section="finished" class="flex flex-col gap-1.5">
               {heading(language.t("secondBrain.backgroundTasks.finished"), finished().length)}
-              {rows(finished)}
+              {rows(finished, false)}
             </section>
           </Show>
         </Show>
@@ -299,85 +302,122 @@ function TaskRow(props: { task: BackgroundTask; now: number; onOpen: () => void 
     return status() === "failed" && state.status === "error" ? state.error : undefined
   }
 
+  const exitCode = () => (props.task.kind === "command" ? commandExit(part()) : undefined)
+  const finishedMeta = () => {
+    const current = status()
+    const exit = exitCode()
+    return [
+      current === "failed" || current === "stopped"
+        ? language.t(`secondBrain.backgroundTasks.status.${current}`)
+        : undefined,
+      exit === undefined ? undefined : language.t("secondBrain.backgroundTasks.exit", { code: exit }),
+      current === "failed" ? undefined : tokens(),
+    ]
+      .filter((value) => value !== undefined)
+      .join(" · ")
+  }
+
   return (
     <div
       data-slot="task-row"
       data-kind={props.task.kind}
       data-status={status()}
-      class="animate-enter flex min-w-0 items-start rounded-[12px] text-[13px] leading-5 text-v2-text-text-base transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover motion-reduce:transition-none"
+      title={error()}
+      class="group animate-enter flex min-w-0 items-center rounded-[8px] text-[12.5px] leading-[18px] text-v2-text-text-base transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover motion-reduce:transition-none"
     >
       <button
         type="button"
         data-action="task-open"
-        class="flex min-w-0 flex-1 gap-2.5 rounded-[12px] px-2 py-2 text-start focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
+        class="flex min-w-0 flex-1 items-center gap-2 rounded-[8px] px-2 text-start focus-visible:outline focus-visible:outline-2 focus-visible:outline-v2-border-border-focus"
+        classList={{
+          "min-h-[34px] py-1.5": status() === "running",
+          "min-h-[30px] py-1": status() !== "running",
+        }}
         onClick={() => props.onOpen()}
       >
-        <span class="flex h-5 w-4 shrink-0 items-center text-v2-icon-icon-muted">
+        <span class="flex size-3.5 shrink-0 items-center justify-center text-v2-icon-icon-muted">
           <StepIcon name={stepIcon(props.task.kind === "agent" ? "subagent" : "run")} size="small" />
         </span>
-        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span class="flex min-w-0 items-center gap-2">
+        <Show
+          when={status() === "running"}
+          fallback={
+            <>
+              <span
+                class="min-w-0 truncate [font-weight:500]"
+                classList={{ "font-mono text-[11.5px]": props.task.kind === "command" }}
+              >
+                {text.title(props.task)}
+              </span>
+              <Show when={tag()?.name && tag()?.tag}>
+                {(value) => (
+                  <span class="hidden shrink-0 text-[11.5px] leading-4 text-v2-text-text-faint @[420px]:inline">
+                    {value()}
+                  </span>
+                )}
+              </Show>
+              <span class="flex-1" />
+              <Show when={finishedMeta()}>
+                {(meta) => (
+                  <span
+                    data-slot="task-row-status"
+                    class="shrink-0 text-[11.5px] leading-4"
+                    classList={{
+                      "text-v2-text-text-critical [font-weight:500]": status() === "failed",
+                      "text-v2-text-text-faint": status() !== "failed",
+                    }}
+                  >
+                    {meta()}
+                  </span>
+                )}
+              </Show>
+              <span class="min-w-[44px] shrink-0 text-right tabular-nums text-[11.5px] leading-4 text-v2-text-text-muted">
+                {text.duration(part(), props.now)}
+              </span>
+              <span class="hidden size-3 shrink-0 items-center justify-center text-v2-icon-icon-muted opacity-0 transition-opacity duration-short group-hover:opacity-70 @[420px]:inline-flex">
+                <Icon name="chevron-right" size="small" />
+              </span>
+            </>
+          }
+        >
+          <span class="flex min-w-0 flex-1 flex-col gap-0.5 @[440px]:flex-row @[440px]:items-center @[440px]:gap-2.5">
             <span
-              class="min-w-0 truncate [font-weight:500]"
+              class="min-w-0 truncate [font-weight:500] @[440px]:flex-1"
               classList={{ "font-mono text-[12px]": props.task.kind === "command" }}
             >
               {text.title(props.task)}
             </span>
-            <Show when={tag()?.name && tag()?.tag}>
-              {(value) => (
-                <span class="shrink-0 rounded-full bg-v2-background-bg-base px-1.5 text-[11px] leading-4 text-v2-text-text-muted">
-                  {value()}
-                </span>
-              )}
-            </Show>
-            <span class="flex-1" />
-            <Show when={status() === "running"}>
-              <RunningDot />
-              <span class="shrink-0 tabular-nums text-[12px] leading-4 text-v2-text-text-muted">
-                {text.duration(part(), props.now)}
-              </span>
-            </Show>
-          </span>
-          <span
-            data-slot="task-row-status"
-            class="flex h-4 min-w-0 items-center gap-1.5 text-[12px] leading-4"
-            classList={{
-              "text-v2-text-text-critical": status() === "failed",
-              "text-v2-text-text-muted": status() !== "failed",
-            }}
-          >
-            <Switch
-              fallback={<span class="min-w-0 truncate">{language.t("secondBrain.backgroundTasks.starting")}</span>}
+            <span
+              data-slot="task-row-status"
+              class="flex min-w-0 items-center gap-1 text-[11.5px] leading-4 text-v2-text-text-faint @[440px]:max-w-[240px] @[440px]:shrink"
             >
-              <Match when={status() !== "running"}>
-                <span class="shrink-0">{text.outcome(props.task, props.now, tokens())}</span>
-                <Show when={error()}>
-                  {(message) => (
+              <Switch
+                fallback={<span class="min-w-0 truncate">{language.t("secondBrain.backgroundTasks.starting")}</span>}
+              >
+                <Match when={inTerminal()}>
+                  <span class="min-w-0 truncate">{language.t("secondBrain.backgroundTasks.inTerminal")}</span>
+                </Match>
+                <Match when={line()}>{(value) => <span class="min-w-0 truncate font-mono">{value()}</span>}</Match>
+                <Match when={step()}>
+                  {(value) => (
                     <>
-                      <span aria-hidden="true">·</span>
-                      <span class="min-w-0 truncate">{message()}</span>
+                      <StepIcon name={value().icon} size="small" class="shrink-0" />
+                      <span class="shrink-0">{value().verb}</span>
+                      <Show when={value().target}>
+                        {(target) => <span class="min-w-0 truncate font-mono">{target()}</span>}
+                      </Show>
                     </>
                   )}
-                </Show>
-              </Match>
-              <Match when={inTerminal()}>
-                <span class="min-w-0 truncate">{language.t("secondBrain.backgroundTasks.inTerminal")}</span>
-              </Match>
-              <Match when={line()}>{(value) => <span class="min-w-0 truncate font-mono">{value()}</span>}</Match>
-              <Match when={step()}>
-                {(value) => (
-                  <>
-                    <StepIcon name={value().icon} size="small" class="shrink-0" />
-                    <span class="shrink-0">{value().verb}</span>
-                    <Show when={value().target}>
-                      {(target) => <span class="min-w-0 truncate font-mono">{target()}</span>}
-                    </Show>
-                  </>
-                )}
-              </Match>
-            </Switch>
+                </Match>
+              </Switch>
+            </span>
           </span>
-        </span>
+          <span class="flex shrink-0 items-center gap-1.5">
+            <RunningDot />
+            <span class="shrink-0 tabular-nums text-[12px] leading-4 text-v2-text-text-muted">
+              {text.duration(part(), props.now)}
+            </span>
+          </span>
+        </Show>
       </button>
       <Show when={stop.target(props.task)}>
         <TooltipV2 placement="left" value={stop.label(props.task)}>
@@ -386,7 +426,7 @@ function TaskRow(props: { task: BackgroundTask; now: number; onOpen: () => void 
             variant="ghost-muted"
             size="small"
             data-action="task-stop"
-            class="mt-1.5 me-1.5 shrink-0"
+            class="me-1 shrink-0"
             icon={<Icon name="stop" />}
             aria-label={language.t("secondBrain.backgroundTasks.stopNamed", {
               action: stop.label(props.task),
