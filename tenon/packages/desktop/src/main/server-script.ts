@@ -27,11 +27,11 @@ export type LoadedScript<T> = {
 }
 
 export async function loadServerScript<T>(file: string, cacheDirectory: string): Promise<LoadedScript<T>> {
-  const bytes = readFileSync(file)
-  const cacheName = `server-${process.arch}-${crc32(bytes).toString(16)}.bin`
+  const { source, checksum } = readSource(file)
+  const cacheName = `server-${process.arch}-${checksum}.bin`
   const cacheFile = join(cacheDirectory, cacheName)
   const cachedData = existsSync(cacheFile) ? readFileSync(cacheFile) : undefined
-  const script = new Script(bytes.toString("latin1"), {
+  const script = new Script(source, {
     filename: file,
     cachedData,
     importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
@@ -52,6 +52,11 @@ export async function loadServerScript<T>(file: string, cacheDirectory: string):
       await Promise.all(stale.map((name) => rm(join(cacheDirectory, name), { recursive: true, force: true })))
     },
   }
+}
+
+function readSource(file: string) {
+  const bytes = readFileSync(file)
+  return { source: bytes.toString("latin1"), checksum: crc32(bytes).toString(16) }
 }
 
 function register(script: Script, file: string): Registered {
