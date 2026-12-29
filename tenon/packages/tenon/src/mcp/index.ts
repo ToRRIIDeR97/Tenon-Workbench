@@ -16,6 +16,7 @@ import { InstallationVersion } from "@tenon/core/installation/version"
 import { withTimeout } from "@/util/timeout"
 import { FSUtil } from "@tenon/core/fs-util"
 import { spawnTarget } from "@tenon/core/util/which"
+import { createExpiringMap } from "./expiring-map"
 import { McpOAuthPendingProvider, McpOAuthProvider, OAUTH_CALLBACK_PATH } from "./oauth-provider"
 import { McpOAuthCallback } from "./oauth-callback"
 import { McpAuth } from "./auth"
@@ -104,7 +105,11 @@ export const Status = Schema.Union([
 export type Status = Schema.Schema.Type<typeof Status>
 
 type TransportWithAuth = StreamableHTTPClientTransport | SSEClientTransport
-const pendingOAuthTransports = new Map<string, { transport: TransportWithAuth; provider?: McpOAuthPendingProvider }>()
+const PENDING_OAUTH_TTL_MS = 10 * 60_000
+const pendingOAuthTransports = createExpiringMap<{ transport: TransportWithAuth; provider?: McpOAuthPendingProvider }>(
+  PENDING_OAUTH_TTL_MS,
+  (pending) => void pending.transport.close().catch(() => undefined),
+)
 
 type PromptInfo = Awaited<ReturnType<MCPClient["listPrompts"]>>["prompts"][number]
 type ResourceInfo = Awaited<ReturnType<MCPClient["listResources"]>>["resources"][number]

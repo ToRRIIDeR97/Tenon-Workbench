@@ -82,6 +82,8 @@ pub struct ProcessOptions {
     pub cwd: Option<String>,
     pub env: Option<HashMap<String, String>>,
     pub stdin: Option<Buffer>,
+    pub max_output_bytes: Option<u32>,
+    pub timeout_ms: Option<u32>,
 }
 
 #[napi(object)]
@@ -102,6 +104,8 @@ pub fn run_process(
         cwd: None,
         env: None,
         stdin: None,
+        max_output_bytes: None,
+        timeout_ms: None,
     });
     let request = process::Request {
         command,
@@ -109,6 +113,10 @@ pub fn run_process(
         cwd: options.cwd,
         env: options.env,
         stdin: options.stdin.map(|bytes| bytes.to_vec()),
+        max_output_bytes: options.max_output_bytes.map(|bytes| bytes as usize),
+        timeout: options
+            .timeout_ms
+            .map(|ms| std::time::Duration::from_millis(u64::from(ms))),
     };
     let (deferred, promise) = env.create_deferred()?;
     std::thread::spawn(move || match process::run(request) {

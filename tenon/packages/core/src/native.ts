@@ -36,6 +36,8 @@ export interface NativeProcessOptions {
   cwd?: string
   env?: Record<string, string>
   stdin?: Buffer
+  maxOutputBytes?: number
+  timeoutMs?: number
 }
 
 export interface NativeProcessResult {
