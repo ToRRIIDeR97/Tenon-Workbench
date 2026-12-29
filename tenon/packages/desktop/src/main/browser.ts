@@ -23,6 +23,9 @@ const MAX_LOG = 100
 const MAX_PROJECT_BROWSERS = 8
 const AGENT_SETTLE_MS = 1000
 const AGENT_WORLD = 1001
+const MAX_HIDDEN_VIEWS = 3
+const HIDDEN_IDLE_MS = 3 * 60_000
+const SWEEP_MS = 30_000
 
 type Bounds = { x: number; y: number; width: number; height: number }
 type LogEntry = { level: string; text: string }
@@ -41,6 +44,10 @@ type BrowserEntry = {
   allowedHosts: Set<string>
   askingHosts: Set<string>
   lastUsed: number
+  agentUsed: number
+  downloads: number
+  hibernated: { entries: Electron.NavigationEntry[]; index: number } | undefined
+  restoring: Promise<void> | undefined
 }
 
 const state = {
@@ -49,6 +56,8 @@ const state = {
   visibleByWindow: new WeakMap<BrowserWindow, string>(),
   wiredSessions: new WeakSet<Electron.Session>(),
   blocked: new Set<string>(),
+  sweeper: undefined as ReturnType<typeof setInterval> | undefined,
+  sweeping: Promise.resolve(),
   threadSync: undefined as ((route: "sync_key" | "sync_token") => Promise<{ text: string }>) | undefined,
 }
 
@@ -82,6 +91,10 @@ function getOrCreateEntry(scope?: string) {
     allowedHosts: new Set<string>(),
     askingHosts: new Set<string>(),
     lastUsed: Date.now(),
+    agentUsed: 0,
+    downloads: 0,
+    hibernated: undefined,
+    restoring: undefined,
   }
   state.entries.set(key, entry)
   evictOverflow(key)
@@ -91,7 +104,10 @@ function getOrCreateEntry(scope?: string) {
 function evictOverflow(keepScope: string) {
   while (state.entries.size > MAX_PROJECT_BROWSERS) {
     const candidates = [...state.entries.values()].filter((item) => item.scope !== keepScope)
-    const victimScope = pickEvictableScope(candidates, MAX_PROJECT_BROWSERS - 1)
+    const victimScope = pickEvictableScope(
+      candidates.filter((item) => !inUse(item, Date.now())),
+      0,
+    )
     if (!victimScope) return
     const victim = state.entries.get(victimScope)
     if (!victim) return
@@ -112,6 +128,70 @@ function destroyEntry(entry: BrowserEntry) {
   }
   entry.window = undefined
   entry.visible = false
+  entry.restoring = undefined
+}
+
+function liveContents(entry: BrowserEntry) {
+  return entry.view && !entry.view.webContents.isDestroyed() ? entry.view.webContents : undefined
+}
+
+function inUse(entry: BrowserEntry, now: number) {
+  const contents = liveContents(entry)
+  return (
+    entry.visible ||
+    entry.agentCalls > 0 ||
+    now - entry.agentUsed < HIDDEN_IDLE_MS ||
+    entry.downloads > 0 ||
+    !!contents?.isCurrentlyAudible() ||
+    !!contents?.isLoading()
+  )
+}
+
+const UNSAVED_INPUT = `[...document.querySelectorAll("input,textarea,select")].some((el) =>
+  el.tagName === "SELECT"
+    ? [...el.options].some((option) => option.selected !== option.defaultSelected && el.selectedIndex > 0)
+    : el.type === "checkbox" || el.type === "radio"
+      ? el.checked !== el.defaultChecked
+      : el.type !== "hidden" && el.value !== el.defaultValue) ||
+  [...document.querySelectorAll("[contenteditable]:not([contenteditable=false])")].some((el) => el.textContent.trim() !== "")`
+
+async function hibernate(entry: BrowserEntry) {
+  const contents = liveContents(entry)
+  if (!contents) return false
+  const unsaved = await inAgentWorld(contents, UNSAVED_INPUT).catch(() => true)
+  if (unsaved || liveContents(entry) !== contents || inUse(entry, Date.now())) return false
+  const history = contents.navigationHistory
+  const entries = history.getAllEntries()
+  const index = history.getActiveIndex()
+  destroyEntry(entry)
+  entry.hibernated = entries.length > 0 ? { entries, index } : undefined
+  return true
+}
+
+export function sweepBrowsers(now = Date.now()) {
+  state.sweeping = state.sweeping.then(() => sweep(now)).catch(() => undefined)
+  return state.sweeping
+}
+
+async function sweep(now: number) {
+  const hidden = [...state.entries.values()]
+    .filter((entry) => !entry.visible && liveContents(entry))
+    .sort((a, b) => a.lastUsed - b.lastUsed)
+  let excess = hidden.length - MAX_HIDDEN_VIEWS
+  for (const entry of hidden) {
+    if (excess <= 0 && now - entry.lastUsed < HIDDEN_IDLE_MS) continue
+    if (inUse(entry, now)) continue
+    if (await hibernate(entry).catch(() => false)) excess--
+  }
+  if ([...state.entries.values()].some((entry) => liveContents(entry))) return
+  clearInterval(state.sweeper)
+  state.sweeper = undefined
+}
+
+function watchHiddenViews() {
+  if (state.sweeper) return
+  state.sweeper = setInterval(() => void sweepBrowsers(), SWEEP_MS)
+  state.sweeper.unref?.()
 }
 
 function ensureView(entry: BrowserEntry) {
@@ -123,6 +203,14 @@ function ensureView(entry: BrowserEntry) {
     browserSession.setPermissionCheckHandler(() => false)
     browserSession.webRequest.onBeforeRequest((details, callback) => {
       callback({ cancel: URL.canParse(details.url) && isBlockedRequest(new URL(details.url), state.blocked) })
+    })
+    browserSession.on("will-download", (_event, item) => {
+      const target = state.entries.get(entry.scope)
+      if (!target) return
+      target.downloads++
+      item.once("done", () => {
+        target.downloads = Math.max(0, target.downloads - 1)
+      })
     })
     browserSession.webRequest.onErrorOccurred((details) => {
       if (details.error === "net::ERR_ABORTED") return
@@ -199,17 +287,22 @@ function ensureView(entry: BrowserEntry) {
   ] as const)
     contents.on(name as "did-navigate", () => sendState(entry))
   entry.view = view
+  const saved = entry.hibernated
+  entry.hibernated = undefined
+  if (saved) entry.restoring = contents.navigationHistory.restore(saved).catch(() => undefined)
+  watchHiddenViews()
   return view
 }
 
 function sendState(entry: BrowserEntry, targetWindow?: BrowserWindow) {
   const window = targetWindow ?? entry.window ?? state.activeWindow
   if (!window || window.isDestroyed()) return
-  const contents = entry.view && !entry.view.webContents.isDestroyed() ? entry.view.webContents : undefined
+  const contents = liveContents(entry)
+  const saved = entry.hibernated?.entries[entry.hibernated.index]
   window.webContents.send("browser-state", {
     scope: entry.scope,
-    url: contents?.getURL() ?? "",
-    title: contents?.getTitle() ?? "",
+    url: contents?.getURL() || saved?.url || "",
+    title: contents?.getTitle() || saved?.title || "",
     loading: contents?.isLoading() ?? false,
     canGoBack: contents?.navigationHistory.canGoBack() ?? false,
     canGoForward: contents?.navigationHistory.canGoForward() ?? false,
@@ -222,6 +315,7 @@ function hideWindowViews(window: BrowserWindow, exceptScope?: string) {
   for (const entry of state.entries.values()) {
     if (entry.scope === exceptScope) continue
     if (entry.window !== window) continue
+    if (entry.visible) entry.lastUsed = Date.now()
     entry.visible = false
     if (entry.view && !entry.view.webContents.isDestroyed()) entry.view.setVisible(false)
   }
@@ -266,10 +360,12 @@ export function showBrowser(window: BrowserWindow, bounds: Bounds | undefined, s
     view.setBounds(roundBounds(bounds, window))
     view.setVisible(true)
     sendState(entry, window)
+    void sweepBrowsers()
     return
   }
   hideWindowViews(window)
   state.visibleByWindow.delete(window)
+  void sweepBrowsers()
   const existing = state.entries.get(key)
   if (existing) {
     existing.visible = false
@@ -303,6 +399,7 @@ export async function navigateBrowser(window: BrowserWindow, input: string, scop
   state.activeWindow = window
   const entry = getOrCreateEntry(scope)
   const view = attach(entry, window)
+  await entry.restoring
   const url = normalizeURL(input)
   if (!url) throw new Error("Enter a web address.")
   await view.webContents.loadURL(url).catch(() => undefined)
@@ -441,6 +538,8 @@ async function runTool(
   if (!window) throw new Error("Open Tenon Workbench to use its browser.")
   const view = attach(entry, window)
   const contents = view.webContents
+  entry.agentUsed = Date.now()
+  await entry.restoring
   broadcastAgentEvent({ tool: name, scope, ...(sessionID ? { sessionID } : {}) })
   if (name === "browser_navigate") {
     const url = normalizeURL(String(args.url ?? ""))

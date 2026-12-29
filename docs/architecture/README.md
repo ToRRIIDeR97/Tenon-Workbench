@@ -4585,8 +4585,8 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   rename). 200 answers `{ hash }` of the new trimmed text; a path outside the
   folder, a folder or a binary file is 400, a missing file 404. See the
   [threat model](../security/threat-model.md#tracked-edits-the-file-write-route).
-- **Browser tab.** One `WebContentsView` in the `persist:tenon-browser`
-  session, laid over the tab (`desktop/src/main/browser.ts`,
+- **Browser tab.** One `WebContentsView` per project in its own
+  `persist:tenon-browser` session, laid over the tab (`desktop/src/main/browser.ts`,
   `app/src/pages/session/browser-tab.tsx`). The user can select elements (an
   isolated-world picker returns selector, text, HTML and key styles), annotate a
   screenshot (draw, capture a region, add notes) and send it to the composer.
@@ -4600,6 +4600,10 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   rejected certificate as `error` in `browser-state`
   (`desktop/src/main/browser-failure.ts`); the tab shows it with the address
   and Retry (`browserStage` in `app/src/pages/session/browser-stage.ts`).
+  Hidden views are hibernated after three idle minutes, and at once beyond
+  three: main keeps their navigation history (with scroll position) and restores
+  it on the next use. A view that an agent used in the last three minutes, that
+  plays audio, is loading, downloads, or holds unsaved form input is kept.
 - **Device tab.** Android emulators and devices through the SDK's `adb` and
   `emulator` on macOS and Windows; the iOS Simulator through `simctl` on macOS
   (`idb` sends its taps, swipes, text and keys). The screen is polled as PNG
