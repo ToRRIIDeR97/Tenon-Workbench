@@ -69,9 +69,7 @@ const deepLinkEvent = "tenon:deep-link"
 
 const surface = new URLSearchParams(location.search).get("surface") === "widget" ? "widget" : "app"
 
-type DesktopWindowState = {
-  id?: string
-}
+type InitialState = Awaited<ReturnType<typeof window.api.getInitialState>>
 
 const emitDeepLinks = (urls: string[]) => {
   if (urls.length === 0) return
@@ -117,7 +115,7 @@ function DesktopMemoryRouter(props: BaseRouterProps & { windowID: string }) {
   return <MemoryRouter {...props} history={history} />
 }
 
-const createPlatform = (windowState: DesktopWindowState): Platform => {
+const createPlatform = (windowID: string): Platform => {
   const attachmentPaths = new WeakMap<File, string>()
   const startupMilestones = new Set<string>()
   const os = (() => {
@@ -177,7 +175,7 @@ const createPlatform = (windowState: DesktopWindowState): Platform => {
     platform: "desktop",
     os,
     version: pkg.version,
-    windowID: windowState.id,
+    windowID,
 
     async openDirectoryPickerDialog(opts) {
       return window.api.openDirectoryPicker({
@@ -368,12 +366,10 @@ function LoadingSplash() {
   )
 }
 
-function DesktopRoot(props: { windowState: DesktopWindowState }) {
-  const platform = createPlatform(props.windowState)
+function DesktopRoot(props: { initial: InitialState }) {
+  const platform = createPlatform(props.initial.windowID)
   const loadLocale = async () => {
-    const current = await platform.storage?.("tenon.global.dat").getItem("language")
-    const legacy = current ? undefined : await platform.storage?.().getItem("language.v1")
-    const raw = current ?? legacy
+    const raw = props.initial.language
     if (!raw) return
     const locale = raw.match(/"locale"\s*:\s*"([^"]+)"/)?.[1]
     if (!locale) return
@@ -384,7 +380,9 @@ function DesktopRoot(props: { windowState: DesktopWindowState }) {
 
   const [sidecar] = createResource(() => window.api.awaitInitialization())
 
-  const [defaultServer] = createResource(() => platform.getDefaultServer?.())
+  const defaultServer = props.initial.defaultServerUrl
+    ? ServerConnection.Key.make(props.initial.defaultServerUrl)
+    : null
   const [locale] = createResource(loadLocale)
   const router = (props: BaseRouterProps) => (
     <DesktopMemoryRouter {...props} windowID={platform.windowID ?? "browser"} />
@@ -414,9 +412,7 @@ function DesktopRoot(props: { windowState: DesktopWindowState }) {
   function App() {
     const wslServers = useWslServers()
     const language = useLanguage()
-    const ready = createMemo(
-      () => !defaultServer.loading && !sidecar.loading && !locale.loading && !wslServers.isLoading,
-    )
+    const ready = createMemo(() => !sidecar.loading && !locale.loading && !wslServers.isLoading)
     const servers = createMemo(() => {
       const data = initializationData(sidecar)
       const list: ServerConnection.Any[] = []
@@ -436,7 +432,7 @@ function DesktopRoot(props: { windowState: DesktopWindowState }) {
       return list
     })
     const effectiveDefaultServer = createMemo(() =>
-      ServerConnection.Key.make(availableStartupServer(defaultServer.latest, wslServers.data)),
+      ServerConnection.Key.make(availableStartupServer(defaultServer, wslServers.data)),
     )
     return (
       <Show when={ready()} fallback={<LoadingSplash />}>
@@ -444,6 +440,7 @@ function DesktopRoot(props: { windowState: DesktopWindowState }) {
           {(key) => (
             <AppInterface
               defaultServer={key}
+              readyServer={initializationData(sidecar) ? ServerConnection.Key.make("sidecar") : undefined}
               servers={servers()}
               router={router}
               surface={surface}
@@ -476,16 +473,11 @@ function DesktopRoot(props: { windowState: DesktopWindowState }) {
 }
 
 render(() => {
-  const [windowState] = createResource(async () => {
-    const api = window.api as typeof window.api & {
-      getWindowID?: () => Promise<string>
-    }
-    return { id: await api.getWindowID?.() }
-  })
+  const [initial] = createResource(() => window.api.getInitialState())
 
   return (
-    <Show when={windowState.latest} fallback={<LoadingSplash />} keyed>
-      {(state) => <DesktopRoot windowState={state} />}
+    <Show when={initial.latest} fallback={<LoadingSplash />} keyed>
+      {(state) => <DesktopRoot initial={state} />}
     </Show>
   )
 }, root!)

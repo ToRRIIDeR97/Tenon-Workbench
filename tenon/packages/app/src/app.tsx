@@ -345,14 +345,23 @@ export function AppBaseProviders(
   )
 }
 
-function ConnectionGate(props: ParentProps<{ disableHealthCheck?: boolean; startup?: Promise<void> }>) {
+function ConnectionGate(
+  props: ParentProps<{ disableHealthCheck?: boolean; readyServer?: ServerConnection.Key; startup?: Promise<void> }>,
+) {
   const server = useServer()
   const checkServerHealth = useCheckServerHealth()
 
   const [checkMode, setCheckMode] = createSignal<"blocking" | "background">("blocking")
 
+  let readyServer = props.readyServer
+  const reportedReady = () => {
+    const ready = readyServer !== undefined && server.key === readyServer
+    readyServer = undefined
+    return ready
+  }
+
   const [startupHealthCheck, healthCheckActions] = createResource(() =>
-    props.disableHealthCheck
+    props.disableHealthCheck || reportedReady()
       ? true
       : Effect.gen(function* () {
           if (!server.current) return true
@@ -519,6 +528,7 @@ export function AppInterface(props: {
   servers?: Array<ServerConnection.Any>
   router?: Component<BaseRouterProps>
   disableHealthCheck?: boolean
+  readyServer?: ServerConnection.Key
   startup?: Promise<void>
   serverScoped?: JSX.Element
   surface?: "app" | "widget"
@@ -541,7 +551,11 @@ export function AppInterface(props: {
     >
       <GlobalProvider>
         <SettingsProvider>
-          <ConnectionGate disableHealthCheck={props.disableHealthCheck} startup={props.startup}>
+          <ConnectionGate
+            disableHealthCheck={props.disableHealthCheck}
+            readyServer={props.readyServer}
+            startup={props.startup}
+          >
             <Dynamic
               component={props.router ?? Router}
               root={(routerProps) => (

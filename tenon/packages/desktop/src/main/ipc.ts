@@ -24,6 +24,7 @@ import { runDesktopMenuAction } from "./desktop-menu-actions"
 import { setForceFocus } from "./debug"
 import { createPickedFileAuthorizations, planAttachments } from "./attachment-picker"
 import { getStore, rendererStore, removeStoreFileIfEmpty } from "./store"
+import { readLanguage } from "./initial-state"
 import { VAULT_FOLDER_KEY } from "./store-keys"
 import { insideCodeFolder, moveVault, vaultFolder } from "./vault-folder"
 import { assertStoreKey, assertStoreName } from "./store-name"
@@ -656,13 +657,18 @@ export function registerIpcHandlers(deps: Deps) {
     readClipboardImage({ clipboard, createFromBuffer: (buffer) => nativeImage.createFromBuffer(buffer) }),
   )
 
-  trustedHandle("get-window-id", (event: IpcMainInvokeEvent) => {
+  const windowIDOf = (event: IpcMainInvokeEvent) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) throw new Error("Window not found")
     const id = getWindowID(win)
     if (!id) throw new Error("Window ID not found")
     return id
-  })
+  }
+  trustedHandle("get-initial-state", async (event: IpcMainInvokeEvent) => ({
+    windowID: windowIDOf(event),
+    defaultServerUrl: await deps.getDefaultServerUrl(),
+    language: readLanguage((name, key) => rendererStore.get(name, key)),
+  }))
 
   trustedHandle("get-window-focused", (event: IpcMainInvokeEvent) => {
     const win = BrowserWindow.fromWebContents(event.sender)
