@@ -130,6 +130,14 @@ log credentials or full private content.
 
 ## Credentials, extensions, and recovery
 
+The desktop caches part of the login shell's environment in
+`tenon-env-cache.json` so startup doesn't wait for the shell
+(`desktop/src/main/shell-env.ts`). Only `PATH`, locale and tool-discovery
+variables are written; API keys and other exports reach the process from the
+live probe alone. When the last probe found other exports, startup waits for the
+probe again so they are present before the server starts. A cache written in the
+older whole-environment format is deleted when it is read.
+
 Google token encryption is specific to the desktop integration. It does not
 establish encryption for every provider credential store. Each connected Google
 account is one entry in the main-owned `second-brain.google` store; the renderer

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -114,4 +114,25 @@ describe("shell env", () => {
       rmSync(cacheDir, { recursive: true, force: true })
     }
   })
+})
+
+test("only tool-discovery variables reach the cache file, and secrets come from the live probe", async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), "env-cache-secret-"))
+  const file = join(cacheDir, "tenon-env-cache.json")
+  const probed = { PATH: "/opt/bin", NVM_DIR: "/n", API_KEY: "sk-secret" }
+  const load = () =>
+    loadCachedStartupEnv({
+      userDataPath: cacheDir,
+      platform: "darwin",
+      shell: "/bin/zsh",
+      appEnv: {},
+      probeShell: async () => probed,
+      probeRegistry: async () => [],
+    })
+  writeFileSync(file, JSON.stringify({ version: 1, platform: "darwin", shell: "/bin/zsh", shellEnv: probed }))
+  expect((await load()).shellEnv).toEqual(probed)
+  expect(readFileSync(file, "utf8")).not.toContain("sk-secret")
+  expect(JSON.parse(readFileSync(file, "utf8")).shellEnv).toEqual({ PATH: "/opt/bin", NVM_DIR: "/n" })
+  expect((await load()).shellEnv).toEqual(probed)
+  rmSync(cacheDir, { recursive: true, force: true })
 })
