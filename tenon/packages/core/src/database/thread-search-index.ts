@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm"
 import { Effect, Semaphore } from "effect"
 import type { EffectDrizzleSqlite } from "@tenon/effect-drizzle-sqlite"
 import { rowText } from "../session/row-text"
+import { yieldToRequests } from "./yield"
 
 type Database = EffectDrizzleSqlite.EffectSQLiteDatabase
 
@@ -12,6 +13,7 @@ const RETIRED_PREFIX = "thread_search_v1"
 export const DOC_TABLE = `${PREFIX}_doc`
 export const MESSAGE_TEXT_TABLE = `${PREFIX}_session_message`
 export const PART_TEXT_TABLE = `${PREFIX}_part`
+const BACKFILL_TABLE = `${PREFIX}_backfill`
 export const MIN_INDEXED_QUERY = 3
 export const CANDIDATE_LIMIT = 2_000
 
@@ -45,6 +47,8 @@ function triggerNames(table: string, prefix = PREFIX) {
   return ["ai", "au", "ad"].map((suffix) => `${prefix}_${table}_${suffix}`)
 }
 
+const RESERVED = ""
+
 const lock = Semaphore.makeUnsafe(1)
 
 const expected = [DOC_TABLE, ...sources.flatMap((source) => [source.fts, ...triggerNames(source.table)])]
@@ -65,6 +69,7 @@ export function statements() {
     ...sources.flatMap((source) => triggerNames(source.table, prefix).map((name) => `DROP TRIGGER IF EXISTS ${name}`)),
     ...sources.map((source) => `DROP TABLE IF EXISTS ${prefix}_${source.table}`),
     `DROP TABLE IF EXISTS ${prefix}_doc`,
+    `DROP TABLE IF EXISTS ${prefix}_backfill`,
   ])
   const create = [
     `CREATE TABLE ${DOC_TABLE} (docid INTEGER PRIMARY KEY, source_id TEXT NOT NULL UNIQUE)`,
@@ -79,14 +84,13 @@ export function statements() {
       ]
     }),
   ]
-  const backfill = sources.flatMap((source) => {
-    const text = source.text("row")
-    return [
-      `INSERT INTO ${DOC_TABLE} (source_id) SELECT row.id FROM ${source.table} AS row WHERE typeof(row.data) = 'text' AND coalesce(${text}, '') <> '' ORDER BY row.rowid`,
-      `INSERT INTO ${source.fts} (rowid, text) SELECT doc.docid, ${text} FROM ${DOC_TABLE} AS doc JOIN ${source.table} AS row ON row.id = doc.source_id WHERE typeof(row.data) = 'text'`,
-    ]
-  })
-  return { drop, create, backfill }
+  const existing = sources.map((source) => `(SELECT count(*) FROM ${source.table})`).join(" + ")
+  const begin = [
+    `CREATE TABLE ${BACKFILL_TABLE} (source TEXT PRIMARY KEY, after INTEGER NOT NULL, next_docid INTEGER NOT NULL)`,
+    `INSERT INTO ${BACKFILL_TABLE} (source, after, next_docid) VALUES ('${sources[0].table}', 0, 1)`,
+    `INSERT INTO ${DOC_TABLE} (docid, source_id) VALUES (${existing} + 1, '${RESERVED}')`,
+  ]
+  return { drop, create, begin }
 }
 
 export function candidates(fts: string, query: string) {
@@ -114,59 +118,106 @@ export const remove = (db: Database) =>
     ),
   )
 
-function complete(db: Pick<Database, "all">) {
-  return db
-    .all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE name LIKE ${`${PREFIX}%`}`)
-    .pipe(Effect.map((rows) => expected.every((name) => rows.some((row) => row.name === name))))
+function state(db: Pick<Database, "all">) {
+  return db.all<{ name: string }>(sql`SELECT name FROM sqlite_master WHERE name LIKE ${`${PREFIX}%`}`).pipe(
+    Effect.map((rows) => {
+      const names = new Set(rows.map((row) => row.name))
+      if (!expected.every((name) => names.has(name))) return "missing" as const
+      return names.has(BACKFILL_TABLE) ? ("filling" as const) : ("complete" as const)
+    }),
+  )
 }
 
 function build(db: Database) {
   return Effect.gen(function* () {
-    if (yield* complete(db)) return true
-    const { drop, create, backfill } = statements()
-    yield* db.transaction(
-      (tx) =>
-        Effect.gen(function* () {
-          if (yield* complete(tx)) return
-          for (const statement of [...drop, ...create, ...backfill]) yield* tx.run(statement)
-          yield* backfillPacked(tx)
-        }),
-      { behavior: "immediate" },
-    )
-    return true
+    if ((yield* state(db)) === "missing") yield* begin(db)
+    while (yield* fillPage(db)) yield* yieldToRequests
+    return (yield* state(db)) === "complete"
   })
 }
 
-const PACKED_PAGE = 50
+function begin(db: Database) {
+  return db.transaction(
+    (tx) =>
+      Effect.gen(function* () {
+        if ((yield* state(tx)) !== "missing") return
+        const { drop, create, begin } = statements()
+        for (const statement of [...drop, ...create, ...begin]) yield* tx.run(statement)
+      }),
+    { behavior: "immediate" },
+  )
+}
 
-function backfillPacked(tx: Pick<Database, "all" | "run">) {
-  return Effect.gen(function* () {
-    for (const source of sources) {
-      const type = source.table === "session_message" ? "type" : "NULL"
-      let after = 0
-      while (true) {
-        const rows = yield* tx.all<{ position: number; id: string; type: string | null; data: string }>(
-          sql`SELECT rowid AS position, id, ${sql.raw(type)} AS type, data FROM ${sql.identifier(source.table)}
-            WHERE typeof(data) = 'blob' AND rowid > ${after} ORDER BY rowid LIMIT ${PACKED_PAGE}`,
+const BACKFILL_PAGE = 50
+
+function fillPage(db: Database) {
+  return db.transaction(
+    (tx) =>
+      Effect.gen(function* () {
+        if ((yield* state(tx)) !== "filling") return false
+        const progress = yield* tx.get<{ source: string; after: number; next_docid: number }>(
+          sql`SELECT source, after, next_docid FROM ${sql.identifier(BACKFILL_TABLE)}`,
         )
-        if (rows.length === 0) break
-        after = rows.at(-1)!.position
+        const index = sources.findIndex((item) => item.table === progress?.source)
+        const source = sources[index]
+        if (!progress || !source) return yield* finish(tx)
+        const type = source.table === "session_message" ? "row.type" : "NULL"
+        const rows = yield* tx.all<BackfillRow>(
+          sql`SELECT row.rowid AS position, row.id AS id, ${sql.raw(type)} AS type,
+              CASE WHEN typeof(row.data) = 'text' THEN ${sql.raw(source.text("row"))} END AS text,
+              CASE WHEN typeof(row.data) = 'blob' THEN row.data END AS packed,
+              EXISTS (SELECT 1 FROM ${sql.identifier(DOC_TABLE)} WHERE source_id = row.id) AS known
+            FROM ${sql.identifier(source.table)} AS row
+            WHERE row.rowid > ${progress.after} ORDER BY row.rowid LIMIT ${BACKFILL_PAGE}`,
+        )
+        let docid = progress.next_docid
         for (const row of rows) {
-          const data: unknown = JSON.parse(row.data)
-          const text = rowText(row.type === null ? { store: "v1", data } : { store: "v2", type: row.type, data })
+          const text = row.known ? undefined : backfillText(row)
           if (!text) continue
-          yield* tx.run(sql`INSERT INTO ${sql.identifier(DOC_TABLE)} (source_id) VALUES (${row.id})`)
-          yield* tx.run(
-            sql`INSERT INTO ${sql.identifier(source.fts)} (rowid, text) SELECT docid, ${text} FROM ${sql.identifier(DOC_TABLE)} WHERE source_id = ${row.id}`,
-          )
+          yield* tx.run(sql`INSERT INTO ${sql.identifier(DOC_TABLE)} (docid, source_id) VALUES (${docid}, ${row.id})`)
+          yield* tx.run(sql`INSERT INTO ${sql.identifier(source.fts)} (rowid, text) VALUES (${docid}, ${text})`)
+          docid++
         }
-      }
-    }
+        const last = rows.at(-1)
+        const next = last ? source.table : sources[index + 1]?.table
+        if (!next) return yield* finish(tx)
+        yield* tx.run(
+          sql`UPDATE ${sql.identifier(BACKFILL_TABLE)} SET source = ${next}, after = ${last?.position ?? 0}, next_docid = ${docid}`,
+        )
+        return true
+      }),
+    { behavior: "immediate" },
+  )
+}
+
+type BackfillRow = {
+  position: number
+  id: string
+  type: string | null
+  text: string | null
+  packed: string | null
+  known: number
+}
+
+function backfillText(row: BackfillRow) {
+  if (row.packed === null) return row.text
+  const data: unknown = JSON.parse(row.packed)
+  return rowText(row.type === null ? { store: "v1", data } : { store: "v2", type: row.type, data })
+}
+
+function finish(tx: Pick<Database, "run">) {
+  return Effect.gen(function* () {
+    yield* tx.run(sql`DELETE FROM ${sql.identifier(DOC_TABLE)} WHERE source_id = ${RESERVED}`)
+    yield* tx.run(sql`DROP TABLE ${sql.identifier(BACKFILL_TABLE)}`)
+    return false
   })
 }
 
 export function available(db: Database) {
-  return complete(db).pipe(Effect.orElseSucceed(() => false))
+  return state(db).pipe(
+    Effect.map((current) => current === "complete"),
+    Effect.orElseSucceed(() => false),
+  )
 }
 
 function matchQuery(query: string) {

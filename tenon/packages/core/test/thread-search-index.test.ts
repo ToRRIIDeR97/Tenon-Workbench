@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { sql } from "drizzle-orm"
-import { Effect } from "effect"
+import { Effect, Fiber } from "effect"
 import { Database } from "@tenon/core/database/database"
 import { ThreadSearchIndex } from "@tenon/core/database/thread-search-index"
 import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
@@ -41,6 +41,12 @@ const matching = (db: Database.Interface["db"], query: string) =>
     ]
     return found.map((row) => row.source_id).toSorted()
   })
+
+const untilFilling = (db: Database.Interface["db"]) =>
+  Effect.promise(() => new Promise((resolve) => setImmediate(resolve))).pipe(
+    Effect.andThen(documents(db)),
+    Effect.repeat({ until: (ids) => ids.length > 1, times: 100 }),
+  )
 
 const documents = (db: Database.Interface["db"]) =>
   db
@@ -119,6 +125,50 @@ describe("ThreadSearchIndex", () => {
       yield* db.run(`DROP TRIGGER ${ThreadSearchIndex.PREFIX}_session_message_ai`)
       yield* db.run(message("msg_1", "user", 1, JSON.stringify({ text: "written while stale" })))
       expect((yield* ThreadSearch.search("stale", 8)).map((hit) => hit.id)).toEqual(["ses_a"])
+    }),
+  )
+
+  it.effect("fills an old index in pages while requests keep writing", () =>
+    Effect.gen(function* () {
+      const db = yield* setup
+      yield* db.run(`DROP TRIGGER ${ThreadSearchIndex.PREFIX}_session_message_ai`)
+      for (let seq = 1; seq <= 130; seq++)
+        yield* db.run(message(`msg_${seq}`, "user", seq, JSON.stringify({ text: `lantern ${seq}` })))
+      const filling = yield* ThreadSearchIndex.ensure(db).pipe(Effect.forkChild)
+      yield* untilFilling(db)
+      expect(yield* ThreadSearchIndex.available(db)).toBe(false)
+      expect((yield* ThreadSearch.search("lantern 130", 8)).map((hit) => hit.id)).toEqual(["ses_a"])
+      yield* db.run(message("msg_131", "user", 131, JSON.stringify({ text: "lantern live" })))
+      yield* db.run(`DELETE FROM session_message WHERE id = 'msg_129'`)
+      yield* db.run(`UPDATE session_message SET data = '${JSON.stringify({ text: "candle" })}' WHERE id = 'msg_128'`)
+      expect(yield* Fiber.join(filling)).toBe(true)
+
+      expect(yield* ThreadSearchIndex.available(db)).toBe(true)
+      expect(yield* documents(db)).toHaveLength(130)
+      expect(yield* matching(db, "lantern")).toHaveLength(129)
+      expect(yield* matching(db, "candle")).toEqual(["msg_128"])
+      const newest = yield* db.get<{ source_id: string }>(
+        ThreadSearchIndex.candidates(ThreadSearchIndex.MESSAGE_TEXT_TABLE, "lantern"),
+      )
+      expect(newest?.source_id).toBe("msg_131")
+    }),
+  )
+
+  it.effect("continues an interrupted fill where it stopped", () =>
+    Effect.gen(function* () {
+      const db = yield* setup
+      yield* db.run(`DROP TRIGGER ${ThreadSearchIndex.PREFIX}_session_message_ai`)
+      for (let seq = 1; seq <= 130; seq++)
+        yield* db.run(message(`msg_${seq}`, "user", seq, JSON.stringify({ text: `lantern ${seq}` })))
+      const filling = yield* ThreadSearchIndex.ensure(db).pipe(Effect.forkChild)
+      yield* untilFilling(db)
+      yield* Fiber.interrupt(filling)
+      const partial = (yield* documents(db)).length
+      expect(partial).toBeGreaterThan(1)
+      expect(partial).toBeLessThan(130)
+      expect(yield* ThreadSearchIndex.ensure(db)).toBe(true)
+      expect(yield* documents(db)).toHaveLength(130)
+      expect(yield* matching(db, "lantern")).toHaveLength(130)
     }),
   )
 })

@@ -2,6 +2,7 @@ import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlit
 import { drizzle } from "drizzle-orm/node-sqlite"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import type * as Fiber from "effect/Fiber"
 import { identity } from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Semaphore from "effect/Semaphore"
@@ -11,6 +12,7 @@ import * as Client from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { classifySqliteError, SqlError } from "effect/sql/SqlError"
 import * as Statement from "effect/sql/Statement"
+import { FirstRowOnly } from "@tenon/effect-drizzle-sqlite"
 import { Sqlite } from "./sqlite"
 import { ThreadPackCodec } from "./thread-pack-codec"
 
@@ -42,6 +44,13 @@ interface Config {
 
 interface SqliteConnection extends Connection {
   readonly loadExtension: (path: string) => Effect.Effect<void, SqlError>
+}
+
+const read = (fiber: Fiber.Fiber<unknown, unknown>, statement: StatementSync, params: ReadonlyArray<unknown>) => {
+  const values = params as SQLInputValue[]
+  if (!Context.get(fiber.context, FirstRowOnly)) return statement.all(...values)
+  const row = statement.get(...values)
+  return row === undefined ? [] : [row]
 }
 
 const make = (options: Config) =>
@@ -80,7 +89,7 @@ const make = (options: Config) =>
         statement.setReadBigInts(Context.get(fiber.context, Client.SafeIntegers))
         statement.setReturnArrays(false)
         try {
-          const rows = statement.all(...(params as SQLInputValue[])) as Array<Record<string, unknown>>
+          const rows = read(fiber, statement, params) as Array<Record<string, unknown>>
           return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
@@ -100,7 +109,7 @@ const make = (options: Config) =>
         statement.setReadBigInts(Context.get(fiber.context, Client.SafeIntegers))
         statement.setReturnArrays(true)
         try {
-          const rows = statement.all(...(params as SQLInputValue[])) as unknown as unknown[][]
+          const rows = read(fiber, statement, params) as unknown as unknown[][]
           return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
@@ -191,7 +200,8 @@ const nativeLayer = (config: Config) =>
         open: true,
       })
       yield* Effect.addFinalizer(() => Effect.sync(() => native.close()))
-      if (config.disableWAL !== true && config.readonly !== true) native.exec("PRAGMA journal_mode = WAL;")
+      if (config.disableWAL !== true && config.readonly !== true)
+        native.exec("PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL;")
       return native
     }),
   )
