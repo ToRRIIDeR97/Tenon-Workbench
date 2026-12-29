@@ -1,19 +1,22 @@
 import { LayerNode } from "@tenon/core/effect/layer-node"
-import { httpClient } from "@tenon/core/effect/app-node-platform"
 import path from "path"
 import { SessionV1 } from "@tenon/core/v1/session"
 import { Effect, Layer, Context } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { HttpClient, HttpClientRequest } from "effect/http"
 import { Config } from "@/config/config"
 import { InstanceState } from "@/effect/instance-state"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { Flag } from "@tenon/core/flag/flag"
 import { FSUtil } from "@tenon/core/fs-util"
+import { PublicWeb } from "@tenon/core/net/public-web"
+import { collectBoundedResponseBody } from "@tenon/core/tool/http-body"
 import { withTransientReadRetry } from "@/util/effect-http-client"
 import { Global } from "@tenon/core/global"
 import { WorkspaceInstructions } from "@tenon/core/workspace-instructions"
 import type { MessageV2 } from "./message-v2"
 import type { MessageID } from "./schema"
+
+export const MAX_REMOTE_BYTES = 256 * 1024
 
 function extract(messages: SessionV1.WithParts[]) {
   const paths = new Set<string>()
@@ -49,7 +52,7 @@ export class Service extends Context.Service<Service, Interface>()("@tenon/Instr
 const layer: Layer.Layer<
   Service,
   never,
-  FSUtil.Service | Config.Service | Global.Service | HttpClient.HttpClient | RuntimeFlags.Service
+  FSUtil.Service | Config.Service | Global.Service | PublicWeb.Service | RuntimeFlags.Service
 > = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -57,7 +60,7 @@ const layer: Layer.Layer<
     const fs = yield* FSUtil.Service
     const global = yield* Global.Service
     const flags = yield* RuntimeFlags.Service
-    const http = HttpClient.filterStatusOk(withTransientReadRetry(yield* HttpClient.HttpClient))
+    const http = HttpClient.filterStatusOk(withTransientReadRetry(yield* PublicWeb.Service))
     const globalFiles = [
       path.join(global.config, "AGENTS.md"),
       ...(!flags.disableClaudeCodePrompt ? [path.join(global.home, ".claude", "CLAUDE.md")] : []),
@@ -84,17 +87,33 @@ const layer: Layer.Layer<
         .pipe(Effect.catch(() => Effect.succeed([] as string[])))
     })
 
+    const realPath = (target: string) => fs.realPath(target).pipe(Effect.orElseSucceed(() => undefined))
+
+    const contained = Effect.fnUntraced(function* (candidate: string) {
+      const trust = yield* cfg.trust()
+      if (trust.trusted) return true
+      const base = FSUtil.contains(trust.root, candidate) ? trust.root : path.dirname(candidate)
+      const real = yield* realPath(candidate)
+      const root = yield* realPath(base)
+      return real !== undefined && root !== undefined && FSUtil.contains(root, real)
+    })
+
     const read = Effect.fnUntraced(function* (filepath: string) {
       return yield* fs.readFileString(filepath).pipe(Effect.catch(() => Effect.succeed("")))
     })
 
     const fetch = Effect.fnUntraced(function* (url: string) {
-      const res = yield* http.execute(HttpClientRequest.get(url)).pipe(
+      const body = yield* http.execute(HttpClientRequest.get(url)).pipe(
+        Effect.flatMap((response) =>
+          collectBoundedResponseBody(response, MAX_REMOTE_BYTES, () => new Error("Remote instructions are too large")),
+        ),
         Effect.timeout(5000),
-        Effect.catch(() => Effect.succeed(null)),
+        Effect.catch((error) =>
+          Effect.logWarning("remote instructions were not loaded", { url, error: String(error) }).pipe(
+            Effect.as(new Uint8Array()),
+          ),
+        ),
       )
-      if (!res) return ""
-      const body = yield* res.arrayBuffer.pipe(Effect.catch(() => Effect.succeed(new ArrayBuffer(0))))
       return new TextDecoder().decode(body)
     })
 
@@ -128,7 +147,7 @@ const layer: Layer.Layer<
             .findUp(file, ctx.directory, ctx.worktree)
             .pipe(Effect.catch(() => Effect.succeed([])))
           if (matches.length > 0) {
-            matches.forEach((item) => paths.add(path.resolve(item)))
+            for (const item of yield* Effect.filter(matches, contained)) paths.add(path.resolve(item))
             break
           }
         }
@@ -147,7 +166,8 @@ const layer: Layer.Layer<
                 })
               : relative(instruction)
           ).pipe(Effect.catch(() => Effect.succeed([] as string[])))
-          matches.forEach((item) => paths.add(path.resolve(item)))
+          const allowed = path.isAbsolute(instruction) ? matches : yield* Effect.filter(matches, contained)
+          allowed.forEach((item) => paths.add(path.resolve(item)))
         }
       }
 
@@ -210,7 +230,7 @@ const layer: Layer.Layer<
         }
 
         set.add(found)
-        const content = yield* read(found)
+        const content = (yield* contained(found)) ? yield* read(found) : ""
         if (content) {
           results.push({ filepath: found, content: `Instructions from: ${found}\n${content}` })
         }
@@ -232,7 +252,7 @@ export function loaded(messages: SessionV1.WithParts[]) {
 export const node = LayerNode.make({
   service: Service,
   layer: layer,
-  deps: [Config.node, FSUtil.node, Global.node, RuntimeFlags.node, httpClient],
+  deps: [Config.node, FSUtil.node, Global.node, RuntimeFlags.node, PublicWeb.node],
 })
 
 export * as Instruction from "./instruction"

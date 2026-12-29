@@ -1,8 +1,7 @@
 import { describe, expect } from "bun:test"
 import { LayerNode } from "@tenon/core/effect/layer-node"
-import { httpClient } from "@tenon/core/effect/app-node-platform"
-import { Effect, Layer } from "effect"
-import { FetchHttpClient, HttpClient } from "effect/http"
+import { PublicWeb } from "@tenon/core/net/public-web"
+import { Effect } from "effect"
 import { Agent } from "../../src/agent/agent"
 import { Truncate } from "@/tool/truncate"
 import { WebFetchTool } from "../../src/tool/webfetch"
@@ -11,8 +10,8 @@ import { Tool } from "@/tool/tool"
 import { testEffect } from "../lib/effect"
 
 const it = testEffect(
-  LayerNode.compile(LayerNode.group([httpClient, Truncate.node, Agent.node]), [
-    [httpClient, FetchHttpClient.layer as Layer.Layer<HttpClient.HttpClient>],
+  LayerNode.compile(LayerNode.group([PublicWeb.node, Truncate.node, Agent.node]), [
+    [PublicWeb.node, PublicWeb.layerWith({ allow: (address) => address === "127.0.0.1" || address === "::1" })],
   ]),
 )
 

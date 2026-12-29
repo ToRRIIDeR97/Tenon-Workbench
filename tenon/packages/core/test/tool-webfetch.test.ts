@@ -4,7 +4,7 @@ import * as TestClock from "effect/testing/TestClock"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
 import { LayerNode } from "@tenon/core/effect/layer-node"
-import { LayerNodePlatform } from "@tenon/core/effect/app-node-platform"
+import { PublicWeb } from "@tenon/core/net/public-web"
 import { PermissionV2 } from "@tenon/core/permission"
 import { SessionV2 } from "@tenon/core/session"
 import { ToolRegistry } from "@tenon/core/tool/registry"
@@ -45,8 +45,12 @@ const toolLayer = (replacements: LayerNode.Replacements = []) =>
     [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
     ...replacements,
   ])
-const it = testEffect(toolLayer([[LayerNodePlatform.httpClient, http]]))
-const live = testEffect(toolLayer())
+const loopback = (address: string) => address === "127.0.0.1" || address === "::1"
+const it = testEffect(
+  toolLayer([[PublicWeb.node, Layer.effect(PublicWeb.Service, HttpClient.HttpClient).pipe(Layer.provide(http))]]),
+)
+const live = testEffect(toolLayer([[PublicWeb.node, PublicWeb.layerWith({ allow: loopback })]]))
+const guarded = testEffect(toolLayer())
 
 const reset = () => {
   requests.length = 0
@@ -141,6 +145,19 @@ describe("WebFetchTool registration", () => {
         }),
       (server) => Effect.promise(() => server.stop(true)),
     ),
+  )
+
+  guarded.effect("refuses a loopback server", () =>
+    Effect.gen(function* () {
+      reset()
+      const registry = yield* ToolRegistry.Service
+      const url = "http://127.0.0.1:9/private"
+
+      expect(yield* executeTool(registry, call({ url, format: "text" }))).toEqual({
+        type: "error",
+        value: `Unable to fetch ${url}: 127.0.0.1 is a private or local address, which this request may not reach`,
+      })
+    }),
   )
 
   it.effect("rejects non-HTTP schemes before permission or transport", () =>

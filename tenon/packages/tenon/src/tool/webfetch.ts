@@ -6,6 +6,7 @@ import TurndownService from "turndown"
 import DESCRIPTION from "./webfetch.txt"
 import { isImageAttachment } from "@/util/media"
 import { collectBoundedResponseBody } from "@tenon/core/tool/http-body"
+import { PublicWeb } from "@tenon/core/net/public-web"
 
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024
 const DEFAULT_TIMEOUT = 30 * 1000
@@ -25,7 +26,7 @@ export const Parameters = Schema.Struct({
 export const WebFetchTool = Tool.define(
   "webfetch",
   Effect.gen(function* () {
-    const http = yield* HttpClient.HttpClient
+    const http = yield* PublicWeb.Service
     const httpOk = HttpClient.filterStatusOk(http)
 
     return {

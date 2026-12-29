@@ -84,7 +84,7 @@ describe("ConfigTrust", () => {
 
   test("keeps only instructions that stay in the folder", () => {
     expect(ConfigTrust.localInstruction("docs/guide.md")).toBe(true)
-    expect(ConfigTrust.localInstruction("https://example.com/guide.md")).toBe(true)
+    expect(ConfigTrust.localInstruction("https://example.com/guide.md")).toBe(false)
     expect(ConfigTrust.localInstruction("~/.ssh/id_rsa")).toBe(false)
     expect(ConfigTrust.localInstruction("/etc/passwd")).toBe(false)
     expect(ConfigTrust.localInstruction("C:\\Users\\me\\secret.txt")).toBe(false)

@@ -43,7 +43,7 @@ export function loosens(action: string, resource: string, effect: string) {
 }
 
 export function localInstruction(item: string) {
-  if (item.startsWith("https://") || item.startsWith("http://")) return true
+  if (item.startsWith("https://") || item.startsWith("http://")) return false
   return !(
     path.posix.isAbsolute(item) ||
     path.win32.isAbsolute(item) ||

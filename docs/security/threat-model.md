@@ -354,6 +354,19 @@ the OpenCode console, and share or install endpoints (`github`, `pr`,
 runs only from source for development (`serve`, `generate`, `mcp`, `debug`,
 `providers`, `agent`, `models`, `session`, `db`) and isn't shipped.
 
+### Fetches on behalf of a model or a config
+
+`webfetch` (both runners) and remote instruction URLs go through one transport,
+`core/src/net/public-web.ts`. It refuses loopback, private, link-local, CGNAT,
+unique-local, multicast, reserved and cloud metadata addresses, including IPv4
+carried inside IPv6 (`core/src/net/address-guard.ts`). Each redirect hop is
+checked again, and the socket connects to the address that was checked, so a
+name can't be re-resolved in between. When a proxy applies to the URL, the
+proxy does the DNS lookup, so only literal addresses, `localhost` names and
+metadata names can be refused there; the proxy owns the rest. Local dev servers
+stay reachable through the in-app browser and the shell. A remote instruction
+over 256 KB is not loaded.
+
 ## Harness CLI updates
 
 Checking and installing harness CLI updates adds two capabilities:
@@ -2773,8 +2786,10 @@ folder stays unapproved. Until a folder is approved:
   or widen access as the user.
 - The keys `mcp`, `plugin`, `lsp`, `formatter`, `provider`, `shell`,
   `references`, `skills`, `agent(s)`, `mode`, `default_agent` and
-  `experimental` are dropped, and `instructions` entries that are
-  absolute, home-relative or climb with `..` are dropped.
+  `experimental` are dropped, and `instructions` entries that are URLs,
+  absolute, home-relative or climb with `..` are dropped. A project instruction
+  file, or an `AGENTS.md` found by walking up, that is a symlink leaving the
+  folder is not read (`tenon/src/session/instruction.ts`).
 - Permission rules only tighten: `deny` entries in `permission(s)` and `false`
   entries in the legacy `tools` map stay, and every `allow` and `ask` is
   dropped (an `ask` could otherwise soften the user's own `deny`). A project
