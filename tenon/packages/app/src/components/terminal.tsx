@@ -17,6 +17,7 @@ import { useSDK } from "@/context/sdk"
 import { useServerSDK } from "@/context/server-sdk"
 import { terminalFontFamily, useSettings } from "@/context/settings"
 import { terminalScrollback, type LocalPTY } from "@/context/terminal"
+import { SCROLLBACK_LINES } from "@/context/terminal-scrollback"
 import { disposeIfDisposable, getHoveredLinkText, setOptionIfSupported } from "@/utils/runtime-adapters"
 import { terminalWriter } from "@/utils/terminal-writer"
 import { terminalWebSocketURL } from "@/utils/terminal-websocket-url"
@@ -155,7 +156,7 @@ const persistTerminal = (input: {
   if (!input.addon || !input.onCleanup || !input.term) return
   const buffer = (() => {
     try {
-      return input.addon.serialize()
+      return input.addon.serialize({ scrollback: SCROLLBACK_LINES })
     } catch {
       debugTerminal("failed to serialize terminal buffer")
       return ""

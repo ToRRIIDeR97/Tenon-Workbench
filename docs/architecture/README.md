@@ -1081,6 +1081,10 @@ handles the server's `session.next.moved` and `session.next.revert.*` names
 manifest in a unit test). `context/drafts.tsx` holds unsent drafts per window and keeps prompt
 state alive across route changes; it replaced the tab store.
 
+A closed terminal view keeps at most 5,000 lines, and 2 MB across terminals, of
+saved scrollback; a dropped buffer is replayed from the server. A vault search
+index is released after its watcher has been idle for 30 seconds.
+
 Loaded page data that something is watching stays until something replaces it.
 The QueryClient drops a query ten minutes after its last observer leaves
 (`utils/query-client.ts`, no refetch on mount, focus or reconnect unless a query

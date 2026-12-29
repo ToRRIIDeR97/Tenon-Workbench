@@ -7,6 +7,7 @@ import type { Platform } from "./platform"
 import { useServerSDK } from "./server-sdk"
 import { base64Encode } from "@tenon/core/util/encode"
 import { defaultTitle, titleNumber } from "./terminal-title"
+import { createScrollback } from "./terminal-scrollback"
 import { useLanguage } from "@/context/language"
 import { Persist, persisted, removePersisted } from "@/utils/persist"
 import { formatServerError } from "@/utils/server-errors"
@@ -48,7 +49,7 @@ export function listedTerminals(data: unknown): AgentTerminal[] {
 const WORKSPACE_KEY = "__workspace__"
 const MAX_TERMINAL_SESSIONS = 20
 
-const scrollback = new Map<string, string>()
+const scrollback = createScrollback()
 
 export function terminalScrollback(id: string) {
   return scrollback.get(id)

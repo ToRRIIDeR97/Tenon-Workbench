@@ -1179,6 +1179,7 @@ function touchVaultWatcher(entry: VaultIndexEntry) {
   if (entry.idleTimer) clearTimeout(entry.idleTimer)
   entry.idleTimer = setTimeout(() => {
     entry.dirty = true
+    entry.index = undefined
     closeVaultWatcher(entry)
   }, vaultWatcherIdleMs)
   entry.idleTimer.unref()

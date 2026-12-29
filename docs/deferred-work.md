@@ -126,6 +126,11 @@ external_directory approval before edit approval.
 
 ## Other packages
 
+- `core/src/event.ts`: the event PubSubs are unbounded. A bounded one would
+  block publishers inside durable transactions and a sliding one would lose
+  events, so a bound needs per-subscriber overflow that tells the subscriber to
+  resync.
+
 - `core/src/harness/mcp-stdio-bridge.ts`: the bridge takes the MCP headers in
   `TENON_MCP_HEADERS`. It is spawned by the harness, which owns its stdin, so
   the headers can't arrive there; agents that advertise HTTP MCP skip the
