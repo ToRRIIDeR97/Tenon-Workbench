@@ -218,3 +218,11 @@ One row per ID, filled in as work lands: `done`, `partly`, `already handled`, or
 | P4 | partly | Watcher invalidation, 75 ms event batching, async native filter. The native filter still starts at 50,000 entries: below that its ranking differs from fuzzysort and it was slower (1.1 ms against 0.55 ms at 5,300 files). |
 | P5 | partly | Index rebuild and `VACUUM` run 2 s after a listening server opens the database; search scans until the index is complete. They still occupy the single connection while running. Routes were not made lazier: building them costs 0.4 ms. |
 | P6 | partly | `taskkill` without `cmd`, presence probes shared for 2 s. Login shell and rc sourcing kept: 7 ms against 1 ms here, and dropping them risks PATH, tool versions and aliases. Windows and macOS branches are type checked, not run. |
+| R1 | done | Pages load on rail hover or focus; the thread page and file viewer when idle (`app/src/pages/page-loaders.ts`). |
+| R2 | done | `get-initial-state` replaces the window id, default server and language calls; the first health loop is skipped for a sidecar that just reported ready. |
+| R3 | partly | The server script's buffer is released before compiling. The mail library was already loaded on demand. Calendar, dictation, wake, speech and harness sync are small modules with no heavy imports and were left static. The server stays one script: the sidecar loader evaluates a single registration. |
+| R4 | done | One cloned button, one delegated copy handler and one tooltip per page (`session-ui/src/components/markdown-copy.ts`, `app/src/utils/markdown-copy.test.ts`). |
+| R5 | done | Each instance event is serialized once (`tenon/test/server/event-serialization.test.ts`). |
+| R6 | partly | A freshly fetched page is normalised once. Directory stores already ignore message events. `message` and `session_message` stay separate: the timeline and the event reducer read both shapes. Deltas still update the part and the accumulated text, which message rendering and stale page merges read. |
+| R7 | done | No poll without a sync file, unless following the standalone app (`harness-sync/service.test.ts`). |
+| R8 | done | Spectrum measured outside the lock with precomputed tables: 243 µs before, 194 µs after. |
