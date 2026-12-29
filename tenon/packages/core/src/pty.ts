@@ -374,7 +374,25 @@ function spawnTarget(command: string, args: string[], env: Record<string, string
     return Effect.fail(
       new SpawnError({ command, field: "command", message: `Can't start "${command}": it was not found on PATH.` }),
     )
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(file))
-    return Effect.succeed({ file: env.ComSpec || env.COMSPEC || "cmd.exe", args: ["/d", "/c", file, ...args] })
+  if (process.platform === "win32" && isBatchFile(file)) {
+    if ([file, ...args].some(breaksOutOfCmd))
+      return Effect.fail(
+        new SpawnError({
+          command,
+          field: "command",
+          message: `Can't start "${command}": a batch file argument can't contain ", % or a line break, or an unspaced & | < > ^.`,
+        }),
+      )
+    return Effect.succeed(batchTarget(file, args, process.env))
+  }
   return Effect.succeed({ file, args })
+}
+
+export const isBatchFile = (file: string) => /\.(cmd|bat)$/i.test(file)
+
+export const breaksOutOfCmd = (value: string) =>
+  /["%\r\n]/.test(value) || (!/[ \t]/.test(value) && /[&|<>^]/.test(value))
+
+export function batchTarget(file: string, args: string[], env: Record<string, string | undefined>) {
+  return { file: env.ComSpec || env.COMSPEC || "cmd.exe", args: ["/d", "/c", "call", file, ...args] }
 }

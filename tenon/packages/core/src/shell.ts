@@ -163,6 +163,11 @@ function info(file: string): Item {
   }
 }
 
+const RUN_POSITIONAL = `__tenon_command=$2
+        cd -- "$1"
+        set --
+        eval "$__tenon_command"`
+
 export function args(file: string, command: string, cwd: string) {
   const n = name(file)
   if (n === "nu" || n === "fish") return ["-c", command]
@@ -173,11 +178,11 @@ export function args(file: string, command: string, cwd: string) {
       `
         [[ -f ~/.zshenv ]] && source ~/.zshenv >/dev/null 2>&1 || true
         [[ -f "\${ZDOTDIR:-$HOME}/.zshrc" ]] && source "\${ZDOTDIR:-$HOME}/.zshrc" >/dev/null 2>&1 || true
-        cd -- "$1"
-        eval ${JSON.stringify(command)}
+        ${RUN_POSITIONAL}
       `,
       "tenon",
       cwd,
+      command,
     ]
   }
   if (n === "bash") {
@@ -187,11 +192,11 @@ export function args(file: string, command: string, cwd: string) {
       `
         shopt -s expand_aliases
         [[ -f ~/.bashrc ]] && source ~/.bashrc >/dev/null 2>&1 || true
-        cd -- "$1"
-        eval ${JSON.stringify(command)}
+        ${RUN_POSITIONAL}
       `,
       "tenon",
       cwd,
+      command,
     ]
   }
   if (n === "cmd") return ["/c", command]

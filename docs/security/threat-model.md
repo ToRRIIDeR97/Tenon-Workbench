@@ -2884,6 +2884,15 @@ plugin installs at all. Some built-in language servers (Biome, oxc) start the
 binary in the folder's own `node_modules/.bin` whether or not it is approved
 (`tenon/src/lsp/server.ts`); that is upstream behaviour and isn't gated yet.
 
+### Shell arguments
+
+A terminal that runs a `.cmd` or `.bat` file goes through `cmd.exe` named by the
+host's own `ComSpec`, never one from the request's environment, with `/c call`.
+Arguments that could leave cmd's quoting (`"`, `%`, a line break, or an
+unspaced `& | < > ^`) are refused (`core/src/pty.ts`). Agent shell commands on
+`bash` and `zsh` are passed to `eval` as a positional argument, so they are
+expanded once.
+
 ### Windows command lookup
 
 `cross-spawn`, the `which` package and libuv all search the working directory
