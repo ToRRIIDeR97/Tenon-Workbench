@@ -202,3 +202,13 @@ One row per ID, filled in as work lands: `done`, `partly`, `already handled`, or
 | S9 | done | One-second `node:vm` timeout on regular expressions (no worker thread needed), size caps, Windows path redaction. |
 | S10 | done | Device ID pattern, gated app lookups, confirmation for installs outside the project. |
 | S11 | partly | API query credentials removed, proxy logs stripped, indexed search contained, Windows ACLs (not run on Windows). `TENON_MCP_HEADERS` stays in the bridge environment: the harness owns the bridge's stdin, so there is no channel for an init frame. |
+| M1 | done | Idle hidden browser views hibernate and restore their history; views in use (agent, downloads, unsaved input, audio) are kept. |
+| M2 | done | Idle dictation model unloads after ten minutes; recording is capped. Windows and macOS code not compiled. |
+| M3 | done | Hidden widget and SVG render windows are destroyed after a minute. |
+| M4 | done | Idle instances (15 minutes or beyond eight) and locations (15 minutes) are dropped unless held; routines are read without booting an instance. |
+| M5 | done | One diff worker per style, stopped when idle with no mounted diff; 24 MB / 300 entry markdown cache; 200 projections. |
+| M6 | already handled | `core/src/harness/acp.ts` already uses native HTTP MCP when the agent advertises it. The bridge stays as the fallback: a Rust bridge needs Windows and macOS packaging that can't be verified here. |
+| M7 | done | Ten-minute `gcTime` (persisted roots and Home events kept), no store or pin per listed project, 10 directory stores, 15 session caches. |
+| M8 | done | 16 MB cache, 64 MB mmap, default temp store, sequential level 6 packs, idle pack cache. A 2.1 MB sample packed in 13 ms instead of 72 ms and is 7% larger. |
+| M9 | partly | Scrollback caps and idle vault index release. The core terminal buffer (2 MB) and timeline cache (16 entries) were already bounded. Event PubSubs stay unbounded: no bound is safe without a resync path (deferred work). |
+| M10 | done | Driver stderr drained and timers cleared, native runner limits (napi addon not built here), OAuth transport expiry. `context-ring-workshop.html` is not in the repository. |
