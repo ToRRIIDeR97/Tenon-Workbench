@@ -28,7 +28,6 @@ const BRIDGE_SCRIPT = [
   'const https = require("node:https")',
   'const target = new URL(process.env.TENON_MCP_URL ?? "")',
   'const transport = target.protocol === "https:" ? https : http',
-  'const headers = Object.fromEntries(JSON.parse(process.env.TENON_MCP_HEADERS ?? "[]").map((h) => [h.name, h.value]))',
   'let buffer = ""',
   'process.stdin.setEncoding("utf8")',
   'process.stdin.on("data", (chunk) => {',
@@ -44,7 +43,7 @@ const BRIDGE_SCRIPT = [
   "      target,",
   "      {",
   '        method: "POST",',
-  '        headers: { "Content-Type": "application/json", Accept: "application/json", "Content-Length": body.length, ...headers },',
+  '        headers: { "Content-Type": "application/json", Accept: "application/json", "Content-Length": body.length },',
   "        timeout: 0,",
   "      },",
   "      (res) => {",
@@ -80,7 +79,6 @@ export function toStdioMcpServer(server: McpServer, execPath = resolveBridgeRunt
     env: [
       { name: "BUN_BE_BUN", value: "1" },
       { name: "TENON_MCP_URL", value: server.url },
-      { name: "TENON_MCP_HEADERS", value: JSON.stringify(server.headers) },
     ],
   }
 }
