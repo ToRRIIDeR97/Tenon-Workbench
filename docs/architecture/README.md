@@ -3578,6 +3578,11 @@ fence closes. Shiki has no `svg` grammar, so the markdown worker highlights
 these blocks as XML but keeps the `svg` language label on both the streamed
 and the parsed path.
 
+Highlighting memory is bounded. Each diff style uses one Shiki worker, stopped
+after two minutes with no mounted diff and no queued work and started again on
+demand. The rendered markdown cache holds at most 300 entries or 24 MB, and the
+markdown worker keeps at most 200 streaming projections.
+
 The iframe document defines `--tenon-fg`, `--tenon-muted`, `--tenon-accent`,
 `--tenon-surface` and `--tenon-border` from the current theme, plus the
 app's font and `color-scheme`, so diagrams read in light and dark themes. A

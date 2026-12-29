@@ -9,8 +9,19 @@ export type MarkdownCacheEntry = {
   html: string
 }
 
-const max = 2000
+export const MARKDOWN_CACHE_ENTRIES = 300
+export const MARKDOWN_CACHE_BYTES = 24 * 1024 * 1024
 const cache = new Map<string, MarkdownCacheEntry>()
+let bytes = 0
+
+const sizeOf = (entry: MarkdownCacheEntry) => (entry.raw.length + entry.html.length) * 2
+
+function forget(key: string) {
+  const entry = cache.get(key)
+  if (!entry) return
+  bytes -= sizeOf(entry)
+  cache.delete(key)
+}
 const config = {
   USE_PROFILES: { html: true, mathMl: true },
   SANITIZE_NAMED_PROPS: true,
@@ -47,14 +58,16 @@ export function getCachedMarkdown(key: string) {
 }
 
 export function touchCachedMarkdown(key: string, value: MarkdownCacheEntry) {
-  cache.delete(key)
+  forget(key)
+  const size = sizeOf(value)
+  if (size > MARKDOWN_CACHE_BYTES) return
   cache.set(key, value)
+  bytes += size
 
-  if (cache.size <= max) return
-
-  const first = cache.keys().next().value
-  if (!first) return
-  cache.delete(first)
+  for (const oldest of cache.keys()) {
+    if (cache.size <= MARKDOWN_CACHE_ENTRIES && bytes <= MARKDOWN_CACHE_BYTES) return
+    forget(oldest)
+  }
 }
 
 export async function preloadMarkdown(text: string, cacheKey: string) {

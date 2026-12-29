@@ -22,6 +22,7 @@ type Stream = {
 }
 
 const streams = new Map<string, Stream>()
+const PROJECTION_LIMIT = 200
 const projections = new Map<string, Projection>()
 let highlighter: ReturnType<typeof createHighlighter> | undefined
 const highlightQueue = createLatestWorkerQueue<Extract<MarkdownWorkerRequest, { type: "highlight" }>>({
@@ -83,7 +84,9 @@ async function parse(request: Extract<MarkdownWorkerRequest, { type: "parse" }>)
 async function runProject(request: Extract<MarkdownWorkerRequest, { type: "project" }>) {
   try {
     const projection = project(projections.get(request.key), request.text, request.live)
+    projections.delete(request.key)
     projections.set(request.key, projection)
+    if (projections.size > PROJECTION_LIMIT) projections.delete(projections.keys().next().value!)
     post({ type: "project", id: request.id, key: request.key, projection })
   } catch (error) {
     post({
