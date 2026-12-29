@@ -2313,6 +2313,9 @@ export const dict = {
   "secondBrain.settings.remote.address.description": "The network your phone is on",
   "secondBrain.settings.remote.address.none": "This computer has no network address to offer",
   "secondBrain.settings.remote.port": "Port",
+  "secondBrain.settings.remote.unencrypted": "Use this network without encryption",
+  "secondBrain.settings.remote.unencrypted.description":
+    "This address is not a VPN. Anyone on the network can read what the phone and this computer send.",
   "secondBrain.settings.remote.pair": "Pair a phone",
   "secondBrain.settings.remote.pair.description":
     "Open Tenon on the phone and scan the code, or type the address and the code.",
@@ -2331,6 +2334,8 @@ export const dict = {
   "secondBrain.settings.remote.seen.days": "Seen {{days}} days ago",
   "secondBrain.settings.remote.error.unknown": "Phone access failed ({{code}}).",
   "secondBrain.settings.remote.error.remote_address_invalid": "Choose one of this computer's addresses.",
+  "secondBrain.settings.remote.error.remote_address_unacknowledged":
+    "Confirm that this network may be used without encryption.",
   "secondBrain.settings.remote.error.remote_port_invalid": "Use a port from 1024 to 65535.",
   "secondBrain.settings.remote.error.remote_address_gone":
     "The saved address is gone. Choose another and turn it on again.",

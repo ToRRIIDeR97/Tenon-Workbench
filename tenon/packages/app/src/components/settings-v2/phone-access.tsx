@@ -16,6 +16,7 @@ const KNOWN_ERRORS = new Set([
   "remote_address_invalid",
   "remote_port_invalid",
   "remote_address_gone",
+  "remote_address_unacknowledged",
   "EADDRINUSE",
   "EADDRNOTAVAIL",
   "EACCES",
@@ -48,6 +49,14 @@ export function PhoneAccessSettings(props: { remote: RemoteAccessPlatform }) {
       : language.t("secondBrain.settings.remote.error.unknown", { code })
 
   const address = () => choice().address || status.latest?.address || status.latest?.addresses[0]?.address || ""
+  const [acknowledged, setAcknowledged] = createSignal<string>()
+  const needsAcknowledgement = () => {
+    const chosen = status.latest?.addresses.find((item) => item.address === address())
+    if (!chosen || chosen.vpn) return false
+    if (status.latest?.enabled && status.latest.address === chosen.address) return false
+    return status.latest?.acknowledged !== chosen.address
+  }
+  const blocked = () => needsAcknowledgement() && acknowledged() !== address()
   const port = () => choice().port ?? String(status.latest?.port ?? 47100)
   const options = createMemo(() =>
     (status.latest?.addresses ?? []).map((item) => ({ value: item.address, label: `${item.address} (${item.name})` })),
@@ -65,7 +74,12 @@ export function PhoneAccessSettings(props: { remote: RemoteAccessPlatform }) {
     setBusy(true)
     setError("")
     const next: RemoteAccessStatus | undefined = await props.remote
-      .configure({ enabled, address: address(), port: Number(port()) })
+      .configure({
+        enabled,
+        address: address(),
+        port: Number(port()),
+        ...(acknowledged() === address() ? { acknowledged: address() } : {}),
+      })
       .catch((cause: unknown) => {
         setError(errorText(syncErrorCode(cause)))
         return undefined
@@ -132,7 +146,7 @@ export function PhoneAccessSettings(props: { remote: RemoteAccessPlatform }) {
           >
             <Switch
               checked={status.latest?.enabled ?? false}
-              disabled={busy() || !status.latest || options().length === 0}
+              disabled={busy() || !status.latest || options().length === 0 || (!status.latest.enabled && blocked())}
               hideLabel
               onChange={(value: boolean) => void apply(value)}
             >
@@ -160,6 +174,21 @@ export function PhoneAccessSettings(props: { remote: RemoteAccessPlatform }) {
               onSelect={(option) => option && setChoice({ ...choice(), address: option.value })}
             />
           </SettingsRowV2>
+          <Show when={needsAcknowledgement()}>
+            <SettingsRowV2
+              title={language.t("secondBrain.settings.remote.unencrypted")}
+              description={language.t("secondBrain.settings.remote.unencrypted.description")}
+            >
+              <Switch
+                checked={acknowledged() === address()}
+                disabled={busy()}
+                hideLabel
+                onChange={(value: boolean) => setAcknowledged(value ? address() : undefined)}
+              >
+                {language.t("secondBrain.settings.remote.unencrypted")}
+              </Switch>
+            </SettingsRowV2>
+          </Show>
           <SettingsRowV2 title={language.t("secondBrain.settings.remote.port")}>
             <div class="flex items-center gap-2">
               <TextInputV2
@@ -175,7 +204,11 @@ export function PhoneAccessSettings(props: { remote: RemoteAccessPlatform }) {
                 size="small"
                 variant="tonal"
                 data-action="phone-access-apply"
-                disabled={busy() || (choice().address === undefined && choice().port === undefined)}
+                disabled={
+                  busy() ||
+                  (choice().address === undefined && choice().port === undefined) ||
+                  (!!status.latest?.enabled && blocked())
+                }
                 onClick={() => void apply(status.latest?.enabled ?? false)}
               >
                 {language.t("common.save")}

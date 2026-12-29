@@ -245,12 +245,15 @@ export function registerIpcHandlers(deps: Deps) {
   )
   trustedHandle("thread-sync-forget-key", () => deps.threadSync.forgetKey())
   trustedHandle("remote-access-status", () => deps.remoteAccess.status())
-  trustedHandle("remote-access-configure", (_event, input: { enabled?: unknown; address?: unknown; port?: unknown }) =>
-    deps.remoteAccess.configure({
-      enabled: input?.enabled === true,
-      address: typeof input?.address === "string" ? input.address : "",
-      port: typeof input?.port === "number" ? input.port : Number.NaN,
-    }),
+  trustedHandle(
+    "remote-access-configure",
+    (_event, input: { enabled?: unknown; address?: unknown; port?: unknown; acknowledged?: unknown }) =>
+      deps.remoteAccess.configure({
+        enabled: input?.enabled === true,
+        address: typeof input?.address === "string" ? input.address : "",
+        port: typeof input?.port === "number" ? input.port : Number.NaN,
+        ...(typeof input?.acknowledged === "string" ? { acknowledged: input.acknowledged } : {}),
+      }),
   )
   trustedHandle(
     "dictation-start",

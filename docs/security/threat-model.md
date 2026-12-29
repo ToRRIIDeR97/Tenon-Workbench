@@ -2026,7 +2026,12 @@ managed in Settings › Servers › Phone access.
 - **Transport.** The link is plain HTTP on a network the user trusts (a
   local network or a VPN) until a later phase adds a relay. Anyone who can
   watch that network can read the token, the tickets and every thread the
-  phone reads, and can replay the token until it is revoked.
+  phone reads, and can replay the token until it is revoked. Turning the
+  listener on for an address that isn't on a VPN interface (or in Tailscale's
+  ranges) needs an explicit acknowledgement; a listener already enabled keeps
+  working. The listener refuses bodies over 32 MiB (4 KiB for
+  `/remote/pair`) with 413, and more than five pairing attempts a minute from
+  one address with 429, in front of the server's shared limit.
 
 ### Companion scope table
 
