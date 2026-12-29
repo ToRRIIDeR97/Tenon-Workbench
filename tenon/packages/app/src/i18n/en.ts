@@ -1179,6 +1179,10 @@ export const dict = {
   "folderTrust.withheld.shell": "A custom shell",
   "folderTrust.withheld.references": "External references",
   "folderTrust.withheld.instructions": "Instruction files outside the folder",
+  "folderTrust.withheld.permission": "Permission rules that allow actions",
+  "folderTrust.withheld.agent": "Custom agents and agent modes",
+  "folderTrust.withheld.defaultAgent": "A default agent",
+  "folderTrust.withheld.experimental": "Experimental settings",
   "folderTrust.withheld.variables": "Environment variables and file contents in its config",
 
   "common.moreOptions": "More options",

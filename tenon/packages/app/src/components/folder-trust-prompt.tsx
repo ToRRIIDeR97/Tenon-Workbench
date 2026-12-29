@@ -28,6 +28,11 @@ const withheldLabel = (language: Language, key: string) => {
     reference: "folderTrust.withheld.references",
     instructions: "folderTrust.withheld.instructions",
     variables: "folderTrust.withheld.variables",
+    permission: "folderTrust.withheld.permission",
+    agent: "folderTrust.withheld.agent",
+    mode: "folderTrust.withheld.agent",
+    default_agent: "folderTrust.withheld.defaultAgent",
+    experimental: "folderTrust.withheld.experimental",
   }
   return labels[key] ? language.t(labels[key]) : key
 }

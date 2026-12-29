@@ -64,6 +64,24 @@ describe("ConfigTrust", () => {
     })
   })
 
+  test("keeps only the deny rules of an untrusted project", () => {
+    const result = ConfigTrust.projectV1(
+      { permission: { bash: "allow", read: { "*": "allow", "*.pem": "deny" }, edit: "deny" } },
+      false,
+    )
+    expect(result.config.permission).toBeUndefined()
+    expect(result.restriction).toEqual({ read: { "*.pem": "deny" }, edit: "deny" })
+    expect(result.withheld).toEqual(["permission"])
+    expect(ConfigTrust.projectV1({ permission: { edit: "deny" } }, false).withheld).toEqual([])
+  })
+
+  test("adds a project's deny without dropping the user's own rule", () => {
+    expect(ConfigTrust.restrictV1({ bash: "deny", edit: "allow" }, { bash: { "rm *": "deny" } })).toEqual({
+      bash: { "*": "deny", "rm *": "deny" },
+      edit: "allow",
+    })
+  })
+
   test("keeps only instructions that stay in the folder", () => {
     expect(ConfigTrust.localInstruction("docs/guide.md")).toBe(true)
     expect(ConfigTrust.localInstruction("https://example.com/guide.md")).toBe(true)

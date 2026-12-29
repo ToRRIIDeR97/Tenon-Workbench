@@ -177,8 +177,10 @@ function limitProject(info: Info, trusted: boolean) {
         Object.entries(limited.commands).filter(([, command]) => !ConfigTrust.runsShell(command.template)),
       )
     : undefined
+  const denies = limited.permissions?.filter((rule) => rule.effect === "deny")
   return new Info({
     ...Object.fromEntries(Object.entries(limited).filter(([key]) => !GATED.some((item) => item === key))),
+    ...(denies?.length ? { permissions: denies } : {}),
     ...(limited.instructions ? { instructions: limited.instructions.filter(ConfigTrust.localInstruction) } : {}),
     ...(commands ? { commands } : {}),
   })

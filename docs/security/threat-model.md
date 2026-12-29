@@ -2772,9 +2772,14 @@ folder stays unapproved. Until a folder is approved:
   and its skills there aren't loaded, because custom code and skill folders run
   or widen access as the user.
 - The keys `mcp`, `plugin`, `lsp`, `formatter`, `provider`, `shell`,
-  `references`, `skills`, `permissions`, `agents`, `default_agent` and
+  `references`, `skills`, `agent(s)`, `mode`, `default_agent` and
   `experimental` are dropped, and `instructions` entries that are
   absolute, home-relative or climb with `..` are dropped.
+- Permission rules only tighten: `deny` entries in `permission(s)` and `false`
+  entries in the legacy `tools` map stay, and every `allow` and `ask` is
+  dropped (an `ask` could otherwise soften the user's own `deny`). A project
+  `deny` is laid over the finished config (`ConfigTrust.restrictV1`), so it
+  never replaces one of the user's rules with a narrower one.
 - `{env:}` and `{file:}` stay as literal text, so a config can't put a secret
   in a URL or header. A file that only decodes once its variables expand, such
   as one with a number supplied by `{env:}`, is skipped until approval, so its
@@ -2784,8 +2789,9 @@ folder stays unapproved. Until a folder is approved:
   (`ConfigTrust.commandsV1`). That block runs in a shell without asking each
   time the command is used, and a project command can replace a built-in one
   such as `/review`. Commands that only send text still load.
-- Its `.tenon`/`.opencode` `agent(s)` and `command(s)` folders aren't read, so
-  it can't replace a built-in agent or widen what one may do. In every folder,
+- Its `.tenon`/`.opencode` `agent(s)` and `mode(s)` files aren't applied (and,
+  for the V2 runner, `command(s)` folders aren't read), so it can't replace a
+  built-in agent or widen what one may do. In every folder,
   an agent or command file that is a symlink resolving outside its folder is
   skipped.
 - Skills under the folder's own `.claude` and `.agents` folders (inside the
@@ -2794,7 +2800,8 @@ folder stays unapproved. Until a folder is approved:
 - Nothing is written into the folder: no `$schema` line, `.gitignore` or
   dependency install.
 
-Other keys, such as `model` and `username`, still apply. The user's own `~/.tenon` and
+Other keys, such as `model` and `username`, still apply. Everything dropped is
+named in `withheld`, so the trust prompt offers it. The user's own `~/.tenon` and
 `~/.opencode` are never project folders, even when a folder with no repository
 walks up past them. A linked Git worktree is its own folder, so it needs its own
 approval. When something was withheld, `GET /config/trust` names it and the app

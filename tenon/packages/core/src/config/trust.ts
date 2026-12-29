@@ -74,6 +74,39 @@ export function agentsV1<T extends { permission?: ConfigPermissionV1.Info }>(age
   ) as Record<string, T>
 }
 
+export function deniesV1(permission: ConfigPermissionV1.Info) {
+  const entries: [string, ConfigPermissionV1.Rule][] = []
+  for (const [action, rule] of Object.entries(permission)) {
+    if (typeof rule === "string") {
+      if (rule === "deny") entries.push([action, rule])
+      continue
+    }
+    const kept = Object.entries(rule ?? {}).filter(([, effect]) => effect === "deny")
+    if (kept.length) entries.push([action, Object.fromEntries(kept)])
+  }
+  return Object.fromEntries(entries) as ConfigPermissionV1.Info
+}
+
+const countRules = (permission: ConfigPermissionV1.Info) =>
+  Object.values(permission).reduce(
+    (total, rule) => total + (typeof rule === "string" ? 1 : Object.keys(rule ?? {}).length),
+    0,
+  )
+
+export function restrictV1(permission: ConfigPermissionV1.Info, restriction: ConfigPermissionV1.Info) {
+  const result: Record<string, ConfigPermissionV1.Rule | undefined> = { ...permission }
+  for (const [action, rule] of Object.entries(restriction)) {
+    const current = result[action]
+    if (rule === undefined) continue
+    if (typeof rule === "string") {
+      result[action] = rule
+      continue
+    }
+    result[action] = { ...(typeof current === "string" ? { "*": current } : current), ...rule }
+  }
+  return result as ConfigPermissionV1.Info
+}
+
 export const EXTERNAL_DIRS = [".claude", ".agents"] as const
 export const EXTERNAL_SKILLS = "skills/**/SKILL.md"
 
@@ -97,26 +130,44 @@ const GATED_V1 = [
   "references",
   "reference",
   "skills",
+  "agent",
+  "mode",
+  "default_agent",
+  "experimental",
 ] as const
 
 export function projectV1<T extends ConfigV1.Info>(config: T, trusted: boolean) {
-  const limited = {
-    ...config,
-    ...(config.permission ? { permission: permissionV1(config.permission) } : {}),
-    ...(config.tools
-      ? {
-          tools: Object.fromEntries(
-            Object.entries(config.tools).filter(([tool, on]) => !loosens(tool, "*", on ? "allow" : "deny")),
-          ),
-        }
-      : {}),
-    ...(config.agent ? { agent: agentsV1(config.agent) } : {}),
-    ...(config.mode ? { mode: agentsV1(config.mode) } : {}),
-  } as T
-  if (trusted) return { config: limited, withheld: [] as string[] }
+  if (trusted) {
+    return {
+      config: {
+        ...config,
+        ...(config.permission ? { permission: permissionV1(config.permission) } : {}),
+        ...(config.tools
+          ? {
+              tools: Object.fromEntries(
+                Object.entries(config.tools).filter(([tool, on]) => !loosens(tool, "*", on ? "allow" : "deny")),
+              ),
+            }
+          : {}),
+        ...(config.agent ? { agent: agentsV1(config.agent) } : {}),
+        ...(config.mode ? { mode: agentsV1(config.mode) } : {}),
+      } as T,
+      withheld: [] as string[],
+    }
+  }
 
+  const limited = { ...config } as T
   const withheld: string[] = GATED_V1.filter((key) => config[key] !== undefined)
   GATED_V1.forEach((key) => delete limited[key])
+  const restriction = config.permission ? deniesV1(config.permission) : undefined
+  delete limited.permission
+  if (config.permission && restriction && countRules(restriction) < countRules(config.permission)) {
+    withheld.push("permission")
+  }
+  if (config.tools) {
+    limited.tools = Object.fromEntries(Object.entries(config.tools).filter(([, on]) => !on))
+    if (Object.values(config.tools).some(Boolean)) withheld.push("tools")
+  }
   if (config.instructions) {
     limited.instructions = config.instructions.filter(localInstruction)
     if (limited.instructions.length < config.instructions.length) withheld.push("instructions")
@@ -126,5 +177,5 @@ export function projectV1<T extends ConfigV1.Info>(config: T, trusted: boolean) 
     limited.command = commands.commands
     if (commands.withheld) withheld.push("commands")
   }
-  return { config: limited, withheld }
+  return { config: limited, withheld, restriction }
 }

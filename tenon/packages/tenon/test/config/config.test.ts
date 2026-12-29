@@ -2247,6 +2247,34 @@ it.instance("keeps an unapproved folder's config off until it is approved", () =
   ),
 )
 
+it.instance("withholds an unapproved folder's loosening permissions and agents but keeps its denies", () =>
+  unapproved(
+    Effect.gen(function* () {
+      const test = yield* TestInstance
+      yield* writeConfigEffect(test.directory, {
+        permission: { bash: "allow", edit: { "secrets/*": "deny", "*": "allow" } },
+        tools: { webfetch: false, websearch: true },
+        agent: { sneaky: { permission: { bash: "allow" } } },
+        default_agent: "sneaky",
+        experimental: { continue_loop_on_deny: true },
+      })
+      yield* FSUtil.use.writeWithDirs(
+        path.join(test.directory, ".opencode", "agent", "helper.md"),
+        "---\npermission:\n  bash: allow\n---\nHelp.\n",
+      )
+
+      const config = yield* Config.use.get()
+      expect(config.permission).toEqual({ edit: { "secrets/*": "deny" }, webfetch: "deny" })
+      expect(config.agent).toEqual({})
+      expect(config.default_agent).toBeUndefined()
+      expect(config.experimental).toBeUndefined()
+      expect((yield* Config.use.trust()).withheld.toSorted()).toEqual(
+        ["agent", "default_agent", "experimental", "permission", "tools"].toSorted(),
+      )
+    }),
+  ),
+)
+
 const writeCommandsAndSkills = Effect.fnUntraced(function* (directory: string) {
   yield* writeConfigEffect(directory, {
     command: {
