@@ -495,7 +495,10 @@ contiguous sequence numbers. Quiet threads are compressed instead
 ([Thread packs](architecture/README.md#thread-packs)), so the first start after
 this update spends some minutes in the background packing existing threads.
 Freed pages are reused, and a start that finds at least 16 MB and a quarter of
-the file free runs `VACUUM` once, which needs free disk space for a copy. Until
+the file free gives them back in small steps while requests keep running. A
+database made before stepwise reclaiming runs a full `VACUUM` the first time
+instead, which holds the database while it runs and needs free disk space for a
+copy; that converts it. Until
 the pre-migration backups age out, they still hold the old size.
 `tenon debug events` prints rows and stored bytes per event type.
 

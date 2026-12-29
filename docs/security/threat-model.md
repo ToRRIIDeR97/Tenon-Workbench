@@ -835,8 +835,15 @@ logged but keep Codex's wording). A Session whose agent the Location no longer
 defines is checked against the default agent's rules; only a Location with no
 selectable agent denies everything.
 
-Known gaps: interrupting a Run doesn't stop the tasks it delegated. An ACP
-agent without HTTP MCP support gets neither delegation nor `ask_user`.
+An ACP agent without HTTP MCP support reaches MCP servers through a stdio
+bridge process. The bridge gets only a `127.0.0.1` address with a random
+256-bit path; `core/src/harness/mcp-relay.ts` adds the configured headers in
+the server's own process, accepts only `POST` on a known path, and closes with
+the session. The agent and its other child processes can still read that
+address and use the server while the session is open, but they never hold the
+credential itself.
+
+Known gaps: interrupting a Run doesn't stop the tasks it delegated.
 
 ### Computer use through the Cua Driver
 

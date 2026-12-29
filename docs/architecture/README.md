@@ -1369,10 +1369,14 @@ or workspace (`{ error: "inside_workspace" }`).
   database creates it and backfills it when any of its tables or triggers is
   missing, for example after a migration rebuilt `session_message` or `part`
   (about 5 s per 100k messages, once); a failure to build it is logged and
-  search keeps the scan. A listening server builds it, and reclaims free
-  database space with `VACUUM`, 2 seconds after the database opens instead of
-  before it listens; search scans until every table and trigger exists. Both
-  still hold the single database connection while they run. Moving a message into a pack
+  search keeps the scan. A listening server builds it, and then reclaims free
+  database space, 2 seconds after the database opens instead of before it
+  listens. The build commits 50 rows at a time and lets requests run in
+  between; `thread_search_v2_backfill` records how far it got, so a restart
+  continues there, and search scans until that table is dropped. Older rows
+  take the low document IDs a placeholder row reserves, so rows written
+  meanwhile still rank as newer. Free pages go back 256 at a time
+  (`auto_vacuum = INCREMENTAL`). Moving a message into a pack
   ([Thread packs](#thread-packs)) changes no text and leaves the index alone;
   a rebuild reads packed messages back through their pack.
   The three sources run concurrently. Page search and backlinks read pages
@@ -2049,8 +2053,9 @@ Without the fff index, file search keeps a listing for 30 seconds while the
 location's watcher runs and drops it when a file is added or removed, or an
 ignore file changes; folders the watcher ignores can lag by those 30 seconds.
 With no watcher the listing lasts 3 seconds. The watcher collects changes for
-75 ms and publishes each path's repeated updates once. From 50,000 entries the
-native matcher filters off the main thread.
+75 ms and publishes each path's repeated updates once. From 20,000 entries the
+native matcher filters off the main thread; its order can differ slightly from
+the JavaScript matcher used below that.
 
 ### Idle instances and locations
 
@@ -2873,8 +2878,13 @@ options considered are in [ADR-011](../adr/ADR-011-cross-harness-delegation.md).
   bound to the Run that owns the runtime and revoked when the runtime closes.
   Requests with an `Origin` header are refused.
 - ACP agents receive the server in `session/new` and `session/load` as
-  `{ type: "http", name: "tenon", url, headers }`, but only when they advertise
-  `mcpCapabilities.http` (Claude Code's `claude-agent-acp` adapter does).
+  `{ type: "http", name: "tenon", url, headers }` when they advertise
+  `mcpCapabilities.http` (Claude Code's `claude-agent-acp` adapter does). Any
+  other ACP agent gets a stdio bridge process per HTTP server
+  (`mcp-stdio-bridge.ts`), which posts to a loopback relay in the server
+  (`mcp-relay.ts`). The relay adds the server's headers, so no credential
+  reaches the agent's or the bridge's environment, and closes with the
+  session. It works the same on Windows and macOS.
   Codex receives `-c mcp_servers.tenon.url=…`,
   `bearer_token_env_var="TENON_DELEGATION_TOKEN"` and `tool_timeout_sec=660`
   ahead of `app-server`, and the token in that environment variable.
