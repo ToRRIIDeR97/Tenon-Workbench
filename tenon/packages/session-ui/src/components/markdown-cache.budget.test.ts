@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import {
-  getCachedMarkdown,
-  MARKDOWN_CACHE_BYTES,
-  MARKDOWN_CACHE_ENTRIES,
-  touchCachedMarkdown,
-} from "./markdown-cache"
+import { getCachedMarkdown, MARKDOWN_CACHE_BYTES, MARKDOWN_CACHE_ENTRIES, touchCachedMarkdown } from "./markdown-cache"
 
 const entry = (size: number) => ({ raw: "r".repeat(size), hash: "h", html: "" })
 

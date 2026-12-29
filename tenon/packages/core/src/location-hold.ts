@@ -3,7 +3,9 @@ import { canonicalDirectory } from "./util/directory"
 
 const holds = new Map<string, Set<{ readonly ref: string; readonly release: () => void }>>()
 
-export class Service extends Context.Service<Service, { readonly hold: () => () => void }>()("@tenon/v2/LocationHold") {}
+export class Service extends Context.Service<Service, { readonly hold: () => () => void }>()(
+  "@tenon/v2/LocationHold",
+) {}
 
 export function held(directory: string) {
   return holds.has(canonicalDirectory(directory))
