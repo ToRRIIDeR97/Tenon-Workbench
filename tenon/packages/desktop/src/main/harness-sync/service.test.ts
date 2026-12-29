@@ -74,3 +74,28 @@ test("a stable outside edit is uploaded and reaches the other harnesses", async 
   expect((await sync.setDeviceName("Desk")).deviceName).toBe("Desk")
   expect((await sync.disconnect()).syncFile).toBeUndefined()
 })
+
+test("the poll stops while no sync file is connected and resumes on connect", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tenon-harness-sync-idle-"))
+  const drive = path.join(dir, "harness-sync.json")
+  const sync = createHarnessSync({
+    locations: sandboxedLocations(path.join(dir, "home")),
+    dataDir: path.join(dir, "data"),
+    pickNewFile: async () => drive,
+    pickExistingFile: async () => drive,
+    changed: () => undefined,
+  })
+  const settle = async (idle: boolean) => {
+    for (let attempt = 0; attempt < 100 && sync.testing.idle() !== idle; attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(sync.testing.idle()).toBe(idle)
+  }
+
+  sync.start()
+  await settle(true)
+  await sync.createSyncFile(undefined)
+  await settle(false)
+  await sync.disconnect()
+  sync.stop()
+  await rm(dir, { recursive: true, force: true })
+})
