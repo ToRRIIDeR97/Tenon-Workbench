@@ -1699,7 +1699,9 @@ assistant that spans workspaces, with its own threads, memory and routines.
   main window's session and navigation policy, its saved position, and the renderer at `?surface=widget`;
   it is in `windowIDs` (so trusted IPC accepts it) but not the registry (so it never restores as a main
   window). `main/widget.ts` creates it on first show and toggles it from the global shortcut
-  `CommandOrControl+Alt+Space` (or `CommandOrControl+Alt+W` when another app holds it; `widget.log` says which) and the `desktop.widget.toggle` command; its close button hides it. Closing the last main window closes it too, so the app quits as before (on Windows; macOS keeps running). The renderer
+  `CommandOrControl+Alt+Space` (or `CommandOrControl+Alt+W` when another app holds it; `widget.log` says which) and the `desktop.widget.toggle` command; its close button hides it. After a minute hidden the window is closed
+  (`idle-window.ts`), unless it holds typed text; its position and finished-thread list are kept, and the next
+  show opens a fresh one. Closing the last main window closes it too, so the app quits as before (on Windows; macOS keeps running). The renderer
   sizes it to its card (`widget-resize`), and "Open in Tenon" (`widget-open-in-app`, app routes only) focuses a
   main window, opening one when none is left, and sends it `navigate`. With `surface="widget"`, `AppInterface`
   renders `WidgetLayout` (server data, `LayoutProvider`, `ModelsProvider`, agent writes and the Command
@@ -4703,7 +4705,7 @@ network) and theme variables, sizes it as the chat would (the ~760px column,
 at most 640px tall), measures every `<text>` and returns a PNG plus a list of
 problems (`svg-report.ts`): overlapping labels, text past the shape it sits
 in, text cut off by the viewBox, and text under 9px once scaled. Renders run
-one at a time. `ChatDisplay.svgGuidance` tells agents to use it whenever it's
+one at a time, and the window is destroyed a minute after the last one. `ChatDisplay.svgGuidance` tells agents to use it whenever it's
 listed. The page falls back to Segoe UI or the system font, so widths can
 differ slightly from the chat's Inter.
 
