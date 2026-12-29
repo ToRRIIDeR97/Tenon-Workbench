@@ -713,8 +713,12 @@ export function createServerSession(
           )
         })()
       : undefined
+    const unchanged =
+      !!source &&
+      source.length === page.source?.length &&
+      source.every((message, index) => message === page.source?.[index])
     const projected =
-      page.projectSource && source
+      page.projectSource && source && !unchanged
         ? (() => {
             const normalized = normalizeSessionMessages(sessionID, source)
             return {
