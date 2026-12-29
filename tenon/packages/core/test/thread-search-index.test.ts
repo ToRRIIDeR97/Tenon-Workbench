@@ -112,4 +112,13 @@ describe("ThreadSearchIndex", () => {
       expect((yield* ThreadSearch.search("stale", 8)).map((hit) => hit.id)).toEqual(["ses_a"])
     }),
   )
+
+  it.effect("search scans while part of the index is missing", () =>
+    Effect.gen(function* () {
+      const db = yield* setup
+      yield* db.run(`DROP TRIGGER ${ThreadSearchIndex.PREFIX}_session_message_ai`)
+      yield* db.run(message("msg_1", "user", 1, JSON.stringify({ text: "written while stale" })))
+      expect((yield* ThreadSearch.search("stale", 8)).map((hit) => hit.id)).toEqual(["ses_a"])
+    }),
+  )
 })

@@ -21,7 +21,17 @@ export interface Interface {
   db: DatabaseShape
 }
 
+export const MAINTENANCE_DELAY = "2 seconds"
+
+let maintenanceDeferred = false
+
+export const deferMaintenance = () => {
+  maintenanceDeferred = true
+}
+
 export class Service extends Context.Service<Service, Interface>()("@tenon/v2/storage/Database") {}
+
+const maintain = (db: DatabaseShape) => ThreadSearchIndex.ensure(db).pipe(Effect.andThen(reclaim(db)))
 
 const layer = (filename: string) =>
   Layer.effect(
@@ -38,8 +48,9 @@ const layer = (filename: string) =>
       yield* db.run("PRAGMA wal_checkpoint(PASSIVE)")
       yield* restrictPermissions(filename)
       yield* DatabaseMigration.apply(db)
-      yield* ThreadSearchIndex.ensure(db)
-      yield* reclaim(db)
+      if (maintenanceDeferred)
+        yield* Effect.sleep(MAINTENANCE_DELAY).pipe(Effect.andThen(maintain(db)), Effect.forkScoped)
+      else yield* maintain(db)
       yield* db.run("PRAGMA analysis_limit = 1000")
       yield* db.run("PRAGMA optimize = 0x10002").pipe(Effect.ignore)
 

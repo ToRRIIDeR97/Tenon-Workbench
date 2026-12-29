@@ -1369,7 +1369,10 @@ or workspace (`{ error: "inside_workspace" }`).
   database creates it and backfills it when any of its tables or triggers is
   missing, for example after a migration rebuilt `session_message` or `part`
   (about 5 s per 100k messages, once); a failure to build it is logged and
-  search keeps the scan. Moving a message into a pack
+  search keeps the scan. A listening server builds it, and reclaims free
+  database space with `VACUUM`, 2 seconds after the database opens instead of
+  before it listens; search scans until every table and trigger exists. Both
+  still hold the single database connection while they run. Moving a message into a pack
   ([Thread packs](#thread-packs)) changes no text and leaves the index alone;
   a rebuild reads packed messages back through their pack.
   The three sources run concurrently. Page search and backlinks read pages

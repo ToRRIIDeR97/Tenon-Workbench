@@ -166,14 +166,7 @@ function backfillPacked(tx: Pick<Database, "all" | "run">) {
 }
 
 export function available(db: Database) {
-  return db
-    .all<{
-      name: string
-    }>(sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${MESSAGE_TEXT_TABLE}, ${PART_TEXT_TABLE})`)
-    .pipe(
-      Effect.map((rows) => rows.length === 2),
-      Effect.orElseSucceed(() => false),
-    )
+  return complete(db).pipe(Effect.orElseSucceed(() => false))
 }
 
 function matchQuery(query: string) {

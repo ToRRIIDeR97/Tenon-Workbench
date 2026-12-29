@@ -9,6 +9,7 @@ import { createServer } from "node:http"
 import { MDNS } from "./mdns"
 import { ServerNetworkGuard } from "./network-guard"
 import { Flag } from "@tenon/core/flag/flag"
+import { Database } from "@tenon/core/database/database"
 import { HttpApiApp } from "./routes/instance/httpapi/server"
 import { disposeMiddleware } from "./routes/instance/httpapi/lifecycle"
 import { WebSocketTracker } from "./routes/instance/httpapi/websocket-tracker"
@@ -72,6 +73,7 @@ export let url: URL | undefined
 
 export async function listen(opts: ListenOptions): Promise<Listener> {
   ServerNetworkGuard.assertExposureAllowed(opts.hostname, Flag.TENON_SERVER_PASSWORD)
+  Database.deferMaintenance()
   const listener = await Effect.runPromise(listenEffect(opts))
   return {
     hostname: listener.hostname,
