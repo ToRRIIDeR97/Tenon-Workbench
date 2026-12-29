@@ -3848,7 +3848,11 @@ credentials change, and answers a matching `If-None-Match` with 304. A request w
 models.dev models out of providers that are not connected; the renderer's v2
 bootstrap sends it. The ETag includes that scope. Catalog reads
 (`/api/provider`, `/api/model`) wait until the internal plugin boot that fills
-the catalog has finished (`Catalog.booting`).
+the catalog has finished (`Catalog.booting`). `PluginV2.wait` returns only
+once the plugin's transforms can be read: inside a `State.batch` the waiters are
+released after the batch has reloaded (`State.afterCommit`). The boot adds
+`core/config-reference` ahead of the batched plugins, so a caller that only
+needs references does not wait for the rest of the boot.
 
 While an assistant step runs, its text, reasoning and tool items live in
 `session_message_item`, one row each, and its `session_message` row carries

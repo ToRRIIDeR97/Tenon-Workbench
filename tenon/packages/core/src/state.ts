@@ -20,18 +20,42 @@ export interface Transformable<DraftApi> {
   readonly reload: Reload
 }
 
-const CurrentBatch = Context.Reference<Set<Reload> | undefined>("@tenon/State/CurrentBatch", {
+type Batch = {
+  readonly reloads: Set<Reload>
+  readonly committed: Effect.Effect<void>[]
+  closed: boolean
+}
+
+const CurrentBatch = Context.Reference<Batch | undefined>("@tenon/State/CurrentBatch", {
   defaultValue: () => undefined,
 })
 
+const openBatch = Effect.map(CurrentBatch, (batch) => (batch?.closed ? undefined : batch))
+
 export function batch<A, E, R>(effect: Effect.Effect<A, E, R>) {
   return Effect.gen(function* () {
-    const current = yield* CurrentBatch
-    if (current) return yield* effect
-    const reloads = new Set<Reload>()
-    const result = yield* effect.pipe(Effect.provideService(CurrentBatch, reloads))
-    yield* Effect.forEach(reloads, (reload) => reload(), { discard: true })
-    return result
+    if (yield* openBatch) return yield* effect
+    const pending: Batch = { reloads: new Set(), committed: [], closed: false }
+    return yield* Effect.gen(function* () {
+      const result = yield* effect.pipe(Effect.provideService(CurrentBatch, pending))
+      yield* Effect.forEach(pending.reloads, (reload) => reload(), { discard: true })
+      return result
+    }).pipe(
+      Effect.ensuring(
+        Effect.suspend(() => {
+          pending.closed = true
+          return Effect.all(pending.committed, { discard: true })
+        }),
+      ),
+    )
+  })
+}
+
+export function afterCommit(effect: Effect.Effect<void>) {
+  return Effect.gen(function* () {
+    const current = yield* openBatch
+    if (!current) return yield* effect
+    current.committed.push(effect)
   })
 }
 
@@ -86,9 +110,9 @@ export function create<State, DraftApi>(options: Options<State, DraftApi>): Inte
                 active = false
                 transforms = transforms.filter((item) => item !== transform)
                 return Effect.gen(function* () {
-                  const batch = yield* CurrentBatch
+                  const batch = yield* openBatch
                   if (batch) {
-                    batch.add(reload)
+                    batch.reloads.add(reload)
                     return
                   }
                   yield* materialize()
@@ -102,8 +126,8 @@ export function create<State, DraftApi>(options: Options<State, DraftApi>): Inte
             }),
           )
           yield* Scope.addFinalizer(scope, dispose)
-          const batch = yield* CurrentBatch
-          if (batch) batch.add(reload)
+          const batch = yield* openBatch
+          if (batch) batch.reloads.add(reload)
           else yield* reload()
           return { dispose }
         }),
