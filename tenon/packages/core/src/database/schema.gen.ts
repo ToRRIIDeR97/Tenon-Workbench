@@ -278,6 +278,9 @@ export default {
       yield* tx.run(`CREATE INDEX \`message_time_created_idx\` ON \`message\` (\`time_created\`);`)
       yield* tx.run(`CREATE INDEX \`part_message_id_id_idx\` ON \`part\` (\`message_id\`,\`id\`);`)
       yield* tx.run(
+        `CREATE INDEX \`part_session_time_created_id_idx\` ON \`part\` (\`session_id\`,\`time_created\`,\`id\`);`,
+      )
+      yield* tx.run(
         `CREATE INDEX \`session_input_session_pending_delivery_seq_idx\` ON \`session_input\` (\`session_id\`,\`promoted_seq\`,\`delivery\`,\`admitted_seq\`);`,
       )
       yield* tx.run(
@@ -288,6 +291,9 @@ export default {
       )
       yield* tx.run(
         `CREATE INDEX \`session_message_item_message_item_idx\` ON \`session_message_item\` (\`message_id\`,\`item_id\`,\`ordinal\`);`,
+      )
+      yield* tx.run(
+        `CREATE INDEX \`session_message_item_type_message_idx\` ON \`session_message_item\` (\`type\`,\`message_id\`);`,
       )
       yield* tx.run(
         `CREATE UNIQUE INDEX \`session_message_session_seq_idx\` ON \`session_message\` (\`session_id\`,\`seq\`);`,

@@ -156,7 +156,8 @@ describe("thread packs", () => {
       expect(yield* packAll).toBe(1)
       expect((yield* db.select().from(EventTable).all()).length).toBe(0)
       expect(yield* stored("blob")).toBe(8)
-      expect(yield* observe).toEqual(before)
+      expect(yield* observe).toEqual({ ...before, short: [] })
+      expect(before.short).toHaveLength(1)
       expect(before.long).toHaveLength(1)
       expect(before.mentions.length).toBeGreaterThan(0)
       expect(before.otherRepo).toEqual([])
@@ -305,6 +306,32 @@ describe("thread packs", () => {
         params: { [constants.ZSTD_c_compressionLevel]: 19 },
       })
       expect(ThreadPackCodec.decodeRows(old)(0)).toBe("kept")
+    }),
+  )
+
+  it.effect("measures only threads that changed since the last sweep", () =>
+    Effect.gen(function* () {
+      const db = yield* seed
+      for (let index = 0; index < 4; index++) yield* turn(index)
+      expect((yield* EventStore.sequences(db)).map((item) => item.aggregateID)).toEqual([sessionID])
+      expect(yield* EventStore.pendingBytes(db, sessionID)).toBeGreaterThan(4_000)
+      expect(yield* EventStore.pendingBytes(db, "ses_missing")).toBe(0)
+    }),
+  )
+
+  it.effect("uses the thread indexes for part and item lookups", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const plan = (query: ReturnType<typeof sql>) =>
+        db
+          .all<{ detail: string }>(sql`EXPLAIN QUERY PLAN ${query}`)
+          .pipe(Effect.map((rows) => rows.map((row) => row.detail).join("; ")))
+      expect(yield* plan(sql`SELECT data FROM part WHERE session_id = 'a' ORDER BY time_created, id`)).toContain(
+        "part_session_time_created_id_idx",
+      )
+      expect(yield* plan(sql`SELECT message_id FROM session_message_item WHERE type = 'text'`)).toContain(
+        "session_message_item_type_message_idx",
+      )
     }),
   )
 })

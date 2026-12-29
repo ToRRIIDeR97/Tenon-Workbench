@@ -62,7 +62,12 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
     .orderBy(desc(SessionTable.time_updated))
     .limit(ROW_LIMIT)
     .all()
-  const indexed = [...needle].length >= ThreadSearchIndex.MIN_INDEXED_QUERY && (yield* ThreadSearchIndex.available(db))
+  const long = [...needle].length >= ThreadSearchIndex.MIN_INDEXED_QUERY
+  const indexed = long && (yield* ThreadSearchIndex.available(db))
+  const scan = (data: typeof SessionMessageTable.data | typeof PartTable.data) =>
+    long
+      ? sql`(typeof(${data}) = 'blob' OR ${data} LIKE ${pattern} ESCAPE '\\')`
+      : sql`(typeof(${data}) = 'text' AND ${data} LIKE ${pattern} ESCAPE '\\')`
   const liveText = db
     .select({ id: SessionMessageItemTable.message_id })
     .from(SessionMessageItemTable)
@@ -91,7 +96,7 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
           or(
             indexed
               ? sql`${SessionMessageTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.MESSAGE_TEXT_TABLE, needle)})`
-              : sql`(typeof(${SessionMessageTable.data}) = 'blob' OR ${SessionMessageTable.data} LIKE ${pattern} ESCAPE '\\')`,
+              : scan(SessionMessageTable.data),
             inArray(SessionMessageTable.id, liveText),
           ),
         ),
@@ -112,7 +117,7 @@ export const search = Effect.fn("ThreadSearch.search")(function* (query: string,
           live,
           indexed
             ? sql`${PartTable.id} IN (${ThreadSearchIndex.candidates(ThreadSearchIndex.PART_TEXT_TABLE, needle)})`
-            : sql`(typeof(${PartTable.data}) = 'blob' OR ${PartTable.data} LIKE ${pattern} ESCAPE '\\')`,
+            : scan(PartTable.data),
         ),
       )
       .orderBy(desc(PartTable.time_created), desc(PartTable.id))

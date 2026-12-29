@@ -1353,7 +1353,9 @@ or workspace (`{ error: "inside_workspace" }`).
   all of its trigrams and the text check below drops the false matches; a
   2-character query, or a database whose
   SQLite lacks FTS5 trigram or contentless delete (3.43+), falls back to
-  bounded `LIKE` scans over `session_message.data` and `part.data`. Either way
+  bounded `LIKE` scans over `session_message.data` and `part.data`. A query
+  below three characters scans only rows stored as text, so it does not look
+  inside [thread packs](#thread-packs); titles are always searched. Either way
   a row is kept only when the user's or assistant's visible text holds the
   query, archived threads left out. The index
   (`core/src/database/thread-search-index.ts`) holds only visible text: user
@@ -3859,7 +3861,9 @@ and the message it built in `session_message` (v2) or `message` and `part`
 `thread_pack` rows of up to about 1 MB, compressed with zstd, which takes about
 a tenth of the space. It looks 30 seconds after start and then every two
 minutes, and only at threads that have had no event for a minute and no run in
-progress. A running step, shell rows and rows under 256 bytes stay as they are.
+progress. A running step, shell rows and rows under 256 bytes stay as they are. A
+sweep reads each thread's event sequence number and measures only the threads
+whose number moved since the last sweep.
 
 - A pack has two frames. `data` holds the message rows; `events` holds the
   events, compressed against the rows because they repeat them. Opening a

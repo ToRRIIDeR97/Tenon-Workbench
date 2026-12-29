@@ -98,7 +98,10 @@ export const PartTable = sqliteTable(
     ...Timestamps,
     data: text({ mode: "json" }).notNull().$type<V1PartData>(),
   },
-  (table) => [index("part_message_id_id_idx").on(table.message_id, table.id)],
+  (table) => [
+    index("part_message_id_id_idx").on(table.message_id, table.id),
+    index("part_session_time_created_id_idx").on(table.session_id, table.time_created, table.id),
+  ],
 )
 
 export const TodoTable = sqliteTable(
@@ -153,6 +156,7 @@ export const SessionMessageItemTable = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.message_id, table.ordinal] }),
     index("session_message_item_message_item_idx").on(table.message_id, table.item_id, table.ordinal),
+    index("session_message_item_type_message_idx").on(table.type, table.message_id),
   ],
 )
 

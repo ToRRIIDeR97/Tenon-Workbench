@@ -153,13 +153,20 @@ function open(db: DatabaseService, id: number) {
     )
 }
 
-export const pending = (db: DatabaseService) =>
+export const sequences = (db: DatabaseService) =>
   db
-    .all<{
-      aggregateID: string
-      bytes: number
-    }>(sql`SELECT aggregate_id AS aggregateID, sum(octet_length(data)) AS bytes FROM event GROUP BY aggregate_id`)
+    .all<{ aggregateID: string; seq: number }>(sql`SELECT aggregate_id AS aggregateID, seq FROM event_sequence`)
     .pipe(Effect.orDie)
+
+export const pendingBytes = (db: DatabaseService, aggregateID: string) =>
+  db
+    .get<{
+      bytes: number | null
+    }>(sql`SELECT sum(octet_length(data)) AS bytes FROM event WHERE aggregate_id = ${aggregateID}`)
+    .pipe(
+      Effect.orDie,
+      Effect.map((row) => row?.bytes ?? 0),
+    )
 
 export const packNext = Effect.fn("EventStore.packNext")(function* (db: DatabaseService, aggregateID: string) {
   const events = yield* nextEvents(db, aggregateID)
