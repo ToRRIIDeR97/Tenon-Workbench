@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test"
 import { isAllowedCorsOrigin } from "@tenon/server/cors"
 
 describe("isAllowedCorsOrigin", () => {
-  test("allows local development, the desktop renderer and configured origins", () => {
+  test("allows only the desktop renderer and configured origins", () => {
     expect(isAllowedCorsOrigin(undefined)).toBe(true)
-    expect(isAllowedCorsOrigin("http://localhost:3000")).toBe(true)
-    expect(isAllowedCorsOrigin("http://127.0.0.1:4096")).toBe(true)
+    expect(isAllowedCorsOrigin("http://localhost:3000")).toBe(false)
+    expect(isAllowedCorsOrigin("http://127.0.0.1:4096")).toBe(false)
+    expect(isAllowedCorsOrigin("http://localhost:3000", { cors: ["http://localhost:3000"] })).toBe(true)
     expect(isAllowedCorsOrigin("oc://renderer")).toBe(true)
     expect(isAllowedCorsOrigin("https://custom.example", { cors: ["https://custom.example"] })).toBe(true)
   })

@@ -29,6 +29,13 @@ It correctly bundles Solid in production mode and optimizes the build for the be
 The build is minified and the filenames include the hashes.<br>
 Your app is ready to be deployed!
 
+## Talking to a local server
+
+`tenon serve` on loopback without `TENON_SERVER_PASSWORD` prints a generated
+password (user `opencode`); add it to the server in the app. Run from source it
+accepts the dev server origin `http://localhost:3000`; on another port pass
+`--cors http://localhost:<port>`.
+
 ## E2E Testing
 
 Playwright starts the Vite dev server automatically via `webServer`, and UI tests expect an opencode backend at `localhost:4096` by default.

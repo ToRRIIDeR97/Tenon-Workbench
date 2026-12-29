@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto"
 import { realpath, stat } from "node:fs/promises"
 import { basename, extname, isAbsolute, posix, resolve, win32 } from "node:path"
 import { pathToFileURL } from "node:url"
-import { net, protocol } from "electron"
+import { app, net, protocol } from "electron"
+import { rendererOrigins } from "./renderer-origins"
 import { isUncPath } from "./local-file-policy"
 
 export const fileViewerProtocol = "tenon-file"
@@ -100,7 +101,7 @@ export function registerFileViewerProtocol() {
     if (!response) return new Response("Not found", { status: 404 })
     const headers = new Headers(response.headers)
     const origin = request.headers.get("origin")
-    if (origin && (origin === "oc://renderer" || /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))) {
+    if (origin && rendererOrigins(app.isPackaged).includes(origin)) {
       headers.set("Access-Control-Allow-Origin", origin)
       headers.set("Vary", "Origin")
     }

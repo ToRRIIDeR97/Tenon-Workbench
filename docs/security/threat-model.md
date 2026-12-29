@@ -272,9 +272,14 @@ RunAsNode.
 - **Workspace proxy.** Requests forwarded to a remote workspace lose their
   `authorization` and `cookie` headers and the `auth_token` query parameter.
   Only the target's configured headers supply credentials.
-- **CORS.** The allowlist is `oc://renderer` (exact match), numeric-port
-  `localhost` and `127.0.0.1` origins for development, and origins passed to
-  `Server.listen`. Tauri and `*.opencode.ai` origins are no longer trusted.
+- **CORS.** Exact origins only: `oc://renderer` and the origins passed to
+  `Server.listen` (`cors`, `--cors` or `server.cors` in config). The desktop app
+  adds its dev-server origin when unpackaged, and `tenon serve` run from source
+  adds `http://localhost:3000` and `http://127.0.0.1:3000` for `dev:web`. No
+  other localhost port is trusted, nor are Tauri or `*.opencode.ai`.
+- **Generated password.** `tenon serve` on a loopback address with no
+  `TENON_SERVER_PASSWORD` generates one and prints it once to stdout, not
+  through the logger. Clients need it (user `opencode`).
 - **File read route.** `GET /api/fs/read/*` answers with
   `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`
   and `Content-Disposition: attachment`, so an `.html` or `.svg` file in the
@@ -282,11 +287,13 @@ RunAsNode.
   encoding doesn't decode is a 400, not a crash.
 - **Host and Origin guard.** A listener bound to a loopback address answers
   only a `Host` of `localhost`, `127.x.x.x`, `[::1]` or its own hostname (any
-  port), so a DNS-rebound page is refused with 403. A request that carries an
+  port), so a DNS-rebound page is refused with 403. A listener bound wider
+  requires some `Host` and relies on its password against rebinding. On both, a
+  request without `Host` is refused, and one that carries an
   `Origin` must match the CORS allowlist or name the same host as `Host` (the
   server's own web UI), else 403, whatever the route or method. CLI and TUI
-  clients send no `Origin`. A listener bound wider (with a password) keeps
-  only the CORS and credential checks (`httpapi/middleware/host-guard.ts`).
+  clients send no `Origin` (`httpapi/middleware/host-guard.ts`). A reverse proxy
+  that rewrites `Host` needs its public origin in `cors`.
 - **Provider keys file.** `auth.json` is written to a sibling temp file
   created with mode `0600` and renamed over the old one (Windows ignores the
   mode; the file inherits the profile ACL, and a rename blocked by a brief

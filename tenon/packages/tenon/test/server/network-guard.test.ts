@@ -14,9 +14,10 @@ test("a password allows any hostname", () => {
 })
 
 test("a loopback listener answers only loopback Host names and its own hostname", () => {
-  for (const host of ["127.0.0.1:4096", "localhost:4096", "LOCALHOST", "[::1]:4096", "127.0.0.2:80", undefined])
+  for (const host of ["127.0.0.1:4096", "localhost:4096", "LOCALHOST", "[::1]:4096", "127.0.0.2:80"])
     expect(ServerNetworkGuard.isAllowedHost(host, "127.0.0.1")).toBe(true)
   expect(ServerNetworkGuard.isAllowedHost("[::1]:4096", "::1")).toBe(true)
+  expect(ServerNetworkGuard.isAllowedHost(undefined, "127.0.0.1")).toBe(false)
   for (const host of [
     "evil.example:4096",
     "127.0.0.1.nip.io:4096",

@@ -66,6 +66,7 @@ export type ServeOpts = SpawnOpts & {
 }
 
 export type ServeHandle = {
+  readonly password: string
   readonly url: string
   readonly hostname: string
   readonly port: number
@@ -159,11 +160,13 @@ export function withCliFixture<A, E>(
 
       const readyRe = /listening on (http:\/\/([^\s:]+):(\d+))/
       const readyDeferred = yield* Deferred.make<{ url: string; hostname: string; port: number }>()
+      const generated = { password: "" }
       yield* Effect.forkScoped(
         fromBunStream("stdout", () => proc.stdout).pipe(
           Stream.decodeText(),
           Stream.splitLines,
           Stream.runForEach((line) => {
+            generated.password = line.match(/generated one .*: (\S+)$/)?.[1] ?? generated.password
             const m = line.match(readyRe)
             return m ? Deferred.succeed(readyDeferred, { url: m[1], hostname: m[2], port: Number(m[3]) }) : Effect.void
           }),
@@ -189,6 +192,7 @@ export function withCliFixture<A, E>(
         url: match.url,
         hostname: match.hostname,
         port: match.port,
+        password: generated.password,
         kill: () => {
           proc.kill()
         },
