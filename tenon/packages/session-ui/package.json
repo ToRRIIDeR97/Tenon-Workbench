@@ -14,6 +14,7 @@
     "./step-kind": "./src/components/step-kind.ts",
     "./markdown-stream": "./src/components/markdown-stream.ts",
     "./markdown-cache": "./src/components/markdown-cache.tsx",
+    "./markdown-copy": "./src/components/markdown-copy.ts",
     "./design-fence": "./src/components/design-fence.ts",
     "./preview-frame": "./src/components/preview-frame.ts",
     "./view-window": "./src/components/view-window.ts",

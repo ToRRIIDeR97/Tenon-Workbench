@@ -46,6 +46,7 @@
     "./icons/app": "./src/components/app-icons/types.ts",
     "./audio/*": "./src/assets/audio/*",
     "./v2/motion": "./src/v2/components/motion.ts",
+    "./v2/tooltip-delay": "./src/v2/components/tooltip-delay.ts",
     "./v2/*.css": "./src/v2/components/*.css",
     "./v2/*": "./src/v2/components/*.tsx",
     "./v2/styles/*": "./src/v2/styles/*"
