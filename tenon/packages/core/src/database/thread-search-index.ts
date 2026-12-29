@@ -146,7 +146,7 @@ function backfillPacked(tx: Pick<Database, "all" | "run">) {
       let after = 0
       while (true) {
         const rows = yield* tx.all<{ position: number; id: string; type: string | null; data: string }>(
-          `SELECT rowid AS position, id, ${type} AS type, data FROM ${source.table}
+          sql`SELECT rowid AS position, id, ${sql.raw(type)} AS type, data FROM ${sql.identifier(source.table)}
             WHERE typeof(data) = 'blob' AND rowid > ${after} ORDER BY rowid LIMIT ${PACKED_PAGE}`,
         )
         if (rows.length === 0) break

@@ -574,7 +574,9 @@ signs in to Google Drive, keeps the key and token, and adds Settings › Sync.
   the owner claim run in one `BEGIN IMMEDIATE` transaction; the per-event
   transactions inside `EventV2.replay` nest as savepoints (the SQLite client
   is built with `releaseSavepoint`), so a replay that fails partway rolls
-  everything back. Either failure is `unsupported`: no event of that pull
+  everything back. `replayAll` itself (also used by the sync route) writes its
+  whole batch in one transaction, all or nothing, and publishes only after it
+  commits. Either failure is `unsupported`: no event of that pull
   stays, a project row it created is gone, and the local owner is unchanged.
   `diverged` means only that a local event differs from the stored one at
   the same sequence. Before reading segments, the

@@ -31,6 +31,9 @@ const FLAG_OFFSET = 4
 const PACK_OFFSET = 5
 const ROW_OFFSET = 11
 const PULL_LINK = /github\.com\/[^"\s]*\/pull\//i
+const PACKED_TABLE = /\b(?:event|message|part|session_message)\b/i
+
+export const readsPackedRows = (query: string) => PACKED_TABLE.test(query)
 
 export const linked = (data: SQLWrapper) => sql`substr(${data}, ${sql.raw(String(FLAG_OFFSET + 1))}, 1) = x'01'`
 

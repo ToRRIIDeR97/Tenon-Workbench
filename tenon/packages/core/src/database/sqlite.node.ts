@@ -80,9 +80,8 @@ const make = (options: Config) =>
         statement.setReadBigInts(Context.get(fiber.context, Client.SafeIntegers))
         statement.setReturnArrays(false)
         try {
-          return Effect.succeed(
-            packs.rows(statement.all(...(params as SQLInputValue[])) as Array<Record<string, unknown>>),
-          )
+          const rows = statement.all(...(params as SQLInputValue[])) as Array<Record<string, unknown>>
+          return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
             new SqlError({
@@ -101,7 +100,8 @@ const make = (options: Config) =>
         statement.setReadBigInts(Context.get(fiber.context, Client.SafeIntegers))
         statement.setReturnArrays(true)
         try {
-          return Effect.succeed(packs.rows(statement.all(...(params as SQLInputValue[])) as unknown as unknown[][]))
+          const rows = statement.all(...(params as SQLInputValue[])) as unknown as unknown[][]
+          return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
             new SqlError({

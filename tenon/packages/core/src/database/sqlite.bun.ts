@@ -63,7 +63,8 @@ const make = (options: Config) =>
         // @ts-ignore bun-types missing safeIntegers method, fixed in https://github.com/oven-sh/bun/pull/26627
         statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
         try {
-          return Effect.succeed(packs.rows((statement.all(...(params as any)) ?? []) as Array<Record<string, unknown>>))
+          const rows = (statement.all(...(params as any)) ?? []) as Array<Record<string, unknown>>
+          return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
             new SqlError({
@@ -79,7 +80,8 @@ const make = (options: Config) =>
         // @ts-ignore bun-types missing safeIntegers method, fixed in https://github.com/oven-sh/bun/pull/26627
         statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
         try {
-          return Effect.succeed(packs.rows((statement.values(...(params as any)) ?? []) as Array<unknown[]>))
+          const rows = (statement.values(...(params as any)) ?? []) as Array<unknown[]>
+          return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
             new SqlError({
