@@ -97,7 +97,7 @@ const HarnessAssistant: Component<{
     return (data.message[id] ?? []).flatMap((message) => {
       if (message.role !== "user" && message.role !== "assistant") return []
       const text = (data.part[message.id] ?? [])
-        .flatMap((part) => (part.type === "text" ? [readPartText(data.part_text_accum_delta, part)] : []))
+        .flatMap((part) => (part.type === "text" ? [readPartText(part)] : []))
         .join("\n")
       const done = message.role === "user" || message.time.completed !== undefined
       return [{ id: message.id, role: message.role, text, done }]

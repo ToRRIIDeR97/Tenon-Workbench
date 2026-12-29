@@ -217,7 +217,6 @@ export function createServerSession(
     session_message: {} as Record<string, SessionMessageInfo[]>,
     session_queue: {} as Record<string, SessionQueuedInput[] | undefined>,
     part: {} as Record<string, Part[]>,
-    part_text_accum_delta: {} as Record<string, string>,
     session_working(id: string) {
       return (this.session_status[id]?.type ?? "idle") !== "idle"
     },
@@ -234,12 +233,8 @@ export function createServerSession(
   const orphanParts = new Map<string, Set<string>>()
   const removedMessages = new Map<string, Set<string>>()
   const deltaBases = new Map<string, { base: string; sessionID: string }>()
-  const deleteMessageParts = (
-    cache: { part: Record<string, Part[] | undefined>; part_text_accum_delta: Record<string, string | undefined> },
-    messageID: string,
-  ) => {
+  const deleteMessageParts = (cache: { part: Record<string, Part[] | undefined> }, messageID: string) => {
     for (const part of cache.part[messageID] ?? []) {
-      delete cache.part_text_accum_delta[part.id]
       deltaBases.delete(part.id)
     }
     delete cache.part[messageID]
@@ -653,7 +648,8 @@ export function createServerSession(
       const pending = pendingParts.get(sessionID)?.get(item.id)
       const touched = new Set([...(load?.touchedParts.get(item.id) ?? []), ...(pending ?? [])])
       for (const part of fetched) {
-        const accumulated = data.part_text_accum_delta[part.id]
+        const live = data.part[item.id]?.find((current) => current.id === part.id)
+        const accumulated = live && "text" in live ? live.text : undefined
         const base = deltaBases.get(part.id)?.base
         const preserveDelta =
           base !== undefined &&
@@ -676,17 +672,9 @@ export function createServerSession(
         continue
       }
       const partIDs = new Set(parts.map((part) => part.id))
-      setData(
-        "part_text_accum_delta",
-        produce((draft) => {
-          for (const part of data.part[item.id] ?? []) {
-            if (!partIDs.has(part.id) || !touched.has(part.id)) {
-              delete draft[part.id]
-              deltaBases.delete(part.id)
-            }
-          }
-        }),
-      )
+      for (const part of data.part[item.id] ?? []) {
+        if (!partIDs.has(part.id) || !touched.has(part.id)) deltaBases.delete(part.id)
+      }
       setData("part", item.id, reconcile(parts, { key: "id" }))
       orphanParts.get(sessionID)?.delete(item.id)
     }
@@ -1314,11 +1302,6 @@ export function createServerSession(
         deltaBases.delete(part.id)
         trackPartChange(part.sessionID, part.messageID, part.id)
         confirmOptimisticPart(part.sessionID, part.messageID, part)
-        if (data.part_text_accum_delta[part.id] !== undefined)
-          setData(
-            "part_text_accum_delta",
-            produce((draft) => void delete draft[part.id]),
-          )
         const parts = data.part[part.messageID]
         if (!parts) {
           setData("part", part.messageID, [part])
@@ -1360,7 +1343,6 @@ export function createServerSession(
         clearOptimisticPart(props.sessionID, props.messageID, props.partID)
         setData(
           produce((draft) => {
-            delete draft.part_text_accum_delta[props.partID]
             deltaBases.delete(props.partID)
             const parts = draft.part[props.messageID]
             if (!parts) return
@@ -1397,11 +1379,6 @@ export function createServerSession(
         const current = parts[result.index]?.[field]
         if (!deltaBases.has(props.partID) && typeof current === "string")
           deltaBases.set(props.partID, { base: current, sessionID: props.sessionID })
-        setData(
-          "part_text_accum_delta",
-          props.partID,
-          (value) => (value ?? (typeof current === "string" ? current : "")) + props.delta,
-        )
         setData(
           "part",
           props.messageID,
@@ -1546,15 +1523,7 @@ export function createServerSession(
         if (!items)
           optimistic.set(input.sessionID, new Map([[input.message.id, { ...input, parts, confirmedParts: [] }]]))
         setData("message", input.sessionID, (messages = []) => merge(messages, [input.message]).sort(compareMessages))
-        setData(
-          "part_text_accum_delta",
-          produce((draft) => {
-            for (const part of [...(data.part[input.message.id] ?? []), ...parts]) {
-              delete draft[part.id]
-              deltaBases.delete(part.id)
-            }
-          }),
-        )
+        for (const part of [...(data.part[input.message.id] ?? []), ...parts]) deltaBases.delete(part.id)
         setData("part", input.message.id, parts)
       },
       remove(input: { sessionID: string; messageID: string }) {
@@ -1567,7 +1536,6 @@ export function createServerSession(
           setData(
             produce((draft) => {
               for (const part of item.parts) {
-                delete draft.part_text_accum_delta[part.id]
                 deltaBases.delete(part.id)
               }
               const parts = draft.part[input.messageID]

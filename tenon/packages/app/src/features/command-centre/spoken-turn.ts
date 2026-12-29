@@ -9,11 +9,11 @@ const QUIET_REPLY_MS = 1_500
 
 export type SpokenTurn = { update?: { id: string; text: string }; answer: string; done: boolean }
 
-function read(data: CommandTranscript, parts: ReadonlyArray<Part>) {
+function read(parts: ReadonlyArray<Part>) {
   const lastTool = parts.findLastIndex((part) => part.type === "tool")
   const lines = parts.flatMap((part, index) => {
     if (part.type !== "text") return []
-    const text = readPartText(data.part_text_accum_delta, part).trim()
+    const text = readPartText(part).trim()
     return isQuietReply(text) ? [] : [{ id: part.id, text, before: index < lastTool }]
   })
   const update = lines.findLast((line) => line.before)
@@ -24,8 +24,7 @@ function read(data: CommandTranscript, parts: ReadonlyArray<Part>) {
   return { update: update && { id: update.id, text: update.text }, answer: answer || (update?.text ?? "") }
 }
 
-export const spokenAnswer = (data: CommandTranscript, messageID: string) =>
-  read(data, data.part[messageID] ?? []).answer
+export const spokenAnswer = (data: CommandTranscript, messageID: string) => read(data.part[messageID] ?? []).answer
 
 export function spokenTurn(data: CommandTranscript, sessionID: string, after: string | undefined): SpokenTurn {
   const messages = data.message[sessionID] ?? []
@@ -35,10 +34,7 @@ export function spokenTurn(data: CommandTranscript, sessionID: string, after: st
   )
   const last = replies.at(-1)
   return {
-    ...read(
-      data,
-      replies.flatMap((message) => data.part[message.id] ?? []),
-    ),
+    ...read(replies.flatMap((message) => data.part[message.id] ?? [])),
     done: last?.role === "assistant" && last.time.completed !== undefined,
   }
 }

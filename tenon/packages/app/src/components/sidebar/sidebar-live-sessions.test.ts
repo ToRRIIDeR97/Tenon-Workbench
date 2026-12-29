@@ -54,7 +54,6 @@ const childState = () =>
     message: {},
     session_message: {},
     part: {},
-    part_text_accum_delta: {},
   }) as unknown as State
 
 function setup() {

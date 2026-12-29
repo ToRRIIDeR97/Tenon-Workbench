@@ -22,7 +22,6 @@ const transcript = (entries: Entry[]): CommandTranscript => ({
   part: Object.fromEntries(
     entries.map((entry) => [entry.id, [{ id: `${entry.id}-0`, type: "text", text: entry.text } as Part]]),
   ),
-  part_text_accum_delta: {},
 })
 
 describe("reports in the director's finished messages", () => {

@@ -37,9 +37,6 @@ type Data = {
   part: {
     [messageID: string]: Part[]
   }
-  part_text_accum_delta?: {
-    [partID: string]: string
-  }
   mcp?: {
     [name: string]: unknown
   }
