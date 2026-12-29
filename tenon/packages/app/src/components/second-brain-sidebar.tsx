@@ -1,3 +1,4 @@
+import { prefetchPage } from "@/pages/page-loaders"
 import { THREAD_DRAG_PREFIX } from "@/utils/thread-reference"
 import type { Session } from "@opencode-ai/sdk/v2/client"
 import { createMediaQuery } from "@solid-primitives/media"
@@ -209,6 +210,7 @@ export function SecondBrainSidebar() {
               phone={phone()}
               active={railActive(item.id, item.href)}
               onClick={() => navigate(item.href)}
+              onIntent={() => prefetchPage(item.href)}
             />
           )}
         </For>
@@ -326,6 +328,7 @@ function RailItem(props: {
   phone?: boolean
   expanded?: boolean
   onClick: () => void
+  onIntent?: () => void
 }) {
   const wrapper = () => {
     if (props.phone) return "flex min-w-11 flex-1 justify-center"
@@ -342,6 +345,8 @@ function RailItem(props: {
         aria-current={props.active && props.expanded === undefined ? "page" : undefined}
         aria-expanded={props.expanded}
         onClick={props.onClick}
+        onPointerEnter={() => props.onIntent?.()}
+        onFocus={() => props.onIntent?.()}
       >
         <span
           classList={{
