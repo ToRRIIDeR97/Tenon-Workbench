@@ -71,6 +71,7 @@ import { invokeObjectMethod } from "../stdlib/object.js"
 import { promiseStatics, TOOL_CALL_CONCURRENCY } from "../stdlib/promise.js"
 import {
   escapeRegexHint,
+  guardRegexp,
   invokeRegExpMethod,
   matchToValue,
   regexpMethods,
@@ -94,7 +95,10 @@ import {
 import {
   boundedData,
   coerceToNumber,
+  assertBuiltArrayLength,
+  assertBuiltStringLength,
   coerceToString,
+  joinBounded,
   compoundOperators,
   createErrorValue,
   errorBrandName,
@@ -190,8 +194,12 @@ const parseProgram = (code: string): ProgramNode => {
   return parsed as ProgramNode
 }
 
+const WINDOWS_PATH = /(?<![A-Za-z])(?:[A-Za-z]:|\\\\[\w.$-]+)[\\/](?:[^\\/:*?"<>|\r\n'`]*[\\/])*[^\s"'`\\/]*/g
+
 const publicErrorMessage = (message: string): string =>
-  message.replace(/\/(?:Users|home|private|tmp|var\/folders)\/[^\s"'`]+/g, "<redacted-path>")
+  message
+    .replace(/\/(?:Users|home|private|tmp|var\/folders)\/[^\s"'`]+/g, "<redacted-path>")
+    .replace(WINDOWS_PATH, "<redacted-path>")
 
 const normalizeError = (error: unknown): Diagnostic => {
   if (error instanceof InterpreterRuntimeError) {
@@ -358,14 +366,28 @@ const instanceofValue = (lhs: unknown, rhs: unknown, node: AstNode): boolean => 
   )
 }
 
-const MAX_BUILT_STRING_LENGTH = 16 * 1024 * 1024
-
-const assertBuiltStringLength = (length: number, name: string, node: AstNode) => {
-  if (!(length > MAX_BUILT_STRING_LENGTH)) return
-  throw new InterpreterRuntimeError(
-    `String.${name} result would exceed the ${MAX_BUILT_STRING_LENGTH}-character limit.`,
+const assertReplacementLength = (
+  value: string,
+  pattern: string | RegExp,
+  replacement: string,
+  everywhere: boolean,
+  node: AstNode,
+) => {
+  const matches =
+    typeof pattern === "string"
+      ? everywhere
+        ? pattern.length === 0
+          ? value.length + 1
+          : value.split(pattern).length - 1
+        : 1
+      : guardRegexp(() => (pattern.global ? (value.match(pattern)?.length ?? 0) : pattern.test(value) ? 1 : 0), node)
+  const references = replacement.split("$").length - 1
+  const expanded = /\$[`']/.test(replacement) ? matches * value.length : value.length
+  assertBuiltStringLength(
+    value.length + matches * replacement.length + references * expanded,
+    "String.replace result",
     node,
-  ).as("RangeError")
+  )
 }
 
 const invokeStringMethod = (value: string, name: string, args: Array<unknown>, node: AstNode): unknown => {
@@ -424,7 +446,9 @@ const invokeStringMethod = (value: string, name: string, args: Array<unknown>, n
         break
       }
       if (args[0] instanceof SandboxRegExp) {
-        result = value.split((args[0] as SandboxRegExp).regex, optNum(1))
+        const limit = optNum(1)
+        const separator = (args[0] as SandboxRegExp).regex
+        result = guardRegexp(() => value.split(separator, limit), node)
         break
       }
       const requestedLimit = optNum(1)
@@ -460,19 +484,29 @@ const invokeStringMethod = (value: string, name: string, args: Array<unknown>, n
             node,
           )
         }
-        result = name === "replace" ? value.replace(pattern, replacement) : value.replaceAll(pattern, replacement)
+        assertReplacementLength(value, pattern, replacement, name === "replaceAll", node)
+        result = guardRegexp(
+          () => (name === "replace" ? value.replace(pattern, replacement) : value.replaceAll(pattern, replacement)),
+          node,
+        )
         break
       }
       if (name === "replace") {
-        result = value.replace(str(0), str(1))
+        const search = str(0)
+        const replacement = str(1)
+        assertReplacementLength(value, search, replacement, false, node)
+        result = value.replace(search, replacement)
         break
       }
-      result = value.replaceAll(str(0), str(1))
+      const search = str(0)
+      const replacement = str(1)
+      assertReplacementLength(value, search, replacement, true, node)
+      result = value.replaceAll(search, replacement)
       break
     }
     case "match": {
       const pattern = toHostRegex(args[0], name, node)
-      const matched = value.match(pattern)
+      const matched = guardRegexp(() => value.match(pattern), node)
       if (matched === null) return null
       if (pattern.global) return boundedData(matched, "String.match result")
       return matchToValue(matched)
@@ -485,26 +519,27 @@ const invokeStringMethod = (value: string, name: string, args: Array<unknown>, n
           node,
         )
       }
-      return Array.from(value.matchAll(pattern), matchToValue)
+      return guardRegexp(() => Array.from(value.matchAll(pattern), matchToValue), node)
     }
     case "search": {
-      result = value.search(toHostRegex(args[0], name, node))
+      const pattern = toHostRegex(args[0], name, node)
+      result = guardRegexp(() => value.search(pattern), node)
       break
     }
     case "repeat": {
       const count = num(0)
       if (!Number.isFinite(count) || count < 0)
         throw new InterpreterRuntimeError("String.repeat expects a finite non-negative count.", node)
-      assertBuiltStringLength(value.length * Math.floor(count), name, node)
+      assertBuiltStringLength(value.length * Math.floor(count), `String.${name} result`, node)
       result = value.repeat(count)
       break
     }
     case "padStart":
-      assertBuiltStringLength(num(0), name, node)
+      assertBuiltStringLength(num(0), `String.${name} result`, node)
       result = value.padStart(num(0), optStr(1))
       break
     case "padEnd":
-      assertBuiltStringLength(num(0), name, node)
+      assertBuiltStringLength(num(0), `String.${name} result`, node)
       result = value.padEnd(num(0), optStr(1))
       break
     case "charAt":
@@ -529,7 +564,8 @@ const invokeStringMethod = (value: string, name: string, args: Array<unknown>, n
       result = value
       break
     case "concat": {
-      result = value.concat(...args.map((_, index) => str(index)))
+      const parts = [value, ...args.map((_, index) => str(index))]
+      result = joinBounded(parts, "", "String.concat result", node)
       break
     }
     default:
@@ -567,6 +603,7 @@ const invokeArrayStatic = (name: string, args: Array<unknown>, node: AstNode): u
         typeof source === "object" &&
         typeof (source as { length?: unknown }).length === "number"
       ) {
+        assertBuiltArrayLength((source as { length: number }).length, "Array.from result", node)
         return Array.from(source as ArrayLike<unknown>)
       }
       throw new InterpreterRuntimeError("Array.from expects an array, string, Map, Set, or array-like value.", node)
@@ -1641,8 +1678,11 @@ class Interpreter<R> {
     const l = coerceOperand(lhs)
     const r = coerceOperand(rhs)
     switch (operator) {
-      case "+":
-        return (l as string) + (r as string)
+      case "+": {
+        const sum = (l as string) + (r as string)
+        if (typeof sum === "string") assertBuiltStringLength(sum.length, "String concatenation result", node)
+        return sum
+      }
       case "-":
         return (l as number) - (r as number)
       case "*":
@@ -1902,7 +1942,8 @@ class Interpreter<R> {
     if (name === "dir") return args.length === 0 ? "undefined" : this.formatConsoleArgument(args[0])
     if (name === "table") return this.formatConsoleTable(args[0], args[1], node)
     const prefix = name === "warn" ? "[warn] " : name === "error" ? "[error] " : name === "debug" ? "[debug] " : ""
-    return `${prefix}${args.map((arg) => this.formatConsoleArgument(arg)).join(" ")}`
+    const parts = args.map((arg) => this.formatConsoleArgument(arg))
+    return `${prefix}${joinBounded(parts, " ", "console output")}`
   }
 
   private formatConsoleArgument(value: unknown): string {
@@ -2017,7 +2058,8 @@ class Interpreter<R> {
               "Spread arguments require an array, string, Map, or Set in CodeMode.",
               argNode,
             )
-          args.push(...items)
+          assertBuiltArrayLength(args.length + items.length, "Spread arguments", argNode)
+          for (const item of items) args.push(item)
         } else {
           args.push(yield* self.evaluateExpression(argNode))
         }
@@ -2240,8 +2282,10 @@ class Interpreter<R> {
           node,
         )
       }
-      if (name === "replace") value.replace(pattern.regex, collect)
-      else value.replaceAll(pattern.regex, collect)
+      guardRegexp(
+        () => (name === "replace" ? value.replace(pattern.regex, collect) : value.replaceAll(pattern.regex, collect)),
+        node,
+      )
     } else {
       if (typeof pattern !== "string") {
         throw new InterpreterRuntimeError(`String.${name} expects argument 1 to be a string.`, node)
@@ -2253,11 +2297,13 @@ class Interpreter<R> {
     return Effect.gen(function* () {
       const output: Array<string> = []
       let end = 0
+      let length = 0
       for (const match of matches) {
-        output.push(
-          value.slice(end, match.offset),
-          coerceToString(boundedData(yield* apply(match.args), `String.${name} replacer result`)),
-        )
+        const between = value.slice(end, match.offset)
+        const inserted = coerceToString(boundedData(yield* apply(match.args), `String.${name} replacer result`))
+        length += between.length + inserted.length
+        assertBuiltStringLength(length, `String.${name} result`, node)
+        output.push(between, inserted)
         end = match.offset + match.match.length
       }
       output.push(value.slice(end))
@@ -2457,9 +2503,9 @@ class Interpreter<R> {
           throw new InterpreterRuntimeError("Array.join expects zero arguments or one string separator.", node)
         }
         const input = boundedData(target, "Array.join input") as Array<unknown>
-        return Effect.succeed(
-          input.map((item) => coerceToString(item ?? "")).join(args.length === 0 ? "," : (args[0] as string)),
-        )
+        const separator = args.length === 0 ? "," : (args[0] as string)
+        const parts = input.map((item) => coerceToString(item ?? ""))
+        return Effect.succeed(joinBounded(parts, separator, "Array.join result", node))
       }
       case "includes":
         if (args.length === 0 || args.length > 2)
@@ -2478,6 +2524,11 @@ class Interpreter<R> {
       case "slice":
         return Effect.succeed(target.slice(optNumber(args[0], "start"), optNumber(args[1], "end")))
       case "concat":
+        assertBuiltArrayLength(
+          args.reduce<number>((total, item) => total + (Array.isArray(item) ? item.length : 1), target.length),
+          "Array.concat result",
+          node,
+        )
         return Effect.succeed(target.concat(...args))
       case "flat":
         return Effect.succeed(target.flat(optNumber(args[0], "depth") ?? 1))
@@ -2500,12 +2551,14 @@ class Interpreter<R> {
       }
       case "push": {
         for (const item of args) this.rejectCircularInsertion(target, item, "Array.push result", node)
-        target.push(...args)
+        assertBuiltArrayLength(target.length + args.length, "Array.push result", node)
+        for (const item of args) target.push(item)
         return Effect.succeed(target.length)
       }
       case "unshift": {
         for (const item of args) this.rejectCircularInsertion(target, item, "Array.unshift result", node)
-        target.unshift(...args)
+        assertBuiltArrayLength(target.length + args.length, "Array.unshift result", node)
+        target.splice(0, 0, ...args)
         return Effect.succeed(target.length)
       }
       case "pop":
@@ -2519,6 +2572,7 @@ class Interpreter<R> {
         const deleteCount = optNumber(args[1], "delete count") ?? 0
         const inserted = args.slice(2)
         for (const item of inserted) this.rejectCircularInsertion(target, item, "Array.splice result", node)
+        assertBuiltArrayLength(target.length + inserted.length, "Array.splice result", node)
         return Effect.succeed(target.splice(start, deleteCount, ...inserted))
       }
       case "fill": {
@@ -2772,7 +2826,8 @@ class Interpreter<R> {
               "Array spread requires an array, string, Map, or Set in CodeMode.",
               element,
             )
-          values.push(...items)
+          assertBuiltArrayLength(values.length + items.length, "Array spread result", element)
+          for (const item of items) values.push(item)
         } else {
           values.push(yield* self.evaluateExpression(element))
         }
@@ -2802,6 +2857,7 @@ class Interpreter<R> {
         if (index < expressions.length) {
           const raw = yield* self.evaluateExpression(asNode(expressions[index], "expressions"))
           output += coerceToString(boundedData(raw, "Template interpolation"))
+          assertBuiltStringLength(output.length, "Template literal result", node)
         }
       }
 

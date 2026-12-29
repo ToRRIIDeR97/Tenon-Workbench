@@ -329,8 +329,13 @@ RunAsNode.
   matches the session export limit and leaves room for base64 image
   attachments. `POST /log` truncates messages and drops oversized metadata.
 - **CodeMode.** The `execute` tool runs with a 10 minute timeout, 100 child
-  tool calls and 64 KB of output. The interpreter rejects `repeat` and `pad*`
-  results longer than 16M characters.
+  tool calls and 64 KB of output. The interpreter rejects built strings over
+  16M characters and arrays over 4M items (concatenation, templates, `join`,
+  `replace`, `JSON.stringify`, spread and `Array.from` included), and stops any
+  regular expression after one second with a `node:vm` timeout, which needs no
+  worker thread. Bun's engine gives up on runaway patterns by itself and
+  reports no match. Windows, UNC and POSIX paths are redacted from logs and
+  tool errors.
 
 ## Outbound network endpoints
 

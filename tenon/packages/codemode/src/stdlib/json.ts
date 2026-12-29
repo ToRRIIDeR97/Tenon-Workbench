@@ -5,6 +5,7 @@ import {
   supportedSyntaxMessage,
 } from "../interpreter/model.js"
 import { copyIn, copyOut } from "../tool-runtime.js"
+import { assertBuiltStringLength } from "./value.js"
 
 export const jsonStatics = new Set(["stringify", "parse"])
 
@@ -23,7 +24,16 @@ export const invokeJsonMethod = (name: string, args: Array<unknown>, node: AstNo
       }
       const space = args[2]
       const indent = typeof space === "number" || typeof space === "string" ? space : undefined
-      return JSON.stringify(copyOut(copyIn(args[0], "JSON.stringify value")), null, indent)
+      let length = 0
+      return JSON.stringify(
+        copyOut(copyIn(args[0], "JSON.stringify value")),
+        (key, item: unknown) => {
+          length += key.length + (typeof item === "string" ? item.length : 1)
+          assertBuiltStringLength(length, "JSON.stringify result", node)
+          return item
+        },
+        indent,
+      )
     }
     case "parse": {
       const text = args[0]
