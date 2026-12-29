@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { androidText, inputCommands, parseAdbDevices, parseSimctl, sdkRootCandidates } from "./device"
+import {
+  androidText,
+  inputCommands,
+  isInsideFolder,
+  requireDeviceID,
+  parseAdbDevices,
+  parseSimctl,
+  sdkRootCandidates,
+} from "./device"
 
 describe("device parsing", () => {
   test("reads adb devices -l", () => {
@@ -123,5 +131,29 @@ describe("sdkRootCandidates", () => {
     expect(sdkRootCandidates({ env: { ANDROID_HOME: "sdk" }, platform: "darwin", home: "/Users/me" })).toEqual([
       path.posix.join("/Users/me", "Library", "Android", "sdk"),
     ])
+  })
+})
+
+describe("device limits", () => {
+  test("accepts real device IDs and refuses option-like or shell-like ones", () => {
+    for (const id of [
+      "emulator-5554",
+      "R58N12345",
+      "192.168.1.20:5555",
+      "00008030-001A2D0C3E88802E",
+      "[fe80::1%en0]:5555",
+    ])
+      expect(requireDeviceID(id)).toBe(id)
+    for (const id of ["-e", "", "a;reboot", "a|b", "$(id)", "x\ny"]) expect(() => requireDeviceID(id)).toThrow()
+    expect(() => inputCommands("android", "-d", { kind: "tap", x: 1, y: 1 })).toThrow()
+  })
+
+  test("knows what is inside a project folder on both platforms", () => {
+    expect(isInsideFolder("/w/app", "/w/app/build/a.apk", path.posix)).toBe(true)
+    expect(isInsideFolder("/w/app", "/w/other/a.apk", path.posix)).toBe(false)
+    expect(isInsideFolder("/w/app", "/w/app", path.posix)).toBe(false)
+    expect(isInsideFolder("/w/app", "/w/app/..hidden.apk", path.posix)).toBe(true)
+    expect(isInsideFolder("C:\\w\\app", "c:\\W\\APP\\a.apk", path.win32)).toBe(true)
+    expect(isInsideFolder("C:\\w\\app", "D:\\a.apk", path.win32)).toBe(false)
   })
 })

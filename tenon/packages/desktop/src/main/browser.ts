@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
+import { realpath } from "node:fs/promises"
 import { createServer, type IncomingMessage } from "node:http"
+import { isAbsolute, resolve } from "node:path"
 import { BrowserWindow, dialog, nativeTheme, session, WebContentsView } from "electron"
 import { isBlockedRequest, isLocal, needsAgentConsent } from "./browser-policy"
 import { browserCertificateFailure, browserCrash, browserLoadFailure, type BrowserFailure } from "./browser-failure"
@@ -7,7 +9,15 @@ import { browserPartition, browserScopeKey, pickEvictableScope } from "./browser
 import { nativeT } from "./native-translations"
 import { renderSvg } from "./svg-render"
 import { indicate, watch } from "./computer-indicator"
-import { deviceInput, deviceLogs, deviceScreenshot, deviceStatus, installApp, launchApp } from "./device"
+import {
+  deviceInput,
+  deviceLogs,
+  deviceScreenshot,
+  deviceStatus,
+  installApp,
+  isInsideFolder,
+  launchApp,
+} from "./device"
 
 const MAX_LOG = 100
 const MAX_PROJECT_BROWSERS = 8
@@ -419,7 +429,7 @@ async function runTool(
     if (!state.threadSync) throw new Error("Thread sync is not available.")
     return state.threadSync(name)
   }
-  if (name.startsWith("device_")) return runDeviceTool(name, args)
+  if (name.startsWith("device_")) return runDeviceTool(name, args, signal)
   if (name === "computer_indicator") return indicate(args, nativeTheme.shouldUseDarkColors)
   if (name === "computer_watch") return watch(signal)
   if (name === "render_svg") return renderSvg(String(args.svg ?? ""))
@@ -555,7 +565,35 @@ function readJSON(request: IncomingMessage) {
   })
 }
 
-async function runDeviceTool(name: string, args: Record<string, unknown>): Promise<{ text?: string; image?: string }> {
+async function approveInstall(args: Record<string, unknown>, signal: AbortSignal) {
+  const folder = typeof args.directory === "string" ? args.directory : undefined
+  const requested = String(args.path ?? "")
+  if (!requested) throw new Error("device_install needs the path of an app build.")
+  if (!folder && !isAbsolute(requested)) throw new Error("device_install needs an absolute path.")
+  const file = await realpath(resolve(folder ?? "", requested)).catch(() => {
+    throw new Error(`No app build exists at ${requested}.`)
+  })
+  if (folder && isInsideFolder(await realpath(folder).catch(() => folder), file)) return file
+  const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (!window) throw new Error("Open Tenon Workbench to approve this install.")
+  const choice = await dialog.showMessageBox(window, {
+    type: "question",
+    title: nativeT("secondBrain.desktop.device.install.title"),
+    message: nativeT("secondBrain.desktop.device.install.message", { path: file }),
+    buttons: [nativeT("secondBrain.desktop.device.install.allow"), nativeT("secondBrain.desktop.device.install.deny")],
+    defaultId: 1,
+    cancelId: 1,
+    signal,
+  })
+  if (choice.response !== 0 || signal.aborted) throw new Error("The user didn't allow this install.")
+  return file
+}
+
+async function runDeviceTool(
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<{ text?: string; image?: string }> {
   const status = await deviceStatus()
   if (name === "device_list") return { text: JSON.stringify(status, null, 1) }
   const running = [
@@ -587,7 +625,7 @@ async function runDeviceTool(name: string, args: Record<string, unknown>): Promi
       kind: "key",
       key: args.key === "back" || args.key === "enter" ? args.key : "home",
     })
-  else if (name === "device_install") await installApp(target.platform, target.id, String(args.path ?? ""))
+  else if (name === "device_install") await installApp(target.platform, target.id, await approveInstall(args, signal))
   else if (name === "device_launch") await launchApp(target.platform, target.id, String(args.app ?? ""))
   else throw new Error(`Unknown tool: ${name}`)
   return { text: `Done on ${target.name}.` }

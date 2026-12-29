@@ -192,8 +192,12 @@ export function registerIpcHandlers(deps: Deps) {
   trustedHandle("set-display-backend", (_event: IpcMainInvokeEvent, backend: string | null) =>
     deps.setDisplayBackend(backend),
   )
-  trustedHandle("check-app-exists", (_event: IpcMainInvokeEvent, appName: string) => deps.checkAppExists(appName))
-  trustedHandle("resolve-app-path", (_event: IpcMainInvokeEvent, appName: string) => deps.resolveAppPath(appName))
+  trustedHandle("check-app-exists", (_event: IpcMainInvokeEvent, appName: string) =>
+    isOpenWithApp(appName) ? deps.checkAppExists(appName) : false,
+  )
+  trustedHandle("resolve-app-path", (_event: IpcMainInvokeEvent, appName: string) =>
+    isOpenWithApp(appName) ? deps.resolveAppPath(appName) : null,
+  )
   trustedHandle("updater-subscribe", (event) => {
     const id = event.sender.id
     updaterSubscriptions.set(

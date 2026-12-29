@@ -2584,6 +2584,11 @@ behind the managed server's usual auth; the phone companion is denied all three.
   can't reach its API. The element
   picker and the agent's snapshot, click and type run in an isolated world the
   page can't see or redefine.
+- **Devices and app launching.** Every `adb`, `simctl` and `idb` call checks
+  the device ID against a strict pattern. `check-app-exists` and
+  `resolve-app-path` answer only for the apps in the "Open in" list. An agent's
+  `device_install` installs a build from inside the project folder (after
+  resolving links); anything else needs the user's yes in a native dialog.
 - **Agent bridge.** A loopback HTTP server in main (`127.0.0.1:0`) takes
   browser and device tool calls. It requires a 256-bit bearer token passed only
   in the server process's environment (harness processes get an allow-listed
