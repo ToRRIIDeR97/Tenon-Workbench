@@ -226,3 +226,10 @@ One row per ID, filled in as work lands: `done`, `partly`, `already handled`, or
 | R6 | done | A freshly fetched page is normalised once. Directory stores already ignore message events. Streamed text is written once, to its part. `message` and `session_message` both stay: the second shape adds about 1 MB to a 4.4 MB thread, and a delta costs 0.09 ms at 10 turns and 0.14 ms at 300. |
 | R7 | done | No poll without a sync file, unless following the standalone app (`harness-sync/service.test.ts`). |
 | R8 | done | Spectrum measured outside the lock with precomputed tables: 243 µs before, 194 µs after. |
+
+Fixed along the way: thread sync subscribed to idle events without waiting, so a
+thread that went idle right after startup could be missed. Its test failed in 14
+of 36 loaded runs on the original code and in none of 60 after the fix.
+
+Not verified: Windows, macOS, Android and iOS builds, and total memory use of the
+whole app before and after.
