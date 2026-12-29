@@ -5,6 +5,7 @@ import { Effect, Layer, Record, Result, Schedule, Schema, Semaphore, Context } f
 import { NonNegativeInt } from "@tenon/core/schema"
 import { Global } from "@tenon/core/global"
 import { FSUtil } from "@tenon/core/fs-util"
+import { restrictToCurrentUser } from "@tenon/core/util/windows-acl"
 
 export const OAUTH_DUMMY_KEY = "opencode-oauth-dummy-key"
 
@@ -96,6 +97,7 @@ const layer = Layer.effect(
         const temp = path.join(path.dirname(file), `.auth.json.${randomUUID()}.tmp`)
         yield* Effect.gen(function* () {
           yield* fsys.writeFileString(temp, JSON.stringify(data, null, 2), { flag: "wx", mode: 0o600 })
+          yield* Effect.promise(() => restrictToCurrentUser(temp).catch(() => undefined))
           yield* Effect.suspend(() => fsys.rename(temp, file)).pipe(
             Effect.retry({
               while: (error) => isLockedTarget(error.reason),

@@ -187,7 +187,10 @@ messages it holds, and deleting a thread deletes it.
 Treat both locations as sensitive and exclude them from source control and
 release artifacts. Outside
 Windows, the server sets the data directory to `0700` and `tenon.db`, its
-`-wal`/`-shm` files and its pre-migration backups to `0600`. Failed-query errors
+`-wal`/`-shm` files and its pre-migration backups to `0600`. On Windows the
+database files, `auth.json` and `mcp-auth.json` are limited to the signed-in
+account with `icacls` (best effort: a failure leaves the profile's inherited
+ACL). Failed-query errors
 keep the SQL text but leave out bound values (Drizzle's `paramsInErrors` stays
 off), so logged defects do not carry credentials or note text.
 
@@ -1913,8 +1916,8 @@ managed in Settings › Servers › Phone access.
   `timingSafeEqual`, without stopping at the first match. Tokens travel only
   in `Authorization: Bearer`. A token in a query string is never read as a
   device token: `auth_token` is only ever decoded as the Basic password
-  credential, and `ticket` only as a terminal or stream ticket, so either
-  answers 401.
+  credential on the web page load, and `ticket` only as a terminal or stream
+  ticket, so either answers 401 on an API route.
 - **Pairing codes.** The owner asks for a code with
   `POST /api/remote/pairing-code` (password required). A code is eight
   characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no `0`, `O`, `1` or
@@ -2973,12 +2976,14 @@ fix lands.
   and string values (`assertStoreKey` in `store-name.ts`). The stores behind it
   are prototype-free objects, and a failed disk write is dropped instead of
   crashing main (`write-behind-store.ts`).
-- Server authorization also accepts an `auth_token` query parameter, so the
-  credential can appear in URLs. Desktop main-process logs record only the
-  scheme and host of blocked and rejected URLs, never the query string. The
-  parameter remains for v1 PTY WebSockets, which can't send headers; the web
-  entry strips it from the address bar on load, the workspace proxy never
-  forwards it, and v2 PTY sockets use one-time tickets instead. The
+- API routes take the server credential only from the `Authorization` header;
+  sockets use one-time tickets. The web UI's page load still accepts an
+  `auth_token` link (a browser can't set headers on a link), and the web client
+  sends `auth_token` on a v1 PTY socket only when the server has no ticket
+  endpoint. The web entry strips it from the address bar on load, the workspace
+  proxy never forwards it, and its error log drops query strings. Desktop
+  main-process logs record only the scheme and host of blocked and rejected
+  URLs, never the query string. The
   desktop no longer records a Chromium NetLog, which captured full URLs, and
   the debug-log export skips any `.netlog` file. Crashpad minidumps hold
   process memory, so the export lists them in `crashpad.json` (name, size,

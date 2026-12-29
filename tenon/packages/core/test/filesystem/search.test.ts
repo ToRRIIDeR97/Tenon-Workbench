@@ -68,3 +68,23 @@ it.effect("file search reuses its listing within the TTL and observes changes af
     ),
   ),
 )
+
+it.live("indexed search refuses a path outside the location", () =>
+  withTmp((cwd) =>
+    Effect.gen(function* () {
+      const outside = yield* Effect.promise(() => tmpdir())
+      yield* Effect.promise(() => fs.writeFile(path.join(outside.path, "secret.txt"), "needle\n"))
+      yield* Effect.promise(() => fs.symlink(outside.path, path.join(cwd, "link")))
+      const search = yield* FileSystemSearch.Service
+      for (const escape of ["..", "link"]) {
+        const grep = yield* search.grep({ pattern: "needle", path: RelativePath.make(escape) }).pipe(Effect.exit)
+        const glob = yield* search.glob({ pattern: "*", path: RelativePath.make(escape) }).pipe(Effect.exit)
+        expect([grep._tag, glob._tag]).toEqual(["Failure", "Failure"])
+      }
+      yield* Effect.promise(() => outside[Symbol.asyncDispose]())
+    }).pipe(
+      Effect.provide(FileSystemSearch.fffLayer),
+      Effect.provideService(Location.Service, { directory: cwd, project: { id: ProjectV2.ID.global, directory: cwd } }),
+    ),
+  ),
+)

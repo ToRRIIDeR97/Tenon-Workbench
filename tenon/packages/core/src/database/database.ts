@@ -7,6 +7,7 @@ import { Global } from "../global"
 import { Flag } from "../flag/flag"
 import { existsSync, renameSync } from "fs"
 import { chmod } from "fs/promises"
+import { restrictToCurrentUser } from "../util/windows-acl"
 import { basename, dirname, isAbsolute, join } from "path"
 import { DatabaseMigration } from "./migration"
 import { ThreadSearchIndex } from "./thread-search-index"
@@ -89,9 +90,16 @@ export const reclaim = Effect.fnUntraced(
 )
 
 function restrictPermissions(filename: string) {
-  if (filename === ":memory:" || process.platform === "win32") return Effect.void
+  if (filename === ":memory:") return Effect.void
   return Effect.promise(() =>
-    Promise.all(["", "-wal", "-shm"].map((suffix) => chmod(filename + suffix, 0o600).catch(() => undefined))),
+    Promise.all(
+      ["", "-wal", "-shm"].map((suffix) =>
+        (process.platform === "win32"
+          ? restrictToCurrentUser(filename + suffix)
+          : chmod(filename + suffix, 0o600)
+        ).catch(() => undefined),
+      ),
+    ),
   )
 }
 

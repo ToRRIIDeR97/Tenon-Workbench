@@ -126,6 +126,11 @@ external_directory approval before edit approval.
 
 ## Other packages
 
+- `core/src/harness/mcp-stdio-bridge.ts`: the bridge takes the MCP headers in
+  `TENON_MCP_HEADERS`. It is spawned by the harness, which owns its stdin, so
+  the headers can't arrive there; agents that advertise HTTP MCP skip the
+  bridge altogether.
+
 - `desktop/src/main/remote-access/listener.ts`: the phone link is plain HTTP.
   TLS with a certificate fingerprint pinned at pairing needs a native pinning
   plugin on Android and iOS, and the iOS project has never been compiled.

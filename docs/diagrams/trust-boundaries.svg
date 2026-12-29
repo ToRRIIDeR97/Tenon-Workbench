@@ -92,7 +92,7 @@
 <rect class="sub" x="320" y="100" width="290" height="74" rx="6"/>
 <text x="330" y="118" text-anchor="start" class="t">Authorization</text>
 <text x="330" y="134" text-anchor="start" class="s">Basic auth opencode:&lt;uuid&gt;</text>
-<text x="330" y="150" text-anchor="start" class="s">header or auth_token query</text>
+<text x="330" y="150" text-anchor="start" class="s">header · one-time ticket for sockets</text>
 <rect class="sub" x="320" y="186" width="290" height="70" rx="6"/>
 <text x="330" y="204" text-anchor="start" class="t">Workspace routing</text>
 <text x="330" y="220" text-anchor="start" class="s">directory → instance, LocationMutation</text>
@@ -171,7 +171,7 @@
 <text x="755" y="714" text-anchor="start" class="s">path checked inside the folder</text>
 <rect class="gapz" x="20" y="756" width="960" height="72" rx="6"/>
 <text x="30" y="774" text-anchor="start" class="t">Known gaps (threat model)</text>
-<text x="30" y="790" text-anchor="start" class="s">auth_token accepted in URLs · open-path/reveal-path take absolute paths until the workspace-ID contract · drafts unencrypted</text>
+<text x="30" y="790" text-anchor="start" class="s">auth_token on web page links · open-path/reveal-path take absolute paths until the workspace-ID contract · drafts unencrypted</text>
 <text x="30" y="806" text-anchor="start" class="s">per-harness env visible to that harness · html design frames: WebRTC TURN over TCP from nested frames</text>
 <rect class="lblbg" x="256.4" y="250.0" width="47.3" height="13" rx="2"/>
 <text class="lbl" x="280" y="260" text-anchor="middle">preload</text>

@@ -24,6 +24,20 @@ export class Service extends Context.Service<Service, Interface>()("@tenon/v2/Fi
 
 export const LISTING_TTL = Duration.seconds(3)
 
+const containedPath = (fs: FSUtil.Interface, directory: string) =>
+  Effect.fnUntraced(function* (inputPath: string | undefined) {
+    const target = path.resolve(directory, inputPath ?? ".")
+    if (!FSUtil.contains(directory, target)) {
+      return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
+    }
+    const root = yield* fs.realPath(directory).pipe(Effect.orElseSucceed(() => directory))
+    const realTarget = yield* fs.realPath(target).pipe(Effect.orDie)
+    if (!FSUtil.contains(root, realTarget)) {
+      return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
+    }
+    return realTarget
+  })
+
 export const ripgrepLayer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -54,18 +68,7 @@ export const ripgrepLayer = Layer.effect(
       }),
       LISTING_TTL,
     )
-    const resolveContained = Effect.fnUntraced(function* (inputPath: string | undefined) {
-      const target = path.resolve(location.directory, inputPath ?? ".")
-      if (!FSUtil.contains(location.directory, target)) {
-        return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
-      }
-      const root = yield* fs.realPath(location.directory).pipe(Effect.orElseSucceed(() => location.directory))
-      const realTarget = yield* fs.realPath(target).pipe(Effect.orDie)
-      if (!FSUtil.contains(root, realTarget)) {
-        return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
-      }
-      return realTarget
-    })
+    const resolveContained = containedPath(fs, location.directory)
     return Service.of({
       glob: (input) =>
         Effect.gen(function* () {
@@ -146,7 +149,9 @@ export const ripgrepLayer = Layer.effect(
 export const fffLayer = Layer.effect(
   Service,
   Effect.gen(function* () {
+    const fs = yield* FSUtil.Service
     const location = yield* Location.Service
+    const resolveContained = containedPath(fs, location.directory)
     const result = yield* Effect.try({
       try: () =>
         Fff.create({
@@ -170,7 +175,8 @@ export const fffLayer = Layer.effect(
     yield* Effect.addFinalizer(() => Effect.sync(() => result.value.destroy()).pipe(Effect.ignore))
     return Service.of({
       glob: (input) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (input.path) yield* resolveContained(input.path)
           const prefix = input.path?.replaceAll("\\", "/").replace(/\/$/, "")
           const found = result.value.glob(prefix ? `${prefix}/${input.pattern}` : input.pattern, {
             pageIndex: 0,
@@ -185,7 +191,8 @@ export const fffLayer = Layer.effect(
           )
         }),
       grep: (input) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (input.path) yield* resolveContained(input.path)
           const prefix = input.path?.replaceAll("\\", "/").replace(/\/$/, "")
           const found = result.value.grep(
             [prefix ? `${prefix}/**` : undefined, input.include, input.pattern]
