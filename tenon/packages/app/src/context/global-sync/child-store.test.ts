@@ -274,3 +274,33 @@ describe("createChildStoreManager", () => {
     }
   })
 })
+
+describe("project appearance", () => {
+  test("reads a project's icon without creating a store, and keeps what an evicted store knew", () => {
+    createOwner((owner) => {
+      const manager = createChildStoreManager({
+        owner,
+        scope: ServerScope.local,
+        persist,
+        isBooting: () => false,
+        isLoadingSessions: () => false,
+        onBootstrap() {},
+        onMcp() {},
+        onDispose() {},
+        translate: (key) => key,
+        queryOptions: queryOptionsApi,
+        global: { provider },
+      })
+
+      expect(manager.appearance("/quiet")).toEqual({ project: undefined, icon: undefined })
+      manager.projectIcon("/quiet", "icon-a")
+      expect(manager.appearance("/quiet").icon).toBe("icon-a")
+      expect(Object.keys(manager.children)).toEqual([])
+
+      manager.child("/open", { bootstrap: false })[1]("project", "project-1")
+      expect(manager.disposeDirectory("/open" as never)).toBe(true)
+      expect(manager.appearance("/open").project).toBe("project-1")
+      expect(Object.keys(manager.children)).toEqual([])
+    })
+  })
+})

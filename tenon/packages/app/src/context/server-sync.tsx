@@ -790,6 +790,7 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
     get error() {
       return globalStore.error
     },
+    appearance: children.appearance,
     child: children.child,
     peek: children.peek,
     disableMcp: children.disableMcp,

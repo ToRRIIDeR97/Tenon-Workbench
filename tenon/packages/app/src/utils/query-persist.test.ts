@@ -34,6 +34,19 @@ describe("query cache persistence", () => {
     stop()
   })
 
+  test("persisted data stays cached under a finite default lifetime, other data does not", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: 5 } } })
+    const stop = persistQueryClient(client, memoryStore().store, 1)
+    client.setQueryData(["second-brain", "vault-pages", "workspace"], 1)
+    client.setQueryData(["home", "session-events", "server"], 2)
+    client.setQueryData(["workspace", "agents"], 3)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(client.getQueryData<number>(["second-brain", "vault-pages", "workspace"])).toBe(1)
+    expect(client.getQueryData<number>(["home", "session-events", "server"])).toBe(2)
+    expect(client.getQueryData<number>(["workspace", "agents"])).toBeUndefined()
+    stop()
+  })
+
   test("stopping writes what is still waiting", () => {
     const client = new QueryClient()
     const memory = memoryStore()

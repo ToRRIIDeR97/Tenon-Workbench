@@ -1081,12 +1081,15 @@ handles the server's `session.next.moved` and `session.next.revert.*` names
 manifest in a unit test). `context/drafts.tsx` holds unsent drafts per window and keeps prompt
 state alive across route changes; it replaced the tab store.
 
-Loaded page data stays until something replaces it. The QueryClient never
-garbage-collects by time (`utils/query-client.ts`: `gcTime: Infinity`, no
-refetch on mount, focus or reconnect unless a query asks for it), and directory
-stores are disposed only when more than `MAX_DIR_STORES` exist, least recently
-used first and never a pinned one (`context/global-sync/eviction.ts`); idle
-time alone disposes nothing. Pages that load with a resource (Projects
+Loaded page data that something is watching stays until something replaces it.
+The QueryClient drops a query ten minutes after its last observer leaves
+(`utils/query-client.ts`, no refetch on mount, focus or reconnect unless a query
+asks for it); persisted roots and the Home session events are kept. Directory
+stores are disposed only when more than `MAX_DIR_STORES` (10) exist, least
+recently used first and never a pinned one (`context/global-sync/eviction.ts`).
+The project list reads each project's icon and project id without creating a
+store (`appearance`), so listing a project doesn't pin it, and at most 15
+sessions keep their transcripts cached (`SESSION_CACHE_LIMIT`). Pages that load with a resource (Projects
 timeline, log and conflicts, Command Centre vault and threads, hub actions,
 Routines, Usage, Home usage, GitHub tasks) use `createCachedResource`
 (`utils/page-cache.ts`): the first visit fetches, a revisit shows the last
