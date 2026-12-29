@@ -3637,7 +3637,7 @@ note preview keep `html` blocks as highlighted code.
   second (the newest source goes in the next frame), skipping frames with
   nothing visible. The frame's bootstrap morphs each frame into its body
   (`morphChildren`), fades new elements in and outlines the element being
-  written. When the design is done the frame's `srcdoc` becomes
+  written. When the design is done the frame's document is replaced by
   `designDocument(source)` once, so the page's scripts run only then. Its
   header has a Drawing chip (then "Drawn just now"), a Preview / Code switch
   (Code shows the source so far with a caret) and, once done, "Use this one".

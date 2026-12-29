@@ -101,7 +101,7 @@ def trust():
     s.heading("Trust boundaries and sensitive data", "dashed = trust zone · orange = sensitive data · red = known gap (see threat model)")
     s.zone(20, 70, 230, 230, "Renderer sandbox (untrusted input)")
     s.box(40, 100, 190, 86, "Solid renderer", ["contextIsolation, sandbox,", "no nodeIntegration",
-          "svg, html: sandboxed iframes"], cls="sub")
+          "strict CSP; svg, html sandboxed"], cls="sub")
     s.box(40, 198, 190, 90, "Untrusted inputs", ["note bodies, URLs, IPC args,", "provider + agent output,", "workspace content"], cls="sub")
     s.zone(20, 330, 230, 290, "Electron main (privileged)")
     s.box(40, 360, 190, 84, "IPC handlers", ["allowlisted channels", "export ≤32 MiB, dialog", "deep links: confirmed"], cls="sub")

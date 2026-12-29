@@ -212,16 +212,27 @@ Rendered Markdown drops every image and media source that is not `data:` or
 `blob:`, and every legacy `background` attribute, before it reaches the DOM
 (`session-ui/src/components/markdown-media.ts`), so a note or model reply cannot beacon to a remote host.
 
-The renderer's HTML is served with a partial Content-Security-Policy
-(`addDocumentPolicy` and `addRendererHeaders` in `desktop/src/main/windows.ts`):
-`object-src 'none'; base-uri 'none'; form-action 'none'`. It leaves `script-src`
-out. Design previews run their own inline scripts in sandboxed `srcdoc` frames,
-and a `srcdoc` frame inherits its parent's policy, so a `script-src 'self'` policy
-on `index.html` would block them; adding one needs the previews served from
-their own origin first. `img-src` and `media-src` are only reported
-(`Content-Security-Policy-Report-Only`, seen in the renderer console): read what
-they flag on a candidate before enforcing them, because that is what would back
-the Markdown rule above.
+The renderer's HTML is served with an enforced Content-Security-Policy
+(`desktop/src/main/renderer-policy.ts`, applied in `windows.ts`). Scripts come
+only from the app's own files, plus `'wasm-unsafe-eval'` for the terminal and
+highlighter WebAssembly; no inline script runs, so the desktop page loads the
+theme preload as a file and the microphone worklet is a bundled asset. Workers
+are `'self'` and `blob:`. `connect-src`, `img-src` and `media-src` allow any
+`http(s)` and `ws(s)` origin, because users add remote servers and can choose to
+load remote media in a view window; the policy limits what runs, not where data
+may go. Frames are limited to local schemes, the file viewer, the preview shell
+and Chromium's PDF viewer, which is why `plugins` stays on. `object-src`,
+`base-uri` and `form-action` are `'none'`. The unpackaged dev server also gets
+`'unsafe-inline'` for reloads.
+
+Design previews run model-authored inline script, which a `srcdoc` frame could
+not under this policy, because it inherits its parent's. The desktop loads them
+in a sandboxed frame from `tenon-preview://frame/`, a static page with its own
+policy (`DESIGN_CSP` plus `sandbox allow-scripts`) that receives the document by
+message from its parent and writes it
+(`session-ui/src/components/preview-frame.ts`). The frame keeps an opaque
+origin, gets no preload, and may navigate only to that shell. Web and mobile
+builds have no such scheme and keep using `srcdoc`.
 
 Main adds no CORS headers of its own: the default session used to stamp
 `Access-Control-Allow-Origin: *` and `Access-Control-Allow-Headers: *` on every
@@ -2350,7 +2361,7 @@ sanitizing, is the control (`session-ui/src/components/design-fence.ts`,
   document and before the frame joins the page. No `allow-same-origin`, so the
   frame has an opaque origin and can't reach the renderer, its storage or
   `window.api`; no top navigation, popups, forms or modals.
-- The `srcdoc` starts with the CSP `default-src 'none'; style-src
+- The document starts with the CSP `default-src 'none'; style-src
   'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src
   data:` (`DESIGN_CSP`), ahead of anything from the page, so the frame can't
   fetch, load remote resources or submit. After it come

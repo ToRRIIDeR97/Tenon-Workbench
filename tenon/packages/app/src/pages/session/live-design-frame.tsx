@@ -6,6 +6,7 @@ import {
   type CanvasDesign,
   type Design,
 } from "@tenon/session-ui/design-fence"
+import { isPreviewMessage, writePreview } from "@tenon/session-ui/preview-frame"
 import {
   DESIGN_FRAME_MESSAGE,
   hasVisibleMarkup,
@@ -25,7 +26,7 @@ function connectInspect(frame: () => HTMLIFrameElement | undefined, props: Inspe
     frame()?.contentWindow?.postMessage({ type: DESIGN_INSPECT, on: !!props.inspect, board: !!props.board }, "*")
   createEffect(on(() => [props.inspect, props.board] as const, tell, { defer: true }))
   const listen = (event: MessageEvent) => {
-    if (event.source === frame()?.contentWindow) props.onInspect?.(event.data)
+    if (event.source === frame()?.contentWindow && !isPreviewMessage(event.data)) props.onInspect?.(event.data)
   }
   window.addEventListener("message", listen)
   onCleanup(() => window.removeEventListener("message", listen))
@@ -55,7 +56,7 @@ export function LiveDesignFrame(props: { design: CanvasDesign; title: string; cl
         if (!streaming) {
           state.done = true
           clearTimeout(state.timer)
-          state.frame.srcdoc = designDocument(source, { inspect: props.onInspect !== undefined })
+          writePreview(state.frame, designDocument(source, { inspect: props.onInspect !== undefined }), tell)
           return
         }
         if (state.timer) return
@@ -70,16 +71,19 @@ export function LiveDesignFrame(props: { design: CanvasDesign; title: string; cl
       ref={(el) => {
         el.setAttribute("sandbox", DESIGN_SANDBOX)
         const style = getComputedStyle(document.documentElement)
-        el.srcdoc = liveDesignDocument({
-          duration: motionDuration("medium"),
-          easing: style.getPropertyValue("--v2-ease-emphasized-decelerate").trim(),
-          accent: style.getPropertyValue("--v2-background-bg-accent").trim(),
-        })
-        el.addEventListener("load", () => {
-          if (state.done) return tell()
-          state.ready = true
-          post()
-        })
+        writePreview(
+          el,
+          liveDesignDocument({
+            duration: motionDuration("medium"),
+            easing: style.getPropertyValue("--v2-ease-emphasized-decelerate").trim(),
+            accent: style.getPropertyValue("--v2-background-bg-accent").trim(),
+          }),
+          () => {
+            if (state.done) return tell()
+            state.ready = true
+            post()
+          },
+        )
         state.frame = el
       }}
       referrerpolicy="no-referrer"
@@ -114,8 +118,7 @@ export function DesignFrame(
       <iframe
         ref={(el) => {
           el.setAttribute("sandbox", DESIGN_SANDBOX)
-          el.srcdoc = designDocument(props.design.source, { inspect: props.onInspect !== undefined })
-          el.addEventListener("load", tell)
+          writePreview(el, designDocument(props.design.source, { inspect: props.onInspect !== undefined }), tell)
           frame = el
         }}
         referrerpolicy="no-referrer"

@@ -115,7 +115,7 @@ const require = __cjs_mod__.createRequire(import.meta.url);
     },
   },
   renderer: {
-    plugins: [appPlugin, sentry],
+    plugins: [appPlugin.filter((item) => !("name" in item) || item.name !== "opencode-desktop:theme-preload"), sentry],
     publicDir: "../../../app/public",
     root: "src/renderer",
     esbuild: readableStacks,

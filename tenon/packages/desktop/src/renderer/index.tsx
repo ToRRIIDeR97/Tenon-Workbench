@@ -1,5 +1,6 @@
 // @refresh reload
 
+import { PREVIEW_SHELL_URL } from "@tenon/app/preview-shell"
 import {
   ACCEPTED_FILE_EXTENSIONS,
   pickerExtensions,
@@ -33,6 +34,8 @@ import { availableStartupServer, readyWslConnections } from "./wsl/connections"
 import "./styles.css"
 import { Splash } from "@tenon/ui/logo"
 import { useTheme } from "@tenon/ui/theme/context"
+
+document.documentElement.dataset.previewShell = PREVIEW_SHELL_URL
 
 const root = document.getElementById("root")
 if (import.meta.env.DEV && !(root instanceof HTMLElement)) {

@@ -1,4 +1,5 @@
 import { DESIGN_SANDBOX, designDocument } from "@tenon/session-ui/design-fence"
+import { writePreview } from "@tenon/session-ui/preview-frame"
 import type { ViewItem } from "@tenon/session-ui/view-window"
 
 type Content = { content: string; encoding?: string; mimeType?: string; type?: string } | undefined
@@ -163,7 +164,7 @@ export function createViewRenderer(input: {
 
 export function htmlFrame(source: string, title: string) {
   const el = element("iframe", { sandbox: DESIGN_SANDBOX, referrerpolicy: "no-referrer", title })
-  el.setAttribute("srcdoc", designDocument(source))
+  writePreview(el as HTMLIFrameElement, designDocument(source))
   return el
 }
 
