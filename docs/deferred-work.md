@@ -140,6 +140,29 @@ external_directory approval before edit approval.
   TLS with a certificate fingerprint pinned at pairing needs a native pinning
   plugin on Android and iOS, and the iOS project has never been compiled.
 
+- `native/src/lib.rs`: the fuzzy filter takes over from fuzzysort at 50,000
+  entries. A lower threshold changes the ranking and was slower at 5,300 files.
+
+- `core/src/database/database.ts`: the search index rebuild and `VACUUM` run
+  after the server listens but hold the single connection; running them in
+  batches or on a second connection would keep requests moving.
+
+- `core/src/shell.ts`: every command starts a login shell and sources the rc
+  file (about 7 ms against 1 ms on Linux). Reusing a captured environment has
+  to keep aliases, functions, PATH and per-folder tool versions.
+
+- `effect-drizzle-sqlite` `get()` reads all rows and takes the first; the
+  callers checked look up unique keys or use limit 1.
+
+- `desktop`: calendar, dictation, wake, speech and harness sync load with the
+  main process, and the server bundle is one script because the sidecar loader
+  evaluates a single registration.
+
+- `app/src/context/server-session.ts`: `message` and `session_message` hold the
+  same messages in two shapes, and a delta updates both the part and the
+  accumulated text. Merging them means moving the timeline and the event
+  reducer to one shape.
+
 - `llm/src/protocols/openai-responses.ts`: read strict-schema behaviour from
   OpenAI-specific tool options so direct LLM callers can opt in.
 - `server/src/handlers/pty.ts`: integrate graceful-shutdown socket tracking
