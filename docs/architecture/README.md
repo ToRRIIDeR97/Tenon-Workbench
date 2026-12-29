@@ -2042,6 +2042,13 @@ instances, so a location never has two watchers or terminal hosts. The models.de
 catalog is built once per loaded catalog data and shared between locations; a
 location copies only the providers and models its own transforms change.
 
+Without the fff index, file search keeps a listing for 30 seconds while the
+location's watcher runs and drops it when a file is added or removed, or an
+ignore file changes; folders the watcher ignores can lag by those 30 seconds.
+With no watcher the listing lasts 3 seconds. The watcher collects changes for
+75 ms and publishes each path's repeated updates once. From 50,000 entries the
+native matcher filters off the main thread.
+
 ### Idle instances and locations
 
 `InstanceStore` sweeps every minute and disposes an instance that has had no

@@ -3,7 +3,7 @@ export * as FileSystemSearch from "./search"
 import { makeLocationNode } from "../effect/app-node"
 import { Entry, Match } from "@tenon/schema/filesystem"
 import path from "path"
-import { Context, Duration, Effect, Layer } from "effect"
+import { Clock, Context, Duration, Effect, Layer, Option } from "effect"
 import { Fff } from "#fff"
 import fuzzysort from "fuzzysort"
 import type { FileSystem } from "../filesystem"
@@ -13,6 +13,8 @@ import { Native } from "../native"
 import { Ripgrep } from "../ripgrep"
 import { RelativePath } from "../schema"
 import { Flag } from "../flag/flag"
+import { EventV2 } from "../event"
+import { Watcher } from "./watcher"
 
 export interface Interface {
   readonly find: (input: FileSystem.FindInput) => Effect.Effect<FileSystem.Entry[]>
@@ -23,6 +25,9 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@tenon/v2/FileSystem/Search") {}
 
 export const LISTING_TTL = Duration.seconds(3)
+export const WATCHED_LISTING_TTL = Duration.seconds(30)
+
+const IGNORE_FILES = new Set([".gitignore", ".ignore"])
 
 const containedPath = (fs: FSUtil.Interface, directory: string) =>
   Effect.fnUntraced(function* (inputPath: string | undefined) {
@@ -44,8 +49,12 @@ export const ripgrepLayer = Layer.effect(
     const fs = yield* FSUtil.Service
     const location = yield* Location.Service
     const ripgrep = yield* Ripgrep.Service
-    const listing = yield* Effect.cachedWithTTL(
+    const watcher = Option.getOrUndefined(yield* Effect.serviceOption(Watcher.Service))
+    const events = Option.getOrUndefined(yield* Effect.serviceOption(EventV2.Service))
+    let builtAt = 0
+    const [cached, invalidate] = yield* Effect.cachedInvalidateWithTTL(
       Effect.gen(function* () {
+        builtAt = yield* Clock.currentTimeMillis
         const indexed = yield* Effect.promise(() => Native.indexWorkspace(location.directory, 100_000))
         if (indexed) {
           return {
@@ -66,8 +75,23 @@ export const ripgrepLayer = Layer.effect(
         }
         return { files, directories: [...directories] }
       }),
-      LISTING_TTL,
+      WATCHED_LISTING_TTL,
     )
+    if (events) {
+      const unsubscribe = yield* events.listen((event) => {
+        if (event.type !== Watcher.Event.Updated.type) return Effect.void
+        const update = event.data as { file: string; event: "add" | "change" | "unlink" }
+        if (update.event === "change" && !IGNORE_FILES.has(path.basename(update.file))) return Effect.void
+        if (!FSUtil.contains(location.directory, update.file)) return Effect.void
+        return invalidate
+      })
+      yield* Effect.addFinalizer(() => unsubscribe)
+    }
+    const listing = Effect.gen(function* () {
+      const age = (yield* Clock.currentTimeMillis) - builtAt
+      if (!watcher?.watching?.() && age >= Duration.toMillis(LISTING_TTL)) yield* invalidate
+      return yield* cached
+    })
     const resolveContained = containedPath(fs, location.directory)
     return Service.of({
       glob: (input) =>
@@ -130,7 +154,10 @@ export const ripgrepLayer = Layer.effect(
               : input.type === "directory"
                 ? state.directories
                 : [...state.files, ...state.directories]
-          const matches = items.length >= 50_000 ? Native.fuzzyFilter(input.query, items, input.limit ?? 50) : undefined
+          const matches =
+            items.length >= 50_000
+              ? yield* Effect.promise(() => Native.fuzzyFilter(input.query, items, input.limit ?? 50))
+              : undefined
           const selected = matches
             ? matches.map((item) => item.text)
             : fuzzysort.go(input.query, items, { limit: input.limit ?? 50 }).map((item) => item.target)
@@ -267,4 +294,8 @@ const layer = Layer.unwrap(Effect.sync(() => (Flag.TENON_DISABLE_FFF || !Fff.ava
 
 export const locationLayer = layer
 
-export const node = makeLocationNode({ service: Service, layer, deps: [FSUtil.node, Location.node, Ripgrep.node] })
+export const node = makeLocationNode({
+  service: Service,
+  layer,
+  deps: [FSUtil.node, Location.node, Ripgrep.node, Watcher.node, EventV2.node],
+})

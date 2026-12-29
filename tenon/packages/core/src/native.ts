@@ -51,6 +51,7 @@ export interface NativeAddon {
   diffBatch(items: NativeDiffItem[]): NativeDiffBatchResult[]
   indexWorkspace(basePath: string, limit?: number): Promise<NativeWorkspaceIndex>
   fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[]
+  fuzzyFilterAsync?(query: string, candidates: string[], limit?: number): Promise<NativeFuzzyHit[]>
   runProcess?(command: string, args: string[], options?: NativeProcessOptions): Promise<NativeProcessResult>
 }
 
@@ -142,14 +143,16 @@ export function indexWorkspace(basePath: string, limit?: number): Promise<Native
     .catch(() => undefined)
 }
 
-export function fuzzyFilter(query: string, candidates: string[], limit?: number): NativeFuzzyHit[] | undefined {
+export function fuzzyFilter(
+  query: string,
+  candidates: string[],
+  limit?: number,
+): Promise<NativeFuzzyHit[] | undefined> {
   const native = load()
-  if (!native) return undefined
-  try {
-    return native.fuzzyFilter(query, candidates, limit)
-  } catch {
-    return undefined
-  }
+  if (!native) return Promise.resolve(undefined)
+  return Promise.resolve()
+    .then(() => native.fuzzyFilterAsync?.(query, candidates, limit) ?? native.fuzzyFilter(query, candidates, limit))
+    .catch(() => undefined)
 }
 
 export const canRunProcess = (): boolean => !process.versions.bun && typeof load()?.runProcess === "function"

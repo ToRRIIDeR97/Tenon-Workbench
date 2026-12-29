@@ -77,6 +77,39 @@ pub fn fuzzy_filter(query: String, candidates: Vec<String>, limit: Option<u32>) 
     search::fuzzy_filter(&query, candidates, limit)
 }
 
+pub struct FuzzyFilterTask {
+    query: String,
+    candidates: Vec<String>,
+    limit: Option<u32>,
+}
+
+impl Task for FuzzyFilterTask {
+    type Output = Vec<FuzzyHit>;
+    type JsValue = Vec<FuzzyHit>;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        let candidates = std::mem::take(&mut self.candidates);
+        Ok(search::fuzzy_filter(&self.query, candidates, self.limit))
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+#[napi(ts_return_type = "Promise<Array<FuzzyHit>>")]
+pub fn fuzzy_filter_async(
+    query: String,
+    candidates: Vec<String>,
+    limit: Option<u32>,
+) -> AsyncTask<FuzzyFilterTask> {
+    AsyncTask::new(FuzzyFilterTask {
+        query,
+        candidates,
+        limit,
+    })
+}
+
 #[napi(object)]
 pub struct ProcessOptions {
     pub cwd: Option<String>,

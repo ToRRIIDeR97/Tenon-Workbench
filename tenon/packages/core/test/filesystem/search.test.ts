@@ -5,6 +5,8 @@ import { Effect } from "effect"
 import * as TestClock from "effect/testing/TestClock"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { FSUtil } from "@tenon/core/fs-util"
+import { EventV2 } from "@tenon/core/event"
+import { Watcher } from "@tenon/core/filesystem/watcher"
 import { FileSystemSearch } from "@tenon/core/filesystem/search"
 import { Location } from "@tenon/core/location"
 import { ProjectV2 } from "@tenon/core/project"
@@ -66,6 +68,45 @@ it.effect("file search reuses its listing within the TTL and observes changes af
       Effect.provide(FileSystemSearch.ripgrepLayer),
       Effect.provideService(Location.Service, { directory: cwd, project: { id: ProjectV2.ID.global, directory: cwd } }),
     ),
+  ),
+)
+
+it.effect("a watched listing is kept until the watcher reports a new or removed file", () =>
+  withTmp((cwd) =>
+    Effect.gen(function* () {
+      const listeners = new Set<EventV2.Subscriber>()
+      const events = {
+        listen: (listener: EventV2.Subscriber) =>
+          Effect.sync(() => {
+            listeners.add(listener)
+            return Effect.sync(() => void listeners.delete(listener))
+          }),
+      } as unknown as EventV2.Interface
+      const publish = (file: string, event: "add" | "change") =>
+        Effect.forEach(listeners, (listener) =>
+          listener({ type: Watcher.Event.Updated.type, data: { file, event } } as unknown as EventV2.Payload),
+        )
+      yield* Effect.gen(function* () {
+        const search = yield* FileSystemSearch.Service
+        const find = search.find({ query: "fresh", type: "file" }).pipe(Effect.map((entries) => entries.length))
+        const file = path.join(cwd, "fresh.md")
+        expect(yield* find).toBe(0)
+        yield* Effect.promise(() => fs.writeFile(file, "new"))
+        yield* TestClock.adjust(FileSystemSearch.LISTING_TTL)
+        yield* publish(file, "change")
+        expect(yield* find).toBe(0)
+        yield* publish(file, "add")
+        expect(yield* find).toBe(1)
+      }).pipe(
+        Effect.provide(FileSystemSearch.ripgrepLayer),
+        Effect.provideService(Watcher.Service, { watching: () => true }),
+        Effect.provideService(EventV2.Service, events),
+        Effect.provideService(Location.Service, {
+          directory: cwd,
+          project: { id: ProjectV2.ID.global, directory: cwd },
+        }),
+      )
+    }),
   ),
 )
 
