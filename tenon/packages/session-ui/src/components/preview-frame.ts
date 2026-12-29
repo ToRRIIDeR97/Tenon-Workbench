@@ -22,25 +22,25 @@ export function isPreviewMessage(data: unknown) {
 }
 
 export function writePreview(frame: HTMLIFrameElement, html: string, onLoad?: () => void) {
-  const shell = frame.ownerDocument.documentElement.dataset.previewShell
+  const shell = document.documentElement.dataset.previewShell
   if (!shell) {
     frame.onload = onLoad ?? null
     frame.srcdoc = html
     return
   }
-  listen(frame.ownerDocument)
+  listen()
   pending.set(frame, { html, onLoad })
   frame.setAttribute("src", shell)
 }
 
-function listen(owner: Document) {
-  const view = owner.defaultView
-  if (!view || listening.has(view)) return
+function listen() {
+  const view = window
+  if (listening.has(view)) return
   listening.add(view)
   view.addEventListener("message", (event) => {
     const type = messageType(event.data)
     if (type !== READY && type !== WRITTEN) return
-    const frame = Array.from(owner.querySelectorAll("iframe")).find((item) => item.contentWindow === event.source)
+    const frame = Array.from(view.document.querySelectorAll("iframe")).find((item) => item.contentWindow === event.source)
     const entry = frame && pending.get(frame)
     if (!frame || !entry) return
     if (type === READY) return frame.contentWindow?.postMessage({ type: DOCUMENT, html: entry.html }, "*")
