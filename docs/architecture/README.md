@@ -2028,6 +2028,16 @@ server data folder, never in the vault, and it is rewritten only when something
 changed. A page whose content doesn't match the approved hash shows Needs
 approval, with a link to read it, and doesn't run until approved.
 
+### Location tiers
+
+`LocationServiceMap` has two tiers per location. `files(ref)` builds only
+location, policy, config, search, file system, file mutation, watcher and
+terminal services; the file and terminal routes use it. `get(ref)` adds the
+agent, catalog, plugin, harness and tool services on top of the same file tier
+instances, so a location never has two watchers or terminal hosts. The models.dev
+catalog is built once per loaded catalog data and shared between locations; a
+location copies only the providers and models its own transforms change.
+
 ### Idle instances and locations
 
 `InstanceStore` sweeps every minute and disposes an instance that has had no
