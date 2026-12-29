@@ -1,5 +1,6 @@
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { InstanceState } from "@/effect/instance-state"
+import { holdInstance } from "@/effect/instance-registry"
 import { GlobalBus } from "@/bus/global"
 import { EventV2 } from "@tenon/core/event"
 import { Cause, Effect, Queue } from "effect"
@@ -28,6 +29,8 @@ function eventResponse(events: EventV2.Interface) {
   return Effect.gen(function* () {
     const instance = yield* InstanceState.context
     const workspaceID = yield* InstanceState.workspaceID
+    const release = yield* Effect.sync(() => holdInstance(instance.directory))
+    yield* Effect.addFinalizer(() => Effect.sync(release))
     const queue = yield* Queue.dropping<EventV2.Payload, EventV2.SubscriberOverflowError>(subscriberCapacity)
     const unsubscribe = yield* events.listen((event) => {
       if (event.location?.directory !== instance.directory) return Effect.void

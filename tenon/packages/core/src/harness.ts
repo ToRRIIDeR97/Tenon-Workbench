@@ -11,6 +11,7 @@ import {
   type LLMRequest,
   Message,
 } from "@tenon/llm"
+import { LocationHold } from "./location-hold"
 import { Harness } from "@tenon/schema/harness"
 import { SessionEvent } from "@tenon/schema/session-event"
 import { SessionMessage } from "@tenon/schema/session-message"
@@ -385,7 +386,18 @@ const layer = Layer.effect(
           )
         }),
       )
+    const lease = yield* Effect.serviceOption(LocationHold.Service)
+    let release: (() => void) | undefined
+    const holdWhileWorking = () => {
+      const working = [...acpRuntimes.values()].some((runtime) => runtime.session.backgroundWorking())
+      if (working && !release && Option.isSome(lease)) release = lease.value.hold()
+      if (working || !release) return
+      release()
+      release = undefined
+    }
+    yield* Effect.addFinalizer(() => Effect.sync(() => release?.()))
     yield* Effect.suspend(() => {
+      holdWhileWorking()
       const idle = new Set(idleRuntimeKeys(activity, Date.now(), RUNTIME_IDLE_TTL))
       for (const key of idle) activity.delete(key)
       return idle.size === 0 ? Effect.void : closeRuntimesWhere((key) => idle.has(key))

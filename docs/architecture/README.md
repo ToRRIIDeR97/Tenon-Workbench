@@ -2021,6 +2021,18 @@ server data folder, never in the vault, and it is rewritten only when something
 changed. A page whose content doesn't match the approved hash shows Needs
 approval, with a link to read it, and doesn't run until approved.
 
+### Idle instances and locations
+
+`InstanceStore` sweeps every minute and disposes an instance that has had no
+request for 15 minutes, or the oldest ones beyond eight that have been quiet for
+a minute. It never disposes one with a request or per-instance event stream open,
+a busy session runner, a running background job, or a location hold.
+`LocationServiceMap` drops a location 15 minutes after its last borrower. A
+running terminal or harness background work takes a `LocationHold` that keeps the
+location until it ends; invalidating a location releases its holds. Both are
+rebuilt on the next request. The file and branch watchers of a dropped location
+stop until then.
+
 A listening server (`Server.listen` → `createRoutes(..., { background: true })`)
 starts `RoutinesScheduler.layer` (`agents/routines-scheduler.ts`): at start and
 every minute it picks the workspaces on this machine whose vault folder has a
@@ -2028,8 +2040,10 @@ every minute it picks the workspaces on this machine whose vault folder has a
 `vault-machine.json`, plus earlier roots' entries whose workspace id has a folder
 under the current root, so a moved vault's routines keep running before each
 workspace is reopened), and runs due routines as Command Centre threads
-(`CommandThreads.start`). A workspace without routines gets no instance from this
-check. The in-process routes that tests use don't start it.
+(`CommandThreads.start`). A workspace gets an instance from this check only when
+a routine needs attention: it is due, or its stored baseline has to change. The
+scheduler reads the routine pages and state without booting an instance. The
+in-process routes that tests use don't start it.
 These threads are unattended, Run now included: `CommandThreads.refusePrompts`
 answers every permission prompt no, the model carries on without it, and the
 row names what was refused.

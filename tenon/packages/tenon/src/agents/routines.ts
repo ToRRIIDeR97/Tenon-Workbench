@@ -228,6 +228,20 @@ const timeoutOf = (routine: Routine) => (routine.timeout ?? defaultTimeout) * 60
 const inFlight = (state: State, limit: number, now: Date) =>
   state.lastStatus === "running" && now.getTime() - (state.startedAt ?? 0) <= limit + 60_000
 
+const observe = (current: State, routine: Routine, at: number) => {
+  const runnable = routine.enabled && current.approved === contentHash(routine)
+  const baseline =
+    (current.firstSeen === undefined && current.lastRun === undefined) ||
+    (current.enabled !== undefined && current.enabled !== runnable)
+  return { runnable, baseline, next: { ...current, enabled: runnable, ...(baseline ? { firstSeen: at } : {}) } }
+}
+
+const isDue = (current: State, routine: Routine, at: number) => {
+  const since = Math.max(current.lastRun ?? -Infinity, current.firstSeen ?? -Infinity)
+  const next = Number.isFinite(since) ? safeNextRun(routine.schedule, new Date(since)) : undefined
+  return next !== undefined && next.getTime() <= at
+}
+
 const claim = (key: string, now: Date, limit: number, due: (current: State) => boolean) =>
   stateLock.withPermits(1)(
     Effect.gen(function* () {
@@ -448,6 +462,18 @@ const runOne = Effect.fnUntraced(function* <E, R>(
   return result
 })
 
+export const needsVisit = Effect.fn("Routines.needsVisit")(function* (vault: KnowledgeVault.Vault, now: Date) {
+  const routines = yield* routinesIn(vault)
+  const state = yield* readState
+  const at = now.getTime()
+  return routines.some((routine) => {
+    const current = state.routines[stateKey(vault, routine.id)] ?? {}
+    const observed = observe(current, routine, at)
+    if (observed.baseline || current.enabled !== observed.runnable) return true
+    return observed.runnable && !inFlight(current, timeoutOf(routine), now) && isDue(current, routine, at)
+  })
+})
+
 export const runDue = Effect.fn("Routines.runDue")(function* <E, R>(input: { now: Date; run: Run<E, R> }) {
   return yield* CommandVault.withVault((vault) =>
     Effect.gen(function* () {
@@ -458,22 +484,14 @@ export const runDue = Effect.fn("Routines.runDue")(function* <E, R>(input: { now
         (routine) =>
           Effect.gen(function* () {
             const key = stateKey(vault, routine.id)
-            const hash = contentHash(routine)
-            let baseline = false
-            let runnable = false
+            let seen = { runnable: false, baseline: false }
             yield* updateState(key, (current) => {
-              runnable = routine.enabled && current.approved === hash
-              baseline =
-                (current.firstSeen === undefined && current.lastRun === undefined) ||
-                (current.enabled !== undefined && current.enabled !== runnable)
-              return { ...current, enabled: runnable, ...(baseline ? { firstSeen: at } : {}) }
+              const observed = observe(current, routine, at)
+              seen = observed
+              return observed.next
             })
-            if (baseline || !runnable) return undefined
-            const claimed = yield* claim(key, input.now, timeoutOf(routine), (current) => {
-              const since = Math.max(current.lastRun ?? -Infinity, current.firstSeen ?? -Infinity)
-              const next = Number.isFinite(since) ? safeNextRun(routine.schedule, new Date(since)) : undefined
-              return next !== undefined && next.getTime() <= at
-            })
+            if (seen.baseline || !seen.runnable) return undefined
+            const claimed = yield* claim(key, input.now, timeoutOf(routine), (current) => isDue(current, routine, at))
             if (!claimed) return undefined
             yield* runOne(vault, routine, input.run, input.now)
             return routine.id

@@ -18,6 +18,9 @@ const layer = Layer.effect(
   CoreBackgroundJob.Service,
   Effect.gen(function* () {
     const state = yield* InstanceState.make(() => CoreBackgroundJob.make)
+    yield* InstanceState.busyWhen(state, (jobs) =>
+      Effect.map(jobs.list(), (list) => list.some((job) => job.status === "running")),
+    )
     return CoreBackgroundJob.Service.of({
       list: () => InstanceState.useEffect(state, (jobs) => jobs.list()),
       get: (id) => InstanceState.useEffect(state, (jobs) => jobs.get(id)),

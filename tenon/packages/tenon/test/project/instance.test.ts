@@ -1,9 +1,11 @@
 import { describe, expect } from "bun:test"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { CrossSpawnSpawner } from "@tenon/core/cross-spawn-spawner"
-import { Deferred, Effect, Fiber, Layer } from "effect"
+import { LocationHold } from "@tenon/core/location-hold"
+import { Deferred, Duration, Effect, Fiber, Layer } from "effect"
+import * as TestClock from "effect/testing/TestClock"
 import { InstanceRef } from "../../src/effect/instance-ref"
-import { registerDisposer } from "../../src/effect/instance-registry"
+import { holdInstance, registerBusyCheck, registerDisposer } from "../../src/effect/instance-registry"
 import { InstanceBootstrap } from "../../src/project/bootstrap"
 import { InstanceStore } from "../../src/project/instance-store"
 import { tmpdirScoped } from "../fixture/fixture"
@@ -243,6 +245,46 @@ describe("InstanceStore", () => {
       yield* store.load({ directory: dir2 })
       yield* store.disposeAll()
       expect(disposed).toEqual([dir1, dir2])
+    }),
+  )
+})
+
+const elapse = (duration: Duration.Input) =>
+  TestClock.adjust(duration).pipe(Effect.andThen(Effect.promise(() => Bun.sleep(50))))
+
+describe("InstanceStore idle eviction", () => {
+  const disposed: string[] = []
+  const watch = registerDisposerScoped(async (directory) => {
+    disposed.push(directory)
+  })
+
+  it.effect("disposes an idle instance but never one that is held, busy or running a terminal", () =>
+    Effect.gen(function* () {
+      yield* watch
+      const store = yield* InstanceStore.Service
+      const idle = yield* tmpdirScoped({ git: true })
+      const held = yield* tmpdirScoped({ git: true })
+      const busy = yield* tmpdirScoped({ git: true })
+      const terminal = yield* tmpdirScoped({ git: true })
+      let working = true
+      const off = registerBusyCheck(async (directory) => directory === busy && working)
+      yield* Effect.addFinalizer(() => Effect.sync(off))
+      const release = holdInstance(held)
+      const closeTerminal = LocationHold.add(terminal, "", () => {})
+      const before = yield* store.load({ directory: idle })
+      for (const directory of [held, busy, terminal]) yield* store.load({ directory })
+
+      yield* elapse("10 minutes")
+      expect(disposed).toEqual([])
+      yield* elapse("6 minutes")
+      expect(disposed).toEqual([idle])
+      expect(yield* store.load({ directory: idle })).not.toBe(before)
+
+      release()
+      working = false
+      closeTerminal()
+      yield* elapse("16 minutes")
+      expect(disposed.slice(1).toSorted()).toEqual([idle, held, busy, terminal].toSorted())
     }),
   )
 })
