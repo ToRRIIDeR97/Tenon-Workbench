@@ -3858,6 +3858,10 @@ progress. A running step, shell rows and rows under 256 bytes stay as they are.
   ignore the change to a pointer.
 - Compression happens before the transaction, which then checks that the
   events are still there. Rows change only if their text is what was packed.
+- Frames are compressed one after the other at zstd level 6 (older level 19
+  packs read the same way). Each SQLite client keeps the last four opened packs
+  and drops them after a minute without a read. The connection uses a 16 MB page
+  cache, a 64 MB memory map and file-backed temporary tables.
 - `EventStore` (`core/src/event/store.ts`) is the one way to read events: it
   joins packs and unpacked rows in sequence for replay, sync, transfer and
   `tenon debug events`. Deleting a thread deletes its packs.

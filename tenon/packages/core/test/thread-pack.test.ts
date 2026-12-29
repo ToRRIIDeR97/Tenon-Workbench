@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import { constants, zstdCompressSync } from "node:zlib"
 import { eq, sql } from "drizzle-orm"
 import { DateTime, Effect } from "effect"
 import { Database } from "@tenon/core/database/database"
@@ -279,6 +280,31 @@ describe("thread packs", () => {
       const other = Buffer.from("TNPK-not-a-pointer")
       const rows: Record<string, unknown>[] = [{ a: ThreadPackCodec.pointer(1, 1, ""), b: other }]
       expect(packs.rows(rows)).toEqual([{ a: "żółw", b: other }])
+    }),
+  )
+
+  it.live("forgets opened packs after an idle period and reads a level 19 pack", () =>
+    Effect.gen(function* () {
+      const encoded = yield* Effect.promise(() => ThreadPackCodec.encode({ events: [], rows: ["kept"] }))
+      let loads = 0
+      const packs = ThreadPackCodec.expander(() => {
+        loads++
+        return encoded.data
+      }, 20)
+      const read = () => packs.rows([{ a: ThreadPackCodec.pointer(1, 0, "") as unknown }])[0]!.a
+      expect([read(), read()]).toEqual(["kept", "kept"])
+      expect(loads).toBe(1)
+      yield* Effect.sleep("60 millis")
+      expect(read()).toBe("kept")
+      expect(loads).toBe(2)
+
+      const header = Buffer.from("[4]")
+      const size = Buffer.alloc(4)
+      size.writeUInt32LE(header.byteLength)
+      const old = zstdCompressSync(Buffer.concat([size, header, Buffer.from("kept")]), {
+        params: { [constants.ZSTD_c_compressionLevel]: 19 },
+      })
+      expect(ThreadPackCodec.decodeRows(old)(0)).toBe("kept")
     }),
   )
 })
