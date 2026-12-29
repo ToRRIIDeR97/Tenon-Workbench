@@ -2564,19 +2564,21 @@ behind the managed server's usual auth; the phone companion is denied all three.
   the binary formats the viewers show get a URL: PDF, video, spreadsheets,
   Word, raster images, audio and `.glb`/`.gltf` models. Markup (`.svg`,
   `.html`) and other text never do; the renderer reads those through the
-  server. Responses allow CORS only for `oc://renderer` and the numeric-port
-  dev origins, and everything but PDFs (which Chromium's viewer renders) carries
+  server. Responses allow CORS only for `oc://renderer` and, unpackaged, the dev
+  server's origin, and everything but PDFs (which Chromium's viewer renders) carries
   `Content-Security-Policy: default-src 'none'`. On desktop a PDF the handler
   refuses is not shown at all; elsewhere a `data:` URL is built only when the
   server's MIME type matches the viewer.
 - **Embedded browser.** Pages run in a `WebContentsView` in the
   `persist:tenon-browser` session: no cookies or storage shared with the app,
   every permission denied, `window.open` loads in place, and only http(s)
-  navigations. Requests to the app's own server are cancelled, by origin and by
+  navigations. Requests to the app's own server, the agent bridge and the mail
+  endpoint are cancelled, by origin and by
   port under every loopback name (`localhost` and `*.localhost`, all of
   `127.0.0.0/8`, `0.0.0.0`, `[::]`, `[::1]` and IPv4-mapped loopback), so a page
   can't reach its API. The element
-  picker and snapshots run in an isolated world the page can't see.
+  picker and the agent's snapshot, click and type run in an isolated world the
+  page can't see or redefine.
 - **Agent bridge.** A loopback HTTP server in main (`127.0.0.1:0`) takes
   browser and device tool calls. It requires a 256-bit bearer token passed only
   in the server process's environment (harness processes get an allow-listed

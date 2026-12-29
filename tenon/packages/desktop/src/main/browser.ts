@@ -12,6 +12,7 @@ import { deviceInput, deviceLogs, deviceScreenshot, deviceStatus, installApp, la
 const MAX_LOG = 100
 const MAX_PROJECT_BROWSERS = 8
 const AGENT_SETTLE_MS = 1000
+const AGENT_WORLD = 1001
 
 type Bounds = { x: number; y: number; width: number; height: number }
 type LogEntry = { level: string; text: string }
@@ -356,7 +357,7 @@ export async function pickElement(scope?: string) {
   const contents = entry?.view?.webContents
   if (!contents || contents.isDestroyed()) return null
   contents.focus()
-  return contents.executeJavaScriptInIsolatedWorld(1001, [{ code: PICKER }], true).catch(() => null)
+  return contents.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: PICKER }], true).catch(() => null)
 }
 
 const SNAPSHOT = `(() => {
@@ -379,6 +380,10 @@ const SNAPSHOT = `(() => {
     .map((el) => ({ level: el.tagName.toLowerCase(), selector: selector(el), text: el.innerText.trim().slice(0, 120) }))
   return { url: location.href, title: document.title, headings, elements, text: (document.body?.innerText || "").slice(0, 8000) }
 })()`
+
+function inAgentWorld(contents: Electron.WebContents, code: string) {
+  return contents.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code }])
+}
 
 async function askAgentHost(window: BrowserWindow, entry: BrowserEntry, host: string, signal?: AbortSignal) {
   const choice = await dialog.showMessageBox(window, {
@@ -438,11 +443,13 @@ async function runTool(
     return { text: JSON.stringify({ url: contents.getURL(), title: contents.getTitle() }) }
   }
   if (!contents.getURL()) throw new Error("No page is open. Call browser_navigate first.")
-  if (name === "browser_snapshot") return { text: JSON.stringify(await contents.executeJavaScript(SNAPSHOT), null, 1) }
+  if (name === "browser_snapshot") return { text: JSON.stringify(await inAgentWorld(contents, SNAPSHOT), null, 1) }
   if (name === "browser_click" || name === "browser_type") {
     const selector = JSON.stringify(String(args.selector ?? ""))
     const text = JSON.stringify(String(args.text ?? ""))
-    const found = await contents.executeJavaScript(`(() => {
+    const found = await inAgentWorld(
+      contents,
+      `(() => {
       const el = document.querySelector(${selector})
       if (!el) return false
       el.scrollIntoView({ block: "center" })
@@ -453,7 +460,8 @@ async function runTool(
       el.dispatchEvent(new Event("input", { bubbles: true }))
       el.dispatchEvent(new Event("change", { bubbles: true }))
       return true
-    })()`)
+    })()`,
+    )
     if (!found) throw new Error(`No element matches ${String(args.selector)}.`)
     if (name === "browser_type" && args.submit === true) {
       contents.sendInputEvent({ type: "keyDown", keyCode: "Enter" })
@@ -518,6 +526,7 @@ export function startBrowserBridge() {
       const address = server.address()
       if (!address || typeof address === "string") return reject(new Error("The browser bridge has no port."))
       server.unref()
+      blockBrowserOrigin(`http://127.0.0.1:${address.port}`)
       resolve({ url: `http://127.0.0.1:${address.port}`, token })
     })
   })
