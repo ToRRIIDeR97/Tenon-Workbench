@@ -191,3 +191,14 @@ One row per ID, filled in as work lands: `done`, `partly`, `already handled`, or
 
 | ID | Status | Evidence and notes |
 | --- | --- | --- |
+| S1 | done | V1 and V2 keep only deny rules from an untrusted folder. The case-folding check in `ConfigTrust.covers` was already there. |
+| S2 | done | `core/net` address guard and `PublicWeb` client; `webfetch` and remote instructions use it; 256 KB instruction cap. |
+| S3 | done | Exact origins, Host required, `tenon serve` generates a password on loopback. WSL runs the upstream server and is unaffected. |
+| S4 | done | Strict CSP and `tenon-preview:` frames; exercised in the built app under xvfb (workers, WASM, audio worklet, PDF viewer, preview script). |
+| S5 | done | Only allow-listed variables are cached; startup waits for the live probe when the shell exports others. |
+| S6 | done | Acknowledgement for non-VPN addresses, body caps, per-address pairing limit. TLS with pinning is in deferred work. |
+| S7 | done | `webfetch` through the guard; agent page actions in an isolated world; bridge and mail origins blocked. |
+| S8 | done | `call` with the host `ComSpec`, unsafe batch arguments refused, commands passed positionally. Windows path not run on Windows. |
+| S9 | done | One-second `node:vm` timeout on regular expressions (no worker thread needed), size caps, Windows path redaction. |
+| S10 | done | Device ID pattern, gated app lookups, confirmation for installs outside the project. |
+| S11 | partly | API query credentials removed, proxy logs stripped, indexed search contained, Windows ACLs (not run on Windows). `TENON_MCP_HEADERS` stays in the bridge environment: the harness owns the bridge's stdin, so there is no channel for an init frame. |
