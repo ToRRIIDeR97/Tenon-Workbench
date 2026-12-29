@@ -69,6 +69,11 @@ platform exposes `dictation` (desktop); the web build has no mic.
   later `start`, `wake` or `test` opens a fresh microphone. A dictation that
   loses its device transcribes the words captured so far and answers `final`
   for the original `start` id; a test or wake listener gets an `error` instead.
+  After ten minutes with no request and no open recording (so never while the
+  wake word listens) the model is dropped from memory; the next `start` reloads
+  it while the microphone records. `unload` drops it at once and answers
+  `unloaded`. A recording stops growing at 31 minutes, past the app's own
+  30-minute limit.
 - **Protocol.** JSON lines on stdio. Requests: `load` (`model` path), `start`
   (optional `language`, an ISO 639 code; missing or `auto` detects, and optional
   `device`, an id from `devices`), `wake` (`model` folder, optional `language`

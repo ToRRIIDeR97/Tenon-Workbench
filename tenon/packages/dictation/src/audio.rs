@@ -21,6 +21,7 @@ const BAND_LOW_HZ: f32 = 80.0;
 const BAND_HIGH_HZ: f32 = 6_000.0;
 const BAND_FLOOR_DB: f32 = 60.0;
 
+const MOST_RECORDED_SAMPLES: usize = 31 * 60 * SAMPLE_RATE as usize;
 const VOICE_PEAK: f32 = 0.4;
 const MOST_GAIN: f32 = 15.0;
 const PEAK_HALVES_AFTER: f32 = 2.0;
@@ -95,7 +96,7 @@ impl Sink for LevelSink {
         }
         let bands = {
             let mut samples = self.samples.lock().unwrap_or_else(|p| p.into_inner());
-            samples.extend_from_slice(real);
+            record(&mut samples, real, MOST_RECORDED_SAMPLES);
             frequency_bands(
                 &samples[samples.len().saturating_sub(BAND_WINDOW)..],
                 BAND_COUNT,
@@ -122,6 +123,11 @@ impl Sink for LevelSink {
             "other": self.someone_else.load(Ordering::Acquire),
         }));
     }
+}
+
+fn record(samples: &mut Vec<f32>, chunk: &[f32], most: usize) {
+    let room = most.saturating_sub(samples.len()).min(chunk.len());
+    samples.extend_from_slice(&chunk[..room]);
 }
 
 pub fn frequency_bands(samples: &[f32], count: usize) -> Vec<f32> {
@@ -461,6 +467,16 @@ mod tests {
         let loud = frequency_bands(&sine(500.0, 0.5), BAND_COUNT);
         let max = |bands: &[f32]| bands.iter().cloned().fold(0.0, f32::max);
         assert!(max(&loud) > max(&quiet));
+    }
+
+    #[test]
+    fn a_recording_stops_growing_at_its_limit() {
+        let mut samples = Vec::new();
+        record(&mut samples, &[0.1; 6], 10);
+        record(&mut samples, &[0.2; 6], 10);
+        record(&mut samples, &[0.3; 6], 10);
+        assert_eq!(samples.len(), 10);
+        assert_eq!(samples[9], 0.2);
     }
 
     #[test]

@@ -5,9 +5,9 @@ mod voice;
 mod wake;
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,8 @@ const FED_CHUNK: usize = 480;
 const PREVIEW_MIN_SAMPLES: usize = 12_800;
 const PREVIEW_MAX_SAMPLES: usize = 28 * 16_000;
 const DEVICE_POLL: Duration = Duration::from_millis(1_200);
+const UNLOAD_AFTER: Duration = Duration::from_secs(10 * 60);
+const IDLE_CHECK: Duration = Duration::from_secs(30);
 
 enum Incoming {
     Line(String),
@@ -90,6 +92,8 @@ struct StartOptions {
 struct Engine {
     events: Events,
     session: SharedSession,
+    model: Option<PathBuf>,
+    used: Instant,
     recorder: Option<Capture>,
     languages: Arc<Vec<String>>,
     language: Option<String>,
@@ -124,6 +128,8 @@ fn main() {
     let mut engine = Engine {
         events: events.clone(),
         session: Arc::new(Mutex::new(None)),
+        model: None,
+        used: Instant::now(),
         recorder: None,
         languages: Arc::new(Vec::new()),
         language: None,
@@ -140,11 +146,15 @@ fn main() {
     };
     events.send(json!({ "type": "ready" }));
 
-    while let Ok(message) = messages.recv() {
-        match message {
-            Incoming::Line(line) => engine.handle(&line),
-            Incoming::Failed { generation, error } => engine.device_failed(generation, error),
-            Incoming::Eof => break,
+    loop {
+        match messages.recv_timeout(IDLE_CHECK) {
+            Ok(Incoming::Line(line)) => {
+                engine.used = Instant::now();
+                engine.handle(&line);
+            }
+            Ok(Incoming::Failed { generation, error }) => engine.device_failed(generation, error),
+            Ok(Incoming::Eof) | Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => engine.unload_if_idle(),
         }
     }
 }
@@ -200,6 +210,7 @@ impl Engine {
                     .events
                     .error(id, "bad_request", "wake needs a model folder"),
             },
+            Some("unload") => self.unload(id),
             Some("stop") => self.stop(id),
             Some("devices") => self.devices(id),
             Some("test") => self.test(
@@ -242,6 +253,7 @@ impl Engine {
         });
         match loaded {
             Ok((session, languages)) => {
+                self.model = Some(PathBuf::from(path));
                 *self.session.lock().unwrap_or_else(|p| p.into_inner()) = Some(session);
                 self.languages = Arc::new(languages);
                 self.events.send(json!({ "type": "ready" }));
@@ -251,7 +263,44 @@ impl Engine {
     }
 
     fn has_model(&self) -> bool {
-        self.session.lock().map(|s| s.is_some()).unwrap_or(false)
+        self.model.is_some()
+    }
+
+    fn unload_if_idle(&mut self) {
+        if !idle_enough(self.used.elapsed(), self.recorder.is_some()) {
+            return;
+        }
+        if let Ok(mut session) = self.session.try_lock() {
+            session.take();
+        }
+    }
+
+    fn unload(&mut self, id: Option<&str>) {
+        if self.recorder.is_some() {
+            return self
+                .events
+                .error(id, "already_recording", "Already recording");
+        }
+        self.session
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        let mut event = json!({ "type": "unloaded" });
+        if let Some(id) = id {
+            event["id"] = json!(id);
+        }
+        self.events.send(event);
+    }
+
+    fn warm_up(&self) {
+        let session = self.session.clone();
+        let model = self.model.clone();
+        std::thread::spawn(move || {
+            revive(
+                &mut session.lock().unwrap_or_else(|p| p.into_inner()),
+                model.as_deref(),
+            );
+        });
     }
 
     fn start(&mut self, id: Option<&str>, options: StartOptions) {
@@ -268,6 +317,7 @@ impl Engine {
                 .events
                 .error(id, "no_model", "No speech model is loaded");
         }
+        self.warm_up();
         if options.duck && duck::others_are_playing() {
             duck_others(&self.ducked);
             std::thread::sleep(DUCKING_TAKES);
@@ -518,6 +568,7 @@ impl Engine {
                 .events
                 .error(id, "wake_failed", "The wake word model did not load");
         };
+        self.warm_up();
         self.language = language;
         let waiting = Arc::new(AtomicBool::new(true));
         let (audio, heard) = channel();
@@ -554,6 +605,7 @@ impl Engine {
     ) {
         let events = self.events.clone();
         let session = self.session.clone();
+        let path = self.model.clone();
         let ducked = self.ducked.clone();
         let owner = self.owner.clone();
         let options = language::run_options(Some("en"), &self.languages);
@@ -582,7 +634,7 @@ impl Engine {
                 };
                 let more = {
                     let mut guard = session.lock().unwrap_or_else(|p| p.into_inner());
-                    guard.as_mut().and_then(|model| {
+                    revive(&mut guard, path.as_deref()).and_then(|model| {
                         wake::words_after_name(&clip, sounded, |part| {
                             let written = model.run(&audio::louder(part), &options).ok()?;
                             Some(written.text)
@@ -746,6 +798,7 @@ impl Engine {
     ) {
         let events = self.events.clone();
         let session = self.session.clone();
+        let path = self.model.clone();
         let options = self.run_options();
         let id = id.map(str::to_owned);
         std::thread::spawn(move || {
@@ -757,7 +810,7 @@ impl Engine {
                 return events.send(json!({ "type": "final", "id": id, "text": "" }));
             }
             let mut guard = session.lock().unwrap_or_else(|p| p.into_inner());
-            let Some(session) = guard.as_mut() else {
+            let Some(session) = revive(&mut guard, path.as_deref()) else {
                 return events.error(id.as_deref(), "no_model", "No speech model is loaded");
             };
             match session.run(speech, &options) {
@@ -807,7 +860,9 @@ impl Preview {
                 let Ok(mut guard) = self.session.try_lock() else {
                     continue;
                 };
-                let Some(model) = guard.as_mut() else { return };
+                let Some(model) = guard.as_mut() else {
+                    continue;
+                };
                 model.set_cancel_token(&token);
                 let began = Instant::now();
                 let result = model.run(speech, &self.options);
@@ -852,6 +907,19 @@ fn follow_voice(
     });
 }
 
+fn idle_enough(idle: Duration, recording: bool) -> bool {
+    !recording && idle >= UNLOAD_AFTER
+}
+
+fn revive<'a>(session: &'a mut Option<Session>, model: Option<&Path>) -> Option<&'a mut Session> {
+    if session.is_none() {
+        *session = model
+            .and_then(|path| Model::load(path).ok())
+            .and_then(|model| model.session().ok());
+    }
+    session.as_mut()
+}
+
 fn duck_others(ducked: &SharedDuck) {
     *ducked.lock().unwrap_or_else(|p| p.into_inner()) = Some(duck::others());
 }
@@ -879,6 +947,13 @@ fn microphone_code(kind: ErrorKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_model_is_dropped_only_after_ten_idle_minutes_without_a_recording() {
+        assert!(!idle_enough(Duration::from_secs(599), false));
+        assert!(idle_enough(Duration::from_secs(600), false));
+        assert!(!idle_enough(Duration::from_secs(3_600), true));
+    }
 
     #[test]
     fn a_lost_device_is_reported_as_microphone_lost() {
