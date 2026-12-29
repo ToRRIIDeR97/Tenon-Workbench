@@ -194,7 +194,7 @@ One row per ID, filled in as work lands: `done`, `partly`, `already handled`, or
 | S1 | done | V1 and V2 keep only deny rules from an untrusted folder. The case-folding check in `ConfigTrust.covers` was already there. |
 | S2 | done | `core/net` address guard and `PublicWeb` client; `webfetch` and remote instructions use it; 256 KB instruction cap. |
 | S3 | done | Exact origins, Host required, `tenon serve` generates a password on loopback. WSL runs the upstream server and is unaffected. |
-| S4 | done | Strict CSP and `tenon-preview:` frames; exercised in the built app under xvfb (workers, WASM, audio worklet, PDF viewer, preview script). |
+| S4 | done | Strict CSP and `tenon-preview:` frames; exercised in the built app under xvfb (workers, WASM, audio worklet, PDF viewer, preview script). The later e2e run found design previews broken by it (frames cloned from a template); fixed, `app/src/utils/preview-frame.test.ts`. |
 | S5 | done | Only allow-listed variables are cached; startup waits for the live probe when the shell exports others. |
 | S6 | done | Acknowledgement for non-VPN addresses, body caps, per-address pairing limit. TLS with pinning is in deferred work. |
 | S7 | done | `webfetch` through the guard; agent page actions in an isolated world; bridge and mail origins blocked. |
@@ -211,7 +211,7 @@ One row per ID, filled in as work lands: `done`, `partly`, `already handled`, or
 | M7 | done | Ten-minute `gcTime` (persisted roots and Home events kept), no store or pin per listed project, 10 directory stores, 15 session caches. |
 | M8 | done | 16 MB cache, 64 MB mmap, default temp store, sequential level 6 packs, idle pack cache. A 2.1 MB sample packed in 13 ms instead of 72 ms and is 7% larger. |
 | M9 | partly | Scrollback caps and idle vault index release. The core terminal buffer (2 MB) and timeline cache (16 entries) were already bounded. Event PubSubs stay unbounded: no bound is safe without a resync path (deferred work). |
-| M10 | done | Driver stderr drained and timers cleared, native runner limits (napi addon not built here), OAuth transport expiry. `context-ring-workshop.html` is not in the repository. |
+| M10 | done | Driver stderr drained and timers cleared, native runner limits (cargo tests; the addon was not exercised from Node), OAuth transport expiry. `context-ring-workshop.html` is not in the repository. |
 | P1 | done | Shared models.dev base catalog with per-location copy on write; `files` and `full` location tiers. `core/test/catalog-shared.test.ts`, `location-idle.test.ts`. First file request in an empty directory: median 24.7 ms before, 4.8 ms after; the full tier is unchanged. |
 | P2 | partly | `replayAll` is one transaction, all or nothing (`core/test/event.test.ts`): 2,000 events 231 ms before, 137 ms after. Row expansion only for packed tables; search backfill cursor bound. `.get()` left as is: the callers checked look up unique keys or use limit 1. |
 | P3 | done | Two indexes checked with `EXPLAIN QUERY PLAN` (migration `20261229021625`); two-letter queries no longer unpack; archive sweep measures only changed threads. |
