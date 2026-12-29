@@ -27,6 +27,8 @@ export class Service extends Context.Service<Service, Interface>()("@tenon/v2/Fi
 export const LISTING_TTL = Duration.seconds(3)
 export const WATCHED_LISTING_TTL = Duration.seconds(30)
 
+export const NATIVE_FILTER_FROM = 20_000
+
 const IGNORE_FILES = new Set([".gitignore", ".ignore"])
 
 const containedPath = (fs: FSUtil.Interface, directory: string) =>
@@ -155,7 +157,7 @@ export const ripgrepLayer = Layer.effect(
                 ? state.directories
                 : [...state.files, ...state.directories]
           const matches =
-            items.length >= 50_000
+            items.length >= NATIVE_FILTER_FROM
               ? yield* Effect.promise(() => Native.fuzzyFilter(input.query, items, input.limit ?? 50))
               : undefined
           const selected = matches
