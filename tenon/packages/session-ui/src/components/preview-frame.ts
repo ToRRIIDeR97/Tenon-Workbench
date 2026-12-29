@@ -40,7 +40,9 @@ function listen() {
   view.addEventListener("message", (event) => {
     const type = messageType(event.data)
     if (type !== READY && type !== WRITTEN) return
-    const frame = Array.from(view.document.querySelectorAll("iframe")).find((item) => item.contentWindow === event.source)
+    const frame = Array.from(view.document.querySelectorAll("iframe")).find(
+      (item) => item.contentWindow === event.source,
+    )
     const entry = frame && pending.get(frame)
     if (!frame || !entry) return
     if (type === READY) return frame.contentWindow?.postMessage({ type: DOCUMENT, html: entry.html }, "*")
