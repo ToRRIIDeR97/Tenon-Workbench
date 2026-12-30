@@ -2324,7 +2324,15 @@ after a start without a usable cache, writes that code to
 rejects it after an Electron update and a changed bundle has another name, and
 either way the server compiles as usual and saves a new file.
 
-The sidecar runs with a 4 MB V8 semi-space, which holds back its idle memory.
+The sidecar runs with a 4 MB V8 semi-space and `--optimize-for-size`, which
+collect garbage sooner. That holds back its memory at startup and under load and
+costs about 1 ms on a page of 20 messages.
+
+The page area has one Suspense boundary. `KeepVisible`
+(`app/src/utils/keep-visible.ts`) lets it hide content only until the first page
+has shown: afterwards a dialog, menu or card that starts loading can no longer
+blank the page behind it. A navigation still keeps the old page until the next
+one is ready.
 `Provider.fromModelsDev` shares one models.dev catalogue across folders and
 builds a provider's models the first time something reads them, so providers
 nobody connected cost no more than their name and key variables.
@@ -2332,6 +2340,11 @@ nobody connected cost no more than their name and key variables.
 Resting the pointer on a sidebar thread for 60 ms, focusing it or pressing it
 loads its messages and prepares their Markdown (`app/src/utils/warm-thread.ts`),
 as Home does for its two newest threads, so the click has only to draw.
+
+Opening a thread waits up to 400 ms for its last six texts to be formatted, so
+it never shows raw Markdown first. The Markdown worker starts when the pointer
+enters the sidebar and stops after two idle minutes, which frees its highlighter
+and grammars.
 
 The packaged desktop disables embedded web UI fallback. The server serves only
 a UI bundled into its binary; without one, and for missing `/api` routes, it

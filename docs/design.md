@@ -667,6 +667,11 @@ app:
 - **Entering:** `--v2-duration-medium` with `--v2-ease-emphasized-decelerate`
   for panels and pages. Small surfaces (popovers, menus, tooltips) scale from
   about 0.96 (menus 0.92) and fade in over `--v2-duration-short`.
+- **Switching pages:** the new page fades in over `--v2-duration-short`
+  (`.page-switch`), and the rail marks the pressed page at once.
+- **Loading text and spinners** that fill a page or list wait 250 ms before
+  they fade in (`.loading-delayed`, built into `PageEmpty loading`), so a quick
+  load never flashes one. The composer fades in only after a wait over 150 ms.
 - **Leaving:** about two thirds of the enter, on `--v2-ease-exit`:
   `--v2-duration-exit` for dialogs and toasts, `--v2-duration-exit-small` for
   menus, selects, popovers and tooltips.

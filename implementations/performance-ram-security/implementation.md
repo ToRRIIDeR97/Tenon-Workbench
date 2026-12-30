@@ -248,4 +248,22 @@ Found by profiling the built app after the audit:
   threads eight times does not grow the renderer heap, startup sends each request
   once per scope, and an idle app starts no processes.
 
+### Page switches and memory, second pass
+
+Measured in the built app under Linux (xvfb):
+
+| | Before | After |
+| --- | --- | --- |
+| First visit to Home | page blanked for about 220 ms | never blanks |
+| Weekly review, return visit with 400 ms request delay | 427 ms | 28 ms |
+| First thread after launch, raw Markdown on screen | about 380 ms | none |
+| Later threads, raw Markdown on screen | about 50 ms | none |
+| Message box when switching threads | faded in again | stays |
+| Server process, first 20 s | 206 to 217 MB | 138 to 170 MB |
+| Server process after 200 large reads | 252 to 380 MB | 154 to 162 MB |
+| 20 messages, median | 5.5 ms | 6.8 ms |
+
+The formatter was prepared with untrimmed text while the timeline drew trimmed
+text, so a message ending in a blank line was always formatted twice.
+
 Not verified: Windows, macOS, Android and iOS builds.
