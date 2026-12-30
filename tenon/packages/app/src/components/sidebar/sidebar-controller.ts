@@ -20,6 +20,7 @@ import { useNotification } from "@/context/notification"
 import { finishMark } from "@/features/second-brain/thread-finish"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
+import { createCommitted } from "@/utils/committed"
 import { useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
 import {
@@ -457,11 +458,13 @@ export function createSidebarController() {
   )
 
   const route = layout.route
-  const activeSessionID = createMemo(() => {
-    const value = route()
-    if (value.type !== "session" || value.server !== server.key) return
-    return value.sessionId
-  })
+  const activeSessionID = createCommitted(
+    createMemo(() => {
+      const value = route()
+      if (value.type !== "session" || value.server !== server.key) return
+      return value.sessionId
+    }),
+  )
   const activeDraft = createMemo(() => {
     const value = route()
     if (value.type !== "draft") return

@@ -2332,7 +2332,10 @@ The page area has one Suspense boundary. `KeepVisible`
 (`app/src/utils/keep-visible.ts`) lets it hide content only until the first page
 has shown: afterwards a dialog, menu or card that starts loading can no longer
 blank the page behind it. A navigation still keeps the old page until the next
-one is ready.
+one is ready. Solid does not tell a component created during that wait when the
+navigation finishes, so the sidebar reads the open thread through
+`createCommitted` (`app/src/utils/committed.ts`); without it the row of a thread
+just started was never marked as open.
 `Provider.fromModelsDev` shares one models.dev catalogue across folders and
 builds a provider's models the first time something reads them, so providers
 nobody connected cost no more than their name and key variables.
@@ -3335,8 +3338,10 @@ When it finishes, it stores the models and writes them into the cached check,
 so the next list carries them without another handshake; if it fails (for
 example before sign-in), the next check after the cache expires tries again. Concurrent lists of one harness share a
 single in-flight check. While the selected harness is available but has no
-models yet, the composer and Brain Home ask again every 3 seconds, up to 10
-times. Codex checks call `model/list` each time, with a
+models yet, the composer and Brain Home ask again after 0.5, 1 and 2 seconds,
+then every 3 seconds, up to 17 times (`createModelRetry`), which covers the
+45-second discovery. Meanwhile the picker's Model row reads "Loading models…".
+Choosing another harness starts the count again. Codex checks call `model/list` each time, with a
 15-second timeout for a cold start. A failed check keeps the last model list.
 Each ACP session that opens for a Run also updates the list. Saved model IDs in
 `harnesses.json` are used only when an agent reports none, and Settings no

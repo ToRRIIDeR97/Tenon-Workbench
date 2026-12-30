@@ -266,4 +266,19 @@ Measured in the built app under Linux (xvfb):
 The formatter was prepared with untrimmed text while the timeline drew trimmed
 text, so a message ending in a blank line was always formatted twice.
 
+### New threads, harnesses and models
+
+Same setup, with a stand-in harness list (800 ms per check, one harness whose
+models arrive 2.5 seconds after it is picked):
+
+| | Before | After |
+| --- | --- | --- |
+| Sidebar row of a thread just started | not marked as open until clicked | marked in the same frame the thread opens |
+| Model row while models load | showed the harness name | "Loading models…" |
+| Late models appear after picking the harness | 4.1 s | 3.2 to 3.4 s |
+| The app stops asking for models | 30 s, before the 45 s discovery limit | 45 s |
+
+Already smooth, left unchanged: opening a new thread, sending the first message,
+opening the picker and the model dialog, and switching harness inside a thread.
+
 Not verified: Windows, macOS, Android and iOS builds.

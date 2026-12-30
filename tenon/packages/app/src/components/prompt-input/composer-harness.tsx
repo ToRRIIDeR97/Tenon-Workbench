@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/solid-query"
 import { Harness } from "@tenon/schema/harness"
-import { createEffect, Show } from "solid-js"
+import { createEffect, createMemo, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { FolderModelPill, type BuiltInChoice } from "@/components/prompt-input/folder-model-pill"
 import type { PromptInputHarnessController } from "@/components/prompt-input/harness-controls"
-import { MODEL_RETRIES, MODEL_RETRY_MS, defaultModel } from "@/components/prompt-input/harness-controller"
+import { defaultModel } from "@/components/prompt-input/harness-controller"
+import { awaitingModels, createModelRetry } from "@/components/prompt-input/model-retry"
 import { harnessRetryDelay, withRememberedModels } from "@/components/prompt-input/harness-memory"
 import { PromptModelPill } from "@/components/prompt-input/model-pill"
 import { preferredDefaultHarness, rememberingHarness } from "@/components/prompt-input/harness-choice"
@@ -57,12 +58,6 @@ export function createComposerHarness(input: {
     refetchOnMount: true,
     retry: true,
     retryDelay: (failures) => harnessRetryDelay(failures),
-    refetchInterval: (current) => {
-      const selected = current.state.data?.find((item) => item.id === state.harnessInstanceID)
-      const waiting =
-        selected?.driver !== Harness.OpenCodeDriver && selected?.status === "available" && selected.models.length === 0
-      return waiting && current.state.dataUpdateCount <= MODEL_RETRIES ? MODEL_RETRY_MS : false
-    },
   }))
   const remembered = () => rememberedHarnesses(serverSDK().server.http.url, input.directory())
   const instances = () =>
@@ -90,9 +85,16 @@ export function createComposerHarness(input: {
     const target = bound()
     return target ? target.model : state.harnessModel
   }
+  const retry = createModelRetry({
+    selected: harnessID,
+    waiting: createMemo(() => !query.isPending && awaitingModels(query.data?.find((item) => item.id === harnessID()))),
+    loading: () => query.isFetching,
+    refetch: () => void query.refetch(),
+  })
   const controller: PromptInputHarnessController = {
     instances,
     loading: () => query.isPending && !remembered(),
+    checking: retry.checking,
     revalidate: () => void (query.isStale && query.refetch()),
     harnessLocked: () => bound()?.locked === true,
     current: harnessID,

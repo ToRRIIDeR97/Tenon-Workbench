@@ -86,6 +86,11 @@ export function PromptModelPill(props: {
       ? (props.builtInModel?.name ?? view.instance()?.name ?? "")
       : (view.model()?.name ?? view.instance()?.name ?? "")
 
+  const emptyModels = () => {
+    if (props.builtIn || allModels().length > 0) return
+    return language.t(view.checking() ? "harness.models.loading" : "harness.models.none")
+  }
+
   const effortLabel = createMemo(() =>
     pillEffort({
       offered: efforts().length > 0,
@@ -102,7 +107,7 @@ export function PromptModelPill(props: {
     (
       [
         { step: "harness", title: language.t("harness.label"), value: view.instance()?.name ?? "" },
-        { step: "model", title: language.t("harness.model"), value: modelName() },
+        { step: "model", title: language.t("harness.model"), value: emptyModels() ?? modelName() },
         efforts().length > 0 && {
           step: "effort",
           title: language.t("secondBrain.composer.modelPill.reasoning"),
@@ -445,11 +450,7 @@ export function PromptModelPill(props: {
                               }) === "select"
                             }
                             fallback={
-                              <p class="px-2.5 py-2 text-[12px] leading-4 text-v2-text-text-muted">
-                                {view.checking()
-                                  ? language.t("harness.models.loading")
-                                  : language.t("harness.models.none")}
-                              </p>
+                              <p class="px-2.5 py-2 text-[12px] leading-4 text-v2-text-text-muted">{emptyModels()}</p>
                             }
                           >
                             <Show when={searchable()}>
