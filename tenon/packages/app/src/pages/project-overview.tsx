@@ -124,7 +124,11 @@ export default function ProjectOverviewPage() {
           </label>
           <Show
             when={!loading()}
-            fallback={<p class="px-3 py-2 type-control text-v2-text-text-muted">{language.t("common.loading")}</p>}
+            fallback={
+              <p class="loading-delayed px-3 py-2 type-control text-v2-text-text-muted">
+                {language.t("common.loading")}
+              </p>
+            }
           >
             <Show
               when={!failed()}

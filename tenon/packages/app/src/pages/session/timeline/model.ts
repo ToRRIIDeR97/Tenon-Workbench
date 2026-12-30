@@ -3,6 +3,7 @@ import { createMemo, createResource, onCleanup, untrack, type Accessor } from "s
 import { useServerSync } from "@/context/server-sync"
 import { useSync } from "@/context/sync"
 import { same } from "@/utils/same"
+import { warmLatestText } from "@/utils/warm-thread"
 
 const emptyUserMessages: UserMessage[] = []
 const sessionFreshness = 15_000
@@ -39,7 +40,9 @@ export function createTimelineModel(input: {
         }, 0)
       })
 
-      return sync().session.sync(id)
+      return sync()
+        .session.sync(id)
+        .then((result) => untrack(() => warmLatestText(sync().data, id)).then(() => result))
     },
   )
   const messages = createMemo(() => {
