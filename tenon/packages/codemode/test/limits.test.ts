@@ -81,3 +81,8 @@ for (const [index, code] of ${JSON.stringify(runaway)}.entries()) {
     expect(logs).toContain("https://example.com/a")
   })
 })
+
+test("checking the size of a replacement leaves a sticky pattern where it was", async () => {
+  const result = await run('return "aaa".replace(/a/y, "b")')
+  expect(result.ok && result.value).toBe("baa")
+})

@@ -366,6 +366,14 @@ const instanceofValue = (lhs: unknown, rhs: unknown, node: AstNode): boolean => 
   )
 }
 
+const countReplaced = (value: string, pattern: RegExp) => {
+  if (pattern.global) return value.match(pattern)?.length ?? 0
+  const start = pattern.lastIndex
+  const found = pattern.test(value)
+  pattern.lastIndex = start
+  return found ? 1 : 0
+}
+
 const assertReplacementLength = (
   value: string,
   pattern: string | RegExp,
@@ -380,7 +388,7 @@ const assertReplacementLength = (
           ? value.length + 1
           : value.split(pattern).length - 1
         : 1
-      : guardRegexp(() => (pattern.global ? (value.match(pattern)?.length ?? 0) : pattern.test(value) ? 1 : 0), node)
+      : guardRegexp(() => countReplaced(value, pattern), node)
   const references = replacement.split("$").length - 1
   const expanded = /\$[`']/.test(replacement) ? matches * value.length : value.length
   assertBuiltStringLength(
