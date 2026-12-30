@@ -2048,6 +2048,12 @@ agent, catalog, plugin, harness and tool services on top of the same file tier
 instances, so a location never has two watchers or terminal hosts. The models.dev
 catalog is built once per loaded catalog data and shared between locations; a
 location copies only the providers and models its own transforms change.
+`ModelsDev.compact` prepares that data when it is loaded: it keeps only the
+fields in the `Model` schema, stores equal prices, limits and similar values
+once, and after a refresh reuses every provider and model that did not change.
+An unchanged refresh returns the same object, so nothing is rebuilt. Catalog
+data and the records built from it are therefore shared and must never be
+changed in place.
 
 Without the fff index, file search keeps a listing for 30 seconds while the
 location's watcher runs and drops it when a file is added or removed, or an

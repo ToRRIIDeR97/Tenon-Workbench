@@ -231,5 +231,21 @@ Fixed along the way: thread sync subscribed to idle events without waiting, so a
 thread that went idle right after startup could be missed. Its test failed in 14
 of 36 loaded runs on the original code and in none of 60 after the fix.
 
-Not verified: Windows, macOS, Android and iOS builds, and total memory use of the
-whole app before and after.
+## Follow-up
+
+Found by profiling the built app after the audit:
+
+- The model catalog was kept in full twice, before and after its refresh. Two
+  versions took 50 MB and now take 11 MB (`core/test/catalog-shared.test.ts`).
+  Preparing it adds about 95 ms of server work at startup.
+- The project selector asked for an animation frame 120 times a second for as
+  long as the app was open. It now does so only while its menu is opening.
+- Whole app on a fresh profile under Linux (xvfb), two runs each, after 30 s
+  idle: 555 and 532 MB before the audit, 539 and 522 MB after it, 496 and 516 MB
+  after this follow-up. The server process went from 167 and 159 MB to 150 and
+  148 MB, then to 125 and 128 MB.
+- Checked and left alone: a 300-turn thread opens in under 0.2 s, switching
+  threads eight times does not grow the renderer heap, startup sends each request
+  once per scope, and an idle app starts no processes.
+
+Not verified: Windows, macOS, Android and iOS builds.
