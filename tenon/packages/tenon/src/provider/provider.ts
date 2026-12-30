@@ -1217,18 +1217,30 @@ export type ModelsDevCatalog = {
   readonly defaultModelID: (providerID: string) => string
 }
 
+const sharedProviders = new WeakMap<ModelsDev.Provider, { readonly info: Info; readonly publicInfo: Info }>()
+
+function sharedProvider(provider: ModelsDev.Provider) {
+  const existing = sharedProviders.get(provider)
+  if (existing) return existing
+  const info = fromModelsDevProvider(provider)
+  const entry = {
+    info,
+    publicInfo: lazyModels(toPublicInfoWithoutModels(info), () => toPublicInfo(info).models),
+  }
+  sharedProviders.set(provider, entry)
+  return entry
+}
+
 const modelsDevCatalogs = new WeakMap<Record<string, ModelsDev.Provider>, ModelsDevCatalog>()
 
 export function fromModelsDev(modelsDev: Record<string, ModelsDev.Provider>): ModelsDevCatalog {
   const cached = modelsDevCatalogs.get(modelsDev)
   if (cached) return cached
-  const catalog = mapValues(modelsDev, fromModelsDevProvider)
+  const entries = mapValues(modelsDev, sharedProvider)
   const defaults = new Map<string, string>()
   const result: ModelsDevCatalog = {
-    catalog,
-    database: mapValues(catalog, (info) =>
-      lazyModels(toPublicInfoWithoutModels(info), () => toPublicInfo(info).models),
-    ),
+    catalog: mapValues(entries, (entry) => entry.info),
+    database: mapValues(entries, (entry) => entry.publicInfo),
     defaultModelID: (providerID) => {
       const id = defaults.get(providerID) ?? defaultModelsDevID(modelsDev[providerID])
       defaults.set(providerID, id)

@@ -6,6 +6,7 @@ import { EventV2 } from "../event"
 import { ModelsDev } from "../models-dev"
 import { ModelV2 } from "../model"
 import { ProviderV2 } from "../provider"
+import { sharedValues } from "../util/shared-values"
 
 function released(date: string) {
   const time = Date.parse(date)
@@ -157,10 +158,30 @@ function applyProvider(catalog: Catalog.Draft, item: ModelsDev.Provider) {
 
 const sharedCatalogs = new WeakMap<Record<string, ModelsDev.Provider>, ReturnType<typeof buildCatalog>>()
 
+const providerCatalogs = new WeakMap<ModelsDev.Provider, ReturnType<typeof buildProvider>>()
+
+function buildProvider(item: ModelsDev.Provider, share: ReturnType<typeof sharedValues>) {
+  const records = Catalog.baseRecords((draft) => applyProvider(draft, item))
+  for (const model of records.flatMap((record) => [...record.models.values()])) {
+    model.capabilities = share("capabilities", model.capabilities)
+    model.request = share("request", model.request)
+    model.variants = share("variants", model.variants)
+    model.time = share("time", model.time)
+    model.cost = share("cost", model.cost)
+    model.limit = share("limit", model.limit)
+  }
+  return records.map((record) => ({ item, record }))
+}
+
 function buildCatalog(data: Record<string, ModelsDev.Provider>) {
-  return Object.values(data).flatMap((item) =>
-    Catalog.baseRecords((draft) => applyProvider(draft, item)).map((record) => ({ item, record })),
-  )
+  const share = sharedValues()
+  return Object.values(data).flatMap((item) => {
+    const existing = providerCatalogs.get(item)
+    if (existing) return existing
+    const built = buildProvider(item, share)
+    providerCatalogs.set(item, built)
+    return built
+  })
 }
 
 export function sharedCatalog(data: Record<string, ModelsDev.Provider>) {

@@ -1,5 +1,6 @@
 import path from "path"
 import { fileURLToPath } from "url"
+import { isDeepStrictEqual } from "util"
 import { zstdDecompressSync } from "zlib"
 import { Context, Duration, Effect, Layer, Option, Schedule, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -8,6 +9,7 @@ import { Global } from "./global"
 import { Flag } from "./flag/flag"
 import { Flock } from "./util/flock"
 import { Hash } from "./util/hash"
+import { sharedValues } from "./util/shared-values"
 import { FSUtil } from "./fs-util"
 import { InstallationChannel, InstallationVersion } from "./installation/version"
 import { EventV2 } from "./event"
@@ -139,6 +141,61 @@ declare const TENON_MODELS_DEV_FILE: string | undefined
 
 const REMOVED_PACKAGES = new Set(["gitlab-ai-provider"])
 
+type Providers = Record<string, Provider>
+
+const MODEL_FIELDS = Object.keys(Model.fields)
+const OWN_MODEL_FIELDS = new Set(["id", "name"])
+
+export function compact(providers: Providers, previous: Providers = {}): Providers {
+  const share = sharedValues()
+  const matched = new Map<unknown, unknown>()
+  const keepEqual = (before: unknown, value: unknown) => {
+    if (before === value || typeof value !== "object" || typeof before !== "object") return value
+    if (matched.get(value) === before) return before
+    if (!isDeepStrictEqual(before, value)) return value
+    matched.set(value, before)
+    return before
+  }
+  const compactModel = (model: Model, before: Model | undefined) => {
+    const source = model as unknown as Record<string, unknown>
+    const known = before as unknown as Record<string, unknown> | undefined
+    const next: Record<string, unknown> = {}
+    for (const field of MODEL_FIELDS) {
+      const value = source[field]
+      if (value === undefined) continue
+      const shared = OWN_MODEL_FIELDS.has(field) ? value : share(field, value)
+      next[field] = known ? keepEqual(known[field], shared) : shared
+    }
+    return known && sameEntries(known, next) ? before! : (next as unknown as Model)
+  }
+  const next = Object.fromEntries(
+    Object.entries(providers).map(([id, provider]) => {
+      const before = previous[id]
+      const models = Object.fromEntries(
+        Object.entries(provider.models).map(([key, model]) => [key, compactModel(model, before?.models[key])]),
+      )
+      return [id, before && sameProvider(before, { ...provider, models }) ? before : { ...provider, models }]
+    }),
+  )
+  return sameEntries(previous, next) ? previous : next
+}
+
+function sameProvider(before: Provider, next: Provider) {
+  const { models: beforeModels, ...beforeInfo } = before
+  const { models, ...info } = next
+  return isDeepStrictEqual(beforeInfo, info) && sameEntries(beforeModels, models)
+}
+
+function sameEntries<T>(before: Readonly<Record<string, T>>, next: Readonly<Record<string, T>>) {
+  const keys = Object.keys(next)
+  const beforeKeys = Object.keys(before)
+  return keys.length === beforeKeys.length && keys.every((key, i) => key === beforeKeys[i] && next[key] === before[key])
+}
+
+let latest: Providers | undefined
+
+const adopt = (providers: Providers) => (latest = compact(supported(providers), latest))
+
 let diskCatalog: { readonly key: string; readonly providers: Record<string, Provider> } | undefined
 
 export function supported(providers: Record<string, Provider>) {
@@ -201,7 +258,7 @@ const layer = Layer.effect(
           }
           return Effect.succeed(undefined)
         }),
-        Effect.map((v) => (v === undefined ? undefined : supported(v as Record<string, Provider>))),
+        Effect.map((v) => (v === undefined ? undefined : adopt(v as Providers))),
       )
 
     const loadFromDisk = Effect.gen(function* () {
@@ -241,7 +298,7 @@ const layer = Layer.effect(
       const fromDisk = yield* loadFromDisk
       if (fromDisk) return fromDisk
       const snapshot = yield* loadSnapshot
-      if (snapshot) return supported(snapshot)
+      if (snapshot) return adopt(snapshot)
       if (Flag.TENON_DISABLE_MODELS_FETCH) return {}
       const text = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -249,7 +306,7 @@ const layer = Layer.effect(
           return yield* fetchAndWrite()
         }),
       )
-      return supported(JSON.parse(text) as Record<string, Provider>)
+      return adopt(JSON.parse(text) as Providers)
     }).pipe(Effect.withSpan("ModelsDev.populate"), Effect.orDie)
 
     const [cachedGet, invalidate] = yield* Effect.cachedInvalidateWithTTL(populate, Duration.infinity)
