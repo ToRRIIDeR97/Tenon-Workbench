@@ -3,6 +3,8 @@ import DOMPurify from "dompurify"
 import { restrictStyle, stripRemoteMedia } from "./markdown-media"
 import { parseMarkdown } from "./markdown-worker"
 
+export { warmMarkdownWorker } from "./markdown-worker"
+
 export type MarkdownCacheEntry = {
   raw: string
   hash: string

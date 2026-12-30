@@ -114,7 +114,7 @@ export async function preferAppEnv(userDataPath: string) {
 }
 
 const SIDECAR_FILE = join(dirname(fileURLToPath(import.meta.url)), "sidecar.js")
-const SIDECAR_HEAP_FLAGS = "--js-flags=--max-semi-space-size=4"
+const SIDECAR_HEAP_FLAGS = "--js-flags=--max-semi-space-size=4 --optimize-for-size"
 
 const forkSidecar = (env?: Record<string, string>) =>
   utilityProcess.fork(SIDECAR_FILE, [], {
