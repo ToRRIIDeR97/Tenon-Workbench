@@ -1,4 +1,4 @@
-import { Effect, Layer, LayerMap } from "effect"
+import { Context, Effect, Fiber, Layer, LayerMap } from "effect"
 import { AgentV2 } from "./agent"
 import { AISDK } from "./aisdk"
 import { Catalog } from "./catalog"
@@ -14,6 +14,7 @@ import { Image } from "./image"
 import { HarnessRuntime } from "./harness"
 import { Integration } from "./integration"
 import { Location } from "./location"
+import { LocationHold } from "./location-hold"
 import { LocationMutation } from "./location-mutation"
 import { LocationServiceMap } from "./location-service-map"
 import { PermissionV2 } from "./permission"
@@ -42,10 +43,21 @@ import { canonicalDirectory } from "./util/directory"
 
 export { LocationServiceMap } from "./location-service-map"
 
-export const locationServices = LayerNode.group([
+export const LOCATION_IDLE_TTL = "15 minutes"
+
+export const fileServices = LayerNode.group([
   Location.node,
   Policy.node,
   Config.node,
+  FileSystemSearch.node,
+  FileSystem.node,
+  FileMutation.node,
+  Watcher.node,
+  Pty.node,
+])
+
+export const locationServices = LayerNode.group([
+  fileServices,
   AgentV2.node,
   CommandV2.node,
   Reference.node,
@@ -56,15 +68,10 @@ export const locationServices = LayerNode.group([
   PluginInternal.node,
   ProjectCopy.node,
   ProjectCopy.refreshNode,
-  FileSystemSearch.node,
-  FileSystem.node,
-  Watcher.node,
-  Pty.node,
   SkillV2.node,
   SystemContextRegistry.node,
   SystemContextBuiltIns.node,
   LocationMutation.node,
-  FileMutation.node,
   PermissionV2.node,
   ToolOutputStore.node,
   ToolRegistry.node,
@@ -84,6 +91,8 @@ export const locationServices = LayerNode.group([
 
 export type LocationServices = LayerNode.Output<typeof locationServices>
 export type LocationError = LayerNode.Error<typeof locationServices>
+export type FileServices = LayerNode.Output<typeof fileServices>
+export type FileError = LayerNode.Error<typeof fileServices>
 
 const sharedMaps = new Map<string, Layer.Layer<LocationServiceMap.Service>>()
 const targetIDs = new WeakMap<object, number>()
@@ -103,28 +112,83 @@ export function buildLocationServiceMap(
 }
 
 function makeLocationServiceMap(replacements: LayerNode.Replacements): Layer.Layer<LocationServiceMap.Service> {
+  const fileReplacements = replacements.filter(([source]) => LayerNode.contains(fileServices, source))
+  const agentReplacements = replacements.filter(([source]) => !LayerNode.contains(fileServices, source))
+
+  const boot = <A, E>(
+    node: LayerNode.Node<A, E, (typeof Node.tags.values)["location"] | undefined>,
+    applied: LayerNode.Replacements,
+    ref: Location.Ref,
+    lease: LocationHold.Service["Service"],
+  ) => {
+    const location = LayerNode.hoist(node, Node.tags.values.global, applied)
+    return LayerNode.compile(location.node).pipe(
+      Layer.fresh,
+      Layer.provide(LayerNode.compile(location.hoisted)),
+      Layer.provide(Layer.succeed(LocationHold.Service, lease)),
+    )
+  }
+
+  const announce = (message: string, ref: Location.Ref) =>
+    Effect.logInfo(message, { directory: ref.directory, workspaceID: ref.workspaceID })
+
+  const holding = <A, E>(map: LayerMap.LayerMap<Location.Ref, A, E>, ref: Location.Ref) => ({
+    hold: () => {
+      const fiber = Effect.runFork(Effect.scoped(map.contextEffect(ref).pipe(Effect.andThen(Effect.never))))
+      return LocationHold.add(ref.directory, holdKey(ref), () => Effect.runFork(Fiber.interrupt(fiber)))
+    },
+  })
+
   return Layer.effect(
     LocationServiceMap.Service,
-    LayerMap.make(
-      (ref: Location.Ref) => {
-        const allReplacements = replacements.concat([[Location.node, Location.boundNode(ref)]])
-        const location = LayerNode.hoist(locationServices, Node.tags.values.global, allReplacements)
-
-        return LayerNode.compile(location.node).pipe(
-          Layer.fresh,
-          Layer.tap(() =>
-            Effect.logInfo("booting location services", {
-              directory: ref.directory,
-              workspaceID: ref.workspaceID,
-            }),
-          ),
-          Layer.provide(LayerNode.compile(location.hoisted)),
-        )
-      },
-      { idleTimeToLive: "60 minutes" },
-    ).pipe(Effect.map(canonicalKeys)),
+    Effect.gen(function* () {
+      const files: LayerMap.LayerMap<Location.Ref, FileServices, FileError> = yield* LayerMap.make(
+        (ref: Location.Ref) =>
+          boot(
+            fileServices,
+            fileReplacements.concat([[Location.node, Location.boundNode(ref)]]),
+            ref,
+            holding(files, ref),
+          ).pipe(Layer.tap(() => announce("booting location file services", ref))),
+        { idleTimeToLive: LOCATION_IDLE_TTL },
+      )
+      const map: LayerMap.LayerMap<Location.Ref, LocationServices, LocationError> = yield* LayerMap.make(
+        (ref: Location.Ref) =>
+          Layer.unwrap(
+            Effect.map(canonicalKeys(files).contextEffect(ref), (context) =>
+              boot(
+                locationServices,
+                agentReplacements.concat([
+                  [Location.node, Layer.succeed(Location.Service, Context.get(context, Location.Service))],
+                  [Policy.node, Layer.succeed(Policy.Service, Context.get(context, Policy.Service))],
+                  [Config.node, Layer.succeed(Config.Service, Context.get(context, Config.Service))],
+                  [
+                    FileSystemSearch.node,
+                    Layer.succeed(FileSystemSearch.Service, Context.get(context, FileSystemSearch.Service)),
+                  ],
+                  [FileSystem.node, Layer.succeed(FileSystem.Service, Context.get(context, FileSystem.Service))],
+                  [FileMutation.node, Layer.succeed(FileMutation.Service, Context.get(context, FileMutation.Service))],
+                  [Watcher.node, Layer.succeed(Watcher.Service, Context.get(context, Watcher.Service))],
+                  [Pty.node, Layer.succeed(Pty.Service, Context.get(context, Pty.Service))],
+                ]),
+                ref,
+                holding(map, ref),
+              ),
+            ),
+          ).pipe(Layer.tap(() => announce("booting location services", ref))),
+        { idleTimeToLive: LOCATION_IDLE_TTL },
+      )
+      const full = canonicalKeys(map)
+      const light = canonicalKeys(files)
+      return Object.assign(Object.create(full), {
+        files: (ref: Location.Ref) => light.get(ref),
+        invalidate: (ref: Location.Ref) => full.invalidate(ref).pipe(Effect.ensuring(light.invalidate(ref))),
+      })
+    }),
   )
 }
+
+const holdKey = (ref: Location.Ref) => ref.workspaceID ?? ""
 
 function canonicalKeys<I, E>(map: LayerMap.LayerMap<Location.Ref, I, E>): LayerMap.LayerMap<Location.Ref, I, E> {
   const key = (ref: Location.Ref): Location.Ref => {
@@ -134,7 +198,10 @@ function canonicalKeys<I, E>(map: LayerMap.LayerMap<Location.Ref, I, E>): LayerM
   return Object.assign(Object.create(map), {
     get: (ref: Location.Ref) => map.get(key(ref)),
     contextEffect: (ref: Location.Ref) => map.contextEffect(key(ref)),
-    invalidate: (ref: Location.Ref) => map.invalidate(key(ref)),
+    invalidate: (ref: Location.Ref) =>
+      map
+        .invalidate(key(ref))
+        .pipe(Effect.ensuring(Effect.sync(() => LocationHold.drop(key(ref).directory, holdKey(ref))))),
   })
 }
 

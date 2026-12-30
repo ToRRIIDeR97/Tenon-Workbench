@@ -108,7 +108,7 @@ const api: ElectronAPI = {
   draftBlobPut: (data) => ipcRenderer.invoke("draft-blob-put", data),
   draftBlobGet: (id) => ipcRenderer.invoke("draft-blob-get", id),
 
-  getWindowID: () => ipcRenderer.invoke("get-window-id"),
+  getInitialState: () => ipcRenderer.invoke("get-initial-state"),
   onMenuCommand: (cb) => {
     const handler = (_: unknown, id: string) => cb(id)
     ipcRenderer.on("menu-command", handler)

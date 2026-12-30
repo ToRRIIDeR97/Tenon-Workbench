@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto"
+import { realpath } from "node:fs/promises"
 import { createServer, type IncomingMessage } from "node:http"
+import { isAbsolute, resolve } from "node:path"
 import { BrowserWindow, dialog, nativeTheme, session, WebContentsView } from "electron"
 import { isBlockedRequest, isLocal, needsAgentConsent } from "./browser-policy"
 import { browserCertificateFailure, browserCrash, browserLoadFailure, type BrowserFailure } from "./browser-failure"
@@ -7,11 +9,23 @@ import { browserPartition, browserScopeKey, pickEvictableScope } from "./browser
 import { nativeT } from "./native-translations"
 import { renderSvg } from "./svg-render"
 import { indicate, watch } from "./computer-indicator"
-import { deviceInput, deviceLogs, deviceScreenshot, deviceStatus, installApp, launchApp } from "./device"
+import {
+  deviceInput,
+  deviceLogs,
+  deviceScreenshot,
+  deviceStatus,
+  installApp,
+  isInsideFolder,
+  launchApp,
+} from "./device"
 
 const MAX_LOG = 100
 const MAX_PROJECT_BROWSERS = 8
 const AGENT_SETTLE_MS = 1000
+const AGENT_WORLD = 1001
+const MAX_HIDDEN_VIEWS = 3
+const HIDDEN_IDLE_MS = 3 * 60_000
+const SWEEP_MS = 30_000
 
 type Bounds = { x: number; y: number; width: number; height: number }
 type LogEntry = { level: string; text: string }
@@ -30,6 +44,10 @@ type BrowserEntry = {
   allowedHosts: Set<string>
   askingHosts: Set<string>
   lastUsed: number
+  agentUsed: number
+  downloads: number
+  hibernated: { entries: Electron.NavigationEntry[]; index: number } | undefined
+  restoring: Promise<void> | undefined
 }
 
 const state = {
@@ -38,6 +56,8 @@ const state = {
   visibleByWindow: new WeakMap<BrowserWindow, string>(),
   wiredSessions: new WeakSet<Electron.Session>(),
   blocked: new Set<string>(),
+  sweeper: undefined as ReturnType<typeof setInterval> | undefined,
+  sweeping: Promise.resolve(),
   threadSync: undefined as ((route: "sync_key" | "sync_token") => Promise<{ text: string }>) | undefined,
 }
 
@@ -71,6 +91,10 @@ function getOrCreateEntry(scope?: string) {
     allowedHosts: new Set<string>(),
     askingHosts: new Set<string>(),
     lastUsed: Date.now(),
+    agentUsed: 0,
+    downloads: 0,
+    hibernated: undefined,
+    restoring: undefined,
   }
   state.entries.set(key, entry)
   evictOverflow(key)
@@ -80,7 +104,10 @@ function getOrCreateEntry(scope?: string) {
 function evictOverflow(keepScope: string) {
   while (state.entries.size > MAX_PROJECT_BROWSERS) {
     const candidates = [...state.entries.values()].filter((item) => item.scope !== keepScope)
-    const victimScope = pickEvictableScope(candidates, MAX_PROJECT_BROWSERS - 1)
+    const victimScope = pickEvictableScope(
+      candidates.filter((item) => !inUse(item, Date.now())),
+      0,
+    )
     if (!victimScope) return
     const victim = state.entries.get(victimScope)
     if (!victim) return
@@ -101,6 +128,70 @@ function destroyEntry(entry: BrowserEntry) {
   }
   entry.window = undefined
   entry.visible = false
+  entry.restoring = undefined
+}
+
+function liveContents(entry: BrowserEntry) {
+  return entry.view && !entry.view.webContents.isDestroyed() ? entry.view.webContents : undefined
+}
+
+function inUse(entry: BrowserEntry, now: number) {
+  const contents = liveContents(entry)
+  return (
+    entry.visible ||
+    entry.agentCalls > 0 ||
+    now - entry.agentUsed < HIDDEN_IDLE_MS ||
+    entry.downloads > 0 ||
+    !!contents?.isCurrentlyAudible() ||
+    !!contents?.isLoading()
+  )
+}
+
+const UNSAVED_INPUT = `[...document.querySelectorAll("input,textarea,select")].some((el) =>
+  el.tagName === "SELECT"
+    ? [...el.options].some((option) => option.selected !== option.defaultSelected && el.selectedIndex > 0)
+    : el.type === "checkbox" || el.type === "radio"
+      ? el.checked !== el.defaultChecked
+      : el.type !== "hidden" && el.value !== el.defaultValue) ||
+  [...document.querySelectorAll("[contenteditable]:not([contenteditable=false])")].some((el) => el.textContent.trim() !== "")`
+
+async function hibernate(entry: BrowserEntry) {
+  const contents = liveContents(entry)
+  if (!contents) return false
+  const unsaved = await inAgentWorld(contents, UNSAVED_INPUT).catch(() => true)
+  if (unsaved || liveContents(entry) !== contents || inUse(entry, Date.now())) return false
+  const history = contents.navigationHistory
+  const entries = history.getAllEntries()
+  const index = history.getActiveIndex()
+  destroyEntry(entry)
+  entry.hibernated = entries.length > 0 ? { entries, index } : undefined
+  return true
+}
+
+export function sweepBrowsers(now = Date.now()) {
+  state.sweeping = state.sweeping.then(() => sweep(now)).catch(() => undefined)
+  return state.sweeping
+}
+
+async function sweep(now: number) {
+  const hidden = [...state.entries.values()]
+    .filter((entry) => !entry.visible && liveContents(entry))
+    .sort((a, b) => a.lastUsed - b.lastUsed)
+  let excess = hidden.length - MAX_HIDDEN_VIEWS
+  for (const entry of hidden) {
+    if (excess <= 0 && now - entry.lastUsed < HIDDEN_IDLE_MS) continue
+    if (inUse(entry, now)) continue
+    if (await hibernate(entry).catch(() => false)) excess--
+  }
+  if ([...state.entries.values()].some((entry) => liveContents(entry))) return
+  clearInterval(state.sweeper)
+  state.sweeper = undefined
+}
+
+function watchHiddenViews() {
+  if (state.sweeper) return
+  state.sweeper = setInterval(() => void sweepBrowsers(), SWEEP_MS)
+  state.sweeper.unref?.()
 }
 
 function ensureView(entry: BrowserEntry) {
@@ -112,6 +203,14 @@ function ensureView(entry: BrowserEntry) {
     browserSession.setPermissionCheckHandler(() => false)
     browserSession.webRequest.onBeforeRequest((details, callback) => {
       callback({ cancel: URL.canParse(details.url) && isBlockedRequest(new URL(details.url), state.blocked) })
+    })
+    browserSession.on("will-download", (_event, item) => {
+      const target = state.entries.get(entry.scope)
+      if (!target) return
+      target.downloads++
+      item.once("done", () => {
+        target.downloads = Math.max(0, target.downloads - 1)
+      })
     })
     browserSession.webRequest.onErrorOccurred((details) => {
       if (details.error === "net::ERR_ABORTED") return
@@ -188,17 +287,22 @@ function ensureView(entry: BrowserEntry) {
   ] as const)
     contents.on(name as "did-navigate", () => sendState(entry))
   entry.view = view
+  const saved = entry.hibernated
+  entry.hibernated = undefined
+  if (saved) entry.restoring = contents.navigationHistory.restore(saved).catch(() => undefined)
+  watchHiddenViews()
   return view
 }
 
 function sendState(entry: BrowserEntry, targetWindow?: BrowserWindow) {
   const window = targetWindow ?? entry.window ?? state.activeWindow
   if (!window || window.isDestroyed()) return
-  const contents = entry.view && !entry.view.webContents.isDestroyed() ? entry.view.webContents : undefined
+  const contents = liveContents(entry)
+  const saved = entry.hibernated?.entries[entry.hibernated.index]
   window.webContents.send("browser-state", {
     scope: entry.scope,
-    url: contents?.getURL() ?? "",
-    title: contents?.getTitle() ?? "",
+    url: contents?.getURL() || saved?.url || "",
+    title: contents?.getTitle() || saved?.title || "",
     loading: contents?.isLoading() ?? false,
     canGoBack: contents?.navigationHistory.canGoBack() ?? false,
     canGoForward: contents?.navigationHistory.canGoForward() ?? false,
@@ -211,6 +315,7 @@ function hideWindowViews(window: BrowserWindow, exceptScope?: string) {
   for (const entry of state.entries.values()) {
     if (entry.scope === exceptScope) continue
     if (entry.window !== window) continue
+    if (entry.visible) entry.lastUsed = Date.now()
     entry.visible = false
     if (entry.view && !entry.view.webContents.isDestroyed()) entry.view.setVisible(false)
   }
@@ -255,10 +360,12 @@ export function showBrowser(window: BrowserWindow, bounds: Bounds | undefined, s
     view.setBounds(roundBounds(bounds, window))
     view.setVisible(true)
     sendState(entry, window)
+    void sweepBrowsers()
     return
   }
   hideWindowViews(window)
   state.visibleByWindow.delete(window)
+  void sweepBrowsers()
   const existing = state.entries.get(key)
   if (existing) {
     existing.visible = false
@@ -292,6 +399,7 @@ export async function navigateBrowser(window: BrowserWindow, input: string, scop
   state.activeWindow = window
   const entry = getOrCreateEntry(scope)
   const view = attach(entry, window)
+  await entry.restoring
   const url = normalizeURL(input)
   if (!url) throw new Error("Enter a web address.")
   await view.webContents.loadURL(url).catch(() => undefined)
@@ -356,7 +464,7 @@ export async function pickElement(scope?: string) {
   const contents = entry?.view?.webContents
   if (!contents || contents.isDestroyed()) return null
   contents.focus()
-  return contents.executeJavaScriptInIsolatedWorld(1001, [{ code: PICKER }], true).catch(() => null)
+  return contents.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: PICKER }], true).catch(() => null)
 }
 
 const SNAPSHOT = `(() => {
@@ -379,6 +487,10 @@ const SNAPSHOT = `(() => {
     .map((el) => ({ level: el.tagName.toLowerCase(), selector: selector(el), text: el.innerText.trim().slice(0, 120) }))
   return { url: location.href, title: document.title, headings, elements, text: (document.body?.innerText || "").slice(0, 8000) }
 })()`
+
+function inAgentWorld(contents: Electron.WebContents, code: string) {
+  return contents.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code }])
+}
 
 async function askAgentHost(window: BrowserWindow, entry: BrowserEntry, host: string, signal?: AbortSignal) {
   const choice = await dialog.showMessageBox(window, {
@@ -414,7 +526,7 @@ async function runTool(
     if (!state.threadSync) throw new Error("Thread sync is not available.")
     return state.threadSync(name)
   }
-  if (name.startsWith("device_")) return runDeviceTool(name, args)
+  if (name.startsWith("device_")) return runDeviceTool(name, args, signal)
   if (name === "computer_indicator") return indicate(args, nativeTheme.shouldUseDarkColors)
   if (name === "computer_watch") return watch(signal)
   if (name === "render_svg") return renderSvg(String(args.svg ?? ""))
@@ -426,6 +538,8 @@ async function runTool(
   if (!window) throw new Error("Open Tenon Workbench to use its browser.")
   const view = attach(entry, window)
   const contents = view.webContents
+  entry.agentUsed = Date.now()
+  await entry.restoring
   broadcastAgentEvent({ tool: name, scope, ...(sessionID ? { sessionID } : {}) })
   if (name === "browser_navigate") {
     const url = normalizeURL(String(args.url ?? ""))
@@ -438,11 +552,13 @@ async function runTool(
     return { text: JSON.stringify({ url: contents.getURL(), title: contents.getTitle() }) }
   }
   if (!contents.getURL()) throw new Error("No page is open. Call browser_navigate first.")
-  if (name === "browser_snapshot") return { text: JSON.stringify(await contents.executeJavaScript(SNAPSHOT), null, 1) }
+  if (name === "browser_snapshot") return { text: JSON.stringify(await inAgentWorld(contents, SNAPSHOT), null, 1) }
   if (name === "browser_click" || name === "browser_type") {
     const selector = JSON.stringify(String(args.selector ?? ""))
     const text = JSON.stringify(String(args.text ?? ""))
-    const found = await contents.executeJavaScript(`(() => {
+    const found = await inAgentWorld(
+      contents,
+      `(() => {
       const el = document.querySelector(${selector})
       if (!el) return false
       el.scrollIntoView({ block: "center" })
@@ -453,7 +569,8 @@ async function runTool(
       el.dispatchEvent(new Event("input", { bubbles: true }))
       el.dispatchEvent(new Event("change", { bubbles: true }))
       return true
-    })()`)
+    })()`,
+    )
     if (!found) throw new Error(`No element matches ${String(args.selector)}.`)
     if (name === "browser_type" && args.submit === true) {
       contents.sendInputEvent({ type: "keyDown", keyCode: "Enter" })
@@ -518,6 +635,7 @@ export function startBrowserBridge() {
       const address = server.address()
       if (!address || typeof address === "string") return reject(new Error("The browser bridge has no port."))
       server.unref()
+      blockBrowserOrigin(`http://127.0.0.1:${address.port}`)
       resolve({ url: `http://127.0.0.1:${address.port}`, token })
     })
   })
@@ -546,7 +664,35 @@ function readJSON(request: IncomingMessage) {
   })
 }
 
-async function runDeviceTool(name: string, args: Record<string, unknown>): Promise<{ text?: string; image?: string }> {
+async function approveInstall(args: Record<string, unknown>, signal: AbortSignal) {
+  const folder = typeof args.directory === "string" ? args.directory : undefined
+  const requested = String(args.path ?? "")
+  if (!requested) throw new Error("device_install needs the path of an app build.")
+  if (!folder && !isAbsolute(requested)) throw new Error("device_install needs an absolute path.")
+  const file = await realpath(resolve(folder ?? "", requested)).catch(() => {
+    throw new Error(`No app build exists at ${requested}.`)
+  })
+  if (folder && isInsideFolder(await realpath(folder).catch(() => folder), file)) return file
+  const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (!window) throw new Error("Open Tenon Workbench to approve this install.")
+  const choice = await dialog.showMessageBox(window, {
+    type: "question",
+    title: nativeT("secondBrain.desktop.device.install.title"),
+    message: nativeT("secondBrain.desktop.device.install.message", { path: file }),
+    buttons: [nativeT("secondBrain.desktop.device.install.allow"), nativeT("secondBrain.desktop.device.install.deny")],
+    defaultId: 1,
+    cancelId: 1,
+    signal,
+  })
+  if (choice.response !== 0 || signal.aborted) throw new Error("The user didn't allow this install.")
+  return file
+}
+
+async function runDeviceTool(
+  name: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<{ text?: string; image?: string }> {
   const status = await deviceStatus()
   if (name === "device_list") return { text: JSON.stringify(status, null, 1) }
   const running = [
@@ -578,7 +724,7 @@ async function runDeviceTool(name: string, args: Record<string, unknown>): Promi
       kind: "key",
       key: args.key === "back" || args.key === "enter" ? args.key : "home",
     })
-  else if (name === "device_install") await installApp(target.platform, target.id, String(args.path ?? ""))
+  else if (name === "device_install") await installApp(target.platform, target.id, await approveInstall(args, signal))
   else if (name === "device_launch") await launchApp(target.platform, target.id, String(args.app ?? ""))
   else throw new Error(`Unknown tool: ${name}`)
   return { text: `Done on ${target.name}.` }

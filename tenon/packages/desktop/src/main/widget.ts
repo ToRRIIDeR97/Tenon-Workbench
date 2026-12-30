@@ -1,5 +1,6 @@
 import { app, globalShortcut, screen, type BrowserWindow } from "electron"
 import type { ReachCard } from "@tenon/app"
+import { destroyWhenHidden } from "./idle-window"
 import { write as writeLog } from "./logging"
 import { createMainWindow, createWidgetWindow, getLastFocusedWindow, mainWindows, resizeWidgetWindow } from "./windows"
 
@@ -9,9 +10,13 @@ let widget: BrowserWindow | undefined
 
 function current() {
   if (widget && !widget.isDestroyed()) return widget
-  widget = createWidgetWindow()
-  widget.on("closed", () => (widget = undefined))
-  return widget
+  const created = createWidgetWindow()
+  widget = created
+  created.on("closed", () => {
+    if (widget === created) widget = undefined
+  })
+  destroyWhenHidden(created)
+  return created
 }
 
 export function showWidget() {

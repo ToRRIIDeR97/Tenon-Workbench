@@ -30,6 +30,7 @@ export type Draft = {
   provider: {
     list: () => readonly ProviderRecord[]
     get: (providerID: ProviderV2.ID) => ProviderRecord | undefined
+    adopt: (record: ProviderRecord) => boolean
     update: (providerID: ProviderV2.ID, fn: (provider: ProviderV2.MutableInfo) => void) => void
     remove: (providerID: ProviderV2.ID) => void
   }
@@ -62,6 +63,87 @@ export interface Interface extends State.Transformable<Draft> {
 }
 
 export class Service extends Context.Service<Service, Interface>()("@tenon/v2/Catalog") {}
+
+const shared = new WeakSet<object>()
+
+export function baseRecords(build: (draft: Draft) => void): readonly ProviderRecord[] {
+  const data: Data = { providers: new Map() }
+  build(makeDraft(data))
+  const records = [...data.providers.values()]
+  for (const record of records) {
+    shared.add(record)
+    for (const model of record.models.values()) shared.add(model)
+  }
+  return records
+}
+
+function normalizeApi(item: ProviderV2.MutableInfo | ModelV2.MutableInfo) {
+  if (typeof item.request.body.baseURL !== "string") return
+  item.api.url = item.request.body.baseURL
+  delete item.request.body.baseURL
+}
+
+function makeDraft(draft: Data): Draft {
+  const owned = (providerID: ProviderV2.ID) => {
+    const current = draft.providers.get(providerID)
+    if (current && !shared.has(current)) return current
+    const next: ProviderRecord = current
+      ? { provider: structuredClone(current.provider), models: new Map(current.models) }
+      : {
+          provider: ProviderV2.Info.empty(providerID) as ProviderV2.MutableInfo,
+          models: new Map<ModelV2.ID, ModelV2.MutableInfo>(),
+        }
+    draft.providers.set(providerID, next)
+    return next
+  }
+  return {
+    provider: {
+      list: () => Array.fromIterable(draft.providers.values()) as ProviderRecord[],
+      get: (providerID) => draft.providers.get(providerID),
+      adopt: (record) => {
+        if (draft.providers.has(record.provider.id)) return false
+        draft.providers.set(record.provider.id, record)
+        return true
+      },
+      update: (providerID, fn) => {
+        const current = owned(providerID)
+        fn(current.provider)
+        normalizeApi(current.provider)
+      },
+      remove: (providerID) => {
+        draft.providers.delete(providerID)
+      },
+    },
+    model: {
+      get: (providerID, modelID) => draft.providers.get(providerID)?.models.get(modelID),
+      update: (providerID, modelID, fn) => {
+        const record = owned(providerID)
+        const current = record.models.get(modelID)
+        const model =
+          current && !shared.has(current)
+            ? current
+            : current
+              ? structuredClone(current)
+              : (ModelV2.Info.empty(providerID, modelID) as ModelV2.MutableInfo)
+        if (model !== current) record.models.set(modelID, model)
+        fn(model)
+        model.id = modelID
+        model.providerID = providerID
+        normalizeApi(model)
+      },
+      remove: (providerID, modelID) => {
+        if (!draft.providers.get(providerID)?.models.has(modelID)) return
+        owned(providerID).models.delete(modelID)
+      },
+      default: {
+        get: () => draft.defaultModel,
+        set: (providerID, modelID) => {
+          draft.defaultModel = { providerID, modelID }
+        },
+      },
+    },
+  }
+}
 
 const layer = Layer.effect(
   Service,
@@ -98,67 +180,9 @@ const layer = Layer.effect(
       })
     }
 
-    const normalizeApi = (item: ProviderV2.MutableInfo | ModelV2.MutableInfo) => {
-      if (typeof item.request.body.baseURL !== "string") return
-      item.api.url = item.request.body.baseURL
-      delete item.request.body.baseURL
-    }
-
     const state = State.create<Data, Draft>({
       initial: () => ({ providers: new Map() }),
-      draft: (draft) => {
-        const result: Draft = {
-          provider: {
-            list: () => Array.fromIterable(draft.providers.values()) as ProviderRecord[],
-            get: (providerID) => draft.providers.get(providerID),
-            update: (providerID, fn) => {
-              let current = draft.providers.get(providerID)
-              if (!current) {
-                current = {
-                  provider: ProviderV2.Info.empty(providerID) as ProviderV2.MutableInfo,
-                  models: new Map<ModelV2.ID, ModelV2.MutableInfo>(),
-                }
-                draft.providers.set(providerID, current)
-              }
-              fn(current.provider)
-              normalizeApi(current.provider)
-            },
-            remove: (providerID) => {
-              draft.providers.delete(providerID)
-            },
-          },
-          model: {
-            get: (providerID, modelID) => draft.providers.get(providerID)?.models.get(modelID),
-            update: (providerID, modelID, fn) => {
-              let record = draft.providers.get(providerID)
-              if (!record) {
-                record = {
-                  provider: ProviderV2.Info.empty(providerID) as ProviderV2.MutableInfo,
-                  models: new Map<ModelV2.ID, ModelV2.MutableInfo>(),
-                }
-                draft.providers.set(providerID, record)
-              }
-              const model =
-                record.models.get(modelID) ?? (ModelV2.Info.empty(providerID, modelID) as ModelV2.MutableInfo)
-              if (!record.models.has(modelID)) record.models.set(modelID, model)
-              fn(model)
-              model.id = modelID
-              model.providerID = providerID
-              normalizeApi(model)
-            },
-            remove: (providerID, modelID) => {
-              draft.providers.get(providerID)?.models.delete(modelID)
-            },
-            default: {
-              get: () => draft.defaultModel,
-              set: (providerID, modelID) => {
-                draft.defaultModel = { providerID, modelID }
-              },
-            },
-          },
-        }
-        return result
-      },
+      draft: makeDraft,
       finalize: Effect.fn("CatalogV2.finalize")(function* (catalog) {
         if (policy.hasStatements()) {
           for (const record of [...catalog.provider.list()]) {

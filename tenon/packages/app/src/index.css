@@ -294,6 +294,26 @@
   animation: running-breathe-halo 2s ease-in-out infinite;
 }
 
+[data-component="view-switch-v2"].page-switch[data-phase="in"] {
+  animation-duration: var(--v2-duration-short);
+}
+
+.loading-delayed {
+  animation: loading-delayed-in var(--v2-duration-short) var(--v2-ease-standard) 250ms both;
+}
+
+@keyframes loading-delayed-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-delayed {
+    animation-duration: 1ms;
+  }
+}
+
 @keyframes running-breathe {
   0%,
   100% {

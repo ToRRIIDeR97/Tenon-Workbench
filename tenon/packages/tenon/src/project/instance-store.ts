@@ -4,9 +4,10 @@ import { GlobalBus } from "@/bus/global"
 import { serviceUse } from "@tenon/core/effect/service-use"
 import { WorkspaceContext } from "@/control-plane/workspace-context"
 import { InstanceRef } from "@/effect/instance-ref"
-import { disposeInstance as runDisposers } from "@/effect/instance-registry"
+import { disposeInstance, holdInstance, instanceBusy } from "@/effect/instance-registry"
 import { FSUtil } from "@tenon/core/fs-util"
-import { Context, Deferred, Duration, Effect, Exit, Layer, Scope } from "effect"
+import { LocationHold } from "@tenon/core/location-hold"
+import { Clock, Context, Deferred, Duration, Effect, Exit, Layer, Schedule, Scope } from "effect"
 import { type InstanceContext } from "./instance-context"
 import { InstanceBootstrap } from "./bootstrap-service"
 import * as Project from "./project"
@@ -30,8 +31,15 @@ export class Service extends Context.Service<Service, Interface>()("@tenon/Insta
 
 export const use = serviceUse(Service)
 
+export const IDLE_TTL = Duration.minutes(15)
+export const MAX_IDLE = 8
+const RECENT = Duration.minutes(1)
+const SWEEP_EVERY = Duration.minutes(1)
+
 interface Entry {
   readonly deferred: Deferred.Deferred<InstanceContext>
+  used: number
+  closing?: Deferred.Deferred<void>
 }
 
 const layer: Layer.Layer<Service, never, Project.Service | InstanceBootstrap.Service> = Layer.effect(
@@ -93,7 +101,7 @@ const layer: Layer.Layer<Service, never, Project.Service | InstanceBootstrap.Ser
 
     const disposeContext = Effect.fn("InstanceStore.disposeContext")(function* (ctx: InstanceContext) {
       yield* Effect.logInfo("disposing instance", { directory: ctx.directory })
-      yield* Effect.promise(() => runDisposers(ctx.directory))
+      yield* Effect.promise(() => disposeInstance(ctx.directory))
       yield* emitDisposed({ directory: ctx.directory, project: ctx.project.id })
     })
 
@@ -110,9 +118,17 @@ const layer: Layer.Layer<Service, never, Project.Service | InstanceBootstrap.Ser
       return Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const existing = cache.get(directory)
-          if (existing) return yield* restore(Deferred.await(existing.deferred))
+          if (existing?.closing) {
+            yield* restore(Deferred.await(existing.closing))
+            return yield* load(input)
+          }
+          const now = yield* Clock.currentTimeMillis
+          if (existing) {
+            existing.used = now
+            return yield* restore(Deferred.await(existing.deferred))
+          }
 
-          const entry: Entry = { deferred: Deferred.makeUnsafe<InstanceContext>() }
+          const entry: Entry = { deferred: Deferred.makeUnsafe<InstanceContext>(), used: now }
           cache.set(directory, entry)
           yield* Effect.gen(function* () {
             yield* Effect.logInfo("creating instance", { directory: directory })
@@ -128,13 +144,20 @@ const layer: Layer.Layer<Service, never, Project.Service | InstanceBootstrap.Ser
       return Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const previous = cache.get(directory)
-          const entry: Entry = { deferred: Deferred.makeUnsafe<InstanceContext>() }
+          if (previous?.closing) {
+            yield* restore(Deferred.await(previous.closing))
+            return yield* reload(input)
+          }
+          const entry: Entry = {
+            deferred: Deferred.makeUnsafe<InstanceContext>(),
+            used: yield* Clock.currentTimeMillis,
+          }
           cache.set(directory, entry)
           yield* Effect.gen(function* () {
             yield* Effect.logInfo("reloading instance", { directory: directory })
             if (previous) {
               yield* Deferred.await(previous.deferred).pipe(Effect.ignore)
-              yield* Effect.promise(() => runDisposers(directory))
+              yield* Effect.promise(() => disposeInstance(directory))
               yield* emitDisposed({ directory, project: input.project?.id })
             }
             yield* completeLoad(directory, input, entry)
@@ -163,6 +186,41 @@ const layer: Layer.Layer<Service, never, Project.Service | InstanceBootstrap.Ser
       yield* disposeEntry(directory, entry, exit.value).pipe(Effect.asVoid)
     })
 
+    const evict = Effect.fnUntraced(function* (directory: string, entry: Entry) {
+      const used = entry.used
+      if (LocationHold.held(directory) || (yield* Effect.promise(() => instanceBusy(directory)))) return false
+      if (cache.get(directory) !== entry || entry.used !== used || entry.closing) return false
+      const closing = Deferred.makeUnsafe<void>()
+      entry.closing = closing
+      yield* Effect.logInfo("disposing idle instance", { directory })
+      yield* Effect.promise(() => disposeInstance(directory)).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            if (cache.get(directory) === entry) cache.delete(directory)
+            return Deferred.succeed(closing, undefined)
+          }),
+        ),
+      )
+      return true
+    })
+
+    const sweep = Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      let excess = cache.size - MAX_IDLE
+      for (const [directory, entry] of [...cache].sort((a, b) => a[1].used - b[1].used)) {
+        const idle = now - entry.used
+        if (idle < Duration.toMillis(IDLE_TTL) && (excess <= 0 || idle < Duration.toMillis(RECENT))) continue
+        if (!(yield* Deferred.isDone(entry.deferred))) continue
+        if (yield* evict(directory, entry)) excess--
+      }
+    })
+
+    yield* sweep.pipe(
+      Effect.catchCause((cause) => Effect.logWarning("idle instance sweep failed", { cause })),
+      Effect.repeat(Schedule.spaced(SWEEP_EVERY)),
+      Effect.forkScoped,
+    )
+
     const disposeAllOnce = Effect.fnUntraced(function* () {
       yield* Effect.logInfo("disposing all instances")
       yield* Effect.forEach(
@@ -187,7 +245,16 @@ const layer: Layer.Layer<Service, never, Project.Service | InstanceBootstrap.Ser
     })
 
     const provide = <A, E, R>(input: LoadInput, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-      load(input).pipe(Effect.flatMap((ctx) => effect.pipe(Effect.provideService(InstanceRef, ctx))))
+      Effect.acquireUseRelease(
+        Effect.sync(() => holdInstance(FSUtil.resolve(input.directory))),
+        () => load(input).pipe(Effect.flatMap((ctx) => effect.pipe(Effect.provideService(InstanceRef, ctx)))),
+        (release) =>
+          Effect.map(Clock.currentTimeMillis, (now) => {
+            const entry = cache.get(FSUtil.resolve(input.directory))
+            if (entry) entry.used = now
+            release()
+          }),
+      )
 
     yield* Effect.addFinalizer(() => disposeAll().pipe(Effect.ignore))
 

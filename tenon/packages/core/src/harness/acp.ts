@@ -14,6 +14,7 @@ import { harnessEnvironment } from "./env"
 import type { AcpTerminal } from "./acp-terminal"
 import { AcpBackground } from "./acp-background"
 import { HarnessCapabilities } from "./capabilities"
+import { relayMcpServers } from "./mcp-relay"
 import { toStdioMcpServers } from "./mcp-stdio-bridge"
 import { HarnessPids } from "./pids"
 import { HarnessCodeTonomyBinary } from "./codetonomy-binary"
@@ -444,7 +445,7 @@ export const open = Effect.fn("AcpHarness.open")(function* (
     cwd: input.directory,
     mcpServers: HarnessCapabilities.connectsHttpMcp(input.settings, agentCapabilities(initialize).mcpHttp)
       ? rawMcpServers
-      : toStdioMcpServers(rawMcpServers),
+      : toStdioMcpServers(yield* relayMcpServers(rawMcpServers)),
   }
   const loaded =
     input.continuation && capabilities.loadSession === true

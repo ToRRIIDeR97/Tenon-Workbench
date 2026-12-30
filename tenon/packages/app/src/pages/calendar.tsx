@@ -1027,7 +1027,7 @@ export default function CalendarPage() {
                   <Show
                     when={!events.loading()}
                     fallback={
-                      <div class="flex flex-1 items-center justify-center text-[13px] text-v2-text-text-muted">
+                      <div class="loading-delayed flex flex-1 items-center justify-center text-[13px] text-v2-text-text-muted">
                         {language.t("common.loading")}
                       </div>
                     }
@@ -1177,7 +1177,9 @@ export default function CalendarPage() {
                     </div>
                     <Show
                       when={!googleConnection.loading}
-                      fallback={<p class="type-meta text-v2-text-text-muted">{language.t("common.loading")}</p>}
+                      fallback={
+                        <p class="loading-delayed type-meta text-v2-text-text-muted">{language.t("common.loading")}</p>
+                      }
                     >
                       <Show
                         when={settled(googleConnection)?.available}

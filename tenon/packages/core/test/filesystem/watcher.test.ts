@@ -1,5 +1,5 @@
 import { $ } from "bun"
-import { describe, expect } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import fs from "fs/promises"
 import path from "path"
 import { ConfigProvider, Deferred, Duration, Effect, Fiber, Layer, Option, Stream } from "effect"
@@ -266,4 +266,17 @@ describeWatcher("Watcher", () => {
       ),
     )
   })
+})
+
+test("repeated updates for one path in a batch are published once, in order", () => {
+  expect(
+    Watcher.coalesce([
+      { path: "/a", type: "create" },
+      { path: "/a", type: "update" },
+      { path: "/a", type: "update" },
+      { path: "/b", type: "update" },
+      { path: "/a", type: "delete" },
+      { path: "/a", type: "create" },
+    ]).map((update) => `${update.path} ${update.type}`),
+  ).toEqual(["/a create", "/a update", "/b update", "/a delete", "/a create"])
 })

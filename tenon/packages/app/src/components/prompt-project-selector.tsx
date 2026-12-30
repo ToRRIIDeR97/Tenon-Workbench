@@ -239,22 +239,22 @@ export function PromptProjectSelector(props: {
   })
   let contentRef: HTMLDivElement | undefined
   const dismiss = createMenuDismissController(() => contentRef)
-  let triggerFrame: number | undefined
+  let trigger: HTMLButtonElement | undefined
 
-  const setTriggerRef = (element: HTMLButtonElement) => {
-    const ready = () => {
-      if (!element.isConnected) {
-        triggerFrame = requestAnimationFrame(ready)
+  createEffect(() => {
+    if (triggerReady() || !props.controller.open()) return
+    let frame: number | undefined
+    const check = () => {
+      if (trigger?.isConnected) {
+        setTriggerReady(true)
         return
       }
-      triggerFrame = undefined
-      setTriggerReady(true)
+      frame = requestAnimationFrame(check)
     }
-    ready()
-  }
-
-  onCleanup(() => {
-    if (triggerFrame !== undefined) cancelAnimationFrame(triggerFrame)
+    check()
+    onCleanup(() => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+    })
   })
 
   const activeItem = () =>
@@ -326,7 +326,7 @@ export function PromptProjectSelector(props: {
         props.controller.setOpen(open)
       }}
     >
-      <MenuV2.Trigger as={ProjectTrigger} ref={setTriggerRef} controller={props.controller} />
+      <MenuV2.Trigger as={ProjectTrigger} ref={trigger} controller={props.controller} />
       <MenuV2.Portal>
         <MenuV2.Content
           ref={contentRef}

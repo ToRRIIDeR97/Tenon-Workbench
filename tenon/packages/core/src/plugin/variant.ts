@@ -10,6 +10,7 @@ export const Plugin = define({
     yield* ctx.catalog.transform((catalog) => {
       for (const record of catalog.provider.list()) {
         for (const model of record.models.values()) {
+          if (generate(model).length === 0) continue
           catalog.model.update(model.providerID, model.id, (draft) => {
             const generated = generate(draft)
             if (generated.length === 0) return

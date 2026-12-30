@@ -73,38 +73,17 @@ import { ErrorPage } from "./pages/error"
 import { useCheckServerHealth } from "./utils/server-health"
 import { parseServerKey, requireServerKey, sessionHref } from "./utils/session-route"
 import { decode64 } from "./utils/base64"
+import { loadFile, loadSessionPage, pageLoaders, prefetchThreads } from "./pages/page-loaders"
 
-const loadFile = () => import("@tenon/session-ui/file")
 const LazyFile = lazy(() => loadFile().then((module) => ({ default: module.File })))
 const File = (props: ComponentProps<typeof LazyFile>) => (
   <Suspense>
     <LazyFile {...props} />
   </Suspense>
 )
-const loadSessionPage = () => import("@/pages/session")
 const TargetSessionRouteContent = lazy(() =>
   loadSessionPage().then((module) => ({ default: module.TargetSessionRouteContent })),
 )
-const pageLoaders = {
-  newSession: () => import("@/pages/new-session"),
-  calendar: () => import("@/pages/calendar"),
-  projects: () => import("@/pages/projects"),
-  projectOverview: () => import("@/pages/project-overview"),
-  brainHome: () => import("@/pages/brain-home"),
-  commandCentre: () => import("@/pages/command-centre"),
-  routines: () => import("@/pages/routines"),
-  usage: () => import("@/pages/usage"),
-  review: () => import("@/pages/review"),
-}
-function prefetchPages() {
-  const run = () =>
-    void Promise.all([loadSessionPage(), loadFile()])
-      .then(() => Promise.all(Object.values(pageLoaders).map((load) => load())))
-      .catch(() => {})
-  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 3000 })
-  else setTimeout(run, 1500)
-}
-
 const NewSession = lazy(pageLoaders.newSession)
 const CalendarPage = lazy(pageLoaders.calendar)
 const ProjectsPage = lazy(pageLoaders.projects)
@@ -366,14 +345,23 @@ export function AppBaseProviders(
   )
 }
 
-function ConnectionGate(props: ParentProps<{ disableHealthCheck?: boolean; startup?: Promise<void> }>) {
+function ConnectionGate(
+  props: ParentProps<{ disableHealthCheck?: boolean; readyServer?: ServerConnection.Key; startup?: Promise<void> }>,
+) {
   const server = useServer()
   const checkServerHealth = useCheckServerHealth()
 
   const [checkMode, setCheckMode] = createSignal<"blocking" | "background">("blocking")
 
+  let readyServer = props.readyServer
+  const reportedReady = () => {
+    const ready = readyServer !== undefined && server.key === readyServer
+    readyServer = undefined
+    return ready
+  }
+
   const [startupHealthCheck, healthCheckActions] = createResource(() =>
-    props.disableHealthCheck
+    props.disableHealthCheck || reportedReady()
       ? true
       : Effect.gen(function* () {
           if (!server.current) return true
@@ -540,12 +528,13 @@ export function AppInterface(props: {
   servers?: Array<ServerConnection.Any>
   router?: Component<BaseRouterProps>
   disableHealthCheck?: boolean
+  readyServer?: ServerConnection.Key
   startup?: Promise<void>
   serverScoped?: JSX.Element
   surface?: "app" | "widget"
 }) {
   onMount(() => {
-    if (props.surface !== "widget") prefetchPages()
+    if (props.surface !== "widget") prefetchThreads()
   })
   const ServerShell = (shellProps: ParentProps) => (
     <SharedProviders>
@@ -562,7 +551,11 @@ export function AppInterface(props: {
     >
       <GlobalProvider>
         <SettingsProvider>
-          <ConnectionGate disableHealthCheck={props.disableHealthCheck} startup={props.startup}>
+          <ConnectionGate
+            disableHealthCheck={props.disableHealthCheck}
+            readyServer={props.readyServer}
+            startup={props.startup}
+          >
             <Dynamic
               component={props.router ?? Router}
               root={(routerProps) => (

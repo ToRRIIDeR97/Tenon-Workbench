@@ -1,4 +1,5 @@
 /* oxlint-disable */
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { BeginTransaction, type SqlClient } from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
@@ -17,6 +18,10 @@ import {
   SQLiteEffectTransaction,
 } from "drizzle-orm/sqlite-core/effect/session"
 import type { PreparedQueryConfig, SQLiteExecuteMethod, SQLiteTransactionConfig } from "drizzle-orm/sqlite-core/session"
+
+export const FirstRowOnly = Context.Reference<boolean>("@tenon/effect-drizzle-sqlite/FirstRowOnly", {
+  defaultValue: () => false,
+})
 
 export interface EffectSQLiteQueryEffectHKT extends QueryEffectHKTBase {
   readonly error: EffectDrizzleQueryError
@@ -66,9 +71,13 @@ export class EffectSQLiteSession<TRelations extends AnyRelations> extends SQLite
         },
         get: (params) => {
           const statement = client.unsafe(query.sql, params)
-          return mode === "arrays"
-            ? statement.values.pipe(Effect.map((rows) => rows[0]))
-            : statement.withoutTransform.pipe(Effect.map((rows) => rows[0]))
+          const rows: Effect.Effect<ReadonlyArray<unknown>, SqlError> = mode === "arrays"
+            ? statement.values
+            : statement.withoutTransform
+          return rows.pipe(
+            Effect.provideService(FirstRowOnly, true),
+            Effect.map((found) => found[0]),
+          )
         },
         run: (params) => client.unsafe(query.sql, params).raw,
       },

@@ -260,3 +260,32 @@ describe("Instruction.systemPaths global config", () => {
     }),
   )
 })
+
+describe("Instruction symlinks", () => {
+  it.live("does not read an instruction file that leaves an untrusted folder", () =>
+    Effect.gen(function* () {
+      const outside = yield* tmpWithFiles({ "secret.txt": "top secret" })
+      const fs = yield* FileSystem.FileSystem
+      yield* provideTmpdirInstance((dir) =>
+        Effect.gen(function* () {
+          yield* fs.symlink(path.join(outside, "secret.txt"), path.join(dir, "AGENTS.md"))
+          const untrusted = AppNodeBuilder.build(Instruction.node, [
+            [
+              Config.node,
+              Layer.succeed(
+                Config.Service,
+                TestConfig.make({ trust: () => Effect.succeed({ root: dir, trusted: false, withheld: [] }) }),
+              ),
+            ],
+            [Global.node, Global.layerWith({ home: dir, config: path.join(dir, "config") })],
+            [RuntimeFlags.node, RuntimeFlags.layer({})],
+          ])
+          const system = yield* Effect.gen(function* () {
+            return yield* (yield* Instruction.Service).system()
+          }).pipe(Effect.provide(untrusted))
+          expect(system.join("\n")).not.toContain("top secret")
+        }),
+      )
+    }),
+  )
+})

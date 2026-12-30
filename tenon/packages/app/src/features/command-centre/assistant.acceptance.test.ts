@@ -26,7 +26,6 @@ const transcript = (items: Array<["user" | "assistant", string, string]>): Comma
     part: Object.fromEntries(
       items.map(([, id, text]) => [id, [{ id: `${id}_p`, messageID: id, sessionID: "ses", type: "text", text }]]),
     ),
-    part_text_accum_delta: {},
   }) as unknown as CommandTranscript
 
 describe("AC-5 and AC-6 quiet conversation", () => {

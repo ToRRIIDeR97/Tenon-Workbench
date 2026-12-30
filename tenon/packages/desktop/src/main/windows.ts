@@ -22,6 +22,9 @@ import { isSubframeDocumentURL, redactURL, resolveExternalURL, resolveLocalFileP
 import { localFileAction } from "./local-file-policy"
 import { microphoneOnly } from "./microphone-permission"
 import { fileViewerScheme, isFileViewerFrameURL } from "./file-viewer"
+import { previewScheme, registerPreviewProtocol } from "./preview-protocol"
+import { rendererContentPolicy } from "./renderer-policy"
+import { PREVIEW_SHELL_URL } from "@tenon/app/preview-shell"
 
 const root = dirname(fileURLToPath(import.meta.url))
 const rendererRoot = join(root, "../renderer")
@@ -38,9 +41,6 @@ const oc2Background = {
 const documentPolicyHeader = "Document-Policy"
 const jsCallStacksDocumentPolicy = "include-js-call-stacks-in-crash-reports"
 const contentPolicyHeader = "Content-Security-Policy"
-const contentPolicy = "object-src 'none'; base-uri 'none'; form-action 'none'"
-const contentPolicyReportHeader = "Content-Security-Policy-Report-Only"
-const contentPolicyReport = `img-src 'self' data: blob: ${fileViewerScheme.scheme}:; media-src 'self' data: blob: ${fileViewerScheme.scheme}:`
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -54,6 +54,7 @@ protocol.registerSchemesAsPrivileged([
     },
   },
   fileViewerScheme,
+  previewScheme,
 ])
 
 let backgroundColor: string | undefined
@@ -398,6 +399,7 @@ function wireNavigationPolicy(win: BrowserWindow) {
   })
   win.webContents.on("will-frame-navigate", (event) => {
     if (event.isMainFrame || isSubframeDocumentURL(event.url) || isFileViewerFrameURL(event.url)) return
+    if (event.url === PREVIEW_SHELL_URL) return
     event.preventDefault()
     writeLog("window", "blocked subframe navigation", { url: redactURL(event.url) }, "warn")
   })
@@ -432,6 +434,7 @@ function windowDataFile(id: string) {
 }
 
 export function registerRendererProtocol() {
+  registerPreviewProtocol()
   if (protocol.isProtocolHandled(rendererProtocol)) return
 
   protocol.handle(rendererProtocol, async (request) => {
@@ -626,12 +629,15 @@ function wireWindowRecovery(win: BrowserWindow, name: string) {
   })
 }
 
+function contentPolicy() {
+  return rendererContentPolicy({ dev: devRendererURL() !== undefined, fileScheme: fileViewerScheme.scheme })
+}
+
 function addDocumentPolicy(response: Response, file: string) {
   if (!file.toLowerCase().endsWith(".html")) return response
   const headers = new Headers(response.headers)
   headers.set(documentPolicyHeader, jsCallStacksDocumentPolicy)
-  headers.set(contentPolicyHeader, contentPolicy)
-  headers.set(contentPolicyReportHeader, contentPolicyReport)
+  headers.set(contentPolicyHeader, contentPolicy())
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
@@ -673,8 +679,7 @@ function isTrustedRendererUrl(value?: string) {
 function addRendererHeaders(value: string, headers: Record<string, any>) {
   if (!isRendererUrl(value, true)) return
   upsertKeyValue(headers, documentPolicyHeader, [jsCallStacksDocumentPolicy])
-  upsertKeyValue(headers, contentPolicyHeader, [contentPolicy])
-  upsertKeyValue(headers, contentPolicyReportHeader, [contentPolicyReport])
+  upsertKeyValue(headers, contentPolicyHeader, [contentPolicy()])
 }
 
 function isRendererUrl(value?: string, html = false) {

@@ -22,6 +22,7 @@ import { isBroadFolder } from "../util/broad-folder"
 declare const TENON_LIBC: string | undefined
 
 const SUBSCRIBE_TIMEOUT_MS = 10_000
+export const BATCH_WINDOW_MS = 75
 
 export const Event = FileSystemWatcher.Event
 
@@ -52,7 +53,22 @@ function protecteds(dir: string) {
 
 export const hasNativeBinding = () => !!watcher()
 
-export interface Interface {}
+export interface Interface {
+  readonly watching?: () => boolean
+}
+
+type Update = Pick<ParcelWatcher.Event, "path" | "type">
+
+export function coalesce(updates: readonly Update[]) {
+  const last = new Map<string, Update["type"]>()
+  return updates.filter((update) => {
+    if (last.get(update.path) === update.type) return false
+    last.set(update.path, update.type)
+    return true
+  })
+}
+
+const EVENT_NAMES = { create: "add", update: "change", delete: "unlink" } as const
 
 export class Service extends Context.Service<Service, Interface>()("@tenon/v2/FileWatcher") {}
 
@@ -85,12 +101,27 @@ const layer = Layer.effect(
       Effect.promise(() => Promise.allSettled(subscriptions.map((subscription) => subscription.unsubscribe()))),
     )
 
-    const callback: ParcelWatcher.SubscribeCallback = (_error, updates) => {
-      for (const update of updates) {
-        if (update.type === "create") runFork(events.publish(Event.Updated, { file: update.path, event: "add" }))
-        if (update.type === "update") runFork(events.publish(Event.Updated, { file: update.path, event: "change" }))
-        if (update.type === "delete") runFork(events.publish(Event.Updated, { file: update.path, event: "unlink" }))
-      }
+    let root = false
+    let pending: Update[] = []
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const flush = () => {
+      timer = undefined
+      const batch = coalesce(pending)
+      pending = []
+      runFork(
+        Effect.forEach(
+          batch,
+          (update) => events.publish(Event.Updated, { file: update.path, event: EVENT_NAMES[update.type] }),
+          { discard: true },
+        ),
+      )
+    }
+    yield* Effect.addFinalizer(() => Effect.sync(() => clearTimeout(timer)))
+
+    const callback: ParcelWatcher.SubscribeCallback = (error, updates) => {
+      if (error) root = false
+      for (const update of updates ?? []) pending.push(update)
+      if (pending.length > 0) timer ??= setTimeout(flush, BATCH_WINDOW_MS)
     }
 
     const subscribe = (directory: string, ignore: string[]) => {
@@ -100,7 +131,9 @@ const layer = Layer.effect(
         Effect.timeout(SUBSCRIBE_TIMEOUT_MS),
         Effect.catchCause((cause) => {
           pending.then((subscription) => subscription.unsubscribe()).catch(() => {})
-          return Effect.logError("failed to subscribe", { directory, cause: Cause.pretty(cause) })
+          return Effect.logError("failed to subscribe", { directory, cause: Cause.pretty(cause) }).pipe(
+            Effect.as(undefined),
+          )
         }),
       )
     }
@@ -113,7 +146,9 @@ const layer = Layer.effect(
       (yield* Flag.TENON_EXPERIMENTAL_FILEWATCHER)
     ) {
       yield* Effect.forkScoped(
-        subscribe(location.directory, [...Ignore.PATTERNS, ...config, ...protecteds(location.directory)]),
+        subscribe(location.directory, [...Ignore.PATTERNS, ...config, ...protecteds(location.directory)]).pipe(
+          Effect.tap((subscription) => Effect.sync(() => (root = subscription !== undefined))),
+        ),
       )
     }
 
@@ -128,7 +163,7 @@ const layer = Layer.effect(
       }
     }
 
-    return Service.of({})
+    return Service.of({ watching: () => root })
   }).pipe(
     Effect.catchCause((cause) => {
       return Effect.logError("failed to init watcher service", { cause: Cause.pretty(cause) }).pipe(

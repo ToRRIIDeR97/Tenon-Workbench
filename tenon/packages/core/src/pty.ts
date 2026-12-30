@@ -3,12 +3,13 @@ export * as Pty from "./pty"
 import { stat } from "fs/promises"
 import { makeLocationNode } from "./effect/app-node"
 import type { Disp, Proc } from "#pty"
-import { Context, Effect, Layer, Schema, Types } from "effect"
+import { Context, Effect, Layer, Option, Schema, Types } from "effect"
 import { Pty } from "@tenon/schema/pty"
 import { ChildEnv } from "./child-env"
 import { Config } from "./config"
 import { EventV2 } from "./event"
 import { Location } from "./location"
+import { LocationHold } from "./location-hold"
 import { PtyID } from "./pty/schema"
 import { Shell } from "./shell"
 import { lazy } from "./util/lazy"
@@ -38,6 +39,7 @@ type Active = {
   cursor: number
   subscribers: Map<object, Subscriber>
   listeners: Disp[]
+  release?: () => void
 }
 
 export const Info = Pty.Info
@@ -105,6 +107,7 @@ const layer = Layer.effect(
     const config = yield* Config.Service
     const context = yield* Effect.context()
     const runFork = Effect.runForkWith(context)
+    const lease = yield* Effect.serviceOption(LocationHold.Service)
     const sessions = new Map<PtyID, Active>()
     const exitOrder: PtyID[] = []
 
@@ -130,6 +133,7 @@ const layer = Layer.effect(
         } catch {}
       }
       notifyEnd(session, {})
+      session.release?.()
     }
 
     yield* Effect.addFinalizer(() =>
@@ -238,6 +242,7 @@ const layer = Layer.effect(
             listeners: [],
           }
           sessions.set(id, session)
+          if (Option.isSome(lease)) session.release = lease.value.hold()
           session.listeners.push(
             proc.onData((chunk) => {
               session.cursor += chunk.length
@@ -256,6 +261,7 @@ const layer = Layer.effect(
               if (session.info.status === "exited") return
               session.info.status = "exited"
               session.info.exitCode = exitCode
+              session.release?.()
               notifyEnd(session, { exitCode })
               trimBuffer(session, EXITED_BUFFER_LIMIT)
               exitOrder.push(id)
@@ -374,7 +380,25 @@ function spawnTarget(command: string, args: string[], env: Record<string, string
     return Effect.fail(
       new SpawnError({ command, field: "command", message: `Can't start "${command}": it was not found on PATH.` }),
     )
-  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(file))
-    return Effect.succeed({ file: env.ComSpec || env.COMSPEC || "cmd.exe", args: ["/d", "/c", file, ...args] })
+  if (process.platform === "win32" && isBatchFile(file)) {
+    if ([file, ...args].some(breaksOutOfCmd))
+      return Effect.fail(
+        new SpawnError({
+          command,
+          field: "command",
+          message: `Can't start "${command}": a batch file argument can't contain ", % or a line break, or an unspaced & | < > ^.`,
+        }),
+      )
+    return Effect.succeed(batchTarget(file, args, process.env))
+  }
   return Effect.succeed({ file, args })
+}
+
+export const isBatchFile = (file: string) => /\.(cmd|bat)$/i.test(file)
+
+export const breaksOutOfCmd = (value: string) =>
+  /["%\r\n]/.test(value) || (!/[ \t]/.test(value) && /[&|<>^]/.test(value))
+
+export function batchTarget(file: string, args: string[], env: Record<string, string | undefined>) {
+  return { file: env.ComSpec || env.COMSPEC || "cmd.exe", args: ["/d", "/c", "call", file, ...args] }
 }

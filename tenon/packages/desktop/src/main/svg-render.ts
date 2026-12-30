@@ -1,4 +1,5 @@
 import { BrowserWindow } from "electron"
+import { HIDDEN_WINDOW_MS } from "./idle-window"
 import { report, type Inspection } from "./svg-report"
 
 const CHAT_WIDTH = 760
@@ -8,11 +9,19 @@ const THEME =
   "--tenon-fg:#f2f2f2;--tenon-muted:#aeaeae;--tenon-accent:#7698fd;--tenon-surface:#2e2e2e;--tenon-border:#ffffff1a"
 
 let window: BrowserWindow | undefined
+let expiry: ReturnType<typeof setTimeout> | undefined
 let queue: Promise<unknown> = Promise.resolve()
 
 export function renderSvg(svg: string): Promise<{ text: string; image: string }> {
+  clearTimeout(expiry)
   const run = queue.then(() => render(svg))
-  queue = run.catch(() => undefined)
+  const settled = run.catch(() => undefined)
+  queue = settled
+  void settled.then(() => {
+    if (queue !== settled) return
+    expiry = setTimeout(() => window?.destroy(), HIDDEN_WINDOW_MS)
+    expiry.unref?.()
+  })
   return run
 }
 

@@ -148,8 +148,8 @@ describe("AC-P6b-2 addresses and settings", () => {
       Tailscale: [{ address: "100.101.102.103", family: "IPv4", internal: false }],
     }
     expect(lanAddresses(windows)).toEqual([
-      { address: "192.168.1.20", name: "Wi-Fi" },
-      { address: "100.101.102.103", name: "Tailscale" },
+      { address: "192.168.1.20", name: "Wi-Fi", vpn: false },
+      { address: "100.101.102.103", name: "Tailscale", vpn: true },
     ])
     const mac = {
       lo0: [{ address: "127.0.0.1", family: "IPv4", internal: true }],
@@ -157,18 +157,15 @@ describe("AC-P6b-2 addresses and settings", () => {
       utun3: [{ address: "fd7a:115c:a1e0::1", family: "IPv6", internal: false }],
     }
     expect(lanAddresses(mac)).toEqual([
-      { address: "10.0.0.8", name: "en0" },
-      { address: "fd7a:115c:a1e0::1", name: "utun3" },
+      { address: "10.0.0.8", name: "en0", vpn: false },
+      { address: "fd7a:115c:a1e0::1", name: "utun3", vpn: true },
     ])
   })
 
   test("settings accept only an offered address and a free-range port", () => {
-    const offered = [{ address: "192.168.1.20", name: "Wi-Fi" }]
-    expect(validateRemoteConfig({ enabled: true, address: "192.168.1.20", port: 47100 }, offered)).toEqual({
-      enabled: true,
-      address: "192.168.1.20",
-      port: 47100,
-    })
+    const offered = [{ address: "192.168.1.20", name: "Wi-Fi", vpn: false }]
+    const lan = { enabled: true, address: "192.168.1.20", port: 47100, acknowledged: "192.168.1.20" }
+    expect(validateRemoteConfig(lan, offered)).toEqual(lan)
     expect(() => validateRemoteConfig({ enabled: true, address: "0.0.0.0", port: 47100 }, offered)).toThrow(
       "remote_address_invalid",
     )

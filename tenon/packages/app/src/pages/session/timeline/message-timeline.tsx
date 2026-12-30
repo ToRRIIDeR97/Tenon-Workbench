@@ -394,7 +394,7 @@ export function MessageTimeline(props: {
     showReasoningSummaries: settings.general.showReasoningSummaries,
     inlineComments: () => true,
     folded: () => true,
-    quiet: { enabled: commandThread, text: (part) => readPartText(sync().data.part_text_accum_delta, part) },
+    quiet: { enabled: commandThread, text: (part) => readPartText(part) },
   })
   const activeMessageID = projection.activeMessageID
   const assistantMessagesByParent = projection.assistantMessagesByParent
@@ -1147,8 +1147,7 @@ export function MessageTimeline(props: {
         )
         const updates = createMemo(() => collected().flatMap((part) => (taskUpdates().has(part.id) ? [part.id] : [])))
         const working = () => workingTurn(turnStepsRow().userMessageID)
-        const hasSteps = () =>
-          working() || hasVisibleSteps(parts(), (part) => readPartText(data.store.part_text_accum_delta, part))
+        const hasSteps = () => working() || hasVisibleSteps(parts(), (part) => readPartText(part))
         const span = createMemo(() =>
           stepsSpan(
             parts(),

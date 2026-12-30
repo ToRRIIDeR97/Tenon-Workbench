@@ -5,6 +5,7 @@ import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
 import { Markdown } from "@tenon/session-ui/markdown"
 import { For, Match, Show, Switch, createEffect, createMemo, on, onCleanup, onMount } from "solid-js"
 import { createStore } from "solid-js/store"
+import { Persist, persisted } from "@/utils/persist"
 import { ComposerBox } from "@/components/prompt-input/composer-box"
 import { createComposerController } from "@/components/prompt-input/composer-controller"
 import { useLanguage } from "@/context/language"
@@ -41,7 +42,10 @@ export function DesktopWidget() {
   const centre = useCommandCentre()
   const mounted = Date.now()
   const [state, setState] = createStore<WidgetModeState>(initialWidgetMode(mounted))
-  const [done, setDone] = createStore<{ items: { id: string; title: string; at: number }[] }>({ items: [] })
+  const [done, setDone] = persisted(
+    Persist.global("widget.done"),
+    createStore<{ items: { id: string; title: string; at: number }[] }>({ items: [] }),
+  )
   const [message, setMessage] = createStore<{ card?: ReachCard }>({})
   let card: HTMLDivElement | undefined
 

@@ -48,3 +48,19 @@ void test("AC-P6b-3 the raw path reaches the server as sent", async () => {
   assert.equal(answer.startsWith("HTTP/1.1 200"), true)
   assert.deepEqual(seen, ["GET /api//session/../config?x=1"])
 })
+
+void test("oversized bodies never reach the server, and pairing is limited per address", async () => {
+  const before = seen.length
+  const declared = await send(
+    "POST /remote/pair HTTP/1.1\r\nHost: phone\r\nContent-Length: 5000\r\nConnection: close\r\n\r\n",
+  )
+  assert.equal(declared.startsWith("HTTP/1.1 413"), true)
+  assert.equal(seen.length, before)
+  const answers: string[] = []
+  for (let attempt = 0; attempt < 6; attempt++)
+    answers.push(
+      await send("POST /remote/pair HTTP/1.1\r\nHost: phone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+    )
+  assert.equal(answers.filter((answer) => answer.startsWith("HTTP/1.1 429")).length, 2)
+  assert.equal(seen.length, before + 4)
+})

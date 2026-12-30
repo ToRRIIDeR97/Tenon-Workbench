@@ -77,6 +77,9 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@tenon/Snapshot") {}
 
+const GIT_OUTPUT_LIMIT = 256 * 1024 * 1024
+const GIT_TIMEOUT_MS = 10 * 60_000
+
 const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | Config.Service> = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -119,6 +122,8 @@ const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Service | C
                   cwd: opts?.cwd,
                   env: nativeEnv(opts?.env),
                   stdin: opts?.stdin === undefined ? undefined : Buffer.from(opts.stdin, "utf8"),
+                  maxOutputBytes: GIT_OUTPUT_LIMIT,
+                  timeoutMs: GIT_TIMEOUT_MS,
                 }),
               )
               return {

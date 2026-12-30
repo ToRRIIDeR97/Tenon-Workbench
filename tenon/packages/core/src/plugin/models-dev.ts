@@ -1,9 +1,12 @@
 import { define } from "./define"
+import { Catalog } from "../catalog"
 import type { ModelV2Info } from "@opencode-ai/sdk/v2/types"
 import { Effect, Stream } from "effect"
 import { EventV2 } from "../event"
 import { ModelsDev } from "../models-dev"
+import { ModelV2 } from "../model"
 import { ProviderV2 } from "../provider"
+import { sharedValues } from "../util/shared-values"
 
 function released(date: string) {
   const time = Date.parse(date)
@@ -118,6 +121,77 @@ function applyModel(
   Object.assign(draft.request.body, input.request?.body ?? {})
 }
 
+function applyProvider(catalog: Catalog.Draft, item: ModelsDev.Provider) {
+  const providerID = ProviderV2.ID.make(item.id)
+  catalog.provider.update(providerID, (provider) => {
+    provider.name = item.name
+    provider.api = item.npm
+      ? {
+          type: "aisdk",
+          package: item.npm,
+          url: item.api,
+        }
+      : {
+          type: "native",
+          url: item.api,
+          settings: {},
+        }
+  })
+
+  for (const model of Object.values(item.models)) {
+    const baseCost = cost(model.cost)
+    catalog.model.update(providerID, ModelV2.ID.make(model.id), (draft) =>
+      applyModel(draft, model, { cost: baseCost, npm: item.npm }),
+    )
+    for (const [mode, options] of Object.entries(model.experimental?.modes ?? {})) {
+      catalog.model.update(providerID, ModelV2.ID.make(`${model.id}-${mode}`), (draft) =>
+        applyModel(draft, model, {
+          name: modeName(model, mode),
+          cost: mergeCost(baseCost, options.cost),
+          request: options.provider,
+          npm: item.npm,
+        }),
+      )
+    }
+  }
+}
+
+const sharedCatalogs = new WeakMap<Record<string, ModelsDev.Provider>, ReturnType<typeof buildCatalog>>()
+
+const providerCatalogs = new WeakMap<ModelsDev.Provider, ReturnType<typeof buildProvider>>()
+
+function buildProvider(item: ModelsDev.Provider, share: ReturnType<typeof sharedValues>) {
+  const records = Catalog.baseRecords((draft) => applyProvider(draft, item))
+  for (const model of records.flatMap((record) => [...record.models.values()])) {
+    model.capabilities = share("capabilities", model.capabilities)
+    model.request = share("request", model.request)
+    model.variants = share("variants", model.variants)
+    model.time = share("time", model.time)
+    model.cost = share("cost", model.cost)
+    model.limit = share("limit", model.limit)
+  }
+  return records.map((record) => ({ item, record }))
+}
+
+function buildCatalog(data: Record<string, ModelsDev.Provider>) {
+  const share = sharedValues()
+  return Object.values(data).flatMap((item) => {
+    const existing = providerCatalogs.get(item)
+    if (existing) return existing
+    const built = buildProvider(item, share)
+    providerCatalogs.set(item, built)
+    return built
+  })
+}
+
+export function sharedCatalog(data: Record<string, ModelsDev.Provider>) {
+  const existing = sharedCatalogs.get(data)
+  if (existing) return existing
+  const built = buildCatalog(data)
+  sharedCatalogs.set(data, built)
+  return built
+}
+
 export const ModelsDevPlugin = define({
   id: "models-dev",
   effect: Effect.fn(function* (ctx) {
@@ -141,42 +215,11 @@ export const ModelsDevPlugin = define({
         }
       }),
     )
-    yield* ctx.catalog.transform(
+    const catalogs = yield* Catalog.Service
+    yield* catalogs.transform(
       Effect.fn(function* (catalog) {
-        const data = yield* modelsDev.get()
-        for (const item of Object.values(data)) {
-          const providerID = ProviderV2.ID.make(item.id)
-          catalog.provider.update(providerID, (provider) => {
-            provider.name = item.name
-            provider.api = item.npm
-              ? {
-                  type: "aisdk",
-                  package: item.npm,
-                  url: item.api,
-                }
-              : {
-                  type: "native",
-                  url: item.api,
-                  settings: {},
-                }
-          })
-
-          for (const model of Object.values(item.models)) {
-            const baseCost = cost(model.cost)
-            catalog.model.update(providerID, model.id, (draft) =>
-              applyModel(draft, model, { cost: baseCost, npm: item.npm }),
-            )
-            for (const [mode, options] of Object.entries(model.experimental?.modes ?? {})) {
-              catalog.model.update(providerID, `${model.id}-${mode}`, (draft) =>
-                applyModel(draft, model, {
-                  name: modeName(model, mode),
-                  cost: mergeCost(baseCost, options.cost),
-                  request: options.provider,
-                  npm: item.npm,
-                }),
-              )
-            }
-          }
+        for (const { item, record } of sharedCatalog(yield* modelsDev.get())) {
+          if (!catalog.provider.adopt(record)) applyProvider(catalog, item)
         }
       }),
     )

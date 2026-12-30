@@ -116,6 +116,7 @@ export function PageEmpty(
     <div
       role={props.error ? "alert" : props.loading ? "status" : undefined}
       class={`flex flex-1 flex-col items-center px-6 pt-24 pb-16 text-center ${props.class ?? ""}`}
+      classList={{ "loading-delayed": !!props.loading }}
     >
       <Show when={props.title}>
         <div class="flex max-w-sm items-center gap-2">

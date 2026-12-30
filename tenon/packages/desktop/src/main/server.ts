@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs"
+import { rendererOrigins } from "./renderer-origins"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -113,7 +114,7 @@ export async function preferAppEnv(userDataPath: string) {
 }
 
 const SIDECAR_FILE = join(dirname(fileURLToPath(import.meta.url)), "sidecar.js")
-const SIDECAR_HEAP_FLAGS = "--js-flags=--max-semi-space-size=4"
+const SIDECAR_HEAP_FLAGS = "--js-flags=--max-semi-space-size=4 --optimize-for-size"
 
 const forkSidecar = (env?: Record<string, string>) =>
   utilityProcess.fork(SIDECAR_FILE, [], {
@@ -208,6 +209,7 @@ export function spawnLocalServer(hostname: string, port: number, password: strin
       port,
       password,
       userDataPath: options.userDataPath,
+      cors: rendererOrigins(app.isPackaged),
     })
   }).catch((error) => {
     if (!exited) child.kill()

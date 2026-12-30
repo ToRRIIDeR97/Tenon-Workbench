@@ -80,9 +80,6 @@ export type State = {
   part: {
     [messageID: string]: Part[]
   }
-  part_text_accum_delta: {
-    [partID: string]: string
-  }
 }
 
 export type VcsCache = {
@@ -127,6 +124,6 @@ export type DisposeCheck = {
   loadingSessions: boolean
 }
 
-export const MAX_DIR_STORES = 30
+export const MAX_DIR_STORES = 10
 export const SESSION_RECENT_WINDOW = 4 * 60 * 60 * 1000
 export const SESSION_RECENT_LIMIT = 50

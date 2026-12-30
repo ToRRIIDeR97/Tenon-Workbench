@@ -7,9 +7,11 @@ import { Global } from "../global"
 import { Flag } from "../flag/flag"
 import { existsSync, renameSync } from "fs"
 import { chmod } from "fs/promises"
+import { restrictToCurrentUser } from "../util/windows-acl"
 import { basename, dirname, isAbsolute, join } from "path"
 import { DatabaseMigration } from "./migration"
 import { ThreadSearchIndex } from "./thread-search-index"
+import { yieldToRequests } from "./yield"
 import { InstallationChannel } from "../installation/version"
 import { makeGlobalNode } from "../effect/app-node"
 
@@ -20,7 +22,18 @@ export interface Interface {
   db: DatabaseShape
 }
 
+export const MAINTENANCE_DELAY = "2 seconds"
+
+let maintenanceDeferred = false
+
+export const deferMaintenance = () => {
+  maintenanceDeferred = true
+}
+
 export class Service extends Context.Service<Service, Interface>()("@tenon/v2/storage/Database") {}
+
+const maintain = (db: DatabaseShape) =>
+  ThreadSearchIndex.ensure(db).pipe(Effect.flatMap((ready) => (ready ? reclaim(db) : Effect.succeed(false))))
 
 const layer = (filename: string) =>
   Layer.effect(
@@ -29,16 +42,17 @@ const layer = (filename: string) =>
       const db = yield* makeDatabase
 
       yield* db.run("PRAGMA synchronous = NORMAL")
-      yield* db.run("PRAGMA cache_size = -64000")
-      yield* db.run("PRAGMA temp_store = MEMORY")
-      yield* db.run("PRAGMA mmap_size = 268435456")
+      yield* db.run("PRAGMA cache_size = -16000")
+      yield* db.run("PRAGMA temp_store = DEFAULT")
+      yield* db.run("PRAGMA mmap_size = 67108864")
       yield* db.run("PRAGMA foreign_keys = ON")
       yield* db.run("PRAGMA journal_size_limit = 67108864")
       yield* db.run("PRAGMA wal_checkpoint(PASSIVE)")
       yield* restrictPermissions(filename)
       yield* DatabaseMigration.apply(db)
-      yield* ThreadSearchIndex.ensure(db)
-      yield* reclaim(db)
+      if (maintenanceDeferred)
+        yield* Effect.sleep(MAINTENANCE_DELAY).pipe(Effect.andThen(maintain(db)), Effect.forkScoped)
+      else yield* maintain(db)
       yield* db.run("PRAGMA analysis_limit = 1000")
       yield* db.run("PRAGMA optimize = 0x10002").pipe(Effect.ignore)
 
@@ -72,6 +86,8 @@ export function adoptLegacyFile(filename: string) {
 
 const RECLAIM_BYTES = 16_000_000
 const RECLAIM_FRACTION = 0.25
+const RECLAIM_STEP_PAGES = 256
+const INCREMENTAL = 2
 
 export const reclaim = Effect.fnUntraced(
   function* (db: DatabaseShape) {
@@ -79,7 +95,12 @@ export const reclaim = Effect.fnUntraced(
     const pages = (yield* db.get<{ page_count: number }>("PRAGMA page_count"))?.page_count ?? 0
     const free = (yield* db.get<{ freelist_count: number }>("PRAGMA freelist_count"))?.freelist_count ?? 0
     if (free * pageSize < RECLAIM_BYTES || free < pages * RECLAIM_FRACTION) return false
-    yield* db.run("VACUUM")
+    const mode = (yield* db.get<{ auto_vacuum: number }>("PRAGMA auto_vacuum"))?.auto_vacuum
+    if (mode === INCREMENTAL) yield* reclaimInSteps(db, free)
+    else {
+      yield* db.run("PRAGMA auto_vacuum = INCREMENTAL")
+      yield* db.run("VACUUM")
+    }
     yield* db.run("PRAGMA wal_checkpoint(TRUNCATE)")
     return true
   },
@@ -88,10 +109,28 @@ export const reclaim = Effect.fnUntraced(
   ),
 )
 
+const reclaimInSteps = Effect.fnUntraced(function* (db: DatabaseShape, free: number) {
+  let left = free
+  while (left > 0) {
+    yield* db.run(`PRAGMA incremental_vacuum(${RECLAIM_STEP_PAGES})`)
+    const now = (yield* db.get<{ freelist_count: number }>("PRAGMA freelist_count"))?.freelist_count ?? 0
+    if (now >= left) return
+    left = now
+    yield* yieldToRequests
+  }
+})
+
 function restrictPermissions(filename: string) {
-  if (filename === ":memory:" || process.platform === "win32") return Effect.void
+  if (filename === ":memory:") return Effect.void
   return Effect.promise(() =>
-    Promise.all(["", "-wal", "-shm"].map((suffix) => chmod(filename + suffix, 0o600).catch(() => undefined))),
+    Promise.all(
+      ["", "-wal", "-shm"].map((suffix) =>
+        (process.platform === "win32"
+          ? restrictToCurrentUser(filename + suffix)
+          : chmod(filename + suffix, 0o600)
+        ).catch(() => undefined),
+      ),
+    ),
   )
 }
 

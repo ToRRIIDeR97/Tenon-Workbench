@@ -77,11 +77,46 @@ pub fn fuzzy_filter(query: String, candidates: Vec<String>, limit: Option<u32>) 
     search::fuzzy_filter(&query, candidates, limit)
 }
 
+pub struct FuzzyFilterTask {
+    query: String,
+    candidates: Vec<String>,
+    limit: Option<u32>,
+}
+
+impl Task for FuzzyFilterTask {
+    type Output = Vec<FuzzyHit>;
+    type JsValue = Vec<FuzzyHit>;
+
+    fn compute(&mut self) -> napi::Result<Self::Output> {
+        let candidates = std::mem::take(&mut self.candidates);
+        Ok(search::fuzzy_filter(&self.query, candidates, self.limit))
+    }
+
+    fn resolve(&mut self, _env: Env, output: Self::Output) -> napi::Result<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+#[napi(ts_return_type = "Promise<Array<FuzzyHit>>")]
+pub fn fuzzy_filter_async(
+    query: String,
+    candidates: Vec<String>,
+    limit: Option<u32>,
+) -> AsyncTask<FuzzyFilterTask> {
+    AsyncTask::new(FuzzyFilterTask {
+        query,
+        candidates,
+        limit,
+    })
+}
+
 #[napi(object)]
 pub struct ProcessOptions {
     pub cwd: Option<String>,
     pub env: Option<HashMap<String, String>>,
     pub stdin: Option<Buffer>,
+    pub max_output_bytes: Option<u32>,
+    pub timeout_ms: Option<u32>,
 }
 
 #[napi(object)]
@@ -102,6 +137,8 @@ pub fn run_process(
         cwd: None,
         env: None,
         stdin: None,
+        max_output_bytes: None,
+        timeout_ms: None,
     });
     let request = process::Request {
         command,
@@ -109,6 +146,10 @@ pub fn run_process(
         cwd: options.cwd,
         env: options.env,
         stdin: options.stdin.map(|bytes| bytes.to_vec()),
+        max_output_bytes: options.max_output_bytes.map(|bytes| bytes as usize),
+        timeout: options
+            .timeout_ms
+            .map(|ms| std::time::Duration::from_millis(u64::from(ms))),
     };
     let (deferred, promise) = env.create_deferred()?;
     std::thread::spawn(move || match process::run(request) {

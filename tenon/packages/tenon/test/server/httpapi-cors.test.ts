@@ -47,7 +47,7 @@ describe("HttpApi CORS", () => {
     Effect.gen(function* () {
       const response = yield* HttpClientRequest.options(InstancePaths.path).pipe(
         HttpClientRequest.setHeaders({
-          origin: "http://localhost:3000",
+          origin: "oc://renderer",
           "access-control-request-method": "GET",
           "access-control-request-headers": "authorization",
         }),
@@ -55,7 +55,7 @@ describe("HttpApi CORS", () => {
       )
 
       expect(response.status).toBe(204)
-      expect(response.headers["access-control-allow-origin"]).toBe("http://localhost:3000")
+      expect(response.headers["access-control-allow-origin"]).toBe("oc://renderer")
       expect(response.headers["access-control-allow-headers"]).toBe("authorization")
     }),
   )
@@ -71,14 +71,14 @@ describe("HttpApi CORS", () => {
       const response = yield* Effect.promise(() =>
         handler(
           new Request(new URL("/global/config", "http://localhost"), {
-            headers: { origin: "http://localhost:3000" },
+            headers: { origin: "oc://renderer" },
           }),
           HttpApiApp.context,
         ),
       )
 
       expect(response.status).toBe(401)
-      expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000")
+      expect(response.headers.get("access-control-allow-origin")).toBe("oc://renderer")
     }),
   )
 

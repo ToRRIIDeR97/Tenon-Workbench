@@ -24,6 +24,7 @@ import { runDesktopMenuAction } from "./desktop-menu-actions"
 import { setForceFocus } from "./debug"
 import { createPickedFileAuthorizations, planAttachments } from "./attachment-picker"
 import { getStore, rendererStore, removeStoreFileIfEmpty } from "./store"
+import { readLanguage } from "./initial-state"
 import { VAULT_FOLDER_KEY } from "./store-keys"
 import { insideCodeFolder, moveVault, vaultFolder } from "./vault-folder"
 import { assertStoreKey, assertStoreName } from "./store-name"
@@ -192,8 +193,12 @@ export function registerIpcHandlers(deps: Deps) {
   trustedHandle("set-display-backend", (_event: IpcMainInvokeEvent, backend: string | null) =>
     deps.setDisplayBackend(backend),
   )
-  trustedHandle("check-app-exists", (_event: IpcMainInvokeEvent, appName: string) => deps.checkAppExists(appName))
-  trustedHandle("resolve-app-path", (_event: IpcMainInvokeEvent, appName: string) => deps.resolveAppPath(appName))
+  trustedHandle("check-app-exists", (_event: IpcMainInvokeEvent, appName: string) =>
+    isOpenWithApp(appName) ? deps.checkAppExists(appName) : false,
+  )
+  trustedHandle("resolve-app-path", (_event: IpcMainInvokeEvent, appName: string) =>
+    isOpenWithApp(appName) ? deps.resolveAppPath(appName) : null,
+  )
   trustedHandle("updater-subscribe", (event) => {
     const id = event.sender.id
     updaterSubscriptions.set(
@@ -245,12 +250,15 @@ export function registerIpcHandlers(deps: Deps) {
   )
   trustedHandle("thread-sync-forget-key", () => deps.threadSync.forgetKey())
   trustedHandle("remote-access-status", () => deps.remoteAccess.status())
-  trustedHandle("remote-access-configure", (_event, input: { enabled?: unknown; address?: unknown; port?: unknown }) =>
-    deps.remoteAccess.configure({
-      enabled: input?.enabled === true,
-      address: typeof input?.address === "string" ? input.address : "",
-      port: typeof input?.port === "number" ? input.port : Number.NaN,
-    }),
+  trustedHandle(
+    "remote-access-configure",
+    (_event, input: { enabled?: unknown; address?: unknown; port?: unknown; acknowledged?: unknown }) =>
+      deps.remoteAccess.configure({
+        enabled: input?.enabled === true,
+        address: typeof input?.address === "string" ? input.address : "",
+        port: typeof input?.port === "number" ? input.port : Number.NaN,
+        ...(typeof input?.acknowledged === "string" ? { acknowledged: input.acknowledged } : {}),
+      }),
   )
   trustedHandle(
     "dictation-start",
@@ -649,13 +657,18 @@ export function registerIpcHandlers(deps: Deps) {
     readClipboardImage({ clipboard, createFromBuffer: (buffer) => nativeImage.createFromBuffer(buffer) }),
   )
 
-  trustedHandle("get-window-id", (event: IpcMainInvokeEvent) => {
+  const windowIDOf = (event: IpcMainInvokeEvent) => {
     const win = BrowserWindow.fromWebContents(event.sender)
     if (!win) throw new Error("Window not found")
     const id = getWindowID(win)
     if (!id) throw new Error("Window ID not found")
     return id
-  })
+  }
+  trustedHandle("get-initial-state", async (event: IpcMainInvokeEvent) => ({
+    windowID: windowIDOf(event),
+    defaultServerUrl: await deps.getDefaultServerUrl(),
+    language: readLanguage((name, key) => rendererStore.get(name, key)),
+  }))
 
   trustedHandle("get-window-focused", (event: IpcMainInvokeEvent) => {
     const win = BrowserWindow.fromWebContents(event.sender)

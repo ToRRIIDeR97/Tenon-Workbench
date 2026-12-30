@@ -143,7 +143,6 @@ export function threadWorking(
 export type CommandTranscript = {
   message: Record<string, ReadonlyArray<Message> | undefined>
   part: Record<string, ReadonlyArray<Part> | undefined>
-  part_text_accum_delta: Record<string, string>
 }
 
 export function commandMessages(data: CommandTranscript, sessionID: string | undefined): CommandMessage[] {
@@ -211,9 +210,7 @@ function messageState(message: Message) {
 }
 
 export function messageText(data: CommandTranscript, messageID: string) {
-  return (data.part[messageID] ?? [])
-    .flatMap((part) => (part.type === "text" ? [readPartText(data.part_text_accum_delta, part)] : []))
-    .join("\n")
+  return (data.part[messageID] ?? []).flatMap((part) => (part.type === "text" ? [readPartText(part)] : [])).join("\n")
 }
 
 const runningOn = (info: HarnessSession) => ({

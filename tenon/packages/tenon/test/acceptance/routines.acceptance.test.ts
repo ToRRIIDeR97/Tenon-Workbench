@@ -19,6 +19,7 @@ import { HttpApiApp } from "../../src/server/routes/instance/httpapi/server"
 import { GlobalBus, type GlobalEvent } from "../../src/bus/global"
 import { CommandThreads } from "../../src/agents/command-threads"
 import { Routines } from "../../src/agents/routines"
+import { RoutinesScheduler } from "../../src/agents/routines-scheduler"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { Permission } from "@/permission"
 import { KnowledgeVault } from "../../src/knowledge/vault"
@@ -182,6 +183,24 @@ describe("Routines", () => {
       const nextDay = yield* Routines.runDue({ now: local(2026, 11, 6, 8, 30), run })
       expect(nextDay.ran).toHaveLength(1)
       expect(ran).toEqual(["Daily", "Daily"])
+    }),
+  )
+
+  it.instance("the scheduler can tell a workspace needs no visit without booting it", () =>
+    Effect.gen(function* () {
+      const { write, approveAll } = yield* setup
+      yield* write("Daily", { schedule: "daily 08:00" })
+      yield* approveAll
+      const test = yield* TestInstance
+      const run = () => Effect.succeed({ threadId: "ses_1", text: "Result" })
+      const needs = (now: Date) => RoutinesScheduler.needsVisit(test.directory, now)
+
+      expect(yield* needs(local(2026, 11, 2, 7, 0))).toBe(true)
+      yield* Routines.runDue({ now: local(2026, 11, 2, 7, 0), run })
+      expect(yield* needs(local(2026, 11, 2, 7, 30))).toBe(false)
+      expect(yield* needs(local(2026, 11, 2, 8, 30))).toBe(true)
+      yield* Routines.runDue({ now: local(2026, 11, 2, 8, 30), run })
+      expect(yield* needs(local(2026, 11, 2, 9, 0))).toBe(false)
     }),
   )
 

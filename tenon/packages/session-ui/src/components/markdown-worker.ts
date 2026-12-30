@@ -9,6 +9,9 @@ import {
 import { createWorkerTransport } from "./markdown-worker-transport"
 import type { Projection } from "./markdown-stream"
 import { fileCitations } from "./markdown-file-reference"
+import { createIdleStop } from "./idle-stop"
+
+export const MARKDOWN_WORKER_IDLE_MS = 2 * 60_000
 
 type HighlightPending = {
   key: string
@@ -55,6 +58,22 @@ const projectTransport = createWorkerTransport<Extract<MarkdownWorkerRequest, { 
     result.reject(new MarkdownWorkerSupersededError())
   },
 })
+
+const idleStop = createIdleStop({
+  idle: () => pending.size === 0 && projects.size === 0 && parses.size === 0 && keys.size === 0,
+  stop: () => {
+    transport.reset()
+    projectTransport.reset()
+    worker?.terminate()
+    worker = undefined
+  },
+  after: MARKDOWN_WORKER_IDLE_MS,
+})
+
+export async function warmMarkdownWorker() {
+  if (worker) return idleStop.touch()
+  await parseMarkdown("```ts\nconst ready = true\n```")
+}
 
 export function parseMarkdown(text: string) {
   const instance = getWorker()
@@ -115,6 +134,7 @@ export class MarkdownWorkerSupersededError extends Error {}
 export class MarkdownWorkerUnavailableError extends Error {}
 
 function getWorker() {
+  idleStop.touch()
   if (worker) return worker
   if (disabled) throw new MarkdownWorkerUnavailableError(disabled.message)
   try {
@@ -212,6 +232,7 @@ function getWorker() {
     states.clear()
     keys.clear()
     latest.clear()
+    idleStop.cancel()
     worker?.terminate()
     worker = undefined
   }

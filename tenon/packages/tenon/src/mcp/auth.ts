@@ -4,6 +4,7 @@ import { serviceUse } from "@tenon/core/effect/service-use"
 import { Global } from "@tenon/core/global"
 import { Effect, Layer, Context, Option, Schema } from "effect"
 import { FSUtil } from "@tenon/core/fs-util"
+import { restrictToCurrentUser } from "@tenon/core/util/windows-acl"
 import { EffectFlock } from "@tenon/core/util/effect-flock"
 
 export const Tokens = Schema.Struct({
@@ -80,6 +81,7 @@ const layer = Layer.effect(
         const next = update(yield* read())
         if (!next) return
         yield* fs.writeJson(filepath, next, 0o600).pipe(Effect.orDie)
+        yield* Effect.promise(() => restrictToCurrentUser(filepath).catch(() => undefined))
       }).pipe(flock.withLock(lockKey), Effect.orDie)
     })
 

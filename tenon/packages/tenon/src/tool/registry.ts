@@ -1,5 +1,6 @@
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { httpClient } from "@tenon/core/effect/app-node-platform"
+import { PublicWeb } from "@tenon/core/net/public-web"
 import { Ripgrep } from "@tenon/core/ripgrep"
 import { PlanExitTool } from "./plan"
 import { Session } from "@/session/session"
@@ -434,6 +435,7 @@ export const node = LayerNode.make({
     FSUtil.node,
     EventV2Bridge.node,
     httpClient,
+    PublicWeb.node,
     CrossSpawnSpawner.node,
     Format.node,
     Truncate.node,

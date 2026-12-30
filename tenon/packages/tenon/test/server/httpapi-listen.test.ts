@@ -296,7 +296,7 @@ describe("HttpApi Server.listen", () => {
       expect(await status({ host: `localhost:${port}` })).toBe(200)
       expect(await status({ host: `evil.example:${port}` })).toBe(403)
       expect(await status({ origin: "oc://renderer" })).toBe(200)
-      expect(await status({ origin: "http://localhost:5173" })).toBe(200)
+      expect(await status({ origin: "http://localhost:5173" })).toBe(403)
       expect(await status({ origin: `http://127.0.0.1:${port}` })).toBe(200)
       expect(await status({ origin: "https://evil.example" })).toBe(403)
       expect(await status({ origin: "null" })).toBe(403)

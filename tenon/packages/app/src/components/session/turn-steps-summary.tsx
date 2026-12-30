@@ -295,7 +295,7 @@ export function TurnStepsSummary(props: {
       const part = live() ? tickerStep(props.parts) : undefined
       if (!part) return undefined
       if (part.type === "tool") return { part }
-      return { part, topic: reasoningTopic(readPartText(data.store.part_text_accum_delta, part)) }
+      return { part, topic: reasoningTopic(readPartText(part)) }
     },
     undefined,
     { equals: (a, b) => a?.part === b?.part && a?.topic === b?.topic },
@@ -571,7 +571,7 @@ export function TurnStepsSummary(props: {
       </Show>
       <Show when={reasoningOf(part())}>
         {(note) => {
-          const text = () => readPartText(data.store.part_text_accum_delta, note())
+          const text = () => readPartText(note())
           const open = () => !!body.expanded[note().id]
           return (
             <Show when={text()}>

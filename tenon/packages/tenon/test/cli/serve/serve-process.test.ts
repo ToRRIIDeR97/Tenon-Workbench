@@ -13,7 +13,10 @@ describe("opencode serve (subprocess)", () => {
         expect(server.url).toMatch(/^http:\/\//)
 
         const client = yield* HttpClient.HttpClient
-        const res = yield* client.get(`${server.url}/global/health`)
+        expect((yield* client.get(`${server.url}/global/health`)).status).toBe(401)
+        const res = yield* client.get(`${server.url}/global/health`, {
+          headers: { authorization: `Basic ${Buffer.from(`opencode:${server.password}`).toString("base64")}` },
+        })
         expect(res.status).toBe(200)
         const body = yield* res.json
         expect(body).toBeDefined()

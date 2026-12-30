@@ -572,6 +572,7 @@ const main = Effect.gen(function* () {
         googleOAuthClient().catch(() => undefined),
       ]),
     )
+    if (mailEndpoint) blockBrowserOrigin(new URL(mailEndpoint.url).origin)
     const bridgeEnv = {
       ...(bridge && { TENON_BROWSER_URL: bridge.url, TENON_BROWSER_TOKEN: bridge.token }),
       ...(mailEndpoint && { TENON_MAIL_URL: mailEndpoint.url, TENON_MAIL_TOKEN: mailEndpoint.token }),

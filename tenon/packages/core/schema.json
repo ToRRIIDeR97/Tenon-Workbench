@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "f91603de-bfbe-40f6-b2b6-c4e848478141",
-  "prevIds": ["ec5b3396-25d9-4072-a1ce-bc34647960e6"],
+  "id": "193d501c-d57d-4e13-ba05-f9bb95057909",
+  "prevIds": ["f91603de-bfbe-40f6-b2b6-c4e848478141"],
   "ddl": [
     {
       "name": "workspace",
@@ -1759,6 +1759,28 @@
       "entityType": "indexes"
     },
     {
+      "table": "part",
+      "name": "part_session_time_created_id_idx",
+      "columns": [
+        {
+          "value": "session_id",
+          "isExpression": false
+        },
+        {
+          "value": "time_created",
+          "isExpression": false
+        },
+        {
+          "value": "id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "session_input",
       "name": "session_input_session_pending_delivery_seq_idx",
       "columns": [
@@ -1834,6 +1856,24 @@
         },
         {
           "value": "ordinal",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "session_message_item",
+      "name": "session_message_item_type_message_idx",
+      "columns": [
+        {
+          "value": "type",
+          "isExpression": false
+        },
+        {
+          "value": "message_id",
           "isExpression": false
         }
       ],

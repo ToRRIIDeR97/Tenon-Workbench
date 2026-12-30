@@ -14,6 +14,8 @@ import { setCommandStripAnchor } from "@/features/command-centre/command-strip-a
 import type { SessionComposerFollowupDock } from "./session-composer-region-controller"
 import type { SessionComposerRegionController } from "./session-composer-region-controller"
 
+const NOTICED_MS = 150
+
 export function SessionComposerRegion(props: {
   controller: SessionComposerRegionController
   promptInput: JSX.Element
@@ -70,6 +72,8 @@ export function SessionComposerRegion(props: {
   )
 
   const handedOff = !untrack(controller.promptReady)
+  const mountedAt = performance.now()
+  const waited = () => handedOff && performance.now() - mountedAt > NOTICED_MS
 
   let dock: HTMLDivElement | undefined
   onMount(() => {
@@ -140,7 +144,12 @@ export function SessionComposerRegion(props: {
                   <div class="flex flex-col gap-2">
                     <SessionRevertTray dock={controller.revert} />
                     <div class="w-full min-h-32 md:min-h-40 rounded-[28px] bg-v2-background-bg-layer-01 px-5 py-4 text-v2-text-text-muted whitespace-pre-wrap pointer-events-none">
-                      {controller.handoffPrompt() || language.t("prompt.loading")}
+                      <Show
+                        when={controller.handoffPrompt()}
+                        fallback={<span class="loading-delayed">{language.t("prompt.loading")}</span>}
+                      >
+                        {(prompt) => prompt()}
+                      </Show>
                     </div>
                   </div>
                 }
@@ -148,7 +157,7 @@ export function SessionComposerRegion(props: {
                 <div
                   classList={{
                     "relative z-(--z-composer) flex flex-col gap-2": true,
-                    "animate-enter": handedOff,
+                    "animate-enter": waited(),
                   }}
                 >
                   <Reveal open={!!controller.followup()?.items.length}>

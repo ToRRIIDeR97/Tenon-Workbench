@@ -5,7 +5,6 @@ import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { Location } from "@tenon/core/location"
 import { LocationServiceMap } from "@tenon/core/location-service-map"
-import type { LocationError, LocationServices } from "@tenon/core/location-services"
 import { Project } from "@tenon/core/project"
 import { AbsolutePath } from "@tenon/core/schema"
 import { tmpdir } from "../../fixture/tmpdir"
@@ -61,7 +60,7 @@ describe("node build", () => {
             ),
           { idleTimeToLive: "1 minute" },
         )
-      }) as unknown as Effect.Effect<LayerMap.LayerMap<Location.Ref, LocationServices, LocationError>, never, CycleB>,
+      }) as unknown as Effect.Effect<LocationServiceMap.Service["Service"], never, CycleB>,
     )
     const map = Node.makeGlobalNode({ service: LocationServiceMap.Service, layer: mapLayer, deps: [b] })
     expect(() => AppNodeBuilder.build(LayerNode.group([a]), [[LocationServiceMap.node, map]])).toThrow(

@@ -15,6 +15,18 @@ const exe = process.platform === "win32" ? ".exe" : ""
 
 const present = (value: string | undefined): value is string => !!value && value.trim() !== ""
 
+const DEVICE_ID = /^[A-Za-z0-9[][\w.:()[\]% -]{0,199}$/
+
+export function requireDeviceID(id: string) {
+  if (!DEVICE_ID.test(id)) throw new Error("That isn't a device ID.")
+  return id
+}
+
+export function isInsideFolder(folder: string, file: string, paths: path.PlatformPath = path) {
+  const relative = paths.relative(folder, file)
+  return relative !== "" && relative.split(paths.sep)[0] !== ".." && !paths.isAbsolute(relative)
+}
+
 export function sdkRootCandidates(input: {
   env: Record<string, string | undefined>
   platform: NodeJS.Platform
@@ -129,6 +141,7 @@ export async function bootDevice(platform: DevicePlatform, id: string) {
     spawn(emulator, ["-avd", id], { detached: true, stdio: "ignore", windowsHide: true }).unref()
     return
   }
+  requireDeviceID(id)
   requireMac()
   await run("xcrun", ["simctl", "boot", id]).catch((error: Error) => {
     if (!/current state: Booted/i.test(error.message)) throw error
@@ -136,6 +149,7 @@ export async function bootDevice(platform: DevicePlatform, id: string) {
 }
 
 export async function deviceScreenshot(platform: DevicePlatform, id: string) {
+  requireDeviceID(id)
   if (platform === "android") return run(requireAdb(), ["-s", id, "exec-out", "screencap", "-p"], { timeout: 10_000 })
   requireMac()
   const file = join(tmpdir(), `tenon-sim-${Date.now()}.png`)
@@ -213,6 +227,7 @@ function checkInput(input: DeviceInput) {
 }
 
 export function inputCommands(platform: DevicePlatform, id: string, input: DeviceInput): DeviceCommand[] {
+  requireDeviceID(id)
   checkInput(input)
   return platform === "android" ? androidCommands(id, input) : iosCommands(id, input)
 }
@@ -237,12 +252,14 @@ export function androidText(text: string) {
 }
 
 export async function installApp(platform: DevicePlatform, id: string, file: string) {
+  requireDeviceID(id)
   if (platform === "android") return run(requireAdb(), ["-s", id, "install", "-r", file], { timeout: 180_000 })
   requireMac()
   return run("xcrun", ["simctl", "install", id, file], { timeout: 180_000 })
 }
 
 export async function launchApp(platform: DevicePlatform, id: string, app: string) {
+  requireDeviceID(id)
   if (!/^[\w.]+$/.test(app)) throw new Error("App IDs look like com.example.app.")
   if (platform === "android")
     return run(requireAdb(), ["-s", id, "shell", "monkey", "-p", app, "-c", "android.intent.category.LAUNCHER", "1"])
@@ -251,6 +268,7 @@ export async function launchApp(platform: DevicePlatform, id: string, app: strin
 }
 
 export async function deviceLogs(platform: DevicePlatform, id: string, lines = 200) {
+  requireDeviceID(id)
   if (platform === "android")
     return (await run(requireAdb(), ["-s", id, "logcat", "-d", "-t", String(lines)])).toString()
   requireMac()

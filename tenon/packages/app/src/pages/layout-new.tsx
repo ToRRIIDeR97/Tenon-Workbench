@@ -1,5 +1,6 @@
 import { createMediaQuery } from "@solid-primitives/media"
 import { useLocation, useNavigate } from "@solidjs/router"
+import { KeepVisible } from "@/utils/keep-visible"
 import { PHONE_QUERY } from "@/utils/phone"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { ViewSwitch } from "@tenon/ui/v2/view-switch"
@@ -137,14 +138,16 @@ export default function NewLayout(props: ParentProps) {
                     <GlobalPageCommands />
                     <ErrorBoundary fallback={(error, reset) => <PageError error={error} reset={reset} />}>
                       <Suspense>
-                        <ViewSwitch
-                          key={pageKey().count}
-                          exit={false}
-                          class="flex min-h-0 min-w-0 w-full flex-1 flex-col items-start"
-                        >
-                          {props.children}
-                        </ViewSwitch>
-                        <FirstRouteMark />
+                        <KeepVisible>
+                          <ViewSwitch
+                            key={pageKey().count}
+                            exit={false}
+                            class="page-switch flex min-h-0 min-w-0 w-full flex-1 flex-col items-start"
+                          >
+                            {props.children}
+                          </ViewSwitch>
+                          <FirstRouteMark />
+                        </KeepVisible>
                       </Suspense>
                     </ErrorBoundary>
                     <Show when={location.pathname !== "/command"}>

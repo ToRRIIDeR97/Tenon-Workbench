@@ -330,7 +330,8 @@ export type RemoteAccessStatus = {
   enabled: boolean
   address: string
   port: number
-  addresses: Array<{ address: string; name: string }>
+  acknowledged?: string
+  addresses: Array<{ address: string; name: string; vpn: boolean }>
   running: boolean
   url: string | null
   error: string | null
@@ -338,7 +339,12 @@ export type RemoteAccessStatus = {
 
 export type RemoteAccessPlatform = {
   status(): Promise<RemoteAccessStatus>
-  configure(input: { enabled: boolean; address: string; port: number }): Promise<RemoteAccessStatus>
+  configure(input: {
+    enabled: boolean
+    address: string
+    port: number
+    acknowledged?: string
+  }): Promise<RemoteAccessStatus>
 }
 
 type PlatformBase = {

@@ -27,6 +27,29 @@ export const errorBrandName = (value: unknown): string | undefined =>
 
 export const boundedData = (value: unknown, label: string): unknown => copyIn(value, label, true)
 
+export const MAX_BUILT_STRING_LENGTH = 16 * 1024 * 1024
+export const MAX_BUILT_ARRAY_LENGTH = 4 * 1024 * 1024
+
+const assertWithin = (length: number, limit: number, label: string, unit: string, node?: AstNode) => {
+  if (!(length > limit)) return
+  throw new InterpreterRuntimeError(`${label} would exceed the ${limit}-${unit} limit.`, node).as("RangeError")
+}
+
+export const assertBuiltStringLength = (length: number, label: string, node?: AstNode) =>
+  assertWithin(length, MAX_BUILT_STRING_LENGTH, label, "character", node)
+
+export const assertBuiltArrayLength = (length: number, label: string, node?: AstNode) =>
+  assertWithin(length, MAX_BUILT_ARRAY_LENGTH, label, "item", node)
+
+export const joinBounded = (parts: Array<string>, separator: string, label: string, node?: AstNode): string => {
+  assertBuiltStringLength(
+    parts.reduce((total, part) => total + part.length, separator.length * Math.max(0, parts.length - 1)),
+    label,
+    node,
+  )
+  return parts.join(separator)
+}
+
 export const coerceToString = (value: unknown): string => {
   if (value === null) return "null"
   if (value === undefined) return "undefined"
@@ -39,7 +62,11 @@ export const coerceToString = (value: unknown): string => {
   if (value instanceof SandboxURLSearchParams) return value.params.toString()
   if (typeof value === "object") {
     return Array.isArray(value)
-      ? value.map((item) => (item === null || item === undefined ? "" : coerceToString(item))).join(",")
+      ? joinBounded(
+          value.map((item) => (item === null || item === undefined ? "" : coerceToString(item))),
+          ",",
+          "Array to string result",
+        )
       : "[object Object]"
   }
   return String(value)

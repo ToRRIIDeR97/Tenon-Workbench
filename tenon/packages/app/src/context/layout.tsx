@@ -437,15 +437,15 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
     }
 
     function enrich(project: { worktree: string; expanded: boolean }) {
-      const [childStore] = serverSync().child(project.worktree, { bootstrap: false })
-      const projectID = childStore.project
+      const appearance = serverSync().appearance(project.worktree)
+      const projectID = appearance.project
       const metadata = projectID
         ? serverSync().data.project.find((x) => x.id === projectID)
         : serverSync().data.project.find((x) => x.worktree === project.worktree)
 
       const base = { ...metadata, ...project }
-      if (childStore.icon) {
-        return { ...base, icon: { ...base.icon, override: childStore.icon } }
+      if (appearance.icon) {
+        return { ...base, icon: { ...base.icon, override: appearance.icon } }
       }
       return base
     }

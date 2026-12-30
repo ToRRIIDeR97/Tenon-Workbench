@@ -208,7 +208,7 @@ export function askInDock(ask: HarnessAskUser.Ask | undefined): Ask {
   }
 }
 
-export function driverClient(command: () => string | undefined): Driver {
+export function driverClient(command: () => string | undefined, answerWithin = 120_000): Driver {
   let child: ChildProcessWithoutNullStreams | undefined
   let ready: Promise<void> | undefined
   let next = 0
@@ -219,6 +219,7 @@ export function driverClient(command: () => string | undefined): Driver {
     if (!path) return Promise.reject(new Error("The Cua Driver isn't installed."))
     const proc = spawn(path, ["mcp"], { stdio: "pipe", windowsHide: true })
     child = proc
+    proc.stderr.resume()
     let buffer = ""
     proc.stdout.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8")
@@ -258,12 +259,21 @@ export function driverClient(command: () => string | undefined): Driver {
   const request = (method: string, params: unknown) =>
     new Promise<unknown>((resolve, reject) => {
       const id = ++next
-      pending.set(id, { resolve, reject })
-      send({ jsonrpc: "2.0", id, method, params })
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (!pending.delete(id)) return
         reject(new Error(`The Cua Driver didn't answer ${method}.`))
-      }, 120_000)
+      }, answerWithin)
+      pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        reject: (error) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      })
+      send({ jsonrpc: "2.0", id, method, params })
     })
   const connected = () => (ready ??= start().catch((error) => ((ready = undefined), Promise.reject(error))))
 

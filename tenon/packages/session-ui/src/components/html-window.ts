@@ -1,3 +1,4 @@
+import { writePreview } from "./preview-frame"
 import type { DesignSpace } from "../context/design"
 import {
   DESIGN_SANDBOX,
@@ -143,7 +144,7 @@ function frame(source: string, title: string) {
   el.setAttribute("loading", "lazy")
   el.title = title
   el.style.height = `${INITIAL_HEIGHT}px`
-  el.srcdoc = designDocument(source, { autosize: true })
+  writePreview(el, designDocument(source, { autosize: true }))
   return el
 }
 

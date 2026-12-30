@@ -126,6 +126,10 @@ external_directory approval before edit approval.
 
 ## Other packages
 
+- `desktop/src/main/remote-access/listener.ts`: the phone link is plain HTTP.
+  TLS with a certificate fingerprint pinned at pairing needs a native pinning
+  plugin on Android and iOS, and the iOS project has never been compiled.
+
 - `llm/src/protocols/openai-responses.ts`: read strict-schema behaviour from
   OpenAI-specific tool options so direct LLM callers can opt in.
 - `server/src/handlers/pty.ts`: integrate graceful-shutdown socket tracking

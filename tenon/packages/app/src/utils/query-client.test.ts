@@ -3,9 +3,9 @@ import { pickDirectoriesToEvict } from "@/context/global-sync/eviction"
 import { queryClientOptions } from "./query-client"
 
 describe("AC-7 query client", () => {
-  test("never garbage-collects by time and doesn't refetch on mount, focus or reconnect", () => {
+  test("drops unused data after ten minutes and doesn't refetch on mount, focus or reconnect", () => {
     const queries = queryClientOptions.defaultOptions?.queries
-    expect(queries?.gcTime).toBe(Number.POSITIVE_INFINITY)
+    expect(queries?.gcTime).toBe(10 * 60_000)
     expect(queries?.refetchOnMount).toBe(false)
     expect(queries?.refetchOnWindowFocus).toBe(false)
     expect(queries?.refetchOnReconnect).toBe(false)

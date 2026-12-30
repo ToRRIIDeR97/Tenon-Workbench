@@ -115,7 +115,7 @@ export function http(
         Stream.ensuring(
           Effect.suspend(() =>
             Effect.logError("workspace proxy upstream error", {
-              url: url.toString(),
+              url: loggableURL(url),
               method: request.method,
               status: response.status,
               body: head.slice(0, 2000),
@@ -133,6 +133,14 @@ export function http(
       headers,
     })
   }).pipe(Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 500 }))))
+}
+
+export function loggableURL(url: string | URL) {
+  const parsed = new URL(url)
+  parsed.search = ""
+  parsed.username = ""
+  parsed.password = ""
+  return parsed.toString()
 }
 
 export * as HttpApiProxy from "./proxy"

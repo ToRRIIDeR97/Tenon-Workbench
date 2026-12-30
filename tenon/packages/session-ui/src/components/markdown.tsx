@@ -2,20 +2,24 @@ import { useI18n } from "@tenon/ui/context/i18n"
 import morphdom from "morphdom"
 import { checksum } from "@tenon/core/util/encode"
 import {
-  type Accessor,
   type ComponentProps,
   createEffect,
   createResource,
   createSignal,
   createUniqueId,
   onCleanup,
-  type Setter,
   splitProps,
 } from "solid-js"
 import { isServer, render } from "solid-js/web"
 import { Icon as IconV2 } from "@tenon/ui/v2/icon"
 import { IconButtonV2 } from "@tenon/ui/v2/icon-button-v2"
-import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
+import {
+  createCopyButton,
+  dismissDetachedCopyTooltip,
+  setCopyState,
+  setupCodeCopy,
+  type CopyLabels,
+} from "./markdown-copy"
 import { canReusePendingBlock, completedProjection } from "./markdown-projection"
 import type { Block, Projection } from "./markdown-stream"
 import {
@@ -95,19 +99,6 @@ async function code(text: string, language: string | undefined, key: string, com
   }
 }
 
-type CopyLabels = {
-  copy: string
-  copied: string
-}
-
-type CopyButtonState = {
-  setLabels: Setter<CopyLabels>
-  setCopied: Setter<boolean>
-  dispose: () => void
-}
-
-const copyButtonState = new WeakMap<HTMLElement, CopyButtonState>()
-
 const urlPattern = /^https?:\/\/[^\s<>()`"']+$/
 
 function codeUrl(text: string) {
@@ -121,32 +112,17 @@ function codeUrl(text: string) {
   }
 }
 
-function createCopyButton(labels: CopyLabels) {
-  const host = document.createElement("div")
-  host.setAttribute("data-slot", "markdown-copy-button")
+let copyButtonTemplate: Node | undefined
 
-  const state: Partial<CopyButtonState> = {}
-  const dispose = render(() => {
-    const [labelState, setLabels] = createSignal(labels, { equals: false })
-    const [copied, setCopied] = createSignal(false)
-    state.setLabels = setLabels
-    state.setCopied = setCopied
-    return <MarkdownCopyButton labels={labelState} copied={copied} />
-  }, host)
-  state.dispose = dispose
-  copyButtonState.set(host, state as CopyButtonState)
-  return host
-}
-
-function MarkdownCopyButton(props: { labels: Accessor<CopyLabels>; copied: Accessor<boolean> }) {
-  const label = () => (props.copied() ? props.labels().copied : props.labels().copy)
-  return (
-    <TooltipV2 placement="top" value={label()}>
+function copyTemplate() {
+  if (copyButtonTemplate) return copyButtonTemplate
+  const scratch = document.createElement("div")
+  const dispose = render(
+    () => (
       <IconButtonV2
         type="button"
         size="normal"
         variant="ghost-muted"
-        aria-label={label()}
         icon={
           <>
             <IconV2 name="outline-copy" data-copy-icon />
@@ -154,34 +130,12 @@ function MarkdownCopyButton(props: { labels: Accessor<CopyLabels>; copied: Acces
           </>
         }
       />
-    </TooltipV2>
-  )
-}
-
-function setCopyState(host: HTMLElement, labels: CopyLabels, copied: boolean) {
-  const state = copyButtonState.get(host)
-  state?.setLabels(labels)
-  state?.setCopied(copied)
-  if (copied) {
-    host.setAttribute("data-copied", "true")
-    return
-  }
-  host.removeAttribute("data-copied")
-}
-
-function disposeCopyButton(host: HTMLElement) {
-  copyButtonState.get(host)?.dispose()
-  copyButtonState.delete(host)
-}
-
-function disposeCopyButtons(root: Element) {
-  const hosts = [
-    ...(root instanceof HTMLElement && root.getAttribute("data-slot") === "markdown-copy-button" ? [root] : []),
-    ...Array.from(root.querySelectorAll('[data-slot="markdown-copy-button"]')).filter(
-      (el): el is HTMLElement => el instanceof HTMLElement,
     ),
-  ]
-  hosts.forEach(disposeCopyButton)
+    scratch,
+  )
+  copyButtonTemplate = scratch.firstElementChild!.cloneNode(true)
+  dispose()
+  return copyButtonTemplate
 }
 
 const shellLanguages = new Set(["bash", "sh", "shell", "zsh", "fish", "console", "terminal"])
@@ -223,7 +177,7 @@ function ensureCodeWrapper(block: HTMLPreElement, labels: CopyLabels) {
     applyCodeMetadata(wrapper, codeLanguage(block))
     parent.replaceChild(wrapper, block)
     wrapper.appendChild(block)
-    wrapper.appendChild(createCopyButton(labels))
+    wrapper.appendChild(createCopyButton(labels, copyTemplate))
     return
   }
 
@@ -234,14 +188,11 @@ function ensureCodeWrapper(block: HTMLPreElement, labels: CopyLabels) {
   )
 
   if (buttons.length === 0) {
-    parent.appendChild(createCopyButton(labels))
+    parent.appendChild(createCopyButton(labels, copyTemplate))
     return
   }
 
-  for (const button of buttons.slice(1)) {
-    disposeCopyButton(button)
-    button.remove()
-  }
+  for (const button of buttons.slice(1)) button.remove()
 }
 
 function markCodeLinks(root: HTMLDivElement) {
@@ -292,51 +243,6 @@ function decorate(root: HTMLDivElement, labels: CopyLabels) {
   if (!document.body.hasAttribute("data-new-layout")) return
   markInlineCode(root)
   markCodeLinks(root)
-}
-
-function setupCodeCopy(root: HTMLDivElement, getLabels: () => CopyLabels) {
-  const timeouts = new Map<HTMLElement, ReturnType<typeof setTimeout>>()
-
-  const updateLabel = (button: HTMLElement) => {
-    const labels = getLabels()
-    const copied = button.getAttribute("data-copied") === "true"
-    setCopyState(button, labels, copied)
-  }
-
-  const handleClick = async (event: MouseEvent) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-
-    const button = target.closest('[data-slot="markdown-copy-button"]')
-    if (!(button instanceof HTMLElement)) return
-    const code = button.closest('[data-component="markdown-code"]')?.querySelector("code")
-    const content = code?.textContent ?? ""
-    if (!content) return
-    const clipboard = navigator?.clipboard
-    if (!clipboard) return
-    await clipboard.writeText(content)
-    const labels = getLabels()
-    setCopyState(button, labels, true)
-    const existing = timeouts.get(button)
-    if (existing) clearTimeout(existing)
-    const timeout = setTimeout(() => setCopyState(button, labels, false), 2000)
-    timeouts.set(button, timeout)
-  }
-
-  const buttons = Array.from(root.querySelectorAll('[data-slot="markdown-copy-button"]'))
-  for (const button of buttons) {
-    if (button instanceof HTMLElement) updateLabel(button)
-  }
-
-  root.addEventListener("click", handleClick)
-
-  return () => {
-    root.removeEventListener("click", handleClick)
-    for (const timeout of timeouts.values()) {
-      clearTimeout(timeout)
-    }
-    disposeCopyButtons(root)
-  }
 }
 
 function initialResult(text: string, key: string | undefined, projection: Projection, owner: string): RenderResult {
@@ -532,8 +438,8 @@ export function Markdown(
     if (!container) return
     if (isServer) return
     if (content.length === 0) {
-      disposeCopyButtons(container)
       container.innerHTML = ""
+      dismissDetachedCopyTooltip()
       return
     }
 
@@ -551,9 +457,9 @@ export function Markdown(
     while (container.children.length > content.length) {
       const child = container.lastElementChild
       if (!child) break
-      disposeCopyButtons(child)
       child.remove()
     }
+    dismissDetachedCopyTooltip()
     const relabel = appliedLabels?.copy !== labels.copy || appliedLabels?.copied !== labels.copied
     appliedLabels = labels
     const svgLabels = {
@@ -701,21 +607,12 @@ function updateBlock(
         fromEl.getAttribute("data-slot") === "markdown-copy-button" &&
         toEl.getAttribute("data-slot") === "markdown-copy-button"
       ) {
-        disposeCopyButtons(toEl)
         return false
       }
-      if (fromEl.isEqualNode(toEl)) {
-        if (toEl instanceof Element) disposeCopyButtons(toEl)
-        return false
-      }
-      return true
-    },
-    onBeforeNodeDiscarded: (node) => {
-      if (node instanceof Element) disposeCopyButtons(node)
+      if (fromEl.isEqualNode(toEl)) return false
       return true
     },
   })
-  disposeCopyButtons(next)
   return current
 }
 
@@ -778,7 +675,7 @@ function updateCodeBlock(
   ;[...block.stable, ...block.unstable].map(createTokenSpan).forEach((span) => codeElement.appendChild(span))
   pre.appendChild(codeElement)
   wrapper.appendChild(pre)
-  wrapper.appendChild(createCopyButton(labels))
+  wrapper.appendChild(createCopyButton(labels, copyTemplate))
   next.appendChild(wrapper)
   renderedCodeTokens.set(next, {
     language: block.language,
@@ -788,7 +685,6 @@ function updateCodeBlock(
     raw: block.raw,
   })
   if (current) {
-    disposeCopyButtons(current)
     current.replaceWith(next)
     return next
   }

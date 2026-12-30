@@ -232,13 +232,13 @@ describe("HttpApi UI fallback", () => {
       const response = yield* app({ password: "secret", username: "opencode" }).request("/", {
         method: "OPTIONS",
         headers: {
-          origin: "http://localhost:3000",
+          origin: "oc://renderer",
           "access-control-request-method": "GET",
         },
       })
 
       expect(response.status).toBe(204)
-      expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000")
+      expect(response.headers.get("access-control-allow-origin")).toBe("oc://renderer")
     }),
   )
 })

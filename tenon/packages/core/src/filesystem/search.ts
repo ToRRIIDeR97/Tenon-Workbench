@@ -3,7 +3,7 @@ export * as FileSystemSearch from "./search"
 import { makeLocationNode } from "../effect/app-node"
 import { Entry, Match } from "@tenon/schema/filesystem"
 import path from "path"
-import { Context, Duration, Effect, Layer } from "effect"
+import { Clock, Context, Duration, Effect, Layer, Option } from "effect"
 import { Fff } from "#fff"
 import fuzzysort from "fuzzysort"
 import type { FileSystem } from "../filesystem"
@@ -13,6 +13,8 @@ import { Native } from "../native"
 import { Ripgrep } from "../ripgrep"
 import { RelativePath } from "../schema"
 import { Flag } from "../flag/flag"
+import { EventV2 } from "../event"
+import { Watcher } from "./watcher"
 
 export interface Interface {
   readonly find: (input: FileSystem.FindInput) => Effect.Effect<FileSystem.Entry[]>
@@ -23,6 +25,25 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@tenon/v2/FileSystem/Search") {}
 
 export const LISTING_TTL = Duration.seconds(3)
+export const WATCHED_LISTING_TTL = Duration.seconds(30)
+
+export const NATIVE_FILTER_FROM = 20_000
+
+const IGNORE_FILES = new Set([".gitignore", ".ignore"])
+
+const containedPath = (fs: FSUtil.Interface, directory: string) =>
+  Effect.fnUntraced(function* (inputPath: string | undefined) {
+    const target = path.resolve(directory, inputPath ?? ".")
+    if (!FSUtil.contains(directory, target)) {
+      return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
+    }
+    const root = yield* fs.realPath(directory).pipe(Effect.orElseSucceed(() => directory))
+    const realTarget = yield* fs.realPath(target).pipe(Effect.orDie)
+    if (!FSUtil.contains(root, realTarget)) {
+      return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
+    }
+    return realTarget
+  })
 
 export const ripgrepLayer = Layer.effect(
   Service,
@@ -30,8 +51,12 @@ export const ripgrepLayer = Layer.effect(
     const fs = yield* FSUtil.Service
     const location = yield* Location.Service
     const ripgrep = yield* Ripgrep.Service
-    const listing = yield* Effect.cachedWithTTL(
+    const watcher = Option.getOrUndefined(yield* Effect.serviceOption(Watcher.Service))
+    const events = Option.getOrUndefined(yield* Effect.serviceOption(EventV2.Service))
+    let builtAt = 0
+    const [cached, invalidate] = yield* Effect.cachedInvalidateWithTTL(
       Effect.gen(function* () {
+        builtAt = yield* Clock.currentTimeMillis
         const indexed = yield* Effect.promise(() => Native.indexWorkspace(location.directory, 100_000))
         if (indexed) {
           return {
@@ -52,20 +77,24 @@ export const ripgrepLayer = Layer.effect(
         }
         return { files, directories: [...directories] }
       }),
-      LISTING_TTL,
+      WATCHED_LISTING_TTL,
     )
-    const resolveContained = Effect.fnUntraced(function* (inputPath: string | undefined) {
-      const target = path.resolve(location.directory, inputPath ?? ".")
-      if (!FSUtil.contains(location.directory, target)) {
-        return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
-      }
-      const root = yield* fs.realPath(location.directory).pipe(Effect.orElseSucceed(() => location.directory))
-      const realTarget = yield* fs.realPath(target).pipe(Effect.orDie)
-      if (!FSUtil.contains(root, realTarget)) {
-        return yield* Effect.die(new Error(`Path escapes location: ${inputPath ?? "."}`))
-      }
-      return realTarget
+    if (events) {
+      const unsubscribe = yield* events.listen((event) => {
+        if (event.type !== Watcher.Event.Updated.type) return Effect.void
+        const update = event.data as { file: string; event: "add" | "change" | "unlink" }
+        if (update.event === "change" && !IGNORE_FILES.has(path.basename(update.file))) return Effect.void
+        if (!FSUtil.contains(location.directory, update.file)) return Effect.void
+        return invalidate
+      })
+      yield* Effect.addFinalizer(() => unsubscribe)
+    }
+    const listing = Effect.gen(function* () {
+      const age = (yield* Clock.currentTimeMillis) - builtAt
+      if (!watcher?.watching?.() && age >= Duration.toMillis(LISTING_TTL)) yield* invalidate
+      return yield* cached
     })
+    const resolveContained = containedPath(fs, location.directory)
     return Service.of({
       glob: (input) =>
         Effect.gen(function* () {
@@ -127,7 +156,10 @@ export const ripgrepLayer = Layer.effect(
               : input.type === "directory"
                 ? state.directories
                 : [...state.files, ...state.directories]
-          const matches = items.length >= 50_000 ? Native.fuzzyFilter(input.query, items, input.limit ?? 50) : undefined
+          const matches =
+            items.length >= NATIVE_FILTER_FROM
+              ? yield* Effect.promise(() => Native.fuzzyFilter(input.query, items, input.limit ?? 50))
+              : undefined
           const selected = matches
             ? matches.map((item) => item.text)
             : fuzzysort.go(input.query, items, { limit: input.limit ?? 50 }).map((item) => item.target)
@@ -146,7 +178,9 @@ export const ripgrepLayer = Layer.effect(
 export const fffLayer = Layer.effect(
   Service,
   Effect.gen(function* () {
+    const fs = yield* FSUtil.Service
     const location = yield* Location.Service
+    const resolveContained = containedPath(fs, location.directory)
     const result = yield* Effect.try({
       try: () =>
         Fff.create({
@@ -170,7 +204,8 @@ export const fffLayer = Layer.effect(
     yield* Effect.addFinalizer(() => Effect.sync(() => result.value.destroy()).pipe(Effect.ignore))
     return Service.of({
       glob: (input) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (input.path) yield* resolveContained(input.path)
           const prefix = input.path?.replaceAll("\\", "/").replace(/\/$/, "")
           const found = result.value.glob(prefix ? `${prefix}/${input.pattern}` : input.pattern, {
             pageIndex: 0,
@@ -185,7 +220,8 @@ export const fffLayer = Layer.effect(
           )
         }),
       grep: (input) =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          if (input.path) yield* resolveContained(input.path)
           const prefix = input.path?.replaceAll("\\", "/").replace(/\/$/, "")
           const found = result.value.grep(
             [prefix ? `${prefix}/**` : undefined, input.include, input.pattern]
@@ -260,4 +296,8 @@ const layer = Layer.unwrap(Effect.sync(() => (Flag.TENON_DISABLE_FFF || !Fff.ava
 
 export const locationLayer = layer
 
-export const node = makeLocationNode({ service: Service, layer, deps: [FSUtil.node, Location.node, Ripgrep.node] })
+export const node = makeLocationNode({
+  service: Service,
+  layer,
+  deps: [FSUtil.node, Location.node, Ripgrep.node, Watcher.node, EventV2.node],
+})

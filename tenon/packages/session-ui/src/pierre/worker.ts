@@ -1,6 +1,7 @@
 import { WorkerPoolManager } from "@pierre/diffs/worker"
 import ShikiWorkerUrl from "@pierre/diffs/worker/worker.js?worker&url"
 import { registerTenonTheme } from "@tenon/ui/context/marked-theme-register"
+import { terminateWhenIdle } from "./idle-pool"
 
 registerTenonTheme()
 
@@ -14,7 +15,7 @@ function createPool(lineDiffType: "none" | "word-alt") {
   const pool = new WorkerPoolManager(
     {
       workerFactory,
-      poolSize: 2,
+      poolSize: 1,
     },
     {
       theme: "Tenon",
@@ -24,6 +25,7 @@ function createPool(lineDiffType: "none" | "word-alt") {
   )
 
   void pool.initialize()
+  terminateWhenIdle(pool)
   return pool
 }
 

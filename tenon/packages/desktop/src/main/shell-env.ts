@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { readFile, writeFile } from "node:fs/promises"
+import { readFile, rm, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { basename, join } from "node:path"
 
@@ -174,24 +174,80 @@ export async function readRegistryPaths() {
   return values.filter((value): value is string => !!value)
 }
 
+const CACHED_VARIABLES = new Set([
+  "PATH",
+  "MANPATH",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_STATE_HOME",
+  "HOMEBREW_PREFIX",
+  "HOMEBREW_CELLAR",
+  "HOMEBREW_REPOSITORY",
+  "NVM_DIR",
+  "NVM_BIN",
+  "FNM_DIR",
+  "VOLTA_HOME",
+  "ASDF_DIR",
+  "ASDF_DATA_DIR",
+  "MISE_DATA_DIR",
+  "PYENV_ROOT",
+  "RBENV_ROOT",
+  "PNPM_HOME",
+  "BUN_INSTALL",
+  "DENO_INSTALL",
+  "NPM_CONFIG_PREFIX",
+  "CARGO_HOME",
+  "RUSTUP_HOME",
+  "GOPATH",
+  "GOROOT",
+  "JAVA_HOME",
+  "ANDROID_HOME",
+  "ANDROID_SDK_ROOT",
+  "CODEX_HOME",
+  "CLAUDE_CONFIG_DIR",
+])
+
+const SHELL_BOOKKEEPING = new Set(["SHLVL", "PWD", "OLDPWD", "_", "TERM", "COLUMNS", "LINES"])
+
+export function cacheableEnv(env: Record<string, string>) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => CACHED_VARIABLES.has(name)))
+}
+
+function needsLiveProbe(shellEnv: Record<string, string>, appEnv: NodeJS.ProcessEnv) {
+  return Object.entries(shellEnv).some(
+    ([name, value]) => !CACHED_VARIABLES.has(name) && !SHELL_BOOKKEEPING.has(name) && appEnv[name] !== value,
+  )
+}
+
 type EnvCache = {
-  version: 1
+  version: 2
   platform: NodeJS.Platform
   shell: string | null
   shellEnv?: Record<string, string>
   registryPaths?: string[]
+  partial?: boolean
 }
 
 const ENV_CACHE_FILE = "tenon-env-cache.json"
 
 async function readEnvCache(userDataPath: string, platform: NodeJS.Platform, shell: string | null) {
   if (!userDataPath) return undefined
-  const raw = await readFile(join(userDataPath, ENV_CACHE_FILE), "utf8").catch(() => undefined)
+  const file = join(userDataPath, ENV_CACHE_FILE)
+  const raw = await readFile(file, "utf8").catch(() => undefined)
   if (!raw) return undefined
+  const parsed = parseEnvCache(raw)
+  if (parsed?.version === 2 && parsed.platform === platform && parsed.shell === shell) return parsed as EnvCache
+  await rm(file, { force: true }).catch(() => undefined)
+  return undefined
+}
+
+function parseEnvCache(raw: string) {
   try {
-    const parsed = JSON.parse(raw) as Partial<EnvCache>
-    if (parsed.version !== 1 || parsed.platform !== platform || parsed.shell !== shell) return undefined
-    return parsed as EnvCache
+    return JSON.parse(raw) as Partial<EnvCache>
   } catch {
     return undefined
   }
@@ -212,22 +268,29 @@ export async function loadCachedStartupEnv(input: {
   probeShell: (shell: string) => Promise<Record<string, string> | null>
   probeRegistry: () => Promise<string[]>
   onRefresh?: (fresh: { shellEnv: Record<string, string> | null; registryPaths: string[] }) => void
+  appEnv?: NodeJS.ProcessEnv
 }) {
+  const appEnv = { ...(input.appEnv ?? process.env) }
   const platform = input.platform ?? process.platform
   const cached = await readEnvCache(input.userDataPath, platform, input.shell)
   const refresh = async () => {
     const shellEnv = input.shell ? await input.probeShell(input.shell) : null
     const registryPaths = platform === "win32" ? await input.probeRegistry() : []
     await writeEnvCache(input.userDataPath, {
-      version: 1,
+      version: 2,
       platform,
       shell: input.shell,
-      ...(shellEnv ? { shellEnv } : {}),
+      ...(shellEnv ? { shellEnv: cacheableEnv(shellEnv), partial: needsLiveProbe(shellEnv, appEnv) } : {}),
       ...(registryPaths.length > 0 ? { registryPaths } : {}),
     })
     return { shellEnv, registryPaths }
   }
   if (cached) {
+    if (cached.partial) {
+      const live = await refresh()
+      if (live.shellEnv) return { ...live, fromCache: false }
+      return { shellEnv: cached.shellEnv ?? null, registryPaths: live.registryPaths, fromCache: true }
+    }
     void refresh()
       .then((fresh) => input.onRefresh?.(fresh))
       .catch(() => undefined)

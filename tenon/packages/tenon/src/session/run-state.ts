@@ -49,6 +49,10 @@ const layer = Layer.effect(
       }),
     )
 
+    yield* InstanceState.busyWhen(state, (data) =>
+      Effect.sync(() => [...data.runners.values()].some((runner) => runner.busy)),
+    )
+
     const runner = Effect.fn("SessionRunState.runner")(function* (
       sessionID: SessionID,
       onInterrupt: Effect.Effect<SessionV1.WithParts>,

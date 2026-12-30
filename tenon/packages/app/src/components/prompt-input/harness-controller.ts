@@ -12,6 +12,7 @@ import { harnessUpgrades } from "@/components/harness-upgrades"
 import { shouldCheckHarnessUpdates } from "./harness-update-choice"
 import { preferredDefaultHarness } from "./harness-choice"
 import type { PromptInputHarnessController } from "./harness-controls"
+import { awaitingModels, createModelRetry } from "./model-retry"
 import {
   createRememberedModelWindow,
   harnessModelFor,
@@ -53,8 +54,6 @@ export function reconcileHarnessModel(input: {
 }
 
 const REVALIDATE_MS = 60_000
-export const MODEL_RETRY_MS = 3_000
-export const MODEL_RETRIES = 10
 
 const [settingsVersion, setSettingsVersion] = createSignal(0)
 export const harnessSettingsChanged = () => setSettingsVersion((value) => value + 1)
@@ -150,31 +149,12 @@ export function createPromptHarnessController(selection: HarnessSelection) {
       .check()
       .catch(() => undefined)
   })
-  const [retry, setRetry] = createStore({ count: 0 })
-  const reported = () => list()?.find((item) => item.id === selection.current())
-  const waitingForModels = () => {
-    const current = reported()
-    return (
-      !!current &&
-      current.driver !== Harness.OpenCodeDriver &&
-      current.status === "available" &&
-      current.models.length === 0
-    )
-  }
-  createEffect(on(selection.current, () => setRetry("count", 0), { defer: true }))
-  createEffect(() => {
-    const current = reported()
-    if (!current || current.driver === Harness.OpenCodeDriver || current.status !== "available") return
-    if (current.models.length > 0) {
-      setRetry("count", 0)
-      return
-    }
-    if (loaded.loading || retry.count >= MODEL_RETRIES) return
-    const timer = setTimeout(() => {
-      void refetch()
-      setRetry("count", (count) => count + 1)
-    }, MODEL_RETRY_MS)
-    onCleanup(() => clearTimeout(timer))
+  const waitingForModels = createMemo(() => awaitingModels(list()?.find((item) => item.id === selection.current())))
+  const retry = createModelRetry({
+    selected: selection.current,
+    waiting: waitingForModels,
+    loading: () => loaded.loading,
+    refetch: () => void refetch(),
   })
 
   createEffect(() => {
@@ -206,7 +186,7 @@ export function createPromptHarnessController(selection: HarnessSelection) {
     instance,
     driver: () => instance()?.driver,
     loading: () => loaded.loading && !list(),
-    checking: () => loaded.loading || (waitingForModels() && retry.count < MODEL_RETRIES),
+    checking: () => loaded.loading || retry.checking(),
     disabled: selection.disabled,
     harnessLocked: selection.harnessLocked,
     revalidate,

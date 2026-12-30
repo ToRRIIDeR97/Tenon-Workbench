@@ -41,7 +41,7 @@ export const layerWith = (credentials: Credentials, hostname = os.hostname()) =>
       })
       yield* events.subscribe(SessionStatusEvent.Idle).pipe(
         Stream.runForEach((event) => sync.settled(event.data.sessionID)),
-        Effect.forkScoped,
+        Effect.forkScoped({ startImmediately: true }),
       )
       return Service.of(sync)
     }),

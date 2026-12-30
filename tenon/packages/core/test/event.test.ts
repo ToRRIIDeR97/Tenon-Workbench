@@ -729,6 +729,31 @@ describe("EventV2", () => {
     }),
   )
 
+  it.effect("replayAll writes nothing when any event in the batch fails", () =>
+    Effect.gen(function* () {
+      const events = yield* EventV2.Service
+      const aggregateID = Session.ID.create()
+      const published: number[] = []
+      yield* events.listen((event) => Effect.sync(() => void published.push(event.durable?.seq ?? -1)))
+      const entry = (seq: number, text: string, id = EventV2.ID.create()) => ({
+        id,
+        type: EventV2.versionedType(DurableMessage.type, 1),
+        seq,
+        aggregateID,
+        data: durableData(aggregateID, text),
+      })
+      const first = entry(0, "one")
+
+      const exit = yield* events.replayAll([first, entry(1, "two", first.id)], { publish: true }).pipe(Effect.exit)
+
+      expect(Exit.isFailure(exit)).toBe(true)
+      expect(yield* EventV2.latestSequence((yield* Database.Service).db, aggregateID)).toBe(-1)
+      expect(published).toEqual([])
+      yield* events.replayAll([first, entry(1, "two")], { publish: true })
+      expect(published).toEqual([0, 1])
+    }),
+  )
+
   it.effect("replayAll accepts later chunks after the first batch", () =>
     Effect.gen(function* () {
       const events = yield* EventV2.Service

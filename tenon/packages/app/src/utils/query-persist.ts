@@ -13,6 +13,8 @@ export const PERSISTED_QUERY_ROOTS = [
   ["home", "session-index"],
 ] as const
 
+const RETAINED_QUERY_ROOTS = [...PERSISTED_QUERY_ROOTS, ["home", "session-events"]]
+
 type DehydratedQuery = ReturnType<typeof dehydrate>["queries"][number]
 
 export const PERSIST_DELAY_MS = 1_000
@@ -22,6 +24,7 @@ export function persistQueryClient(
   store: DurableStore = defaultStore(),
   delay = PERSIST_DELAY_MS,
 ) {
+  for (const queryKey of RETAINED_QUERY_ROOTS) client.setQueryDefaults(queryKey, { gcTime: Number.POSITIVE_INFINITY })
   const restored = restore(client, store)
   const cache = client.getQueryCache()
   const windows = new Map<string, { timer: ReturnType<typeof setTimeout>; dirty: boolean }>()

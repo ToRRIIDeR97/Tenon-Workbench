@@ -40,6 +40,17 @@ export const layer = Layer.effect(
     )
     yield* Effect.addFinalizer(() => unsubscribe)
 
+    const measured = new Map<string, { seq: number; bytes: number }>()
+
+    const measure = Effect.fnUntraced(function* () {
+      const current = new Map((yield* EventStore.sequences(db)).map((item) => [item.aggregateID, item.seq]))
+      for (const id of measured.keys()) if (!current.has(id)) measured.delete(id)
+      for (const [id, seq] of current) {
+        if (measured.get(id)?.seq === seq) continue
+        measured.set(id, { seq, bytes: yield* EventStore.pendingBytes(db, id) })
+      }
+    })
+
     const quiet = (aggregateID: string) =>
       !busy.has(aggregateID) && Date.now() - (touched.get(aggregateID) ?? 0) >= Duration.toMillis(QUIET)
 
@@ -47,10 +58,12 @@ export const layer = Layer.effect(
       let packs = 0
       for (const [id, time] of touched)
         if (Date.now() - time >= Duration.toMillis(SWEEP_INTERVAL) * 2) touched.delete(id)
-      for (const item of yield* EventStore.pending(db)) {
+      yield* measure()
+      for (const [aggregateID, item] of measured) {
         if (item.bytes < input.minimumBytes) continue
-        while (quiet(item.aggregateID) && (yield* EventStore.packNext(db, item.aggregateID))) {
+        while (quiet(aggregateID) && (yield* EventStore.packNext(db, aggregateID))) {
           packs++
+          measured.delete(aggregateID)
           yield* Effect.sleep(BREATHER)
         }
       }

@@ -171,6 +171,7 @@ export function createHarnessSync(deps: HarnessSyncDeps) {
   async function connect(file: string) {
     const state = await local()
     await saveState(statePath, { ...state, syncFile: file, lastFileHash: undefined })
+    wake()
     return refresh("always")
   }
 
@@ -194,6 +195,13 @@ export function createHarnessSync(deps: HarnessSyncDeps) {
     seen: new Map<string, string>(),
     timer: undefined as ReturnType<typeof setTimeout> | undefined,
     stopped: false,
+    idle: false,
+  }
+
+  function wake() {
+    if (!worker.idle) return
+    worker.idle = false
+    schedule()
   }
 
   async function check() {
@@ -201,6 +209,7 @@ export function createHarnessSync(deps: HarnessSyncDeps) {
     const file = state.syncFile
     if (!file) {
       worker.stamp = undefined
+      worker.idle = !deps.follow
       return undefined
     }
     const full = worker.tick % FULL_CHECK_TICKS === 0
@@ -234,6 +243,7 @@ export function createHarnessSync(deps: HarnessSyncDeps) {
 
   function schedule() {
     if (worker.stopped) return
+    clearTimeout(worker.timer)
     worker.timer = setTimeout(
       async () => {
         const status = await gate(check).catch(() => undefined)
@@ -247,7 +257,7 @@ export function createHarnessSync(deps: HarnessSyncDeps) {
           const remote = status.document && status.document.updatedBy !== status.deviceName && tools + skills > 0
           deps.changed(remote ? { from: status.document!.updatedBy, tools, skills } : undefined)
         }
-        schedule()
+        if (!worker.idle) schedule()
       },
       worker.timer === undefined ? 0 : CHECK_INTERVAL,
     )
@@ -257,6 +267,7 @@ export function createHarnessSync(deps: HarnessSyncDeps) {
   return {
     start: schedule,
     testing: {
+      idle: () => worker.idle,
       check: () => gate(check),
       upload: (seen: Map<string, string>) => gate(() => uploadOutsideEdits(seen)),
       refresh: (write: Write) => gate(() => refresh(write)),

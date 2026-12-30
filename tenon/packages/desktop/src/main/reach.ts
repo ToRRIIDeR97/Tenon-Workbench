@@ -10,6 +10,7 @@ import {
   macPresence,
   microphoneBusy,
   parseGames,
+  shared,
   windowsPresence,
   windowsSurroundings,
   type ScreenPresence,
@@ -25,6 +26,7 @@ const PENDING_FOR_MS = 5 * 60_000
 const CARD_CHECK_MS = 1_000
 const MAC_CARD_CHECK_MS = 3_000
 const LIVE_FOR_MS = 12_000
+const PROBE_FRESH_MS = 2_000
 const LOCKED_SECONDS = 24 * 60 * 60
 export const AWAY_SECONDS = 300
 
@@ -39,6 +41,7 @@ const registry = (args: string[]) =>
   output(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"), ["query", ...args])
 
 export function createReachService(input: { dictating: () => boolean }) {
+  const microphoneListing = shared(PROBE_FRESH_MS, () => registry([MICROPHONE_KEY, "/s"]))
   const claims = createClaims()
   let games: { at: number; known: ReadonlySet<string> } | undefined
   let pending: { sender: number; until: number } | undefined
@@ -59,11 +62,12 @@ export function createReachService(input: { dictating: () => boolean }) {
     if (listed !== undefined) games = { at: Date.now(), known: parseGames(listed) }
     return games?.known ?? new Set<string>()
   }
-  const macSurroundings = async () =>
-    macPresence((await output("/usr/bin/osascript", ["-l", "JavaScript", "-e", MAC_PRESENCE_SCRIPT])) ?? "")
+  const macSurroundings = shared(PROBE_FRESH_MS, async () =>
+    macPresence((await output("/usr/bin/osascript", ["-l", "JavaScript", "-e", MAC_PRESENCE_SCRIPT])) ?? ""),
+  )
   const surroundings = async (): Promise<ScreenPresence & { micBusy: boolean }> => {
     if (process.platform === "win32") {
-      const [known, microphone] = await Promise.all([knownGames(), registry([MICROPHONE_KEY, "/s"])])
+      const [known, microphone] = await Promise.all([knownGames(), microphoneListing()])
       return windowsSurroundings({
         seen: foregroundWindow(),
         games: known,
@@ -119,7 +123,7 @@ export function createReachService(input: { dictating: () => boolean }) {
     idle,
     locked: () => idle() === LOCKED_SECONDS,
     async otherAppUsesMicrophone() {
-      const listed = await registry([MICROPHONE_KEY, "/s"])
+      const listed = await microphoneListing()
       return listed === undefined || microphoneBusy(listed, Date.now() - uptime() * 1000)
     },
     async microphoneFree(open: boolean) {

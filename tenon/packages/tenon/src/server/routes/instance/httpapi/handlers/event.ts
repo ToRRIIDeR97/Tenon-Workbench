@@ -1,5 +1,6 @@
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { InstanceState } from "@/effect/instance-state"
+import { holdInstance } from "@/effect/instance-registry"
 import { GlobalBus } from "@/bus/global"
 import { EventV2 } from "@tenon/core/event"
 import { Cause, Effect, Queue } from "effect"
@@ -11,23 +12,39 @@ import { EventApi } from "../groups/event"
 
 const subscriberCapacity = 4096
 
-function eventData(data: unknown): Sse.Event {
+function eventData(data: string): Sse.Event {
   return {
     _tag: "Event",
     event: "message",
     id: undefined,
-    data: JSON.stringify(data),
+    data,
   }
+}
+
+const serialized = new WeakMap<EventV2.Payload, string>()
+
+export function serializeEvent(event: EventV2.Payload) {
+  const known = serialized.get(event)
+  if (known !== undefined) return known
+  const data = JSON.stringify({ id: event.id, type: event.type, properties: event.data })
+  serialized.set(event, data)
+  return data
 }
 
 function eventID() {
   return EventV2.ID.create()
 }
 
+function frame(type: string, properties: unknown, id: string = eventID()) {
+  return { type, data: JSON.stringify({ id, type, properties }) }
+}
+
 function eventResponse(events: EventV2.Interface) {
   return Effect.gen(function* () {
     const instance = yield* InstanceState.context
     const workspaceID = yield* InstanceState.workspaceID
+    const release = yield* Effect.sync(() => holdInstance(instance.directory))
+    yield* Effect.addFinalizer(() => Effect.sync(release))
     const queue = yield* Queue.dropping<EventV2.Payload, EventV2.SubscriberOverflowError>(subscriberCapacity)
     const unsubscribe = yield* events.listen((event) => {
       if (event.location?.directory !== instance.directory) return Effect.void
@@ -39,19 +56,15 @@ function eventResponse(events: EventV2.Interface) {
     })
     yield* Effect.addFinalizer(() => unsubscribe.pipe(Effect.andThen(Queue.shutdown(queue))))
     const stream = Stream.fromQueue(queue).pipe(
-      Stream.map((event) => ({ id: event.id, type: event.type, properties: event.data })),
+      Stream.map((event) => ({ type: event.type as string, data: serializeEvent(event) })),
     )
-    const disposed = Stream.callback<{ id: string; type: string; properties: unknown }>((queue) => {
+    const disposed = Stream.callback<{ type: string; data: string }>((queue) => {
       const listener = (event: {
         directory?: string
         payload: { id?: string; type?: string; properties?: unknown }
       }) => {
         if (event.directory !== instance.directory || event.payload.type !== "server.instance.disposed") return
-        Queue.offerUnsafe(queue, {
-          id: event.payload.id ?? eventID(),
-          type: "server.instance.disposed",
-          properties: event.payload.properties ?? {},
-        })
+        Queue.offerUnsafe(queue, frame("server.instance.disposed", event.payload.properties ?? {}, event.payload.id))
       }
       return Effect.acquireRelease(
         Effect.sync(() => GlobalBus.on("event", listener)),
@@ -64,14 +77,14 @@ function eventResponse(events: EventV2.Interface) {
     )
     const heartbeat = Stream.tick("10 seconds").pipe(
       Stream.drop(1),
-      Stream.map(() => ({ id: eventID(), type: "server.heartbeat", properties: {} })),
+      Stream.map(() => frame("server.heartbeat", {})),
     )
 
     yield* Effect.logInfo("event connected")
     return HttpServerResponse.stream(
-      Stream.make({ id: eventID(), type: "server.connected", properties: {} }).pipe(
+      Stream.make(frame("server.connected", {})).pipe(
         Stream.concat(output.pipe(Stream.merge(heartbeat, { haltStrategy: "left" }))),
-        Stream.map(eventData),
+        Stream.map((item) => eventData(item.data)),
         Stream.pipeThroughChannel(Sse.encode()),
         Stream.encodeText,
         Stream.ensuring(Effect.logInfo("event disconnected")),

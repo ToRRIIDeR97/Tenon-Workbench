@@ -5,6 +5,8 @@ import { Effect } from "effect"
 import * as TestClock from "effect/testing/TestClock"
 import { LayerNode } from "@tenon/core/effect/layer-node"
 import { FSUtil } from "@tenon/core/fs-util"
+import { EventV2 } from "@tenon/core/event"
+import { Watcher } from "@tenon/core/filesystem/watcher"
 import { FileSystemSearch } from "@tenon/core/filesystem/search"
 import { Location } from "@tenon/core/location"
 import { ProjectV2 } from "@tenon/core/project"
@@ -64,6 +66,65 @@ it.effect("file search reuses its listing within the TTL and observes changes af
       expect(yield* search.find({ query: "fresh", type: "file" })).toEqual([])
     }).pipe(
       Effect.provide(FileSystemSearch.ripgrepLayer),
+      Effect.provideService(Location.Service, { directory: cwd, project: { id: ProjectV2.ID.global, directory: cwd } }),
+    ),
+  ),
+)
+
+it.effect("a watched listing is kept until the watcher reports a new or removed file", () =>
+  withTmp((cwd) =>
+    Effect.gen(function* () {
+      const listeners = new Set<EventV2.Subscriber>()
+      const events = {
+        listen: (listener: EventV2.Subscriber) =>
+          Effect.sync(() => {
+            listeners.add(listener)
+            return Effect.sync(() => void listeners.delete(listener))
+          }),
+      } as unknown as EventV2.Interface
+      const publish = (file: string, event: "add" | "change") =>
+        Effect.forEach(listeners, (listener) =>
+          listener({ type: Watcher.Event.Updated.type, data: { file, event } } as unknown as EventV2.Payload),
+        )
+      yield* Effect.gen(function* () {
+        const search = yield* FileSystemSearch.Service
+        const find = search.find({ query: "fresh", type: "file" }).pipe(Effect.map((entries) => entries.length))
+        const file = path.join(cwd, "fresh.md")
+        expect(yield* find).toBe(0)
+        yield* Effect.promise(() => fs.writeFile(file, "new"))
+        yield* TestClock.adjust(FileSystemSearch.LISTING_TTL)
+        yield* publish(file, "change")
+        expect(yield* find).toBe(0)
+        yield* publish(file, "add")
+        expect(yield* find).toBe(1)
+      }).pipe(
+        Effect.provide(FileSystemSearch.ripgrepLayer),
+        Effect.provideService(Watcher.Service, { watching: () => true }),
+        Effect.provideService(EventV2.Service, events),
+        Effect.provideService(Location.Service, {
+          directory: cwd,
+          project: { id: ProjectV2.ID.global, directory: cwd },
+        }),
+      )
+    }),
+  ),
+)
+
+it.live("indexed search refuses a path outside the location", () =>
+  withTmp((cwd) =>
+    Effect.gen(function* () {
+      const outside = yield* Effect.promise(() => tmpdir())
+      yield* Effect.promise(() => fs.writeFile(path.join(outside.path, "secret.txt"), "needle\n"))
+      yield* Effect.promise(() => fs.symlink(outside.path, path.join(cwd, "link")))
+      const search = yield* FileSystemSearch.Service
+      for (const escape of ["..", "link"]) {
+        const grep = yield* search.grep({ pattern: "needle", path: RelativePath.make(escape) }).pipe(Effect.exit)
+        const glob = yield* search.glob({ pattern: "*", path: RelativePath.make(escape) }).pipe(Effect.exit)
+        expect([grep._tag, glob._tag]).toEqual(["Failure", "Failure"])
+      }
+      yield* Effect.promise(() => outside[Symbol.asyncDispose]())
+    }).pipe(
+      Effect.provide(FileSystemSearch.fffLayer),
       Effect.provideService(Location.Service, { directory: cwd, project: { id: ProjectV2.ID.global, directory: cwd } }),
     ),
   ),

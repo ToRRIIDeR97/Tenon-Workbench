@@ -35,10 +35,10 @@ describe("HttpApi request body limit", () => {
   })
 
   test("rejects a body whose declared length exceeds the limit", async () => {
-    const response = await post(logBody("x".repeat(MAX_BODY_BYTES)), { origin: "http://localhost:3000" })
+    const response = await post(logBody("x".repeat(MAX_BODY_BYTES)), { origin: "oc://renderer" })
     await response.body?.cancel()
     expect(response.status).toBe(413)
-    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000")
+    expect(response.headers.get("access-control-allow-origin")).toBe("oc://renderer")
   })
 
   test("stops buffering a streamed body without content-length past the limit", async () => {

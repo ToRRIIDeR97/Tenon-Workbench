@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import { constants, zstdCompressSync } from "node:zlib"
 import { eq, sql } from "drizzle-orm"
 import { DateTime, Effect } from "effect"
 import { Database } from "@tenon/core/database/database"
@@ -155,7 +156,8 @@ describe("thread packs", () => {
       expect(yield* packAll).toBe(1)
       expect((yield* db.select().from(EventTable).all()).length).toBe(0)
       expect(yield* stored("blob")).toBe(8)
-      expect(yield* observe).toEqual(before)
+      expect(yield* observe).toEqual({ ...before, short: [] })
+      expect(before.short).toHaveLength(1)
       expect(before.long).toHaveLength(1)
       expect(before.mentions.length).toBeGreaterThan(0)
       expect(before.otherRepo).toEqual([])
@@ -279,6 +281,57 @@ describe("thread packs", () => {
       const other = Buffer.from("TNPK-not-a-pointer")
       const rows: Record<string, unknown>[] = [{ a: ThreadPackCodec.pointer(1, 1, ""), b: other }]
       expect(packs.rows(rows)).toEqual([{ a: "żółw", b: other }])
+    }),
+  )
+
+  it.live("forgets opened packs after an idle period and reads a level 19 pack", () =>
+    Effect.gen(function* () {
+      const encoded = yield* Effect.promise(() => ThreadPackCodec.encode({ events: [], rows: ["kept"] }))
+      let loads = 0
+      const packs = ThreadPackCodec.expander(() => {
+        loads++
+        return encoded.data
+      }, 20)
+      const read = () => packs.rows([{ a: ThreadPackCodec.pointer(1, 0, "") as unknown }])[0]!.a
+      expect([read(), read()]).toEqual(["kept", "kept"])
+      expect(loads).toBe(1)
+      yield* Effect.sleep("60 millis")
+      expect(read()).toBe("kept")
+      expect(loads).toBe(2)
+
+      const header = Buffer.from("[4]")
+      const size = Buffer.alloc(4)
+      size.writeUInt32LE(header.byteLength)
+      const old = zstdCompressSync(Buffer.concat([size, header, Buffer.from("kept")]), {
+        params: { [constants.ZSTD_c_compressionLevel]: 19 },
+      })
+      expect(ThreadPackCodec.decodeRows(old)(0)).toBe("kept")
+    }),
+  )
+
+  it.effect("measures only threads that changed since the last sweep", () =>
+    Effect.gen(function* () {
+      const db = yield* seed
+      for (let index = 0; index < 4; index++) yield* turn(index)
+      expect((yield* EventStore.sequences(db)).map((item) => item.aggregateID)).toEqual([sessionID])
+      expect(yield* EventStore.pendingBytes(db, sessionID)).toBeGreaterThan(4_000)
+      expect(yield* EventStore.pendingBytes(db, "ses_missing")).toBe(0)
+    }),
+  )
+
+  it.effect("uses the thread indexes for part and item lookups", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const plan = (query: ReturnType<typeof sql>) =>
+        db
+          .all<{ detail: string }>(sql`EXPLAIN QUERY PLAN ${query}`)
+          .pipe(Effect.map((rows) => rows.map((row) => row.detail).join("; ")))
+      expect(yield* plan(sql`SELECT data FROM part WHERE session_id = 'a' ORDER BY time_created, id`)).toContain(
+        "part_session_time_created_id_idx",
+      )
+      expect(yield* plan(sql`SELECT message_id FROM session_message_item WHERE type = 'text'`)).toContain(
+        "session_message_item_type_message_idx",
+      )
     }),
   )
 })

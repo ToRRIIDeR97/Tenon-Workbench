@@ -2,11 +2,11 @@ export * as WebFetchTool from "./webfetch"
 
 import { ToolFailure } from "@tenon/llm"
 import { Duration, Effect, Layer, Schema } from "effect"
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { Parser } from "htmlparser2"
 import TurndownService from "turndown"
 import { makeLocationNode } from "../effect/app-node"
-import { LayerNodePlatform } from "../effect/app-node-platform"
+import { PublicWeb } from "../net/public-web"
 import { PermissionV2 } from "../permission"
 import { collectBoundedResponseBody } from "./http-body"
 import { ToolRegistry } from "./registry"
@@ -20,7 +20,7 @@ export const MAX_TIMEOUT_SECONDS = 120
 
 export const description = `Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.
 
-Use a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage.`
+Local and private network addresses are refused; use the shell or the browser for dev servers. Use a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage.`
 
 const Timeout = Schema.Number.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(MAX_TIMEOUT_SECONDS))
 
@@ -89,6 +89,13 @@ const assertHttpUrl = (url: URL) => {
 const execute = (http: HttpClient.HttpClient, url: string, format: Format, userAgent = browserUserAgent) =>
   http.execute(request(url, format, userAgent)).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk))
 
+const refusal = (error: unknown) =>
+  error instanceof HttpClientError.HttpClientError &&
+  error.reason._tag === "TransportError" &&
+  error.reason.cause instanceof PublicWeb.BlockedAddressError
+    ? `: ${error.reason.cause.message}`
+    : ""
+
 const collectBody = (response: HttpClientResponse.HttpClientResponse) =>
   collectBoundedResponseBody(
     response,
@@ -118,7 +125,7 @@ const convert = (content: string, contentType: string, format: Format) => {
 const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const http = yield* HttpClient.HttpClient
+    const http = yield* PublicWeb.Service
     const permission = yield* PermissionV2.Service
 
     yield* tools
@@ -173,7 +180,9 @@ const layer = Layer.effectDiscard(
                 format: input.format,
                 output,
               }
-            }).pipe(Tool.mapError(() => new ToolFailure({ message: `Unable to fetch ${input.url}` }))),
+            }).pipe(
+              Tool.mapError((error) => new ToolFailure({ message: `Unable to fetch ${input.url}${refusal(error)}` })),
+            ),
         }),
       })
       .pipe(Effect.orDie)
@@ -183,7 +192,7 @@ const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/webfetch",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, LayerNodePlatform.httpClient],
+  deps: [ToolRegistry.node, PermissionV2.node, PublicWeb.node],
 })
 
 export function extractTextFromHTML(html: string) {

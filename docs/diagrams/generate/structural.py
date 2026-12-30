@@ -101,14 +101,14 @@ def trust():
     s.heading("Trust boundaries and sensitive data", "dashed = trust zone · orange = sensitive data · red = known gap (see threat model)")
     s.zone(20, 70, 230, 230, "Renderer sandbox (untrusted input)")
     s.box(40, 100, 190, 86, "Solid renderer", ["contextIsolation, sandbox,", "no nodeIntegration",
-          "svg, html: sandboxed iframes"], cls="sub")
+          "strict CSP; svg, html sandboxed"], cls="sub")
     s.box(40, 198, 190, 90, "Untrusted inputs", ["note bodies, URLs, IPC args,", "provider + agent output,", "workspace content"], cls="sub")
     s.zone(20, 330, 230, 290, "Electron main (privileged)")
     s.box(40, 360, 190, 84, "IPC handlers", ["allowlisted channels", "export ≤32 MiB, dialog", "deep links: confirmed"], cls="sub")
     s.box(40, 456, 190, 66, "Google + mail accounts", ["PKCE loopback OAuth, IMAP app pw", "state-checked, safeStorage"], cls="sub")
     s.box(40, 534, 190, 70, "Profile data", ["drafts.sqlite (plaintext)", "electron-store files"], cls="store")
     s.zone(300, 70, 330, 380, "Loopback server process")
-    s.box(320, 100, 290, 74, "Authorization", ["Basic auth opencode:<uuid>", "header or auth_token query"], cls="sub")
+    s.box(320, 100, 290, 74, "Authorization", ["Basic auth opencode:<uuid>", "header · one-time ticket for sockets"], cls="sub")
     s.box(320, 186, 290, 70, "Workspace routing", ["directory → instance, LocationMutation", "project config: trusted folders only"], cls="sub")
     s.box(320, 268, 290, 84, "PermissionV2", ["rules: allow / ask / deny", "harness add: Settings only, no tool", "plan agent denies edits"], cls="sub")
     s.box(320, 364, 220, 70, "Secrets at rest", ["auth.json, harness-credentials.json", "SQLite profile, harnesses.json"], cls="store")
@@ -137,7 +137,7 @@ def trust():
     s.box(275, 664, 220, 66, "Agent + mail bridges", ["127.0.0.1:0, bearer token in server env", "Origin refused; mail has no send route"], cls="sub")
     s.box(510, 664, 220, 66, "Device tools", ["adb, emulator, simctl, idb", "fixed argument lists, no shell"], cls="sub")
     s.box(745, 664, 215, 66, "tenon-file://", ["read-only, issued URLs only", "path checked inside the folder"], cls="sub")
-    s.box(20, 756, 960, 72, "Known gaps (threat model)", ["auth_token accepted in URLs · open-path/reveal-path take absolute paths until the workspace-ID contract · drafts unencrypted", "per-harness env visible to that harness · html design frames: WebRTC TURN over TCP from nested frames"], cls="gapz")
+    s.box(20, 756, 960, 72, "Known gaps (threat model)", ["auth_token on web page links · open-path/reveal-path take absolute paths until the workspace-ID contract · drafts unencrypted", "per-harness env visible to that harness · html design frames: WebRTC TURN over TCP from nested frames"], cls="gapz")
     s.save(f"{OUT}/trust-boundaries.svg")
 
 

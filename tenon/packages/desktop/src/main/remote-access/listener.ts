@@ -8,6 +8,10 @@ import {
 
 export type RemoteListener = { url: string; stop(): Promise<void> }
 
+export const MAX_BODY_BYTES = 32 * 1024 * 1024
+export const MAX_PAIRING_BYTES = 4 * 1024
+export const PAIRING_ATTEMPTS_PER_MINUTE = 5
+
 export const PHONE_ORIGINS = ["capacitor://localhost", "https://localhost", "http://localhost"]
 
 const HOP_BY_HOP = new Set([
@@ -23,7 +27,8 @@ const HOP_BY_HOP = new Set([
 ])
 
 export async function startRemoteListener(input: { host: string; port: number; target: () => string }) {
-  const server = createServer((request, response) => handle(request, response, input.target()))
+  const attempts = pairingLimit()
+  const server = createServer((request, response) => handle(request, response, input.target(), attempts))
   server.on("upgrade", (_request, socket) => {
     socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
   })
@@ -47,7 +52,29 @@ export async function startRemoteListener(input: { host: string; port: number; t
   } satisfies RemoteListener
 }
 
-function handle(request: IncomingMessage, response: ServerResponse, target: string) {
+function pairingLimit() {
+  const recent = new Map<string, number[]>()
+  return (address: string, now = Date.now()) => {
+    const kept = (recent.get(address) ?? []).filter((time) => now - time < 60_000)
+    if (kept.length >= PAIRING_ATTEMPTS_PER_MINUTE) return false
+    recent.delete(address)
+    recent.set(address, [...kept, now])
+    if (recent.size > 256) recent.delete(recent.keys().next().value!)
+    return true
+  }
+}
+
+function refuse(response: ServerResponse, status: number, error: string) {
+  response.writeHead(status, { "content-type": "application/json", connection: "close" })
+  response.end(JSON.stringify({ error }))
+}
+
+function handle(
+  request: IncomingMessage,
+  response: ServerResponse,
+  target: string,
+  attempts: ReturnType<typeof pairingLimit>,
+) {
   if (request.headers.upgrade) {
     response.writeHead(403, { connection: "close" }).end()
     return
@@ -63,6 +90,10 @@ function handle(request: IncomingMessage, response: ServerResponse, target: stri
     response.end(JSON.stringify({ error: "unauthorized" }))
     return
   }
+  const pairing = isPairing(request)
+  if (pairing && !attempts(request.socket.remoteAddress ?? "")) return refuse(response, 429, "too_many_attempts")
+  const limit = pairing ? MAX_PAIRING_BYTES : MAX_BODY_BYTES
+  if (Number(request.headers["content-length"] ?? 0) > limit) return refuse(response, 413, "body_too_large")
   const destination = new URL(target)
   const upstream = forwardRequest(
     {
@@ -98,7 +129,19 @@ function handle(request: IncomingMessage, response: ServerResponse, target: stri
   response.on("close", () => {
     if (!response.writableFinished) upstream.destroy()
   })
+  let received = 0
+  request.on("data", (chunk: Buffer) => {
+    received += chunk.length
+    if (received <= limit) return
+    request.unpipe(upstream)
+    upstream.destroy()
+    if (!response.headersSent) refuse(response, 413, "body_too_large")
+  })
   request.pipe(upstream)
+}
+
+function isPairing(request: IncomingMessage) {
+  return request.method === "POST" && new URL(request.url ?? "/", "http://remote").pathname === "/remote/pair"
 }
 
 function admitted(request: IncomingMessage) {
@@ -106,7 +149,7 @@ function admitted(request: IncomingMessage) {
   if (url.searchParams.has("auth_token")) return false
   const authorization = request.headers.authorization
   if (authorization !== undefined) return /^bearer\s+\S+$/i.test(authorization.trim())
-  if (request.method === "POST" && url.pathname === "/remote/pair") return true
+  if (isPairing(request)) return true
   return request.method === "GET" && url.searchParams.has("ticket")
 }
 

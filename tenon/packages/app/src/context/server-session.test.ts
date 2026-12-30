@@ -1191,7 +1191,6 @@ describe("server session", () => {
     store.optimistic.remove({ sessionID: "child", messageID: message.id })
 
     expect(store.data.part[message.id]).toBeUndefined()
-    expect(store.data.part_text_accum_delta[part.id]).toBeUndefined()
   })
 
   test("does not remove content confirmed by a message event", () => {
@@ -1279,7 +1278,6 @@ describe("server session", () => {
     await loading
 
     expect(store.data.part[message.id]).toEqual([kept])
-    expect(store.data.part_text_accum_delta[removed.id]).toBeUndefined()
   })
 
   test("clears a stale delta buffer when a refresh replaces its part", async () => {
@@ -1298,7 +1296,6 @@ describe("server session", () => {
     await store.sync("child", { force: true })
 
     expect(store.data.part[message.id]).toEqual([fetched])
-    expect(store.data.part_text_accum_delta[stale.id]).toBeUndefined()
   })
 
   test("preserves a non-durable delta received before refresh", async () => {
@@ -1316,7 +1313,7 @@ describe("server session", () => {
     await store.sync("child", { force: true })
 
     expect(store.data.part[message.id]).toEqual([{ ...part, text: "stale delta" }])
-    expect(store.data.part_text_accum_delta[part.id]).toBe("stale delta")
+    expect(store.data.part[message.id]?.[0]).toMatchObject({ text: "stale delta" })
   })
 
   test("accepts fetched text that intentionally replaces an accumulated prefix", async () => {
@@ -1335,7 +1332,6 @@ describe("server session", () => {
     await store.sync("child", { force: true })
 
     expect(store.data.part[message.id]).toEqual([fetched])
-    expect(store.data.part_text_accum_delta[part.id]).toBeUndefined()
   })
 
   test("preserves an unpersisted delta suffix after partial server catch-up", async () => {
@@ -1354,7 +1350,7 @@ describe("server session", () => {
     await store.sync("child", { force: true })
 
     expect(store.data.part[message.id]).toEqual([{ ...part, text: "abc" }])
-    expect(store.data.part_text_accum_delta[part.id]).toBe("abc")
+    expect(store.data.part[message.id]?.[0]).toMatchObject({ text: "abc" })
   })
 
   test("clears delta state after exact server catch-up", async () => {
@@ -1373,7 +1369,6 @@ describe("server session", () => {
     await store.sync("child", { force: true })
 
     expect(store.data.part[message.id]).toEqual([fetched])
-    expect(store.data.part_text_accum_delta[part.id]).toBeUndefined()
   })
 
   test("uses the successful retry response over events from a failed attempt", async () => {
@@ -1505,7 +1500,6 @@ describe("server session", () => {
     await loading
 
     expect(store.data.part[message.id]).toBeUndefined()
-    expect(store.data.part_text_accum_delta[part.id]).toBeUndefined()
   })
 
   test("clears load-owned orphan parts when all retries fail", async () => {
@@ -1671,8 +1665,7 @@ describe("server session", () => {
 
     store.optimistic.add({ sessionID: "child", message, parts: [optimistic] })
 
-    expect(store.data.part_text_accum_delta[stale.id]).toBeUndefined()
-    expect(store.data.part_text_accum_delta[optimistic.id]).toBeUndefined()
+    expect(store.data.part[message.id]).toEqual([optimistic])
   })
 
   test("preserves removals during history prepend", async () => {
@@ -1883,7 +1876,6 @@ describe("server session", () => {
 
     expect(store.data.message.child).toEqual([])
     expect(store.data.part[message.id]).toBeUndefined()
-    expect(store.data.part_text_accum_delta[part.id]).toBeUndefined()
   })
 
   test("applies events without a directory store", () => {

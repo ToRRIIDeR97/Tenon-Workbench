@@ -19,6 +19,7 @@ type StartCommand = {
   port: number
   password: string
   userDataPath: string
+  cors: string[]
 }
 
 type StopCommand = { type: "stop" }
@@ -94,7 +95,7 @@ async function start(command: StartCommand) {
       hostname: command.hostname,
       username: "opencode",
       password: command.password,
-      cors: ["oc://renderer"],
+      cors: command.cors,
     })
     parentPort.postMessage({ type: "ready" })
     saveCodeLater(script)
@@ -184,6 +185,7 @@ function parseCommand(value: unknown): SidecarCommand | undefined {
     port: command.port,
     password: command.password,
     userDataPath: command.userDataPath,
+    cors: Array.isArray(command.cors) ? command.cors.filter((item) => typeof item === "string") : [],
   }
 }
 

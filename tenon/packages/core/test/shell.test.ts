@@ -1,3 +1,4 @@
+import { Pty } from "@tenon/core/pty"
 import { describe, expect, test } from "bun:test"
 import path from "path"
 import { Shell } from "@tenon/core/shell"
@@ -60,7 +61,7 @@ describe("shell", () => {
     const zsh = Shell.args("/bin/zsh", "echo hi", "/tmp")
     expect(zsh[0]).toBe("-l")
     expect(zsh[1]).toBe("-c")
-    expect(zsh.at(-1)).toBe("/tmp")
+    expect(zsh.slice(-2)).toEqual(["/tmp", "echo hi"])
   })
 
   if (process.platform === "win32") {
@@ -105,4 +106,32 @@ describe("shell", () => {
       })
     })
   }
+})
+
+describe("Shell command passing", () => {
+  test.skipIf(process.platform === "win32")("runs a POSIX command as written, expanding it once", async () => {
+    for (const shell of ["/bin/bash", "/bin/zsh"].filter((file) => Bun.which(file))) {
+      const command = "printf '%s|' '$HOME' \"a b\" `printf tick` \"$#\"; pwd"
+      const child = Bun.spawn([shell, ...Shell.args(shell, command, "/tmp")], { stdout: "pipe" })
+      expect((await new Response(child.stdout).text()).trim().split("\n").at(-1)).toBe("$HOME|a b|tick|0|/tmp")
+    }
+  })
+})
+
+describe("Pty batch files", () => {
+  test("refuses arguments that leave cmd's quoting", () => {
+    for (const value of ["a&calc", "x|y", "a>b", 'say "hi" & calc', "%PATH%", "line\nnext"])
+      expect(Pty.breaksOutOfCmd(value)).toBe(true)
+    for (const value of ["run", "a & b", "C:\\Program Files (x86)\\npm\\npm.cmd", "--flag=1"])
+      expect(Pty.breaksOutOfCmd(value)).toBe(false)
+  })
+
+  test("takes ComSpec from the host environment and calls the script", () => {
+    expect(
+      Pty.batchTarget("C:\\Program Files\\npm.cmd", ["run", "a & b"], { ComSpec: "C:\\Windows\\cmd.exe" }),
+    ).toEqual({
+      file: "C:\\Windows\\cmd.exe",
+      args: ["/d", "/c", "call", "C:\\Program Files\\npm.cmd", "run", "a & b"],
+    })
+  })
 })

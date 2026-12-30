@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { join, dirname, resolve } from "node:path"
 import { existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import appPlugin from "@tenon/app/vite"
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const root = resolve(dir, "../..")
@@ -36,11 +35,12 @@ describe("electron renderer html", () => {
   }
 })
 
-test("the build inlines the theme preload into the desktop page", async () => {
-  const plugin = appPlugin.find((item) => item.name === "opencode-desktop:theme-preload")
-  const built = plugin?.transformIndexHtml(await html("index.html"))
-  expect(built).toContain('<script id="oc-theme-preload-script">')
-  expect(built).not.toContain("./oc-theme-preload.js")
+test("the desktop page loads the theme preload as a file, so no inline script is needed", async () => {
+  const content = await html("index.html")
+  expect(content).toContain('src="./oc-theme-preload.js"')
+  expect([...content.matchAll(/<script\b(?![^>]*\bsrc=)/g)]).toEqual([])
+  const config = await Bun.file(join(root, "electron.vite.config.ts")).text()
+  expect(config).toContain('item.name !== "opencode-desktop:theme-preload"')
 })
 
 describe("electron vite publicDir", () => {

@@ -47,5 +47,6 @@ export const migrations = (
     import("./migration/20261223022159_session_message_items"),
     import("./migration/20261223060000_usage_trigger_item_guard"),
     import("./migration/20261224174137_thread_pack"),
+    import("./migration/20261229021625_thread_search_indexes"),
   ])
 ).map((module) => module.default) satisfies DatabaseMigration.Migration[]

@@ -36,8 +36,10 @@ export function createChildStoreManager(input: {
 }) {
   const children: Record<string, [Store<State>, SetStoreFunction<State>]> = {}
   const vcsCache = new Map<string, VcsCache>()
-  const metaCache = new Map<string, MetaCache>()
-  const iconCache = new Map<string, IconCache>()
+  const metaCache = new Map<string, MetaCache & { init: Promise<string> | string | null }>()
+  const iconCache = new Map<string, IconCache & { init: Promise<string> | string | null }>()
+  const knownProjects = new Map<string, string>()
+  const [created, setCreated] = createSignal(0, { equals: false })
   const lifecycle = new Map<string, DirState>()
   const pins = new Map<string, number>()
   const ownerPins = new WeakMap<object, Set<string>>()
@@ -99,6 +101,44 @@ export function createChildStoreManager(input: {
     })
   }
 
+  function ensureMeta(key: DirectoryKey, directory: string) {
+    const existing = metaCache.get(key)
+    if (existing) return existing
+    const meta = runWithOwner(input.owner, () =>
+      input.persist(
+        Persist.serverWorkspace(input.scope, directory, "project", ["project.v1"]),
+        createStore({ value: undefined as ProjectMeta | undefined }),
+      ),
+    )
+    if (!meta) throw new Error(input.translate("error.childStore.persistedProjectMetadataCreateFailed"))
+    const cache = { store: meta[0], setStore: meta[1], init: meta[2], ready: meta[3] }
+    metaCache.set(key, cache)
+    return cache
+  }
+
+  function ensureIcon(key: DirectoryKey, directory: string) {
+    const existing = iconCache.get(key)
+    if (existing) return existing
+    const icon = runWithOwner(input.owner, () =>
+      input.persist(
+        Persist.serverWorkspace(input.scope, directory, "icon", ["icon.v1"]),
+        createStore({ value: undefined as string | undefined }),
+      ),
+    )
+    if (!icon) throw new Error(input.translate("error.childStore.persistedProjectIconCreateFailed"))
+    const cache = { store: icon[0], setStore: icon[1], init: icon[2], ready: icon[3] }
+    iconCache.set(key, cache)
+    return cache
+  }
+
+  function appearance(directory: string) {
+    const key = directoryKey(directory)
+    created()
+    const store = children[key]?.[0]
+    const icon = store ? store.icon : ensureIcon(key, directory).store.value
+    return { project: store?.project || knownProjects.get(key), icon }
+  }
+
   function disposeDirectory(directory: DirectoryKey) {
     const key = directory
     if (
@@ -113,9 +153,9 @@ export function createChildStoreManager(input: {
       return false
     }
 
+    const project = children[key]?.[0].project
+    if (project) knownProjects.set(key, project)
     vcsCache.delete(key)
-    metaCache.delete(key)
-    iconCache.delete(key)
     lifecycle.delete(key)
     mcpDirectories.delete(key)
     mcpToggles.delete(key)
@@ -127,6 +167,7 @@ export function createChildStoreManager(input: {
       disposers.delete(key)
     }
     delete children[key]
+    setCreated((value) => value + 1)
     input.onDispose(key)
     return true
   }
@@ -160,28 +201,13 @@ export function createChildStoreManager(input: {
       const vcsStore = vcs[0]
       vcsCache.set(key, { store: vcsStore, setStore: vcs[1], ready: vcs[3] })
 
-      const meta = runWithOwner(input.owner, () =>
-        input.persist(
-          Persist.serverWorkspace(input.scope, directory, "project", ["project.v1"]),
-          createStore({ value: undefined as ProjectMeta | undefined }),
-        ),
-      )
-      if (!meta) throw new Error(input.translate("error.childStore.persistedProjectMetadataCreateFailed"))
-      metaCache.set(key, { store: meta[0], setStore: meta[1], ready: meta[3] })
-
-      const icon = runWithOwner(input.owner, () =>
-        input.persist(
-          Persist.serverWorkspace(input.scope, directory, "icon", ["icon.v1"]),
-          createStore({ value: undefined as string | undefined }),
-        ),
-      )
-      if (!icon) throw new Error(input.translate("error.childStore.persistedProjectIconCreateFailed"))
-      iconCache.set(key, { store: icon[0], setStore: icon[1], ready: icon[3] })
+      const meta = ensureMeta(key, directory)
+      const icon = ensureIcon(key, directory)
 
       const init = () =>
         createRoot((dispose) => {
-          const initialMeta = meta[0].value
-          const initialIcon = icon[0].value
+          const initialMeta = meta.store.value
+          const initialIcon = icon.store.value
           const [mcpEnabled, setMcpEnabled] = createSignal(false)
           const [instanceQueriesEnabled, setInstanceQueriesEnabled] = createSignal(false)
 
@@ -254,7 +280,6 @@ export function createChildStoreManager(input: {
             message: {},
             session_message: {},
             part: {},
-            part_text_accum_delta: {},
           })
           children[key] = child
           disposers.set(key, dispose)
@@ -275,18 +300,19 @@ export function createChildStoreManager(input: {
             child[1]("vcs", (value) => value ?? cached)
           })
 
-          onPersistedInit(meta[2], () => {
+          onPersistedInit(meta.init, () => {
             if (child[0].projectMeta !== initialMeta) return
-            child[1]("projectMeta", meta[0].value)
+            child[1]("projectMeta", meta.store.value)
           })
 
-          onPersistedInit(icon[2], () => {
+          onPersistedInit(icon.init, () => {
             if (child[0].icon !== initialIcon) return
-            child[1]("icon", icon[0].value)
+            child[1]("icon", icon.store.value)
           })
         })
 
       runWithOwner(input.owner, init)
+      setCreated((value) => value + 1)
     }
     markKey(key)
     const childStore = children[key]
@@ -340,10 +366,9 @@ export function createChildStoreManager(input: {
 
   function projectMeta(directory: string, patch: ProjectMeta) {
     const key = directoryKey(directory)
-    const [store, setStore] = ensureChild(directory)
-    const cached = metaCache.get(key)
-    if (!cached) return
-    const previous = store.projectMeta ?? {}
+    const cached = ensureMeta(key, directory)
+    const child = children[key]
+    const previous = (child ? child[0].projectMeta : cached.store.value) ?? {}
     const icon = patch.icon ? { ...previous.icon, ...patch.icon } : previous.icon
     const commands = patch.commands ? { ...previous.commands, ...patch.commands } : previous.commands
     const next = {
@@ -353,21 +378,21 @@ export function createChildStoreManager(input: {
       commands,
     }
     cached.setStore("value", next)
-    setStore("projectMeta", next)
+    child?.[1]("projectMeta", next)
   }
 
   function projectIcon(directory: string, value: string | undefined) {
     const key = directoryKey(directory)
-    const [store, setStore] = ensureChild(directory)
-    const cached = iconCache.get(key)
-    if (!cached) return
-    if (store.icon === value) return
+    const cached = ensureIcon(key, directory)
+    const child = children[key]
+    if ((child ? child[0].icon : cached.store.value) === value) return
     cached.setStore("value", value)
-    setStore("icon", value)
+    child?.[1]("icon", value)
   }
 
   return {
     children,
+    appearance,
     ensureChild,
     child,
     peek,

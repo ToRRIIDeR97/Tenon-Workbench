@@ -2,7 +2,7 @@ import { useNavigate } from "@solidjs/router"
 import { ButtonV2 } from "@tenon/ui/v2/button-v2"
 import { Icon, type IconProps } from "@tenon/ui/v2/icon"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
-import { createMemo, createResource, For, Match, Show, Switch, type JSX } from "solid-js"
+import { createMemo, For, Match, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { PageEmpty, PageFrame, PageHeader, pageDashboardColumnClass } from "@/components/page"
 import { listRowClass } from "@/components/surface-classes"
@@ -16,6 +16,8 @@ import { listVaultPages, readCalendar } from "@/features/second-brain/client"
 import { CountUp } from "@/features/second-brain/project-home"
 import { weeklyReview, type ReviewThread, type UpcomingItem } from "@/features/second-brain/weekly-review"
 import { localDate } from "@/features/second-brain/templates"
+import { createCachedResource } from "@/utils/page-cache"
+import { settled } from "@/utils/resource"
 import { normalizeSessionInfo } from "@/utils/session"
 import { sessionHref } from "@/utils/session-route"
 
@@ -45,7 +47,8 @@ export default function ReviewPage() {
   const brainProjects = useBrainProjects()
   const client = (directory: string) => ({ server: serverSDK().server, fetch: platform.fetch, target: { directory } })
 
-  const [data, { refetch }] = createResource(
+  const [data, { refetch }] = createCachedResource(
+    `review:${serverSDK().server.http.url}`,
     () => layout.home.workspace() ?? undefined,
     async (directory) => {
       const [calendar, pages, sessions] = await Promise.all([
@@ -61,7 +64,7 @@ export default function ReviewPage() {
   )
 
   const review = createMemo(() => {
-    const value = data.latest
+    const value = settled(data)
     if (!value) return undefined
     const entries = brainProjects.entries() ?? []
     const folders = entries.map((entry) => ({ id: entry.project.id, folder: entry.threadDirectory }))

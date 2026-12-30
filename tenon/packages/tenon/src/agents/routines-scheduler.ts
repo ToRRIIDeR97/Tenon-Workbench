@@ -6,10 +6,18 @@ import { Permission } from "@/permission"
 import { InstanceStore } from "@/project/instance-store"
 import { SessionPrompt } from "@/session/prompt"
 import { Session } from "@/session/session"
+import { AppNodeBuilder } from "@tenon/core/effect/app-node-builder"
+import { LayerNode } from "@tenon/core/effect/layer-node"
+import { FileMutation } from "@tenon/core/file-mutation"
+import { FSUtil } from "@tenon/core/fs-util"
 import { Global } from "@tenon/core/global"
+import { Location } from "@tenon/core/location"
 import { LocationServiceMap } from "@tenon/core/location-services"
+import { ProjectV2 } from "@tenon/core/project"
+import { AbsolutePath } from "@tenon/core/schema"
 import { Effect, Layer, Schedule, Scope } from "effect"
 import { stat } from "node:fs/promises"
+import path from "node:path"
 import { CommandThreads } from "./command-threads"
 import { Routines } from "./routines"
 
@@ -35,6 +43,18 @@ const workspaces = Effect.promise(async () => {
   )
   return directories.filter((_, index) => present[index])
 })
+
+export const needsVisit = (directory: string, now: Date) =>
+  KnowledgeVault.open({ directory, name: path.basename(directory) }).pipe(
+    Effect.flatMap((vault) => Routines.needsVisit(vault, now)),
+    Effect.provideService(Global.Service, Global.make()),
+    Effect.provideService(Location.Service, {
+      directory: AbsolutePath.make(directory),
+      project: { id: ProjectV2.ID.global, directory: AbsolutePath.make(directory) },
+    }),
+    Effect.provide(AppNodeBuilder.build(LayerNode.group([FSUtil.node, FileMutation.node]))),
+    Effect.catchCause((cause) => Effect.logWarning("Routines lookup failed", { cause }).pipe(Effect.as(true))),
+  )
 
 export function modelChoice(value: string | undefined): CommandThreads.ModelChoice | undefined {
   const index = value?.indexOf("/") ?? -1
@@ -72,6 +92,7 @@ export const layer = Layer.effectDiscard(
     const tick = Effect.gen(function* () {
       const now = new Date()
       for (const directory of yield* workspaces) {
+        if (!(yield* needsVisit(directory, now))) continue
         yield* store.provide({ directory }, provide(Routines.runDue({ now, run }))).pipe(
           Effect.catchCause((cause) => Effect.logWarning("Routines check failed", { cause })),
           Effect.forkIn(scope),

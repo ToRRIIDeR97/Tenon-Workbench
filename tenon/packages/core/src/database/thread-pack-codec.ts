@@ -23,7 +23,7 @@ type EventHeader = {
   readonly events: readonly (readonly [id: string, seq: number, type: number, length: number])[]
 }
 
-const LEVEL = 19
+const LEVEL = 6
 const HEADER_LENGTH_BYTES = 4
 const POINTER_MAGIC = Buffer.from("TNPK")
 const POINTER_LENGTH = 15
@@ -31,6 +31,9 @@ const FLAG_OFFSET = 4
 const PACK_OFFSET = 5
 const ROW_OFFSET = 11
 const PULL_LINK = /github\.com\/[^"\s]*\/pull\//i
+const PACKED_TABLE = /\b(?:event|message|part|session_message)\b/i
+
+export const readsPackedRows = (query: string) => PACKED_TABLE.test(query)
 
 export const linked = (data: SQLWrapper) => sql`substr(${data}, ${sql.raw(String(FLAG_OFFSET + 1))}, 1) = x'01'`
 
@@ -69,10 +72,8 @@ export async function encode(pack: Pack): Promise<Encoded> {
     bodies,
   )
   const params = { [constants.ZSTD_c_compressionLevel]: LEVEL }
-  const [packedData, packedEvents] = await Promise.all([
-    compress(data, { params }),
-    compress(events, { params, dictionary: data }),
-  ])
+  const packedData = await compress(data, { params })
+  const packedEvents = await compress(events, { params, dictionary: data })
   return { data: packedData, events: packedEvents }
 }
 
@@ -113,10 +114,23 @@ function parsePointer(value: unknown) {
 }
 
 const CACHED_PACKS = 4
+const CACHE_IDLE_MS = 60_000
 
-export function expander(load: (pack: number) => Uint8Array | undefined) {
+export function expander(load: (pack: number) => Uint8Array | undefined, idleAfter = CACHE_IDLE_MS) {
   const cache = new Map<number, (index: number) => string | undefined>()
+  let idle: ReturnType<typeof setTimeout> | undefined
+  const clear = () => {
+    clearTimeout(idle)
+    idle = undefined
+    cache.clear()
+  }
+  const expire = () => {
+    clearTimeout(idle)
+    idle = setTimeout(clear, idleAfter)
+    idle.unref?.()
+  }
   const open = (pack: number) => {
+    expire()
     const cached = cache.get(pack)
     if (cached) {
       cache.delete(pack)
@@ -142,7 +156,7 @@ export function expander(load: (pack: number) => Uint8Array | undefined) {
       for (const key in row) if (row[key] instanceof Uint8Array) row[key] = expand(row[key])
     return result
   }
-  return { rows, clear: () => cache.clear() }
+  return { rows, clear }
 }
 
 export type Expander = ReturnType<typeof expander>

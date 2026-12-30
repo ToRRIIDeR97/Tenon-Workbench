@@ -1,3 +1,4 @@
+import type { InitialState } from "../main/initial-state"
 import type { DesktopMenuAction } from "@tenon/app/desktop-menu"
 import type { GoogleCalendarPlatform, RemoteAccessPlatform, ThreadSyncPlatform } from "@tenon/app"
 import type { WslServersPlatform } from "@tenon/app/wsl/types"
@@ -83,7 +84,7 @@ export type ElectronAPI = {
   draftBlobPut: (data: ArrayBuffer) => Promise<string>
   draftBlobGet: (id: string) => Promise<ArrayBuffer | null>
 
-  getWindowID: () => Promise<string>
+  getInitialState: () => Promise<InitialState>
   onMenuCommand: (cb: (id: string) => void) => () => void
   onDeepLink: (cb: (urls: string[]) => void) => () => void
 

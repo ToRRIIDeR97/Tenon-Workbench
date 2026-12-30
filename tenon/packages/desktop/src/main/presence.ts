@@ -67,6 +67,14 @@ export function createClaims(limit = CLAIMS) {
   }
 }
 
+export function shared<T>(freshFor: number, read: () => Promise<T>, now = Date.now) {
+  let last: { at: number; value: Promise<T> } | undefined
+  return () => {
+    if (!last || now() - last.at >= freshFor) last = { at: now(), value: read() }
+    return last.value
+  }
+}
+
 export const MAC_PRESENCE_SCRIPT = `
 ObjC.import("AppKit")
 ObjC.import("CoreGraphics")

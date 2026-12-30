@@ -14,7 +14,7 @@ export function assertExposureAllowed(hostname: string, password: string | undef
 }
 
 export function isAllowedHost(host: string | undefined, listening: string) {
-  if (!host) return true
+  if (!host) return false
   const hostname = URL.parse(`http://${host}`)?.hostname
   if (!hostname) return false
   const bare = hostname.replace(/^\[(.*)\]$/, "$1")

@@ -363,12 +363,14 @@ const layer = Layer.effect(
         let activeOrgName: string | undefined
         const approved = yield* readApproved()
         const withheld = new Set<string>()
+        let restriction: ConfigPermissionV1.Info = {}
 
         const loadProject = Effect.fnUntraced(function* (filepath: string) {
           const trusted = ConfigTrust.covers(approved, filepath)
           const loaded = yield* loadFile(filepath, authEnv, trusted ? undefined : () => withheld.add("variables"))
           const limited = ConfigTrust.projectV1(withoutSharing(loaded), trusted)
           limited.withheld.forEach((key) => withheld.add(key))
+          restriction = ConfigTrust.restrictV1(restriction, limited.restriction ?? {})
           return limited.config
         })
 
@@ -519,8 +521,12 @@ const layer = Layer.effect(
           result.command = mergeDeep(result.command ?? {}, limitedCommands.commands)
           const agents = yield* Effect.promise(() => ConfigAgent.load(dir))
           const modes = yield* Effect.promise(() => ConfigAgent.loadMode(dir))
-          result.agent = mergeDeep(result.agent ?? {}, user ? agents : ConfigTrust.agentsV1(agents))
-          result.agent = mergeDeep(result.agent ?? {}, user ? modes : ConfigTrust.agentsV1(modes))
+          if (trusted) {
+            result.agent = mergeDeep(result.agent ?? {}, user ? agents : ConfigTrust.agentsV1(agents))
+            result.agent = mergeDeep(result.agent ?? {}, user ? modes : ConfigTrust.agentsV1(modes))
+          }
+          if (!trusted && Object.keys(agents).length) withheld.add("agent")
+          if (!trusted && Object.keys(modes).length) withheld.add("mode")
           const list = yield* Effect.promise(() => ConfigPlugin.load(dir))
           if (trusted) {
             yield* mergePluginOrigins(dir, list)
@@ -628,6 +634,10 @@ const layer = Layer.effect(
             perms[tool] = action
           }
           result.permission = mergeDeep(perms, result.permission ?? {})
+        }
+
+        if (Object.keys(restriction).length) {
+          result.permission = ConfigTrust.restrictV1(result.permission ?? {}, restriction)
         }
 
         if (!result.username) {

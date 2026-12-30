@@ -1837,7 +1837,7 @@ PART_MAPPING["text"] = function TextPartDisplay(props) {
   const streaming = createMemo(
     () => props.message.role === "assistant" && typeof (props.message as AssistantMessage).time.completed !== "number",
   )
-  const text = () => readPartText(data.store.part_text_accum_delta, part())
+  const text = () => readPartText(part())
   const isLastTextPart = () =>
     (data.store.part?.[props.message.id] ?? []).findLast((item) => item?.type === "text" && /\S/.test(item.text ?? ""))
       ?.id === part().id
@@ -1909,7 +1909,7 @@ PART_MAPPING["reasoning"] = function ReasoningPartDisplay(props) {
   const streaming = createMemo(
     () => props.message.role === "assistant" && typeof (props.message as AssistantMessage).time.completed !== "number",
   )
-  const text = () => readPartText(data.store.part_text_accum_delta, part())
+  const text = () => readPartText(part())
 
   return (
     <Show when={text()}>

@@ -25,6 +25,7 @@ export function createRemoteAccess(input: {
       enabled: config.enabled === true,
       address: typeof config.address === "string" ? config.address : "",
       port: typeof config.port === "number" ? config.port : DEFAULT_PORT,
+      ...(typeof config.acknowledged === "string" ? { acknowledged: config.acknowledged } : {}),
     }
   }
 
@@ -70,7 +71,7 @@ export function createRemoteAccess(input: {
     },
     status,
     async configure(change: RemoteConfig) {
-      const config = validateRemoteConfig(change, lanAddresses(input.interfaces()))
+      const config = validateRemoteConfig(change, lanAddresses(input.interfaces()), saved())
       input.store.set("config", config)
       await apply(config)
       return status()

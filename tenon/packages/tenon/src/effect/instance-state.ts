@@ -1,7 +1,7 @@
-import { Effect, ScopedCache, Scope } from "effect"
+import { Effect, Option, ScopedCache, Scope } from "effect"
 import type { InstanceContext } from "@/project/instance-context"
 import { InstanceRef, WorkspaceRef } from "./instance-ref"
-import { registerDisposer } from "./instance-registry"
+import { registerBusyCheck, registerDisposer } from "./instance-registry"
 import { WorkspaceContext } from "@/control-plane/workspace-context"
 
 const TypeId = "~tenon/InstanceState"
@@ -42,6 +42,19 @@ export const make = <A, E = never, R = never>(
       [TypeId]: TypeId,
       cache,
     }
+  })
+
+export const busyWhen = <A, E, R>(self: InstanceState<A, E, R>, busy: (value: A) => Effect.Effect<boolean>) =>
+  Effect.gen(function* () {
+    const off = registerBusyCheck((directory) =>
+      Effect.runPromise(
+        Effect.flatMap(
+          ScopedCache.getSuccess(self.cache, directory),
+          Option.match({ onNone: () => Effect.succeed(false), onSome: busy }),
+        ),
+      ),
+    )
+    yield* Effect.addFinalizer(() => Effect.sync(off))
   })
 
 export const get = <A, E, R>(self: InstanceState<A, E, R>) =>

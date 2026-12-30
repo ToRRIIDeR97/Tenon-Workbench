@@ -82,7 +82,6 @@ const baseState = (input: Partial<State> = {}) =>
     message: {},
     session_message: {},
     part: {},
-    part_text_accum_delta: {},
     ...input,
   }) as State
 
@@ -151,7 +150,6 @@ describe("applyDirectoryEvent", () => {
       loadLsp() {},
     })
 
-    expect(store.part_text_accum_delta.part).toBe("existing appended")
     expect((store.part.message?.[0] as { text: string }).text).toBe("existing appended")
   })
 

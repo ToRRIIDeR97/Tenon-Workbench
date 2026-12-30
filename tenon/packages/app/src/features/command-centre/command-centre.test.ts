@@ -116,10 +116,12 @@ describe("Command Centre transcript reads", () => {
     part: Object.fromEntries(
       entries.map((entry) => [
         entry.id,
-        entry.parts.map(([type, text], index) => ({ id: `${entry.id}-${index}`, type, text }) as Part),
+        entry.parts.map(([type, text], index) => {
+          const id = `${entry.id}-${index}`
+          return { id, type, text: streamed[id] ?? text } as Part
+        }),
       ]),
     ),
-    part_text_accum_delta: streamed,
   })
   const fixtures = {
     streaming: transcript(

@@ -13,7 +13,7 @@ function app() {
 }
 
 const PREFLIGHT_HEADERS = {
-  origin: "http://localhost:3000",
+  origin: "oc://renderer",
   "access-control-request-method": "POST",
   "access-control-request-headers": "content-type, x-opencode-directory",
 }
@@ -26,7 +26,7 @@ describe("CORS preflight Vary header", () => {
     })
 
     expect([200, 204]).toContain(response.status)
-    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:3000")
+    expect(response.headers.get("access-control-allow-origin")).toBe("oc://renderer")
     expect((response.headers.get("vary") ?? "").toLowerCase()).toContain("origin")
   })
 

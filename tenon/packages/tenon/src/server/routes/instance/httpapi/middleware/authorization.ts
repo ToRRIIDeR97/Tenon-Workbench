@@ -13,7 +13,7 @@ export {
   authorizationLayer as serverAuthorizationLayer,
 } from "@tenon/server/middleware/authorization"
 
-const AUTH_TOKEN_QUERY = "auth_token"
+const PAGE_LINK_QUERY = "auth_token"
 const UNAUTHORIZED = 401
 const WWW_AUTHENTICATE = 'Basic realm="Secure Area"'
 
@@ -72,12 +72,6 @@ function decodeCredential(input: string) {
 }
 
 function credentialFromRequest(request: HttpServerRequest.HttpServerRequest) {
-  return credentialFromURL(new URL(request.url, "http://localhost"), request)
-}
-
-function credentialFromURL(url: URL, request: HttpServerRequest.HttpServerRequest) {
-  const token = url.searchParams.get(AUTH_TOKEN_QUERY)
-  if (token) return decodeCredential(token)
   const match = /^Basic\s+(.+)$/i.exec(request.headers.authorization ?? "")
   if (match) return decodeCredential(match[1])
   return Effect.succeed(emptyCredential())
@@ -142,7 +136,8 @@ export const authorizationRouterMiddleware = HttpRouter.middleware()(
         const device = RemoteDevice.bearerToken(request)
         if (device !== undefined) return yield* deviceGate(effect, request, device)
         if (!ServerAuth.required(config)) return yield* effect
-        return yield* credentialFromURL(url, request).pipe(
+        const linked = request.method === "GET" ? url.searchParams.get(PAGE_LINK_QUERY) : null
+        return yield* (linked ? decodeCredential(linked) : credentialFromRequest(request)).pipe(
           Effect.flatMap((credential) => validateRawCredential(effect, credential, config)),
         )
       })
@@ -188,7 +183,7 @@ export const ptyConnectAuthorizationLayer = Layer.effect(
           if (allowed) return yield* effect
           return yield* new HttpApiError.Unauthorized({})
         }
-        return yield* credentialFromURL(url, request).pipe(
+        return yield* credentialFromRequest(request).pipe(
           Effect.flatMap((credential) => validateCredential(effect, credential, config)),
         )
       }),

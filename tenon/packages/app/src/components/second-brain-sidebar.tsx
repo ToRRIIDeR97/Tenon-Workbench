@@ -1,7 +1,9 @@
+import { prefetchPage } from "@/pages/page-loaders"
+import { warmMarkdownWorker } from "@tenon/session-ui/markdown-cache"
 import { THREAD_DRAG_PREFIX } from "@/utils/thread-reference"
 import type { Session } from "@opencode-ai/sdk/v2/client"
 import { createMediaQuery } from "@solid-primitives/media"
-import { useNavigate } from "@solidjs/router"
+import { useIsRouting, useNavigate } from "@solidjs/router"
 import { PHONE_QUERY } from "@/utils/phone"
 import {
   createEffect,
@@ -159,6 +161,12 @@ export function SecondBrainSidebar() {
     if (id === "command") return path() === href || path() === "/routines" || fromRoutines() || inCommandThread()
     return path() === href
   }
+  const routing = useIsRouting()
+  const [pressed, setPressed] = createSignal<string>()
+  const openPage = (id: string, href: string) => {
+    setPressed(id)
+    navigate(href)
+  }
   const items = () => [
     { id: "overview", icon: "home" as const, label: language.t("secondBrain.sidebar.overview"), href: "/" },
     { id: "projects", icon: "book" as const, label: language.t("secondBrain.sidebar.projects"), href: "/projects" },
@@ -187,6 +195,7 @@ export function SecondBrainSidebar() {
         "w-16 duration-medium ease-emphasized-decelerate md:w-[320px]": !phone() && layout.sidebar.opened(),
         "w-16 duration-short ease-emphasized-accelerate": !phone() && !layout.sidebar.opened(),
       }}
+      onPointerEnter={() => void warmMarkdownWorker().catch(() => undefined)}
       onTransitionEnd={(event) => {
         if (event.target === event.currentTarget && event.propertyName === "width") panel.settle()
       }}
@@ -207,8 +216,9 @@ export function SecondBrainSidebar() {
               icon={item.icon}
               label={item.label}
               phone={phone()}
-              active={railActive(item.id, item.href)}
-              onClick={() => navigate(item.href)}
+              active={routing() && pressed() ? pressed() === item.id : railActive(item.id, item.href)}
+              onClick={() => openPage(item.id, item.href)}
+              onIntent={() => prefetchPage(item.href)}
             />
           )}
         </For>
@@ -326,6 +336,7 @@ function RailItem(props: {
   phone?: boolean
   expanded?: boolean
   onClick: () => void
+  onIntent?: () => void
 }) {
   const wrapper = () => {
     if (props.phone) return "flex min-w-11 flex-1 justify-center"
@@ -342,6 +353,8 @@ function RailItem(props: {
         aria-current={props.active && props.expanded === undefined ? "page" : undefined}
         aria-expanded={props.expanded}
         onClick={props.onClick}
+        onPointerEnter={() => props.onIntent?.()}
+        onFocus={() => props.onIntent?.()}
       >
         <span
           classList={{

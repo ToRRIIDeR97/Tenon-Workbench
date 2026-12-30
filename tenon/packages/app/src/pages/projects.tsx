@@ -668,7 +668,9 @@ ${path}`
             fallback={
               <Show
                 when={!matches.loading && state.query}
-                fallback={<p class="type-meta text-v2-text-text-muted">{language.t("common.loading")}</p>}
+                fallback={
+                  <p class="loading-delayed type-meta text-v2-text-text-muted">{language.t("common.loading")}</p>
+                }
               >
                 <Show
                   when={foundProjects().length + foundPages().length > 0}
@@ -769,7 +771,10 @@ ${path}`
                 <Show
                   when={generalPages().length > 0}
                   fallback={
-                    <p class="py-2 type-control text-v2-text-text-muted">
+                    <p
+                      class="py-2 type-control text-v2-text-text-muted"
+                      classList={{ "loading-delayed": vault.loading() }}
+                    >
                       {vault.loading() ? language.t("common.loading") : language.t("secondBrain.project.generalEmpty")}
                     </p>
                   }

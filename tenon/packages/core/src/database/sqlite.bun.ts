@@ -11,6 +11,7 @@ import * as Client from "effect/sql/SqlClient"
 import type { Connection } from "effect/sql/SqlConnection"
 import { classifySqliteError, SqlError } from "effect/sql/SqlError"
 import * as Statement from "effect/sql/Statement"
+import { FirstRowOnly } from "@tenon/effect-drizzle-sqlite"
 import { Sqlite } from "./sqlite"
 import { ThreadPackCodec } from "./thread-pack-codec"
 
@@ -63,7 +64,12 @@ const make = (options: Config) =>
         // @ts-ignore bun-types missing safeIntegers method, fixed in https://github.com/oven-sh/bun/pull/26627
         statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
         try {
-          return Effect.succeed(packs.rows((statement.all(...(params as any)) ?? []) as Array<Record<string, unknown>>))
+          const rows = (
+            Context.get(fiber.context, FirstRowOnly)
+              ? [statement.get(...(params as any))].filter((row) => row !== null)
+              : (statement.all(...(params as any)) ?? [])
+          ) as Array<Record<string, unknown>>
+          return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
             new SqlError({
@@ -79,7 +85,8 @@ const make = (options: Config) =>
         // @ts-ignore bun-types missing safeIntegers method, fixed in https://github.com/oven-sh/bun/pull/26627
         statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
         try {
-          return Effect.succeed(packs.rows((statement.values(...(params as any)) ?? []) as Array<unknown[]>))
+          const rows = (statement.values(...(params as any)) ?? []) as Array<unknown[]>
+          return Effect.succeed(ThreadPackCodec.readsPackedRows(query) ? packs.rows(rows) : rows)
         } catch (cause) {
           return Effect.fail(
             new SqlError({
@@ -174,7 +181,10 @@ const nativeLayer = (config: Config) =>
       })
       yield* Effect.addFinalizer(() => Effect.sync(() => native.close()))
       if (config.timeout !== undefined) native.run(`PRAGMA busy_timeout = ${Math.trunc(config.timeout)};`)
-      if (config.disableWAL !== true) native.run("PRAGMA journal_mode = WAL;")
+      if (config.disableWAL !== true) {
+        native.run("PRAGMA auto_vacuum = INCREMENTAL;")
+        native.run("PRAGMA journal_mode = WAL;")
+      }
       return native
     }),
   )

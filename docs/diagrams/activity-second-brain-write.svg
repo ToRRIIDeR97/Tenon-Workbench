@@ -64,7 +64,7 @@
 <path class="e " d="M440,78 L440,92" marker-end="url(#a)"/>
 <rect class="act" x="290" y="92" width="300" height="44" rx="14"/>
 <text x="440.0" y="112.0" text-anchor="middle" class="t">Authorization</text>
-<text x="440.0" y="127.0" text-anchor="middle" class="s">Basic auth (header or auth_token)</text>
+<text x="440.0" y="127.0" text-anchor="middle" class="s">Basic auth (header or socket ticket)</text>
 <path class="e " d="M440,136 L440,136.01"/>
 <path class="dia" d="M440,136 L454,150 L440,164 L426,150 z"/>
 <path class="e " d="M454,150 L680,150" marker-end="url(#a)"/>

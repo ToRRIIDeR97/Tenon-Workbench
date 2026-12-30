@@ -15,7 +15,6 @@ const transcript = (parts: object[], completed?: number) =>
       ],
     },
     part: { a0: [text("old", "Old reply")], u1: [text("ask", "(spoken) check my projects")], a1: parts },
-    part_text_accum_delta: {},
   }) as unknown as CommandTranscript
 
 test("text becomes an update once a tool follows it, and the answer leaves it out", () => {

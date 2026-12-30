@@ -35,10 +35,19 @@ const layer = Layer.effect(
     const locks = KeyedMutex.makeUnsafe<ID>()
     const scope = yield* Scope.make()
     const active = new Map<ID, Scope.Closeable>()
+    const readable = new Set<ID>()
     const loading = new Set<ID>()
     const waiters = new Map<ID, Set<Deferred.Deferred<void>>>()
     const failures = new Map<ID, Exit.Exit<void, never>>()
     let host: Parameters<PluginRuntime["effect"]>[0]
+
+    const release = (id: ID) =>
+      Effect.suspend(() => {
+        if (active.has(id)) readable.add(id)
+        const current = waiters.get(id) ?? []
+        waiters.delete(id)
+        return Effect.forEach(current, (waiter) => Deferred.succeed(waiter, undefined), { discard: true })
+      })
 
     const add = Effect.fn("Plugin.add")(function* (id: ID, effect: PluginRuntime["effect"]) {
       if (loading.has(id)) return yield* Effect.die(`Plugin load cycle detected for ${id}`)
@@ -46,6 +55,7 @@ const layer = Layer.effect(
       yield* locks.withLock(id)(
         Effect.sync(() => {
           loading.add(id)
+          readable.delete(id)
           failures.delete(id)
         }).pipe(
           Effect.andThen(
@@ -63,10 +73,7 @@ const layer = Layer.effect(
                 )
                 yield* events.publish(Event.Added, { id })
                 active.set(id, child)
-                yield* Effect.forEach(waiters.get(id) ?? [], (waiter) => Deferred.succeed(waiter, undefined), {
-                  discard: true,
-                })
-                waiters.delete(id)
+                yield* State.afterCommit(release(id))
               }),
             ),
           ),
@@ -90,6 +97,7 @@ const layer = Layer.effect(
           Effect.gen(function* () {
             const current = active.get(id)
             active.delete(id)
+            readable.delete(id)
             failures.delete(id)
             if (current) yield* Scope.close(current, Exit.void).pipe(Effect.ignore)
           }),
@@ -101,7 +109,7 @@ const layer = Layer.effect(
       const waiter = yield* Deferred.make<void>()
       const pending = yield* locks.withLock(id)(
         Effect.sync(() => {
-          if (active.has(id)) return false
+          if (readable.has(id)) return false
           const failure = failures.get(id)
           if (failure) return failure
           const current = waiters.get(id) ?? new Set()
@@ -128,6 +136,7 @@ const layer = Layer.effect(
     yield* Effect.addFinalizer((exit) =>
       Effect.gen(function* () {
         active.clear()
+        readable.clear()
         yield* State.batch(Scope.close(scope, exit))
       }),
     )

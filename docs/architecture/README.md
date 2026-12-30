@@ -69,6 +69,11 @@ platform exposes `dictation` (desktop); the web build has no mic.
   later `start`, `wake` or `test` opens a fresh microphone. A dictation that
   loses its device transcribes the words captured so far and answers `final`
   for the original `start` id; a test or wake listener gets an `error` instead.
+  After ten minutes with no request and no open recording (so never while the
+  wake word listens) the model is dropped from memory; the next `start` reloads
+  it while the microphone records. `unload` drops it at once and answers
+  `unloaded`. A recording stops growing at 31 minutes, past the app's own
+  30-minute limit.
 - **Protocol.** JSON lines on stdio. Requests: `load` (`model` path), `start`
   (optional `language`, an ISO 639 code; missing or `auto` detects, and optional
   `device`, an id from `devices`), `wake` (`model` folder, optional `language`
@@ -569,7 +574,9 @@ signs in to Google Drive, keeps the key and token, and adds Settings › Sync.
   the owner claim run in one `BEGIN IMMEDIATE` transaction; the per-event
   transactions inside `EventV2.replay` nest as savepoints (the SQLite client
   is built with `releaseSavepoint`), so a replay that fails partway rolls
-  everything back. Either failure is `unsupported`: no event of that pull
+  everything back. `replayAll` itself (also used by the sync route) writes its
+  whole batch in one transaction, all or nothing, and publishes only after it
+  commits. Either failure is `unsupported`: no event of that pull
   stays, a project row it created is gone, and the local owner is unchanged.
   `diverged` means only that a local event differs from the stored one at
   the same sequence. Before reading segments, the
@@ -1076,12 +1083,19 @@ handles the server's `session.next.moved` and `session.next.revert.*` names
 manifest in a unit test). `context/drafts.tsx` holds unsent drafts per window and keeps prompt
 state alive across route changes; it replaced the tab store.
 
-Loaded page data stays until something replaces it. The QueryClient never
-garbage-collects by time (`utils/query-client.ts`: `gcTime: Infinity`, no
-refetch on mount, focus or reconnect unless a query asks for it), and directory
-stores are disposed only when more than `MAX_DIR_STORES` exist, least recently
-used first and never a pinned one (`context/global-sync/eviction.ts`); idle
-time alone disposes nothing. Pages that load with a resource (Projects
+A closed terminal view keeps at most 5,000 lines, and 2 MB across terminals, of
+saved scrollback; a dropped buffer is replayed from the server. A vault search
+index is released after its watcher has been idle for 30 seconds.
+
+Loaded page data that something is watching stays until something replaces it.
+The QueryClient drops a query ten minutes after its last observer leaves
+(`utils/query-client.ts`, no refetch on mount, focus or reconnect unless a query
+asks for it); persisted roots and the Home session events are kept. Directory
+stores are disposed only when more than `MAX_DIR_STORES` (10) exist, least
+recently used first and never a pinned one (`context/global-sync/eviction.ts`).
+The project list reads each project's icon and project id without creating a
+store (`appearance`), so listing a project doesn't pin it, and at most 15
+sessions keep their transcripts cached (`SESSION_CACHE_LIMIT`). Pages that load with a resource (Projects
 timeline, log and conflicts, Command Centre vault and threads, hub actions,
 Routines, Usage, Home usage, GitHub tasks) use `createCachedResource`
 (`utils/page-cache.ts`): the first visit fetches, a revisit shows the last
@@ -1339,7 +1353,9 @@ or workspace (`{ error: "inside_workspace" }`).
   all of its trigrams and the text check below drops the false matches; a
   2-character query, or a database whose
   SQLite lacks FTS5 trigram or contentless delete (3.43+), falls back to
-  bounded `LIKE` scans over `session_message.data` and `part.data`. Either way
+  bounded `LIKE` scans over `session_message.data` and `part.data`. A query
+  below three characters scans only rows stored as text, so it does not look
+  inside [thread packs](#thread-packs); titles are always searched. Either way
   a row is kept only when the user's or assistant's visible text holds the
   query, archived threads left out. The index
   (`core/src/database/thread-search-index.ts`) holds only visible text: user
@@ -1353,7 +1369,14 @@ or workspace (`{ error: "inside_workspace" }`).
   database creates it and backfills it when any of its tables or triggers is
   missing, for example after a migration rebuilt `session_message` or `part`
   (about 5 s per 100k messages, once); a failure to build it is logged and
-  search keeps the scan. Moving a message into a pack
+  search keeps the scan. A listening server builds it, and then reclaims free
+  database space, 2 seconds after the database opens instead of before it
+  listens. The build commits 50 rows at a time and lets requests run in
+  between; `thread_search_v2_backfill` records how far it got, so a restart
+  continues there, and search scans until that table is dropped. Older rows
+  take the low document IDs a placeholder row reserves, so rows written
+  meanwhile still rank as newer. Free pages go back 256 at a time
+  (`auto_vacuum = INCREMENTAL`). Moving a message into a pack
   ([Thread packs](#thread-packs)) changes no text and leaves the index alone;
   a rebuild reads packed messages back through their pack.
   The three sources run concurrently. Page search and backlinks read pages
@@ -1694,7 +1717,9 @@ assistant that spans workspaces, with its own threads, memory and routines.
   main window's session and navigation policy, its saved position, and the renderer at `?surface=widget`;
   it is in `windowIDs` (so trusted IPC accepts it) but not the registry (so it never restores as a main
   window). `main/widget.ts` creates it on first show and toggles it from the global shortcut
-  `CommandOrControl+Alt+Space` (or `CommandOrControl+Alt+W` when another app holds it; `widget.log` says which) and the `desktop.widget.toggle` command; its close button hides it. Closing the last main window closes it too, so the app quits as before (on Windows; macOS keeps running). The renderer
+  `CommandOrControl+Alt+Space` (or `CommandOrControl+Alt+W` when another app holds it; `widget.log` says which) and the `desktop.widget.toggle` command; its close button hides it. After a minute hidden the window is closed
+  (`idle-window.ts`), unless it holds typed text; its position and finished-thread list are kept, and the next
+  show opens a fresh one. Closing the last main window closes it too, so the app quits as before (on Windows; macOS keeps running). The renderer
   sizes it to its card (`widget-resize`), and "Open in Tenon" (`widget-open-in-app`, app routes only) focuses a
   main window, opening one when none is left, and sends it `navigate`. With `surface="widget"`, `AppInterface`
   renders `WidgetLayout` (server data, `LayoutProvider`, `ModelsProvider`, agent writes and the Command
@@ -2014,6 +2039,42 @@ server data folder, never in the vault, and it is rewritten only when something
 changed. A page whose content doesn't match the approved hash shows Needs
 approval, with a link to read it, and doesn't run until approved.
 
+### Location tiers
+
+`LocationServiceMap` has two tiers per location. `files(ref)` builds only
+location, policy, config, search, file system, file mutation, watcher and
+terminal services; the file and terminal routes use it. `get(ref)` adds the
+agent, catalog, plugin, harness and tool services on top of the same file tier
+instances, so a location never has two watchers or terminal hosts. The models.dev
+catalog is built once per loaded catalog data and shared between locations; a
+location copies only the providers and models its own transforms change.
+`ModelsDev.compact` prepares that data when it is loaded: it keeps only the
+fields in the `Model` schema, stores equal prices, limits and similar values
+once, and after a refresh reuses every provider and model that did not change.
+An unchanged refresh returns the same object, so nothing is rebuilt. Catalog
+data and the records built from it are therefore shared and must never be
+changed in place.
+
+Without the fff index, file search keeps a listing for 30 seconds while the
+location's watcher runs and drops it when a file is added or removed, or an
+ignore file changes; folders the watcher ignores can lag by those 30 seconds.
+With no watcher the listing lasts 3 seconds. The watcher collects changes for
+75 ms and publishes each path's repeated updates once. From 20,000 entries the
+native matcher filters off the main thread; its order can differ slightly from
+the JavaScript matcher used below that.
+
+### Idle instances and locations
+
+`InstanceStore` sweeps every minute and disposes an instance that has had no
+request for 15 minutes, or the oldest ones beyond eight that have been quiet for
+a minute. It never disposes one with a request or per-instance event stream open,
+a busy session runner, a running background job, or a location hold.
+`LocationServiceMap` drops a location 15 minutes after its last borrower. A
+running terminal or harness background work takes a `LocationHold` that keeps the
+location until it ends; invalidating a location releases its holds. Both are
+rebuilt on the next request. The file and branch watchers of a dropped location
+stop until then.
+
 A listening server (`Server.listen` → `createRoutes(..., { background: true })`)
 starts `RoutinesScheduler.layer` (`agents/routines-scheduler.ts`): at start and
 every minute it picks the workspaces on this machine whose vault folder has a
@@ -2021,8 +2082,10 @@ every minute it picks the workspaces on this machine whose vault folder has a
 `vault-machine.json`, plus earlier roots' entries whose workspace id has a folder
 under the current root, so a moved vault's routines keep running before each
 workspace is reopened), and runs due routines as Command Centre threads
-(`CommandThreads.start`). A workspace without routines gets no instance from this
-check. The in-process routes that tests use don't start it.
+(`CommandThreads.start`). A workspace gets an instance from this check only when
+a routine needs attention: it is due, or its stored baseline has to change. The
+scheduler reads the routine pages and state without booting an instance. The
+in-process routes that tests use don't start it.
 These threads are unattended, Run now included: `CommandThreads.refusePrompts`
 answers every permission prompt no, the model carries on without it, and the
 row names what was refused.
@@ -2261,7 +2324,18 @@ after a start without a usable cache, writes that code to
 rejects it after an Electron update and a changed bundle has another name, and
 either way the server compiles as usual and saves a new file.
 
-The sidecar runs with a 4 MB V8 semi-space, which holds back its idle memory.
+The sidecar runs with a 4 MB V8 semi-space and `--optimize-for-size`, which
+collect garbage sooner. That holds back its memory at startup and under load and
+costs about 1 ms on a page of 20 messages.
+
+The page area has one Suspense boundary. `KeepVisible`
+(`app/src/utils/keep-visible.ts`) lets it hide content only until the first page
+has shown: afterwards a dialog, menu or card that starts loading can no longer
+blank the page behind it. A navigation still keeps the old page until the next
+one is ready. Solid does not tell a component created during that wait when the
+navigation finishes, so the sidebar reads the open thread through
+`createCommitted` (`app/src/utils/committed.ts`); without it the row of a thread
+just started was never marked as open.
 `Provider.fromModelsDev` shares one models.dev catalogue across folders and
 builds a provider's models the first time something reads them, so providers
 nobody connected cost no more than their name and key variables.
@@ -2269,6 +2343,11 @@ nobody connected cost no more than their name and key variables.
 Resting the pointer on a sidebar thread for 60 ms, focusing it or pressing it
 loads its messages and prepares their Markdown (`app/src/utils/warm-thread.ts`),
 as Home does for its two newest threads, so the click has only to draw.
+
+Opening a thread waits up to 400 ms for its last six texts to be formatted, so
+it never shows raw Markdown first. The Markdown worker starts when the pointer
+enters the sidebar and stops after two idle minutes, which frees its highlighter
+and grammars.
 
 The packaged desktop disables embedded web UI fallback. The server serves only
 a UI bundled into its binary; without one, and for missing `/api` routes, it
@@ -2821,8 +2900,13 @@ options considered are in [ADR-011](../adr/ADR-011-cross-harness-delegation.md).
   bound to the Run that owns the runtime and revoked when the runtime closes.
   Requests with an `Origin` header are refused.
 - ACP agents receive the server in `session/new` and `session/load` as
-  `{ type: "http", name: "tenon", url, headers }`, but only when they advertise
-  `mcpCapabilities.http` (Claude Code's `claude-agent-acp` adapter does).
+  `{ type: "http", name: "tenon", url, headers }` when they advertise
+  `mcpCapabilities.http` (Claude Code's `claude-agent-acp` adapter does). Any
+  other ACP agent gets a stdio bridge process per HTTP server
+  (`mcp-stdio-bridge.ts`), which posts to a loopback relay in the server
+  (`mcp-relay.ts`). The relay adds the server's headers, so no credential
+  reaches the agent's or the bridge's environment, and closes with the
+  session. It works the same on Windows and macOS.
   Codex receives `-c mcp_servers.tenon.url=…`,
   `bearer_token_env_var="TENON_DELEGATION_TOKEN"` and `tool_timeout_sec=660`
   ahead of `app-server`, and the token in that environment variable.
@@ -3254,8 +3338,10 @@ When it finishes, it stores the models and writes them into the cached check,
 so the next list carries them without another handshake; if it fails (for
 example before sign-in), the next check after the cache expires tries again. Concurrent lists of one harness share a
 single in-flight check. While the selected harness is available but has no
-models yet, the composer and Brain Home ask again every 3 seconds, up to 10
-times. Codex checks call `model/list` each time, with a
+models yet, the composer and Brain Home ask again after 0.5, 1 and 2 seconds,
+then every 3 seconds, up to 17 times (`createModelRetry`), which covers the
+45-second discovery. Meanwhile the picker's Model row reads "Loading models…".
+Choosing another harness starts the count again. Codex checks call `model/list` each time, with a
 15-second timeout for a cold start. A failed check keeps the last model list.
 Each ACP session that opens for a Run also updates the list. Saved model IDs in
 `harnesses.json` are used only when an agent reports none, and Settings no
@@ -3557,6 +3643,11 @@ fence closes. Shiki has no `svg` grammar, so the markdown worker highlights
 these blocks as XML but keeps the `svg` language label on both the streamed
 and the parsed path.
 
+Highlighting memory is bounded. Each diff style uses one Shiki worker, stopped
+after two minutes with no mounted diff and no queued work and started again on
+demand. The rendered markdown cache holds at most 300 entries or 24 MB, and the
+markdown worker keeps at most 200 streaming projections.
+
 The iframe document defines `--tenon-fg`, `--tenon-muted`, `--tenon-accent`,
 `--tenon-surface` and `--tenon-border` from the current theme, plus the
 app's font and `color-scheme`, so diagrams read in light and dark themes. A
@@ -3637,7 +3728,7 @@ note preview keep `html` blocks as highlighted code.
   second (the newest source goes in the next frame), skipping frames with
   nothing visible. The frame's bootstrap morphs each frame into its body
   (`morphChildren`), fades new elements in and outlines the element being
-  written. When the design is done the frame's `srcdoc` becomes
+  written. When the design is done the frame's document is replaced by
   `designDocument(source)` once, so the page's scripts run only then. Its
   header has a Drawing chip (then "Drawn just now"), a Preview / Code switch
   (Code shows the source so far with a caret) and, once done, "Use this one".
@@ -3791,7 +3882,11 @@ credentials change, and answers a matching `If-None-Match` with 304. A request w
 models.dev models out of providers that are not connected; the renderer's v2
 bootstrap sends it. The ETag includes that scope. Catalog reads
 (`/api/provider`, `/api/model`) wait until the internal plugin boot that fills
-the catalog has finished (`Catalog.booting`).
+the catalog has finished (`Catalog.booting`). `PluginV2.wait` returns only
+once the plugin's transforms can be read: inside a `State.batch` the waiters are
+released after the batch has reloaded (`State.afterCommit`). The boot adds
+`core/config-reference` ahead of the batched plugins, so a caller that only
+needs references does not wait for the rest of the boot.
 
 While an assistant step runs, its text, reasoning and tool items live in
 `session_message_item`, one row each, and its `session_message` row carries
@@ -3814,7 +3909,9 @@ and the message it built in `session_message` (v2) or `message` and `part`
 `thread_pack` rows of up to about 1 MB, compressed with zstd, which takes about
 a tenth of the space. It looks 30 seconds after start and then every two
 minutes, and only at threads that have had no event for a minute and no run in
-progress. A running step, shell rows and rows under 256 bytes stay as they are.
+progress. A running step, shell rows and rows under 256 bytes stay as they are. A
+sweep reads each thread's event sequence number and measures only the threads
+whose number moved since the last sweep.
 
 - A pack has two frames. `data` holds the message rows; `events` holds the
   events, compressed against the rows because they repeat them. Opening a
@@ -3829,6 +3926,10 @@ progress. A running step, shell rows and rows under 256 bytes stay as they are.
   ignore the change to a pointer.
 - Compression happens before the transaction, which then checks that the
   events are still there. Rows change only if their text is what was packed.
+- Frames are compressed one after the other at zstd level 6 (older level 19
+  packs read the same way). Each SQLite client keeps the last four opened packs
+  and drops them after a minute without a read. The connection uses a 16 MB page
+  cache, a 64 MB memory map and file-backed temporary tables.
 - `EventStore` (`core/src/event/store.ts`) is the one way to read events: it
   joins packs and unpacked rows in sequence for replay, sync, transfer and
   `tenon debug events`. Deleting a thread deletes its packs.
@@ -4585,8 +4686,8 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   rename). 200 answers `{ hash }` of the new trimmed text; a path outside the
   folder, a folder or a binary file is 400, a missing file 404. See the
   [threat model](../security/threat-model.md#tracked-edits-the-file-write-route).
-- **Browser tab.** One `WebContentsView` in the `persist:tenon-browser`
-  session, laid over the tab (`desktop/src/main/browser.ts`,
+- **Browser tab.** One `WebContentsView` per project in its own
+  `persist:tenon-browser` session, laid over the tab (`desktop/src/main/browser.ts`,
   `app/src/pages/session/browser-tab.tsx`). The user can select elements (an
   isolated-world picker returns selector, text, HTML and key styles), annotate a
   screenshot (draw, capture a region, add notes) and send it to the composer.
@@ -4600,6 +4701,10 @@ product) adds three tools to Review, Session, Canvas, agent and file tabs.
   rejected certificate as `error` in `browser-state`
   (`desktop/src/main/browser-failure.ts`); the tab shows it with the address
   and Retry (`browserStage` in `app/src/pages/session/browser-stage.ts`).
+  Hidden views are hibernated after three idle minutes, and at once beyond
+  three: main keeps their navigation history (with scroll position) and restores
+  it on the next use. A view that an agent used in the last three minutes, that
+  plays audio, is loading, downloads, or holds unsaved form input is kept.
 - **Device tab.** Android emulators and devices through the SDK's `adb` and
   `emulator` on macOS and Windows; the iOS Simulator through `simctl` on macOS
   (`idb` sends its taps, swipes, text and keys). The screen is polled as PNG
@@ -4694,7 +4799,7 @@ network) and theme variables, sizes it as the chat would (the ~760px column,
 at most 640px tall), measures every `<text>` and returns a PNG plus a list of
 problems (`svg-report.ts`): overlapping labels, text past the shape it sits
 in, text cut off by the viewBox, and text under 9px once scaled. Renders run
-one at a time. `ChatDisplay.svgGuidance` tells agents to use it whenever it's
+one at a time, and the window is destroyed a minute after the last one. `ChatDisplay.svgGuidance` tells agents to use it whenever it's
 listed. The page falls back to Segoe UI or the system font, so widths can
 differ slightly from the chat's Inter.
 

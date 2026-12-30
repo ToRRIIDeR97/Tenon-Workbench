@@ -18,7 +18,6 @@ const transcript = (messages: Array<{ id: string; role: "user" | "assistant"; te
         [{ id: `${message.id}p`, type: "text", text: message.text, messageID: message.id }],
       ]),
     ),
-    part_text_accum_delta: {},
   }) as never
 
 describe("needs you", () => {

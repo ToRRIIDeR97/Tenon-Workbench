@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use handy_recorder::{AudioChunk, Sink};
 use serde_json::json;
@@ -21,6 +21,7 @@ const BAND_LOW_HZ: f32 = 80.0;
 const BAND_HIGH_HZ: f32 = 6_000.0;
 const BAND_FLOOR_DB: f32 = 60.0;
 
+const MOST_RECORDED_SAMPLES: usize = 31 * 60 * SAMPLE_RATE as usize;
 const VOICE_PEAK: f32 = 0.4;
 const MOST_GAIN: f32 = 15.0;
 const PEAK_HALVES_AFTER: f32 = 2.0;
@@ -93,14 +94,12 @@ impl Sink for LevelSink {
                 return;
             }
         }
-        let bands = {
+        let recent = {
             let mut samples = self.samples.lock().unwrap_or_else(|p| p.into_inner());
-            samples.extend_from_slice(real);
-            frequency_bands(
-                &samples[samples.len().saturating_sub(BAND_WINDOW)..],
-                BAND_COUNT,
-            )
+            record(&mut samples, real, MOST_RECORDED_SAMPLES);
+            samples[samples.len().saturating_sub(BAND_WINDOW)..].to_vec()
         };
+        let bands = frequency_bands(&recent, BAND_COUNT);
         let values: Vec<f32> = bands
             .iter()
             .map(|value| (value * 100.0).round() / 100.0)
@@ -124,55 +123,96 @@ impl Sink for LevelSink {
     }
 }
 
+fn record(samples: &mut Vec<f32>, chunk: &[f32], most: usize) {
+    let room = most.saturating_sub(samples.len()).min(chunk.len());
+    samples.extend_from_slice(&chunk[..room]);
+}
+
+struct Spectrum {
+    window: Vec<f32>,
+    bands: Vec<Vec<f32>>,
+}
+
+impl Spectrum {
+    fn new(n: usize, count: usize) -> Self {
+        let size = n as f32;
+        let window = (0..n)
+            .map(|index| {
+                0.5 - 0.5
+                    * (2.0 * std::f32::consts::PI * index as f32 / (size - 1.0).max(1.0)).cos()
+            })
+            .collect();
+        let bin = 16_000.0 / size;
+        let ratio = BAND_HIGH_HZ / BAND_LOW_HZ;
+        let bands = (0..count)
+            .map(|band| {
+                let low = BAND_LOW_HZ * ratio.powf(band as f32 / count as f32);
+                let high = BAND_LOW_HZ * ratio.powf((band + 1) as f32 / count as f32);
+                let mut coefficients = Vec::new();
+                let mut frequency = low;
+                loop {
+                    coefficients.push(coefficient(frequency.min(high)));
+                    frequency += bin;
+                    if frequency > high {
+                        break;
+                    }
+                }
+                if band_is_narrow(low, high, bin) {
+                    coefficients.push(coefficient((low + high) / 2.0));
+                }
+                coefficients
+            })
+            .collect();
+        Self { window, bands }
+    }
+
+    fn measure(&self, samples: &[f32]) -> Vec<f32> {
+        let windowed: Vec<f32> = samples
+            .iter()
+            .zip(&self.window)
+            .map(|(sample, weight)| sample * weight)
+            .collect();
+        let size = self.window.len() as f32;
+        self.bands
+            .iter()
+            .map(|coefficients| {
+                let peak = coefficients
+                    .iter()
+                    .fold(0.0f32, |peak, c| peak.max(goertzel(&windowed, *c)));
+                let magnitude = peak / (size / 4.0);
+                if magnitude <= 0.0 {
+                    return 0.0;
+                }
+                ((20.0 * magnitude.log10() + BAND_FLOOR_DB) / BAND_FLOOR_DB).clamp(0.0, 1.0)
+            })
+            .collect()
+    }
+}
+
 pub fn frequency_bands(samples: &[f32], count: usize) -> Vec<f32> {
+    static FULL: OnceLock<Spectrum> = OnceLock::new();
     let n = samples.len().min(BAND_WINDOW);
     if n == 0 {
         return vec![0.0; count];
     }
-    let size = n as f32;
-    let windowed: Vec<f32> = samples[samples.len() - n..]
-        .iter()
-        .enumerate()
-        .map(|(index, sample)| {
-            sample
-                * (0.5
-                    - 0.5
-                        * (2.0 * std::f32::consts::PI * index as f32 / (size - 1.0).max(1.0)).cos())
-        })
-        .collect();
-    let bin = 16_000.0 / size;
-    let ratio = BAND_HIGH_HZ / BAND_LOW_HZ;
-    (0..count)
-        .map(|band| {
-            let low = BAND_LOW_HZ * ratio.powf(band as f32 / count as f32);
-            let high = BAND_LOW_HZ * ratio.powf((band + 1) as f32 / count as f32);
-            let mut peak = 0.0f32;
-            let mut frequency = low;
-            loop {
-                peak = peak.max(goertzel(&windowed, frequency.min(high)));
-                frequency += bin;
-                if frequency > high {
-                    break;
-                }
-            }
-            if band_is_narrow(low, high, bin) {
-                peak = peak.max(goertzel(&windowed, (low + high) / 2.0));
-            }
-            let magnitude = peak / (size / 4.0);
-            if magnitude <= 0.0 {
-                return 0.0;
-            }
-            ((20.0 * magnitude.log10() + BAND_FLOOR_DB) / BAND_FLOOR_DB).clamp(0.0, 1.0)
-        })
-        .collect()
+    let recent = &samples[samples.len() - n..];
+    if n == BAND_WINDOW && count == BAND_COUNT {
+        return FULL
+            .get_or_init(|| Spectrum::new(BAND_WINDOW, BAND_COUNT))
+            .measure(recent);
+    }
+    Spectrum::new(n, count).measure(recent)
 }
 
 fn band_is_narrow(low: f32, high: f32, bin: f32) -> bool {
     high - low < bin
 }
 
-fn goertzel(windowed: &[f32], frequency: f32) -> f32 {
-    let coefficient = 2.0 * (2.0 * std::f32::consts::PI * frequency / 16_000.0).cos();
+fn coefficient(frequency: f32) -> f32 {
+    2.0 * (2.0 * std::f32::consts::PI * frequency / 16_000.0).cos()
+}
+
+fn goertzel(windowed: &[f32], coefficient: f32) -> f32 {
     let (mut previous, mut before) = (0.0f32, 0.0f32);
     for sample in windowed {
         let current = sample + coefficient * previous - before;
@@ -456,11 +496,31 @@ mod tests {
     }
 
     #[test]
+    fn precomputed_tables_match_tables_built_for_the_call() {
+        let tone = sine(440.0, 0.3);
+        assert_eq!(
+            frequency_bands(&tone, BAND_COUNT),
+            Spectrum::new(BAND_WINDOW, BAND_COUNT).measure(&tone)
+        );
+        assert_eq!(frequency_bands(&tone[..100], BAND_COUNT).len(), BAND_COUNT);
+    }
+
+    #[test]
     fn a_louder_voice_draws_taller_bars() {
         let quiet = frequency_bands(&sine(500.0, 0.02), BAND_COUNT);
         let loud = frequency_bands(&sine(500.0, 0.5), BAND_COUNT);
         let max = |bands: &[f32]| bands.iter().cloned().fold(0.0, f32::max);
         assert!(max(&loud) > max(&quiet));
+    }
+
+    #[test]
+    fn a_recording_stops_growing_at_its_limit() {
+        let mut samples = Vec::new();
+        record(&mut samples, &[0.1; 6], 10);
+        record(&mut samples, &[0.2; 6], 10);
+        record(&mut samples, &[0.3; 6], 10);
+        assert_eq!(samples.len(), 10);
+        assert_eq!(samples[9], 0.2);
     }
 
     #[test]

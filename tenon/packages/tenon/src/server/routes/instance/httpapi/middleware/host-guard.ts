@@ -7,14 +7,15 @@ const forbidden = (message: string) =>
   HttpServerResponse.jsonUnsafe({ name: "Forbidden", data: { message } }, { status: 403 })
 
 export const hostGuard = (hostname: string | undefined, corsOptions?: CorsOptions) =>
-  hostname && ServerNetworkGuard.isLoopback(hostname)
+  hostname
     ? HttpRouter.middleware(
         (effect) =>
           Effect.gen(function* () {
             const request = yield* HttpServerRequest.HttpServerRequest
-            if (!ServerNetworkGuard.isAllowedHost(request.headers.host, hostname))
+            const host = request.headers.host
+            if (!(ServerNetworkGuard.isLoopback(hostname) ? ServerNetworkGuard.isAllowedHost(host, hostname) : host))
               return forbidden("Host is not allowed")
-            if (!isAllowedRequestOrigin(request.headers.origin, request.headers.host, corsOptions))
+            if (!isAllowedRequestOrigin(request.headers.origin, host, corsOptions))
               return forbidden("Origin is not allowed")
             return yield* effect
           }),

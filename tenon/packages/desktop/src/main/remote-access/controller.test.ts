@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { isVpnAddress } from "./addresses"
 import { createRemoteAccess } from "./controller"
 
 function harness(options: { fail?: string } = {}) {
@@ -33,17 +34,27 @@ describe("AC-P6b-1 off by default", () => {
     expect(status.enabled).toBe(false)
     expect(status.running).toBe(false)
     expect(status.url).toBeNull()
-    expect(status.addresses).toEqual([{ address: "192.168.1.20", name: "Wi-Fi" }])
+    expect(status.addresses).toEqual([{ address: "192.168.1.20", name: "Wi-Fi", vpn: false }])
     expect(started).toEqual([])
   })
 
   test("turning it on binds the chosen address, saves the choice, and a restart reuses it", async () => {
     const first = harness()
-    const on = await first.remote.configure({ enabled: true, address: "192.168.1.20", port: 47100 })
+    const on = await first.remote.configure({
+      enabled: true,
+      address: "192.168.1.20",
+      port: 47100,
+      acknowledged: "192.168.1.20",
+    })
     expect(on.running).toBe(true)
     expect(on.url).toBe("http://192.168.1.20:47100")
     expect(first.started).toEqual([{ host: "192.168.1.20", port: 47100 }])
-    expect(first.data.get("config")).toEqual({ enabled: true, address: "192.168.1.20", port: 47100 })
+    expect(first.data.get("config")).toEqual({
+      enabled: true,
+      address: "192.168.1.20",
+      port: 47100,
+      acknowledged: "192.168.1.20",
+    })
     const off = await first.remote.configure({ enabled: false, address: "192.168.1.20", port: 47100 })
     expect(off.running).toBe(false)
     expect(first.stopped()).toBe(1)
@@ -56,7 +67,12 @@ describe("AC-P6b-1 off by default", () => {
     )
     expect(data.has("config")).toBe(false)
     const busy = harness({ fail: "EADDRINUSE" })
-    const status = await busy.remote.configure({ enabled: true, address: "192.168.1.20", port: 47100 })
+    const status = await busy.remote.configure({
+      enabled: true,
+      address: "192.168.1.20",
+      port: 47100,
+      acknowledged: "192.168.1.20",
+    })
     expect(status.running).toBe(false)
     expect(status.error).toBe("EADDRINUSE")
   })
@@ -69,5 +85,27 @@ describe("AC-P6b-1 off by default", () => {
     expect(started).toEqual([])
     expect(status.running).toBe(false)
     expect(status.error).toBe("remote_address_gone")
+  })
+})
+
+describe("unencrypted networks", () => {
+  test("a LAN address needs an acknowledgement, an already enabled one keeps working", async () => {
+    const { remote, data, started } = harness()
+    const enable = (port: number) => remote.configure({ enabled: true, address: "192.168.1.20", port })
+    await expect(enable(47100)).rejects.toThrow("remote_address_unacknowledged")
+    expect(started).toEqual([])
+    data.set("config", { enabled: true, address: "192.168.1.20", port: 47100 })
+    await remote.start()
+    expect((await enable(47200)).running).toBe(true)
+    expect(started.map((item) => item.port)).toEqual([47100, 47200])
+  })
+
+  test("VPN interfaces and Tailscale ranges need none", () => {
+    expect(isVpnAddress("utun4", "10.8.0.2")).toBe(true)
+    expect(isVpnAddress("Tailscale", "100.101.1.1")).toBe(true)
+    expect(isVpnAddress("Ethernet 3", "100.64.0.9")).toBe(true)
+    expect(isVpnAddress("wg0", "10.0.0.1")).toBe(true)
+    expect(isVpnAddress("Wi-Fi", "192.168.1.20")).toBe(false)
+    expect(isVpnAddress("en0", "100.128.0.1")).toBe(false)
   })
 })

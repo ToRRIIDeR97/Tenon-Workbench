@@ -18,7 +18,7 @@ test("a stop that never answers times out, and the next start spawns a fresh eng
     command: process.execPath,
     args: [engine],
     log: () => {},
-    transcribeTimeout: 60,
+    transcribeTimeout: 1_000,
   })
   try {
     await dictation.start()

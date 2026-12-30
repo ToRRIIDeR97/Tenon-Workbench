@@ -130,6 +130,14 @@ log credentials or full private content.
 
 ## Credentials, extensions, and recovery
 
+The desktop caches part of the login shell's environment in
+`tenon-env-cache.json` so startup doesn't wait for the shell
+(`desktop/src/main/shell-env.ts`). Only `PATH`, locale and tool-discovery
+variables are written; API keys and other exports reach the process from the
+live probe alone. When the last probe found other exports, startup waits for the
+probe again so they are present before the server starts. A cache written in the
+older whole-environment format is deleted when it is read.
+
 Google token encryption is specific to the desktop integration. It does not
 establish encryption for every provider credential store. Each connected Google
 account is one entry in the main-owned `second-brain.google` store; the renderer
@@ -179,7 +187,10 @@ messages it holds, and deleting a thread deletes it.
 Treat both locations as sensitive and exclude them from source control and
 release artifacts. Outside
 Windows, the server sets the data directory to `0700` and `tenon.db`, its
-`-wal`/`-shm` files and its pre-migration backups to `0600`. Failed-query errors
+`-wal`/`-shm` files and its pre-migration backups to `0600`. On Windows the
+database files, `auth.json` and `mcp-auth.json` are limited to the signed-in
+account with `icacls` (best effort: a failure leaves the profile's inherited
+ACL). Failed-query errors
 keep the SQL text but leave out bound values (Drizzle's `paramsInErrors` stays
 off), so logged defects do not carry credentials or note text.
 
@@ -212,16 +223,27 @@ Rendered Markdown drops every image and media source that is not `data:` or
 `blob:`, and every legacy `background` attribute, before it reaches the DOM
 (`session-ui/src/components/markdown-media.ts`), so a note or model reply cannot beacon to a remote host.
 
-The renderer's HTML is served with a partial Content-Security-Policy
-(`addDocumentPolicy` and `addRendererHeaders` in `desktop/src/main/windows.ts`):
-`object-src 'none'; base-uri 'none'; form-action 'none'`. It leaves `script-src`
-out. Design previews run their own inline scripts in sandboxed `srcdoc` frames,
-and a `srcdoc` frame inherits its parent's policy, so a `script-src 'self'` policy
-on `index.html` would block them; adding one needs the previews served from
-their own origin first. `img-src` and `media-src` are only reported
-(`Content-Security-Policy-Report-Only`, seen in the renderer console): read what
-they flag on a candidate before enforcing them, because that is what would back
-the Markdown rule above.
+The renderer's HTML is served with an enforced Content-Security-Policy
+(`desktop/src/main/renderer-policy.ts`, applied in `windows.ts`). Scripts come
+only from the app's own files, plus `'wasm-unsafe-eval'` for the terminal and
+highlighter WebAssembly; no inline script runs, so the desktop page loads the
+theme preload as a file and the microphone worklet is a bundled asset. Workers
+are `'self'` and `blob:`. `connect-src`, `img-src` and `media-src` allow any
+`http(s)` and `ws(s)` origin, because users add remote servers and can choose to
+load remote media in a view window; the policy limits what runs, not where data
+may go. Frames are limited to local schemes, the file viewer, the preview shell
+and Chromium's PDF viewer, which is why `plugins` stays on. `object-src`,
+`base-uri` and `form-action` are `'none'`. The unpackaged dev server also gets
+`'unsafe-inline'` for reloads.
+
+Design previews run model-authored inline script, which a `srcdoc` frame could
+not under this policy, because it inherits its parent's. The desktop loads them
+in a sandboxed frame from `tenon-preview://frame/`, a static page with its own
+policy (`DESIGN_CSP` plus `sandbox allow-scripts`) that receives the document by
+message from its parent and writes it
+(`session-ui/src/components/preview-frame.ts`). The frame keeps an opaque
+origin, gets no preload, and may navigate only to that shell. Web and mobile
+builds have no such scheme and keep using `srcdoc`.
 
 Main adds no CORS headers of its own: the default session used to stamp
 `Access-Control-Allow-Origin: *` and `Access-Control-Allow-Headers: *` on every
@@ -272,9 +294,14 @@ RunAsNode.
 - **Workspace proxy.** Requests forwarded to a remote workspace lose their
   `authorization` and `cookie` headers and the `auth_token` query parameter.
   Only the target's configured headers supply credentials.
-- **CORS.** The allowlist is `oc://renderer` (exact match), numeric-port
-  `localhost` and `127.0.0.1` origins for development, and origins passed to
-  `Server.listen`. Tauri and `*.opencode.ai` origins are no longer trusted.
+- **CORS.** Exact origins only: `oc://renderer` and the origins passed to
+  `Server.listen` (`cors`, `--cors` or `server.cors` in config). The desktop app
+  adds its dev-server origin when unpackaged, and `tenon serve` run from source
+  adds `http://localhost:3000` and `http://127.0.0.1:3000` for `dev:web`. No
+  other localhost port is trusted, nor are Tauri or `*.opencode.ai`.
+- **Generated password.** `tenon serve` on a loopback address with no
+  `TENON_SERVER_PASSWORD` generates one and prints it once to stdout, not
+  through the logger. Clients need it (user `opencode`).
 - **File read route.** `GET /api/fs/read/*` answers with
   `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`
   and `Content-Disposition: attachment`, so an `.html` or `.svg` file in the
@@ -282,11 +309,13 @@ RunAsNode.
   encoding doesn't decode is a 400, not a crash.
 - **Host and Origin guard.** A listener bound to a loopback address answers
   only a `Host` of `localhost`, `127.x.x.x`, `[::1]` or its own hostname (any
-  port), so a DNS-rebound page is refused with 403. A request that carries an
+  port), so a DNS-rebound page is refused with 403. A listener bound wider
+  requires some `Host` and relies on its password against rebinding. On both, a
+  request without `Host` is refused, and one that carries an
   `Origin` must match the CORS allowlist or name the same host as `Host` (the
   server's own web UI), else 403, whatever the route or method. CLI and TUI
-  clients send no `Origin`. A listener bound wider (with a password) keeps
-  only the CORS and credential checks (`httpapi/middleware/host-guard.ts`).
+  clients send no `Origin` (`httpapi/middleware/host-guard.ts`). A reverse proxy
+  that rewrites `Host` needs its public origin in `cors`.
 - **Provider keys file.** `auth.json` is written to a sibling temp file
   created with mode `0600` and renamed over the old one (Windows ignores the
   mode; the file inherits the profile ACL, and a rename blocked by a brief
@@ -303,8 +332,13 @@ RunAsNode.
   matches the session export limit and leaves room for base64 image
   attachments. `POST /log` truncates messages and drops oversized metadata.
 - **CodeMode.** The `execute` tool runs with a 10 minute timeout, 100 child
-  tool calls and 64 KB of output. The interpreter rejects `repeat` and `pad*`
-  results longer than 16M characters.
+  tool calls and 64 KB of output. The interpreter rejects built strings over
+  16M characters and arrays over 4M items (concatenation, templates, `join`,
+  `replace`, `JSON.stringify`, spread and `Array.from` included), and stops any
+  regular expression after one second with a `node:vm` timeout, which needs no
+  worker thread. Bun's engine gives up on runaway patterns by itself and
+  reports no match. Windows, UNC and POSIX paths are redacted from logs and
+  tool errors.
 
 ## Outbound network endpoints
 
@@ -353,6 +387,19 @@ the OpenCode console, and share or install endpoints (`github`, `pr`,
 `export`, `import`). The remaining CLI in `packages/tenon/src/index.ts`
 runs only from source for development (`serve`, `generate`, `mcp`, `debug`,
 `providers`, `agent`, `models`, `session`, `db`) and isn't shipped.
+
+### Fetches on behalf of a model or a config
+
+`webfetch` (both runners) and remote instruction URLs go through one transport,
+`core/src/net/public-web.ts`. It refuses loopback, private, link-local, CGNAT,
+unique-local, multicast, reserved and cloud metadata addresses, including IPv4
+carried inside IPv6 (`core/src/net/address-guard.ts`). Each redirect hop is
+checked again, and the socket connects to the address that was checked, so a
+name can't be re-resolved in between. When a proxy applies to the URL, the
+proxy does the DNS lookup, so only literal addresses, `localhost` names and
+metadata names can be refused there; the proxy owns the rest. Local dev servers
+stay reachable through the in-app browser and the shell. A remote instruction
+over 256 KB is not loaded.
 
 ## Harness CLI updates
 
@@ -788,8 +835,15 @@ logged but keep Codex's wording). A Session whose agent the Location no longer
 defines is checked against the default agent's rules; only a Location with no
 selectable agent denies everything.
 
-Known gaps: interrupting a Run doesn't stop the tasks it delegated. An ACP
-agent without HTTP MCP support gets neither delegation nor `ask_user`.
+An ACP agent without HTTP MCP support reaches MCP servers through a stdio
+bridge process. The bridge gets only a `127.0.0.1` address with a random
+256-bit path; `core/src/harness/mcp-relay.ts` adds the configured headers in
+the server's own process, accepts only `POST` on a known path, and closes with
+the session. The agent and its other child processes can still read that
+address and use the server while the session is open, but they never hold the
+credential itself.
+
+Known gaps: interrupting a Run doesn't stop the tasks it delegated.
 
 ### Computer use through the Cua Driver
 
@@ -1869,8 +1923,8 @@ managed in Settings › Servers › Phone access.
   `timingSafeEqual`, without stopping at the first match. Tokens travel only
   in `Authorization: Bearer`. A token in a query string is never read as a
   device token: `auth_token` is only ever decoded as the Basic password
-  credential, and `ticket` only as a terminal or stream ticket, so either
-  answers 401.
+  credential on the web page load, and `ticket` only as a terminal or stream
+  ticket, so either answers 401 on an API route.
 - **Pairing codes.** The owner asks for a code with
   `POST /api/remote/pairing-code` (password required). A code is eight
   characters from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no `0`, `O`, `1` or
@@ -1987,7 +2041,12 @@ managed in Settings › Servers › Phone access.
 - **Transport.** The link is plain HTTP on a network the user trusts (a
   local network or a VPN) until a later phase adds a relay. Anyone who can
   watch that network can read the token, the tickets and every thread the
-  phone reads, and can replay the token until it is revoked.
+  phone reads, and can replay the token until it is revoked. Turning the
+  listener on for an address that isn't on a VPN interface (or in Tailscale's
+  ranges) needs an explicit acknowledgement; a listener already enabled keeps
+  working. The listener refuses bodies over 32 MiB (4 KiB for
+  `/remote/pair`) with 413, and more than five pairing attempts a minute from
+  one address with 429, in front of the server's shared limit.
 
 ### Companion scope table
 
@@ -2330,7 +2389,7 @@ sanitizing, is the control (`session-ui/src/components/design-fence.ts`,
   document and before the frame joins the page. No `allow-same-origin`, so the
   frame has an opaque origin and can't reach the renderer, its storage or
   `window.api`; no top navigation, popups, forms or modals.
-- The `srcdoc` starts with the CSP `default-src 'none'; style-src
+- The document starts with the CSP `default-src 'none'; style-src
   'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src
   data:` (`DESIGN_CSP`), ahead of anything from the page, so the frame can't
   fetch, load remote resources or submit. After it come
@@ -2520,19 +2579,26 @@ behind the managed server's usual auth; the phone companion is denied all three.
   the binary formats the viewers show get a URL: PDF, video, spreadsheets,
   Word, raster images, audio and `.glb`/`.gltf` models. Markup (`.svg`,
   `.html`) and other text never do; the renderer reads those through the
-  server. Responses allow CORS only for `oc://renderer` and the numeric-port
-  dev origins, and everything but PDFs (which Chromium's viewer renders) carries
+  server. Responses allow CORS only for `oc://renderer` and, unpackaged, the dev
+  server's origin, and everything but PDFs (which Chromium's viewer renders) carries
   `Content-Security-Policy: default-src 'none'`. On desktop a PDF the handler
   refuses is not shown at all; elsewhere a `data:` URL is built only when the
   server's MIME type matches the viewer.
 - **Embedded browser.** Pages run in a `WebContentsView` in the
   `persist:tenon-browser` session: no cookies or storage shared with the app,
   every permission denied, `window.open` loads in place, and only http(s)
-  navigations. Requests to the app's own server are cancelled, by origin and by
+  navigations. Requests to the app's own server, the agent bridge and the mail
+  endpoint are cancelled, by origin and by
   port under every loopback name (`localhost` and `*.localhost`, all of
   `127.0.0.0/8`, `0.0.0.0`, `[::]`, `[::1]` and IPv4-mapped loopback), so a page
   can't reach its API. The element
-  picker and snapshots run in an isolated world the page can't see.
+  picker and the agent's snapshot, click and type run in an isolated world the
+  page can't see or redefine.
+- **Devices and app launching.** Every `adb`, `simctl` and `idb` call checks
+  the device ID against a strict pattern. `check-app-exists` and
+  `resolve-app-path` answer only for the apps in the "Open in" list. An agent's
+  `device_install` installs a build from inside the project folder (after
+  resolving links); anything else needs the user's yes in a native dialog.
 - **Agent bridge.** A loopback HTTP server in main (`127.0.0.1:0`) takes
   browser and device tool calls. It requires a 256-bit bearer token passed only
   in the server process's environment (harness processes get an allow-listed
@@ -2772,9 +2838,16 @@ folder stays unapproved. Until a folder is approved:
   and its skills there aren't loaded, because custom code and skill folders run
   or widen access as the user.
 - The keys `mcp`, `plugin`, `lsp`, `formatter`, `provider`, `shell`,
-  `references`, `skills`, `permissions`, `agents`, `default_agent` and
-  `experimental` are dropped, and `instructions` entries that are
-  absolute, home-relative or climb with `..` are dropped.
+  `references`, `skills`, `agent(s)`, `mode`, `default_agent` and
+  `experimental` are dropped, and `instructions` entries that are URLs,
+  absolute, home-relative or climb with `..` are dropped. A project instruction
+  file, or an `AGENTS.md` found by walking up, that is a symlink leaving the
+  folder is not read (`tenon/src/session/instruction.ts`).
+- Permission rules only tighten: `deny` entries in `permission(s)` and `false`
+  entries in the legacy `tools` map stay, and every `allow` and `ask` is
+  dropped (an `ask` could otherwise soften the user's own `deny`). A project
+  `deny` is laid over the finished config (`ConfigTrust.restrictV1`), so it
+  never replaces one of the user's rules with a narrower one.
 - `{env:}` and `{file:}` stay as literal text, so a config can't put a secret
   in a URL or header. A file that only decodes once its variables expand, such
   as one with a number supplied by `{env:}`, is skipped until approval, so its
@@ -2784,8 +2857,9 @@ folder stays unapproved. Until a folder is approved:
   (`ConfigTrust.commandsV1`). That block runs in a shell without asking each
   time the command is used, and a project command can replace a built-in one
   such as `/review`. Commands that only send text still load.
-- Its `.tenon`/`.opencode` `agent(s)` and `command(s)` folders aren't read, so
-  it can't replace a built-in agent or widen what one may do. In every folder,
+- Its `.tenon`/`.opencode` `agent(s)` and `mode(s)` files aren't applied (and,
+  for the V2 runner, `command(s)` folders aren't read), so it can't replace a
+  built-in agent or widen what one may do. In every folder,
   an agent or command file that is a symlink resolving outside its folder is
   skipped.
 - Skills under the folder's own `.claude` and `.agents` folders (inside the
@@ -2794,7 +2868,8 @@ folder stays unapproved. Until a folder is approved:
 - Nothing is written into the folder: no `$schema` line, `.gitignore` or
   dependency install.
 
-Other keys, such as `model` and `username`, still apply. The user's own `~/.tenon` and
+Other keys, such as `model` and `username`, still apply. Everything dropped is
+named in `withheld`, so the trust prompt offers it. The user's own `~/.tenon` and
 `~/.opencode` are never project folders, even when a folder with no repository
 walks up past them. A linked Git worktree is its own folder, so it needs its own
 approval. When something was withheld, `GET /config/trust` names it and the app
@@ -2828,6 +2903,15 @@ publish of that package runs on the next load. Before approval no project
 plugin installs at all. Some built-in language servers (Biome, oxc) start the
 binary in the folder's own `node_modules/.bin` whether or not it is approved
 (`tenon/src/lsp/server.ts`); that is upstream behaviour and isn't gated yet.
+
+### Shell arguments
+
+A terminal that runs a `.cmd` or `.bat` file goes through `cmd.exe` named by the
+host's own `ComSpec`, never one from the request's environment, with `/c call`.
+Arguments that could leave cmd's quoting (`"`, `%`, a line break, or an
+unspaced `& | < > ^`) are refused (`core/src/pty.ts`). Agent shell commands on
+`bash` and `zsh` are passed to `eval` as a positional argument, so they are
+expanded once.
 
 ### Windows command lookup
 
@@ -2899,12 +2983,14 @@ fix lands.
   and string values (`assertStoreKey` in `store-name.ts`). The stores behind it
   are prototype-free objects, and a failed disk write is dropped instead of
   crashing main (`write-behind-store.ts`).
-- Server authorization also accepts an `auth_token` query parameter, so the
-  credential can appear in URLs. Desktop main-process logs record only the
-  scheme and host of blocked and rejected URLs, never the query string. The
-  parameter remains for v1 PTY WebSockets, which can't send headers; the web
-  entry strips it from the address bar on load, the workspace proxy never
-  forwards it, and v2 PTY sockets use one-time tickets instead. The
+- API routes take the server credential only from the `Authorization` header;
+  sockets use one-time tickets. The web UI's page load still accepts an
+  `auth_token` link (a browser can't set headers on a link), and the web client
+  sends `auth_token` on a v1 PTY socket only when the server has no ticket
+  endpoint. The web entry strips it from the address bar on load, the workspace
+  proxy never forwards it, and its error log drops query strings. Desktop
+  main-process logs record only the scheme and host of blocked and rejected
+  URLs, never the query string. The
   desktop no longer records a Chromium NetLog, which captured full URLs, and
   the debug-log export skips any `.netlog` file. Crashpad minidumps hold
   process memory, so the export lists them in `crashpad.json` (name, size,
