@@ -54,7 +54,7 @@ import { useCommandCentre } from "@/features/command-centre/command-centre"
 import { sessionFromPath } from "@/features/agent-writes/store"
 import { usePlatform } from "@/context/platform"
 import { showToast } from "@/utils/toast"
-import type { CardSummary, ThreadState } from "@/features/second-brain/sidebar-grouping"
+import { lastUpdate, type CardSummary, type ThreadState } from "@/features/second-brain/sidebar-grouping"
 import type { FinishMark } from "@/features/second-brain/thread-finish"
 import { descendantCount, projectForDirectory, type ThreadNode } from "@/features/second-brain/sidebar-threads"
 import { createFreshItems } from "@/utils/fresh-items"
@@ -62,9 +62,14 @@ import { sessionPinnedAt } from "@/utils/session"
 import { sessionOrigin } from "@/features/command-centre/hub-model"
 import { sessionHref } from "@/utils/session-route"
 import { sessionTitle } from "@/utils/session-title"
+import { createVisibleInterval } from "@/utils/visible-interval"
+import { sidebarRowCue, type CompactTimePart } from "@/components/sidebar/sidebar-row-cue"
 
 const rowClass =
-  "group/row relative grid h-8 w-full min-w-0 shrink-0 cursor-default items-center overflow-hidden rounded-[8px] bg-transparent text-left type-control text-v2-text-text-muted transition-[color] duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base active:bg-v2-overlay-simple-overlay-pressed data-[selected]:bg-v2-overlay-simple-overlay-pressed data-[selected]:text-v2-text-text-base data-[selected]:hover:bg-v2-overlay-simple-overlay-pressed data-[selected]:[font-weight:600] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:-outline-offset-2 has-[>button:focus-visible]:outline-v2-border-border-focus motion-reduce:transition-none"
+  "group/row relative grid h-[34px] w-full min-w-0 shrink-0 cursor-default items-center overflow-hidden rounded-[8px] bg-transparent text-left type-control text-v2-text-text-muted transition-[color] duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base active:bg-v2-overlay-simple-overlay-pressed data-[selected]:bg-v2-overlay-simple-overlay-pressed data-[selected]:text-v2-text-text-base data-[selected]:hover:bg-v2-overlay-simple-overlay-pressed data-[selected]:[font-weight:600] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:-outline-offset-2 has-[>button:focus-visible]:outline-v2-border-border-focus motion-reduce:transition-none"
+
+const captionRowClass =
+  "group/row relative grid h-7 w-full min-w-0 shrink-0 cursor-default items-center overflow-hidden rounded-[7px] bg-transparent text-left transition-[color] duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover active:bg-v2-overlay-simple-overlay-pressed data-[selected]:bg-v2-overlay-simple-overlay-pressed data-[selected]:hover:bg-v2-overlay-simple-overlay-pressed focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus has-[>button:focus-visible]:outline has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:-outline-offset-2 has-[>button:focus-visible]:outline-v2-border-border-focus motion-reduce:transition-none"
 
 const headerActionsClass =
   "flex w-0 items-center gap-0.5 overflow-hidden group-hover/row:w-auto group-hover/row:pr-0.5 focus-within:w-auto focus-within:pr-0.5 has-[[data-expanded]]:w-auto has-[[data-expanded]]:pr-0.5"
@@ -164,6 +169,8 @@ export function SecondBrainSidebar() {
   }
   const routing = useIsRouting()
   const [pressed, setPressed] = createSignal<string>()
+  const [now, setNow] = createSignal(Date.now())
+  createVisibleInterval(() => setNow(Date.now()), 60_000)
   const openPage = (id: string, href: string) => {
     setPressed(id)
     navigate(href)
@@ -282,7 +289,7 @@ export function SecondBrainSidebar() {
                     fallback={
                       <>
                         <ProjectsFailed ctrl={ctrl} />
-                        <GroupedCards ctrl={ctrl} />
+                        <GroupedCards ctrl={ctrl} now={now()} />
                       </>
                     }
                   >
@@ -292,6 +299,7 @@ export function SecondBrainSidebar() {
                         id={COMMAND_GROUP}
                         label={language.t("secondBrain.sidebar.command")}
                         threads={ctrl.groups().command}
+                        now={now()}
                         onNewThread={() => navigate("/command")}
                       />
                     </Show>
@@ -301,6 +309,7 @@ export function SecondBrainSidebar() {
                           ctrl={ctrl}
                           project={project}
                           threads={ctrl.projectThreads().get(project.id) ?? []}
+                          now={now()}
                         />
                       )}
                     </For>
@@ -315,6 +324,7 @@ export function SecondBrainSidebar() {
                       id={BRAIN_GROUP}
                       label={workspaceLabel()}
                       threads={ctrl.groups().workspace}
+                      now={now()}
                       onNewThread={ctrl.newBrainThread}
                       archivedDirectory={ctrl.brainDirectory()}
                     />
@@ -618,7 +628,7 @@ function SelectionGlide(props: ParentProps<{ ctrl: SidebarController }>) {
       id="sidebar-threads"
       role="tabpanel"
       aria-labelledby={`sidebar-tab-${props.ctrl.grouping()}`}
-      class="relative flex flex-col gap-0.5"
+      class="relative flex flex-col gap-6 pt-3"
     >
       {props.children}
     </div>
@@ -632,7 +642,7 @@ function ThreadStatusMark(props: { state: ThreadState }) {
       <Match when={props.state === "approval"}>
         <span
           data-sidebar-status="approval"
-          class="flex shrink-0 items-center text-v2-state-fg-warning"
+          class="sidebar-mark-pop flex shrink-0 items-center text-v2-state-fg-warning"
           role="img"
           aria-label={language.t("secondBrain.activity.run.approval")}
         >
@@ -658,7 +668,7 @@ function ThreadFinishMark(props: { mark: FinishMark | undefined }) {
       <Match when={props.mark === "reply"}>
         <span
           data-sidebar-status="reply"
-          class="flex shrink-0 items-center text-v2-icon-icon-accent"
+          class="sidebar-mark-pop flex shrink-0 items-center text-v2-icon-icon-accent"
           role="img"
           aria-label={language.t("secondBrain.sidebar.finish.reply")}
           title={language.t("secondBrain.sidebar.finish.reply")}
@@ -669,7 +679,7 @@ function ThreadFinishMark(props: { mark: FinishMark | undefined }) {
       <Match when={props.mark === "done"}>
         <span
           data-sidebar-status="done"
-          class="flex shrink-0 items-center text-v2-state-fg-success"
+          class="sidebar-mark-pop flex shrink-0 items-center text-v2-state-fg-success"
           role="img"
           aria-label={language.t("secondBrain.sidebar.finish.done")}
           title={language.t("secondBrain.sidebar.finish.done")}
@@ -680,7 +690,7 @@ function ThreadFinishMark(props: { mark: FinishMark | undefined }) {
       <Match when={props.mark === "failed"}>
         <span
           data-sidebar-status="failed"
-          class="flex shrink-0 items-center text-v2-text-text-critical"
+          class="sidebar-mark-pop flex shrink-0 items-center text-v2-text-text-critical"
           role="img"
           aria-label={language.t("secondBrain.sidebar.finish.failed")}
           title={language.t("secondBrain.sidebar.finish.failed")}
@@ -719,14 +729,33 @@ function SidebarCard(props: ComponentProps<"div"> & { cardID: string; label: str
           ? language.plural("secondBrain.sidebar.cardRunning", running(), { name: local.label, count: running() })
           : local.label
       }
-      class="relative flex shrink-0 flex-col"
+      class="relative flex shrink-0 flex-col gap-1"
     >
       {local.children}
     </div>
   )
 }
 
-function GroupedCards(props: { ctrl: SidebarController }) {
+function formatCompactTime(part: CompactTimePart, t: ReturnType<typeof useLanguage>["t"]) {
+  if (part.unit === "now") return t("secondBrain.sidebar.time.now")
+  if (part.unit === "minutes") return t("secondBrain.sidebar.time.minutes", { count: part.count })
+  if (part.unit === "hours") return t("secondBrain.sidebar.time.hours", { count: part.count })
+  if (part.unit === "days") return t("secondBrain.sidebar.time.days", { count: part.count })
+  return t("secondBrain.sidebar.time.weeks", { count: part.count })
+}
+
+function threadFolderName(ctrl: SidebarController, session: Session, commandLabel: string) {
+  if (sessionOrigin(session)?.commandCentre) return commandLabel
+  const matched = projectForDirectory(ctrl.projects(), session.directory)?.name
+  if (matched) return matched
+  const brain = ctrl.brainDirectory()
+  return displayName({
+    worktree: brain ?? session.directory,
+    name: brain ? ctrl.workspaceName(brain) : undefined,
+  })
+}
+
+function GroupedCards(props: { ctrl: SidebarController; now: number }) {
   const language = useLanguage()
   return (
     <For
@@ -735,35 +764,37 @@ function GroupedCards(props: { ctrl: SidebarController }) {
         <p class="px-3 py-1 type-meta text-v2-text-text-muted">{language.t("secondBrain.sidebar.noThreads")}</p>
       }
     >
-      {(id) => <GroupedCard ctrl={props.ctrl} id={id as keyof typeof groupedCardLabel} />}
+      {(id) => <GroupedCard ctrl={props.ctrl} id={id as keyof typeof groupedCardLabel} now={props.now} />}
     </For>
   )
 }
 
-function GroupedCard(props: { ctrl: SidebarController; id: keyof typeof groupedCardLabel }) {
+function GroupedCard(props: { ctrl: SidebarController; id: keyof typeof groupedCardLabel; now: number }) {
   const language = useLanguage()
   const card = () => props.ctrl.card(props.id)
   const open = () => props.ctrl.expanded(props.id)
   const label = () => language.t(groupedCardLabel[props.id])
   return (
     <SidebarCard cardID={props.id} label={label()} summary={card()?.summary}>
-      <div class={`${rowClass} grid-cols-[1fr]`}>
+      <div class={`${captionRowClass} grid-cols-[1fr]`}>
         <button
           type="button"
-          class="flex h-8 min-w-0 items-center gap-1.5 pl-3 pr-3 text-left focus-visible:outline-none"
+          class="flex h-7 min-w-0 items-center gap-1.5 pl-2 pr-1.5 text-left focus-visible:outline-none"
           aria-expanded={open()}
           onClick={() => props.ctrl.toggleExpanded(props.id)}
         >
-          <Chevron open={open()} />
-          <span class="min-w-0 flex-1 truncate type-section text-v2-text-text-base">{label()}</span>
+          <span class="min-w-0 flex-1 truncate type-caption tracking-[0.02em] text-v2-text-text-faint [font-weight:600] transition-colors duration-short ease-standard group-hover/row:text-v2-text-text-base motion-reduce:transition-none">
+            {label()}
+          </span>
           <CardMarks summary={card()?.summary} />
-          <span class="shrink-0 type-meta text-v2-text-text-muted">{card()?.summary.total ?? 0}</span>
+          <span class="shrink-0 type-caption text-v2-text-text-faint tabular-nums">{card()?.summary.total ?? 0}</span>
+          <Chevron open={open()} />
         </button>
       </div>
       <Reveal open={open()} variant="even">
         <Show
           when={props.id === "attention:needs" || props.id === "attention:running"}
-          fallback={<ThreadList ctrl={props.ctrl} threads={card()?.threads ?? []} />}
+          fallback={<ThreadList ctrl={props.ctrl} threads={card()?.threads ?? []} now={props.now} showProject />}
         >
           <InboxCards ctrl={props.ctrl} threads={card()?.threads ?? []} />
         </Show>
@@ -776,22 +807,13 @@ function InboxCards(props: { ctrl: SidebarController; threads: ThreadNode<Sessio
   const language = useLanguage()
   const fresh = createFreshItems()
   return (
-    <div class="flex flex-col gap-1.5 px-1 pb-2 pt-0.5">
+    <div class="flex flex-col gap-1.5 pb-1 pl-3 pr-0.5 pt-0.5">
       <For each={props.threads}>
         {(node) => {
           const enter = fresh(node.session.id)
           const approach = warmOnApproach(props.ctrl, () => node.session.id)
           const state = () => props.ctrl.subtreeState(node)
-          const folder = () => {
-            const brain = props.ctrl.brainDirectory()
-            return (
-              projectForDirectory(props.ctrl.projects(), node.session.directory)?.name ??
-              displayName({
-                worktree: brain ?? node.session.directory,
-                name: brain ? props.ctrl.workspaceName(brain) : undefined,
-              })
-            )
-          }
+          const folder = () => threadFolderName(props.ctrl, node.session, language.t("secondBrain.sidebar.command"))
           return (
             <button
               type="button"
@@ -852,7 +874,7 @@ function openRowMenu(event: MouseEvent, open: (value: true) => void) {
 function Chevron(props: { open: boolean }) {
   return (
     <span
-      class="flex size-4 items-center justify-center text-v2-icon-icon-muted transition-transform duration-medium ease-standard motion-reduce:transition-none"
+      class="flex size-4 shrink-0 items-center justify-center text-v2-icon-icon-muted opacity-60 transition-transform duration-medium ease-standard motion-reduce:transition-none"
       classList={{ "-rotate-90": !props.open }}
     >
       <Icon name="chevron-down" size="small" />
@@ -860,7 +882,12 @@ function Chevron(props: { open: boolean }) {
   )
 }
 
-function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectItem; threads: ThreadNode<Session>[] }) {
+function ProjectGroup(props: {
+  ctrl: SidebarController
+  project: SidebarProjectItem
+  threads: ThreadNode<Session>[]
+  now: number
+}) {
   const language = useLanguage()
   const dialog = useDialog()
   const platform = usePlatform()
@@ -913,17 +940,17 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
       summary={summary()}
     >
       <div
-        class={`${rowClass} grid-cols-[minmax(0,1fr)_auto]`}
+        class={`${captionRowClass} grid-cols-[minmax(0,1fr)_auto]`}
         data-selected={props.ctrl.activeProjectID() === props.project.id && !open() ? "" : undefined}
         onContextMenu={(event) => openRowMenu(event, setMenuOpen)}
       >
         <button
           type="button"
-          class="flex h-8 min-w-0 items-center gap-1.5 pl-3 pr-2 text-left focus-visible:outline-none"
+          class="flex h-7 min-w-0 items-center gap-1.5 pl-2 pr-1.5 text-left focus-visible:outline-none"
           aria-expanded={missing() ? undefined : open()}
           onClick={() => (missing() ? openResolve() : props.ctrl.toggleExpanded(props.project.id))}
         >
-          <Show when={missing()} fallback={<Chevron open={open()} />}>
+          <Show when={missing()}>
             <span
               data-sidebar-project-missing
               class="flex size-5 shrink-0 items-center justify-center rounded-[6px] bg-v2-state-bg-warning text-v2-state-fg-warning"
@@ -933,10 +960,10 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
             </span>
           </Show>
           <span
-            class="min-w-0 flex-1 truncate type-section"
+            class="min-w-0 flex-1 truncate type-caption tracking-[0.02em] [font-weight:600] transition-colors duration-short ease-standard group-hover/row:text-v2-text-text-base motion-reduce:transition-none"
             classList={{
-              "text-v2-text-text-muted": missing(),
-              "text-v2-text-text-base": !missing() && (props.ctrl.activeProjectID() !== props.project.id || open()),
+              "text-v2-text-text-faint": missing() || props.ctrl.activeProjectID() !== props.project.id || open(),
+              "text-v2-text-text-base": !missing() && props.ctrl.activeProjectID() === props.project.id && !open(),
             }}
           >
             {props.project.name}
@@ -944,6 +971,7 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
           <Show when={!missing()}>
             <span class="flex shrink-0 items-center gap-1.5">
               <CardMarks summary={summary()} />
+              <Chevron open={open()} />
             </span>
           </Show>
         </button>
@@ -1041,7 +1069,7 @@ function ProjectGroup(props: { ctrl: SidebarController; project: SidebarProjectI
       </div>
       <Show when={!missing()}>
         <Reveal open={open()} variant="even">
-          <ThreadList ctrl={props.ctrl} threads={props.threads} />
+          <ThreadList ctrl={props.ctrl} threads={props.threads} now={props.now} />
         </Reveal>
       </Show>
     </SidebarCard>
@@ -1053,6 +1081,7 @@ function ThreadGroup(props: {
   id: string
   label: string
   threads: ThreadNode<Session>[]
+  now: number
   onNewThread?: () => void
   archivedDirectory?: string
 }) {
@@ -1064,19 +1093,21 @@ function ThreadGroup(props: {
   return (
     <SidebarCard data-sidebar-group={props.id} cardID={props.id} label={props.label} summary={summary()}>
       <div
-        class={`${rowClass} grid-cols-[minmax(0,1fr)_auto]`}
+        class={`${captionRowClass} grid-cols-[minmax(0,1fr)_auto]`}
         onContextMenu={(event) => props.archivedDirectory && openRowMenu(event, setMenuOpen)}
       >
         <button
           type="button"
-          class="flex h-8 min-w-0 items-center gap-1.5 pl-3 pr-3 text-left focus-visible:outline-none"
+          class="flex h-7 min-w-0 items-center gap-1.5 pl-2 pr-1.5 text-left focus-visible:outline-none"
           aria-expanded={open()}
           onClick={() => props.ctrl.toggleExpanded(props.id)}
         >
-          <Chevron open={open()} />
-          <span class="min-w-0 flex-1 truncate type-section text-v2-text-text-base">{props.label}</span>
+          <span class="min-w-0 flex-1 truncate type-caption tracking-[0.02em] text-v2-text-text-faint [font-weight:600] transition-colors duration-short ease-standard group-hover/row:text-v2-text-text-base motion-reduce:transition-none">
+            {props.label}
+          </span>
           <span class="flex shrink-0 items-center gap-1.5">
             <CardMarks summary={summary()} />
+            <Chevron open={open()} />
           </span>
         </button>
         <div class={headerActionsClass}>
@@ -1123,31 +1154,104 @@ function ThreadGroup(props: {
         </div>
       </div>
       <Reveal open={open()} variant="even">
-        <ThreadList ctrl={props.ctrl} threads={props.threads} />
+        <ThreadList ctrl={props.ctrl} threads={props.threads} now={props.now} />
       </Reveal>
     </SidebarCard>
   )
 }
 
-function ThreadList(props: { ctrl: SidebarController; threads: ThreadNode<Session>[] }) {
+function ThreadList(props: {
+  ctrl: SidebarController
+  threads: ThreadNode<Session>[]
+  now: number
+  showProject?: boolean
+}) {
   const language = useLanguage()
   const fresh = createFreshItems()
   return (
-    <div class="flex flex-col">
+    <div class="flex flex-col gap-0.5 pl-3">
       <For each={props.threads}>
         {(node) => {
           const enter = fresh(node.session.id)
-          return <ThreadRow ctrl={props.ctrl} node={node} depth={0} enter={enter} />
+          return (
+            <ThreadRow
+              ctrl={props.ctrl}
+              node={node}
+              depth={0}
+              now={props.now}
+              showProject={props.showProject}
+              enter={enter}
+            />
+          )
         }}
       </For>
       <Show when={props.threads.length === 0}>
-        <p class="py-1 pl-8 type-meta text-v2-text-text-muted">{language.t("secondBrain.sidebar.noThreads")}</p>
+        <p class="py-1 pl-[30px] type-meta text-v2-text-text-faint">{language.t("secondBrain.sidebar.noThreads")}</p>
       </Show>
     </div>
   )
 }
 
-function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; depth: number; enter?: boolean }) {
+function ThreadRowCue(props: {
+  ctrl: SidebarController
+  node: ThreadNode<Session>
+  state: ThreadState
+  finish: FinishMark | undefined
+  active: boolean
+  showProject?: boolean
+  now: number
+  hidden: boolean
+}) {
+  const language = useLanguage()
+  const cue = createMemo(() =>
+    sidebarRowCue({
+      state: props.state,
+      finish: props.finish,
+      active: props.active,
+      showProject: !!props.showProject,
+      projectLabel: props.showProject
+        ? threadFolderName(props.ctrl, props.node.session, language.t("secondBrain.sidebar.command"))
+        : undefined,
+      updatedAt: lastUpdate(props.node.session),
+      now: props.now,
+    }),
+  )
+  const text = () => {
+    const value = cue()
+    if (value.kind === "approval") return language.t("secondBrain.sidebar.cue.approve")
+    if (value.kind === "reply") return language.t("secondBrain.sidebar.cue.reply")
+    if (value.kind === "done") return language.t("secondBrain.sidebar.cue.done")
+    if (value.kind === "failed") return language.t("secondBrain.sidebar.cue.failed")
+    if (value.kind === "project") return value.label
+    return formatCompactTime(value.value, language.t)
+  }
+  return (
+    <span
+      data-sidebar-cue={cue().kind}
+      class="pointer-events-none truncate type-caption tabular-nums transition-opacity duration-exit-small ease-standard group-hover/row:opacity-0 group-has-[:focus-visible]/row:opacity-0 [@media(pointer:coarse)]:group-data-[selected]/row:opacity-0 motion-reduce:transition-none"
+      classList={{
+        "opacity-0": props.hidden,
+        "text-v2-state-fg-warning [font-weight:500]": cue().kind === "approval",
+        "text-v2-icon-icon-accent [font-weight:500]": cue().kind === "reply",
+        "text-v2-state-fg-success [font-weight:500]": cue().kind === "done",
+        "text-v2-text-text-critical [font-weight:500]": cue().kind === "failed",
+        "max-w-[74px] text-v2-text-text-faint": cue().kind === "project",
+        "text-v2-text-text-faint": cue().kind === "time",
+      }}
+    >
+      {text()}
+    </span>
+  )
+}
+
+function ThreadRow(props: {
+  ctrl: SidebarController
+  node: ThreadNode<Session>
+  depth: number
+  now: number
+  showProject?: boolean
+  enter?: boolean
+}) {
   const language = useLanguage()
   const [editing, setEditing] = createSignal(false)
   const session = () => props.node.session
@@ -1159,13 +1263,14 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
   const title = () => sessionTitle(session().title) || session().id
   const untitled = () => !session().title || sessionTitle(session().title) !== session().title
   const pinned = () => sessionPinnedAt(session()) !== undefined
-  const done = () =>
-    props.ctrl.subtreeState(props.node) === "idle" && !active() && props.ctrl.finishOf(session()) === "done"
+  const state = () => props.ctrl.subtreeState(props.node)
+  const finish = () => props.ctrl.finishOf(session())
+  const hot = () => state() !== "idle" || (!active() && finish() !== undefined)
   const childrenOpen = () => props.ctrl.childrenOpen(props.node)
   let saved = false
   let input: HTMLInputElement | undefined
   let renameFromMenu = false
-  const finish = (value: string | undefined) => {
+  const finishRename = (value: string | undefined) => {
     if (saved) return
     saved = true
     renameFromMenu = false
@@ -1188,45 +1293,22 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
 
   return (
     <div class="relative flex flex-col" data-sidebar-thread-depth={props.depth}>
-      <Show when={isChild()}>
-        <span
-          aria-hidden="true"
-          class="pointer-events-none absolute -left-[10px] top-[14px] h-px w-[8px] bg-v2-border-border-muted"
-        />
-      </Show>
       <div
         data-sidebar-thread={session().id}
         data-selected={active() ? "" : undefined}
-        class={`${rowClass} grid-cols-[1fr_auto] ${props.enter ? "animate-enter" : ""}`}
+        class={`${rowClass} grid-cols-[minmax(0,1fr)_auto] gap-1 pl-2 pr-1.5 ${props.enter ? "animate-enter" : ""}`}
         classList={{
-          "!h-7 text-[12.5px]": isChild(),
-          "pl-[26px]": !isChild(),
-          "pl-[22px]": isChild() && hasChildren(),
-          "pl-1.5": isChild() && !hasChildren(),
+          "!h-7 text-[12px]": isChild(),
         }}
         onContextMenu={(event) => openRowMenu(event, setMenuOpen)}
       >
-        <Show when={hasChildren()}>
-          <button
-            type="button"
-            data-sidebar-thread-children
-            class="absolute left-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus"
-            aria-expanded={childrenOpen()}
-            aria-label={language.t(
-              childrenOpen() ? "secondBrain.sidebar.hideSubthreads" : "secondBrain.sidebar.showSubthreads",
-            )}
-            onClick={() => props.ctrl.toggleChildren(props.node)}
-          >
-            <Chevron open={childrenOpen()} />
-          </button>
-        </Show>
         <Show
           when={editing()}
           fallback={
             <button
               type="button"
-              class="flex min-w-0 items-center gap-1.5 pr-1 text-left focus-visible:outline-none"
-              classList={{ "h-7 pl-1": isChild(), "h-8 pl-1.5": !isChild() }}
+              class="flex min-w-0 items-center gap-2 text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+              classList={{ "h-7": isChild(), "h-[34px]": !isChild() }}
               data-sidebar-thread-open
               aria-current={active() ? "page" : undefined}
               draggable="true"
@@ -1245,54 +1327,40 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
                 setEditing(true)
               }}
             >
-              <Show when={isChild()}>
-                <span aria-hidden="true" class="flex shrink-0 items-center text-v2-icon-icon-muted opacity-75">
-                  <Icon name="branch" size="small" />
-                </span>
-              </Show>
+              <span class="relative z-[1] flex w-3.5 shrink-0 items-center justify-center">
+                <Show
+                  when={state() !== "idle"}
+                  fallback={
+                    <Show when={!active()}>
+                      <ThreadFinishMark mark={finish()} />
+                    </Show>
+                  }
+                >
+                  <ThreadStatusMark state={state()} />
+                </Show>
+              </span>
               <span
                 class="min-w-0 flex-1 truncate"
                 classList={{
                   italic: untitled(),
-                  "text-v2-text-text-base [font-weight:500]": !isChild() && !active(),
-                  "text-v2-text-text-base": isChild() && done(),
+                  "text-v2-text-text-base [font-weight:500]": hot() && !active(),
+                  "text-v2-text-text-muted [font-weight:400] group-hover/row:text-v2-text-text-base":
+                    !hot() && !active(),
                 }}
               >
                 {title()}
               </span>
-              <Show when={childTotal() > 0}>
-                <span
-                  data-sidebar-subthread-count
-                  class="shrink-0 rounded-full bg-v2-background-bg-layer-02 px-1.5 py-px text-[11px] leading-[15px] [font-weight:500] text-v2-text-text-muted tabular-nums"
-                >
-                  {childTotal()}
-                </span>
-              </Show>
-              <Show when={pinned()}>
-                <span
-                  data-sidebar-pinned
-                  class="flex shrink-0 items-center text-v2-icon-icon-muted"
-                  role="img"
-                  aria-label={language.t("secondBrain.sidebar.pinned")}
-                >
-                  <Icon name="pin" size="small" />
-                </span>
-              </Show>
               <Show when={sessionOrigin(session())?.commandCentre}>
                 <TooltipV2 placement="right" value={language.t("secondBrain.sidebar.startedByCommandCentre")}>
                   <span
                     data-sidebar-command-centre
-                    class="flex shrink-0 items-center text-v2-icon-icon-muted"
+                    class="relative z-[1] flex shrink-0 items-center text-v2-icon-icon-muted"
                     role="img"
                     aria-label={language.t("secondBrain.sidebar.startedByCommandCentre")}
                   >
                     <Icon name="command-centre" size="small" />
                   </span>
                 </TooltipV2>
-              </Show>
-              <ThreadStatusMark state={props.ctrl.subtreeState(props.node)} />
-              <Show when={props.ctrl.subtreeState(props.node) === "idle" && !active()}>
-                <ThreadFinishMark mark={props.ctrl.finishOf(session())} />
               </Show>
             </button>
           }
@@ -1302,59 +1370,105 @@ function ThreadRow(props: { ctrl: SidebarController; node: ThreadNode<Session>; 
               input = el
               if (!renameFromMenu) queueMicrotask(() => el.select())
             }}
-            class="mx-1 h-7 min-w-0 rounded-full bg-v2-background-bg-base px-3 text-[13px] text-v2-text-text-base outline-none [box-shadow:inset_0_0_0_1px_var(--v2-border-border-base)] focus:[box-shadow:inset_0_0_0_2px_var(--v2-border-border-focus)]"
+            class="h-7 min-w-0 rounded-full bg-v2-background-bg-base px-3 text-[13px] text-v2-text-text-base outline-none [box-shadow:inset_0_0_0_1px_var(--v2-border-border-base)] focus:[box-shadow:inset_0_0_0_2px_var(--v2-border-border-focus)]"
             value={session().title ?? ""}
             aria-label={language.t("secondBrain.sidebar.renameThread")}
             onKeyDown={(event) => {
               event.stopPropagation()
-              if (event.key === "Enter") finish(event.currentTarget.value)
-              if (event.key === "Escape") finish(undefined)
+              if (event.key === "Enter") finishRename(event.currentTarget.value)
+              if (event.key === "Escape") finishRename(undefined)
             }}
-            onBlur={(event) => finish(event.currentTarget.value)}
+            onBlur={(event) => finishRename(event.currentTarget.value)}
           />
         </Show>
-        <div
-          class="flex items-center pr-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-data-[selected]/row:opacity-100 focus-within:opacity-100 motion-reduce:transition-none"
-          classList={{ "!opacity-100": menuOpen() }}
-        >
-          <MenuV2 gutter={4} modal={false} placement="bottom-start" open={menuOpen()} onOpenChange={setMenuOpen}>
-            <TooltipV2 placement="right" value={language.t("secondBrain.sidebar.threadActions")}>
-              <MenuV2.Trigger
-                as={IconButtonV2}
-                variant="ghost-muted"
-                size="normal"
-                class="focus-visible:!outline-offset-[-2px]"
-                icon={<Icon name="outline-dots" size="small" />}
-                aria-label={language.t("secondBrain.sidebar.threadActions")}
-              />
-            </TooltipV2>
-            <MenuV2.Portal>
-              <MenuV2.Content
-                onKeyDown={(event) => onThreadMenuKey(event, run, () => setMenuOpen(false))}
-                onCloseAutoFocus={() => {
-                  if (!renameFromMenu) return
-                  renameFromMenu = false
-                  queueMicrotask(() => {
-                    input?.focus()
-                    input?.select()
-                  })
-                }}
-              >
-                <ThreadMenuItems run={run} pinned={pinned()} />
-              </MenuV2.Content>
-            </MenuV2.Portal>
-          </MenuV2>
+        <div class="pointer-events-none relative z-[1] flex shrink-0 items-center gap-1">
+          <Show when={hasChildren()}>
+            <button
+              type="button"
+              data-sidebar-thread-children
+              class="pointer-events-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-v2-background-bg-layer-02 px-1.5 type-caption text-v2-text-text-muted tabular-nums transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base aria-expanded:bg-v2-overlay-simple-overlay-pressed aria-expanded:text-v2-text-text-base focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
+              aria-expanded={childrenOpen()}
+              aria-label={
+                childTotal() > 0
+                  ? language.plural(
+                      childrenOpen()
+                        ? "secondBrain.sidebar.hideSubthreadsCount"
+                        : "secondBrain.sidebar.showSubthreadsCount",
+                      childTotal(),
+                      { count: childTotal() },
+                    )
+                  : language.t(
+                      childrenOpen() ? "secondBrain.sidebar.hideSubthreads" : "secondBrain.sidebar.showSubthreads",
+                    )
+              }
+              onClick={() => props.ctrl.toggleChildren(props.node)}
+            >
+              <Show when={childTotal() > 0} fallback={<Chevron open={childrenOpen()} />}>
+                <span data-sidebar-subthread-count>{childTotal()}</span>
+              </Show>
+            </button>
+          </Show>
+          <Show when={pinned()}>
+            <span
+              data-sidebar-pinned
+              class="flex shrink-0 items-center text-v2-icon-icon-muted"
+              role="img"
+              aria-label={language.t("secondBrain.sidebar.pinned")}
+            >
+              <Icon name="pin" size="small" />
+            </span>
+          </Show>
+          <div class="relative flex min-w-6 shrink-0 items-center justify-end">
+            <ThreadRowCue
+              ctrl={props.ctrl}
+              node={props.node}
+              state={state()}
+              finish={finish()}
+              active={active()}
+              showProject={!isChild() && props.showProject}
+              now={props.now}
+              hidden={menuOpen()}
+            />
+            <div
+              class="pointer-events-none absolute right-0 flex items-center opacity-0 transition-opacity duration-exit-small ease-standard group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-has-[:focus-visible]/row:pointer-events-auto group-has-[:focus-visible]/row:opacity-100 [@media(pointer:coarse)]:group-data-[selected]/row:pointer-events-auto [@media(pointer:coarse)]:group-data-[selected]/row:opacity-100 motion-reduce:transition-none"
+              classList={{ "!pointer-events-auto !opacity-100": menuOpen() }}
+            >
+              <MenuV2 gutter={4} modal={false} placement="bottom-start" open={menuOpen()} onOpenChange={setMenuOpen}>
+                <TooltipV2 placement="right" value={language.t("secondBrain.sidebar.threadActions")}>
+                  <MenuV2.Trigger
+                    as={IconButtonV2}
+                    variant="ghost-muted"
+                    size="normal"
+                    class="focus-visible:!outline-offset-[-2px]"
+                    icon={<Icon name="outline-dots" size="small" />}
+                    aria-label={language.t("secondBrain.sidebar.threadActions")}
+                  />
+                </TooltipV2>
+                <MenuV2.Portal>
+                  <MenuV2.Content
+                    onKeyDown={(event) => onThreadMenuKey(event, run, () => setMenuOpen(false))}
+                    onCloseAutoFocus={() => {
+                      if (!renameFromMenu) return
+                      renameFromMenu = false
+                      queueMicrotask(() => {
+                        input?.focus()
+                        input?.select()
+                      })
+                    }}
+                  >
+                    <ThreadMenuItems run={run} pinned={pinned()} />
+                  </MenuV2.Content>
+                </MenuV2.Portal>
+              </MenuV2>
+            </div>
+          </div>
         </div>
       </div>
       <Show when={props.node.children.length > 0}>
-        <Reveal open={childrenOpen()}>
-          <div class="relative ml-[15px] flex flex-col gap-px pl-[10px]">
-            <span
-              aria-hidden="true"
-              class="pointer-events-none absolute bottom-3 left-0 top-0.5 w-px bg-v2-border-border-muted"
-            />
+        <Reveal open={childrenOpen()} variant="even">
+          <div class="flex flex-col gap-px py-0.5 pl-5">
             <For each={props.node.children}>
-              {(child) => <ThreadRow ctrl={props.ctrl} node={child} depth={props.depth + 1} />}
+              {(child) => <ThreadRow ctrl={props.ctrl} node={child} depth={props.depth + 1} now={props.now} />}
             </For>
           </div>
         </Reveal>

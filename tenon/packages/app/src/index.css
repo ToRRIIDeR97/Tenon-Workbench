@@ -373,6 +373,23 @@
   }
 }
 
+.sidebar-mark-pop {
+  animation: sidebar-mark-pop var(--v2-duration-short) var(--v2-ease-emphasized-decelerate) both;
+}
+
+@keyframes sidebar-mark-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.78);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-mark-pop {
+    animation: none;
+  }
+}
+
 @media (min-width: 48rem) {
   .titlebar-inset-top {
     padding-top: calc(var(--tenon-titlebar-height, 0px) + 0.5rem);

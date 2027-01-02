@@ -45,6 +45,8 @@ type PluralKey =
   | "secondBrain.modelProfiles.ruleCount"
   | "secondBrain.sessionTab.subagentsMissing"
   | "secondBrain.sidebar.cardRunning"
+  | "secondBrain.sidebar.showSubthreadsCount"
+  | "secondBrain.sidebar.hideSubthreadsCount"
   | "secondBrain.commandCentre.hub.projectsCount"
   | "secondBrain.commandCentre.hub.agentsCount"
   | "secondBrain.commandCentre.hub.tasksCount"
