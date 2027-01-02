@@ -219,9 +219,9 @@ export default function UsagePage() {
         column="dashboard"
         title={language.t("secondBrain.usage.title")}
         actions={
-          <div class="max-w-full overflow-x-auto no-scrollbar">
+          <div class="-m-1 max-w-full overflow-x-auto p-1 no-scrollbar">
             <SegmentedControlV2
-              class="[&_button]:px-2.5 @min-[440px]:[&_button]:px-3.5"
+              class="[&_button]:!px-2.5 @min-[440px]:[&_button]:!px-3.5"
               aria-label={language.t("secondBrain.usage.range.label")}
               value={range()}
               onChange={(value) => {
@@ -272,7 +272,7 @@ export default function UsagePage() {
             current={harnessOptions().find((option) => option.value === filter.harness)}
             value={(option) => (option.value ? `harness:${option.value}` : "all")}
             label={(option) => option.label}
-            class="w-full min-w-0 sm:!w-48"
+            class="!w-full min-w-0 sm:!w-48"
             sameWidth={false}
             onSelect={(option) => {
               if (!option) return
@@ -290,7 +290,7 @@ export default function UsagePage() {
             current={modelOptions().find((option) => option.value === filter.model)}
             value={(option) => (option.value ? `model:${option.value}` : "all")}
             label={(option) => option.label}
-            class="w-full min-w-0 sm:!w-56"
+            class="!w-full min-w-0 sm:!w-56"
             sameWidth={false}
             onSelect={(option) => {
               if (!option) return
@@ -355,31 +355,38 @@ export default function UsagePage() {
                   aria-label={language.t("secondBrain.usage.composition")}
                 >
                   <dl class="m-0 grid grid-cols-2 @min-[640px]:grid-cols-4">
-                    <div class="flex min-w-0 flex-col gap-0.5 px-3.5 py-3 sm:px-4">
-                      <dd data-slot="usage-total" class="m-0 type-display tabular-nums text-v2-text-text-base">
+                    <div class="flex min-w-0 flex-col-reverse justify-end gap-0.5 px-3.5 py-3 sm:px-4">
+                      <dt class="type-meta leading-4 text-v2-text-text-muted">{summaryLabel()}</dt>
+                      <dd
+                        data-slot="usage-total"
+                        class="m-0 type-page-title tabular-nums text-v2-text-text-base @min-[440px]:type-display"
+                      >
                         {tokens(total())}
                       </dd>
-                      <dt class="type-meta leading-4 text-v2-text-text-muted">{summaryLabel()}</dt>
                     </div>
-                    <div class="flex min-w-0 flex-col gap-0.5 border-l border-v2-border-border-muted px-3.5 py-3 sm:px-4">
-                      <dd class="m-0 type-display tabular-nums text-v2-text-text-base">
-                        {formatCost(value().cost, locale())}
-                      </dd>
+                    <div class="flex min-w-0 flex-col-reverse justify-end gap-0.5 border-l border-v2-border-border-muted px-3.5 py-3 sm:px-4">
                       <dt class="type-meta leading-4 text-v2-text-text-muted">
                         {language.t("secondBrain.usage.kpi.cost")}
                       </dt>
+                      <dd class="m-0 type-page-title tabular-nums text-v2-text-text-base @min-[440px]:type-display">
+                        {formatCost(value().cost, locale())}
+                      </dd>
                     </div>
-                    <div class="flex min-w-0 flex-col gap-0.5 border-t border-v2-border-border-muted px-3.5 py-3 sm:px-4 @min-[640px]:border-t-0 @min-[640px]:border-l">
-                      <dd class="m-0 type-display tabular-nums text-v2-text-text-base">{cacheShare()}</dd>
+                    <div class="flex min-w-0 flex-col-reverse justify-end gap-0.5 border-t border-v2-border-border-muted px-3.5 py-3 sm:px-4 @min-[640px]:border-t-0 @min-[640px]:border-l">
                       <dt class="type-meta leading-4 text-v2-text-text-muted">
                         {language.t("secondBrain.usage.kpi.cachedOf", { cached: tokens(value().totals.cacheRead) })}
                       </dt>
+                      <dd class="m-0 type-page-title tabular-nums text-v2-text-text-base @min-[440px]:type-display">
+                        {cacheShare()}
+                      </dd>
                     </div>
-                    <div class="flex min-w-0 flex-col gap-0.5 border-t border-l border-v2-border-border-muted px-3.5 py-3 sm:px-4 @min-[640px]:border-t-0">
-                      <dd class="m-0 type-display tabular-nums text-v2-text-text-base">{value().threads}</dd>
+                    <div class="flex min-w-0 flex-col-reverse justify-end gap-0.5 border-t border-l border-v2-border-border-muted px-3.5 py-3 sm:px-4 @min-[640px]:border-t-0">
                       <dt class="type-meta leading-4 text-v2-text-text-muted">
                         {language.t("secondBrain.usage.kpi.threads")}
                       </dt>
+                      <dd class="m-0 type-page-title tabular-nums text-v2-text-text-base @min-[440px]:type-display">
+                        {value().threads}
+                      </dd>
                     </div>
                   </dl>
                   <div class="flex flex-col gap-2.5 border-t border-v2-border-border-muted px-4 py-3">
@@ -431,37 +438,20 @@ export default function UsagePage() {
                       </span>
                     </div>
                   </div>
-                  <Show when={hovered() !== undefined && bars()[hovered()!]}>
-                    {(bar) => (
-                      <div
-                        class="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[var(--v2-radius-sm)] bg-v2-background-bg-layer-02 px-3 py-2 type-meta @min-[560px]:hidden"
-                        aria-live="polite"
-                      >
-                        <span class="text-v2-text-text-base [font-weight:600]">{dayRangeLabel(bar())}</span>
-                        <span class="text-v2-text-text-muted">
-                          {language.t("secondBrain.usage.day.total")}{" "}
-                          <span class="tabular-nums text-v2-text-text-base">{tokens(bar().total)}</span>
-                        </span>
-                        <span class="text-v2-text-text-muted">
-                          {language.t("secondBrain.usage.day.fresh")}{" "}
-                          <span class="tabular-nums text-v2-text-text-base">{tokens(bar().fresh)}</span>
-                        </span>
-                        <span class="text-v2-text-text-muted">
-                          {language.t("secondBrain.usage.day.cached")}{" "}
-                          <span class="tabular-nums text-v2-text-text-base">{tokens(bar().cached)}</span>
-                        </span>
-                      </div>
-                    )}
-                  </Show>
                   <div class="grid grid-cols-[auto_minmax(0,1fr)] items-stretch gap-x-3 gap-y-2">
                     <div
-                      class="flex flex-col justify-between py-0.5 text-right type-caption tabular-nums text-v2-text-text-muted select-none"
+                      class="relative mt-1 min-w-9 text-right type-caption tabular-nums text-v2-text-text-muted select-none"
                       aria-hidden="true"
                     >
-                      <span>{tokens(maxBar())}</span>
-                      <span>{tokens(Math.round((maxBar() * 2) / 3))}</span>
-                      <span>{tokens(Math.round(maxBar() / 3))}</span>
-                      <span>0</span>
+                      <span class="invisible block">{tokens(maxBar())}</span>
+                      <span class="absolute right-0 bottom-full translate-y-1/2 leading-none">{tokens(maxBar())}</span>
+                      <span class="absolute right-0 bottom-[66.6667%] translate-y-1/2 leading-none">
+                        {tokens(Math.round((maxBar() * 2) / 3))}
+                      </span>
+                      <span class="absolute right-0 bottom-[33.3333%] translate-y-1/2 leading-none">
+                        {tokens(Math.round(maxBar() / 3))}
+                      </span>
+                      <span class="absolute right-0 bottom-0 leading-none">0</span>
                     </div>
                     <div class="relative pt-1" onMouseLeave={() => setHovered(undefined)}>
                       <div class="pointer-events-none absolute inset-x-0 top-1 bottom-0" aria-hidden="true">
@@ -529,6 +519,30 @@ export default function UsagePage() {
                       <For each={axis()}>{(bar) => <span>{dayLabel(bar.day)}</span>}</For>
                     </div>
                   </div>
+                  <div
+                    class="flex min-h-6 flex-wrap items-baseline gap-x-3 gap-y-0.5 type-meta text-v2-text-text-muted @min-[560px]:hidden"
+                    aria-live="polite"
+                  >
+                    <Show when={hovered() !== undefined && bars()[hovered()!]}>
+                      {(bar) => (
+                        <>
+                          <span class="text-v2-text-text-base [font-weight:600]">{dayRangeLabel(bar())}</span>
+                          <span>
+                            {language.t("secondBrain.usage.day.total")}{" "}
+                            <span class="tabular-nums text-v2-text-text-base">{tokens(bar().total)}</span>
+                          </span>
+                          <span>
+                            {language.t("secondBrain.usage.day.fresh")}{" "}
+                            <span class="tabular-nums text-v2-text-text-base">{tokens(bar().fresh)}</span>
+                          </span>
+                          <span>
+                            {language.t("secondBrain.usage.day.cached")}{" "}
+                            <span class="tabular-nums text-v2-text-text-base">{tokens(bar().cached)}</span>
+                          </span>
+                        </>
+                      )}
+                    </Show>
+                  </div>
                 </section>
 
                 <section
@@ -579,6 +593,11 @@ export default function UsagePage() {
                                         title={item.models.join(", ")}
                                       >
                                         {item.models.join(", ")}
+                                      </p>
+                                    </Show>
+                                    <Show when={item.subagents > 0}>
+                                      <p class="truncate type-caption tabular-nums text-v2-text-text-muted @min-[420px]:hidden">
+                                        {language.t("secondBrain.usage.column.subagents")}: {tokens(item.subagents)}
                                       </p>
                                     </Show>
                                   </div>

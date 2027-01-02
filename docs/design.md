@@ -193,18 +193,21 @@ Use `[font-weight:N]` when a weight must differ from the role.
   under reduced motion, or if the transition can't start within 250ms, the
   page simply changes.
 - **Usage page: a dashboard when wide.** Up to 1400px of page it keeps the
-  1040px column: the total, its make-up and the day chart span it, with the
-  harness table and heaviest threads side by side once the page is 900px
-  wide. From 1400px (a container query, so an open sidebar counts) the column
-  fills the page: the total, chart (192px tall) and harness table stack on
-  the left, and the heaviest threads (up to 12) take their own column on the
-  right (`PageHeader` `column="dashboard"`, `pageDashboardColumnClass`).
-  The header's segmented control picks Today, 7 days, 30 days, All time or
-  Custom; under the header a filter row holds the From/To date fields (Custom
-  only), the Harness and Model selects and a ghost Clear filters button. Each
-  day column is a button that narrows the range to its days. The heaviest
-  threads heading carries an inline Sort select (Most tokens, Highest cost,
-  Most recent).
+  1040px column: a 4-cell KPI card (total tokens, reported cost, cache read
+  share and thread count, two by two below 640px, with the token composition
+  bar and legend docked under a hairline) and the day chart card (with a left
+  y-axis scale, gridline-aligned ticks, zero-day floor ticks and a fixed narrow
+  readout slot below 560px) span it, with the harness table card and heaviest
+  threads card side by side once the page is 900px wide. From 1400px (a
+  container query, so an open sidebar counts) the column fills the page: the
+  KPI card, chart card (192px tall) and harness table card stack on the left,
+  and the heaviest threads card (up to 12) takes its own column on the right
+  (`PageHeader` `column="dashboard"`, `pageDashboardColumnClass`). The header's
+  segmented control picks Today, 7 days, 30 days, All time or Custom; under
+  the header a filter row holds the From/To date fields (Custom only), the
+  Harness and Model selects and a ghost Clear filters button. Each day column
+  is a button that narrows the range to its days. The heaviest threads heading
+  carries an inline Sort select (Most tokens, Highest cost, Most recent).
 - **Project page: one column, a dashboard when wide.** Once the page itself
   is 1400px wide it becomes a dashboard, like a wide notes page: the cover
   runs edge to edge across the page (200px, square, a bottom hairline), the
@@ -534,19 +537,20 @@ Use `[font-weight:N]` when a weight must differ from the role.
   stack and the page scrolls, with the editor at least 600px tall.
 - **Command Centre hub** (`hub-view.tsx`): `/command` is a hub first and a
   chat second, so work can run on its own, and it leads with work in
-  progress. A line with no card names the Command Centre's harness and model
+  progress. A layer-01 status card names the Command Centre's harness and model
   and what is running (agents in Projects, then "N tasks running outside a
   Project" for tasks it delegated without one); Needs you rows (layer-02,
-  warning icon) answer permissions in place; then **At work**, one row per
-  agent running or waiting across Projects (waiting first, newest first):
-  the harness logo on a 28px tile, the harness name, model and Project, the
-  thread title, and on the right (from 760px) the step "text · n of m" with
-  the running dot, or the warning and Needs you, over a 2px progress line; a
-  row opens its thread. **Projects** follow as one row each, split by
-  hairlines with no card: name and outcome, then (from 760px) the next
-  milestone when one is set, the stack of 24px harness-logo tiles (who is
-  working; the Command Centre's first), the state (warning chip, running dot
-  or muted text) and the %. Rows enter with a 40ms stagger. A row opens the Project
+  warning icon) answer permissions in place; then **At work** in a layer-01
+  card, one row per agent running or waiting across Projects (waiting first,
+  newest first): the harness logo on a 28px tile, the harness name, model and
+  Project, the thread title, and on the right (from 760px) the step "text · n
+  of m" with the running dot, or the warning and Needs you, over a 2px
+  progress line; a row opens its thread. **Projects** follow inside a layer-01
+  card as one row each, split by hairlines: name and outcome, then (from
+  760px) the next milestone when one is set, the stack of 24px harness-logo
+  tiles (who is working; the Command Centre's first), the state (warning chip,
+  running dot or muted text) and the % (shown beside the state on narrow
+  widths too). Rows enter with a 40ms stagger. A row opens the Project
   (Back in the page header): the Command Centre's card leads (its logo and
   model, its thread title, "Now:" its current step, its checklist as the
   plan), then a card per agent: the harness logo on a 28px tile, the model as

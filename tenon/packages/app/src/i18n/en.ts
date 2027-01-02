@@ -3503,7 +3503,6 @@ export const dict = {
   "secondBrain.usage.empty.filteredBody": "Pick another harness or model, or clear the filters.",
   "secondBrain.usage.cost": "{{cost}} reported cost",
   "secondBrain.usage.kpi.cost": "Reported cost",
-  "secondBrain.usage.kpi.cacheShare": "Cache reads",
   "secondBrain.usage.kpi.threads": "Threads",
   "secondBrain.usage.kpi.cachedOf": "{{cached}} cached",
   "secondBrain.usage.kind.input": "Input",

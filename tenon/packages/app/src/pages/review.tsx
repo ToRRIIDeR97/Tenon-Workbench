@@ -238,7 +238,7 @@ export default function ReviewPage() {
                         <div
                           data-review-number={cell.key}
                           classList={{
-                            "flex min-w-0 flex-col-reverse gap-0.5 border-v2-border-border-muted px-3.5 py-3 sm:px-4": true,
+                            "flex min-w-0 flex-col-reverse justify-end gap-0.5 border-v2-border-border-muted px-3.5 py-3 sm:px-4": true,
                             "border-l": index() % 2 === 1,
                             "border-t @min-[560px]:border-t-0": index() >= 2,
                             "@min-[560px]:border-l": index() === 2,

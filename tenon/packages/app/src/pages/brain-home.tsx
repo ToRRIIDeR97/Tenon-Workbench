@@ -200,8 +200,15 @@ export default function BrainHomePage() {
                               onClick={() => tenonSessions.session.open(record.session)}
                             >
                               <span class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
-                              <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                                {sessionTitle(record.session.title) || record.session.id}
+                              <span class="flex min-w-0 flex-1 flex-col">
+                                <span class="truncate type-row-title text-v2-text-text-base">
+                                  {sessionTitle(record.session.title) || record.session.id}
+                                </span>
+                                <Show when={record.projectName}>
+                                  <span class="truncate type-meta text-v2-text-text-muted @min-[480px]:hidden">
+                                    {record.projectName}
+                                  </span>
+                                </Show>
                               </span>
                               <Show when={approvals() > 0}>
                                 <span class="shrink-0 rounded-full bg-v2-state-bg-warning px-2.5 py-0.5 type-caption text-v2-state-fg-warning">
@@ -311,8 +318,15 @@ export default function BrainHomePage() {
                                 {value.start || language.t("secondBrain.home.allDay")}
                               </span>
                             </Show>
-                            <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                              {value.title}
+                            <span class="flex min-w-0 flex-1 flex-col">
+                              <span class="truncate type-row-title text-v2-text-text-base">{value.title}</span>
+                              <Show when={project()}>
+                                {(name) => (
+                                  <span class="truncate type-meta text-v2-text-text-muted @min-[480px]:hidden">
+                                    {name()}
+                                  </span>
+                                )}
+                              </Show>
                             </span>
                             <Show when={overdue}>
                               <span class="shrink-0 type-meta text-v2-state-fg-warning">
@@ -394,8 +408,15 @@ export default function BrainHomePage() {
                           class={pageRowClass}
                           onClick={() => tenonSessions.session.open(record.session)}
                         >
-                          <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                            {sessionTitle(record.session.title) || record.session.id}
+                          <span class="flex min-w-0 flex-1 flex-col">
+                            <span class="truncate type-row-title text-v2-text-text-base">
+                              {sessionTitle(record.session.title) || record.session.id}
+                            </span>
+                            <Show when={record.projectName}>
+                              <span class="truncate type-meta text-v2-text-text-muted @min-[480px]:hidden">
+                                {record.projectName}
+                              </span>
+                            </Show>
                           </span>
                           <span class="hidden max-w-36 shrink-0 truncate type-meta text-v2-text-text-muted @min-[480px]:inline">
                             {record.projectName}

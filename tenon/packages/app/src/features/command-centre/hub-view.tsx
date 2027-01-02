@@ -390,7 +390,7 @@ export function CommandHub(props: {
               return (
                 <li
                   data-need={entry.item.requestID}
-                  class="animate-enter flex min-w-0 flex-col gap-2.5 rounded-[var(--v2-radius-lg)] bg-v2-background-bg-layer-02 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center"
+                  class="animate-enter flex min-w-0 flex-col gap-2.5 rounded-[var(--v2-radius-lg)] bg-v2-background-bg-layer-02 px-4 py-3 @min-[560px]:flex-row @min-[560px]:flex-wrap @min-[560px]:items-center"
                 >
                   <div class="flex min-w-0 flex-1 items-start gap-3 @min-[560px]:items-center">
                     <span class="mt-0.5 flex shrink-0 text-v2-state-fg-warning @min-[560px]:mt-0" aria-hidden="true">
@@ -428,7 +428,7 @@ export function CommandHub(props: {
                     </ButtonV2>
                   </div>
                   <Show when={state.failed === entry.item.requestID}>
-                    <p role="alert" class="w-full type-meta text-v2-text-text-critical">
+                    <p role="alert" class="w-full basis-full type-meta text-v2-text-text-critical">
                       {language.t("common.requestFailed")}
                     </p>
                   </Show>

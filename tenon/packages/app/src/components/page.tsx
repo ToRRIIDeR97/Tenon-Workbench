@@ -97,7 +97,6 @@ export function PageSection(
   props: ParentProps<{
     id?: string
     title: string
-    count?: number
     flush?: boolean
     onTitle?: () => void
     actions?: JSX.Element
@@ -117,9 +116,6 @@ export function PageSection(
               <span class="truncate">{props.title}</span>
               <Icon name="chevron-right" size="small" class="shrink-0 text-v2-icon-icon-muted" />
             </button>
-          </Show>
-          <Show when={props.count !== undefined}>
-            <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{props.count}</span>
           </Show>
         </h2>
         {props.actions}
