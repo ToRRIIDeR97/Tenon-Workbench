@@ -8,6 +8,7 @@ import { ViewSwitch } from "@tenon/ui/v2/view-switch"
 import { createEffect, createMemo, createResource, For, Match, on, onCleanup, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { HarnessIcon } from "@/components/harness-icon"
+import { dashboardCardClass } from "@/components/page"
 import { PromptDictationButton } from "@/components/prompt-input/dictation-button"
 import { useBrainProjects, type SidebarController } from "@/components/sidebar/sidebar-controller"
 import { useLanguage } from "@/context/language"
@@ -51,7 +52,6 @@ const HARNESS_NAMES: Record<string, string> = {
   [Harness.CodeTonomy]: Harness.DefaultAgentName,
 }
 const NEEDS_SHOWN = 3
-const CARD = "rounded-[16px] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]"
 
 export function CommandHub(props: {
   ctrl: SidebarController
@@ -301,12 +301,11 @@ export function CommandHub(props: {
     </div>
   )
   const Caption = (caption: { label: string; count?: number; children?: JSX.Element }) => (
-    <div class="flex items-center gap-2">
-      <h3 class="flex items-center gap-1.5 px-1 type-caption text-v2-text-text-muted">
-        {caption.label}
+    <div class="flex min-h-7 items-center gap-2 px-0.5">
+      <h3 class="flex min-w-0 items-baseline gap-2 type-section text-v2-text-text-base">
+        <span class="truncate">{caption.label}</span>
         <Show when={caption.count !== undefined}>
-          <span aria-hidden="true">·</span>
-          <span class="tabular-nums">{caption.count}</span>
+          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{caption.count}</span>
         </Show>
       </h3>
       {caption.children}
@@ -317,14 +316,17 @@ export function CommandHub(props: {
     const who = () => sessionHarness(lead()?.session, Harness.OpenCode)
     const harness = () => who().harness
     return (
-      <section data-component="hub-band" class="flex flex-wrap items-center gap-3 px-1 py-1">
+      <section
+        data-component="hub-band"
+        class={`${dashboardCardClass} flex flex-wrap items-center gap-x-3 gap-y-2.5 px-4 py-3`}
+      >
         <Who
           harness={harness()}
           name={language.t("secondBrain.commandCentre.hub.lead")}
           sub={[harnessName(harness()), modelLabel(who().model, catalogue()[harness()])].filter(Boolean).join(" · ")}
         />
-        <span class="mx-1 h-7 w-px bg-v2-border-border-muted" aria-hidden="true" />
-        <div class="flex min-w-0 flex-1 items-center gap-2 type-body text-v2-text-text-base">
+        <span class="hidden @min-[640px]:block mx-1 h-7 w-px bg-v2-border-border-muted" aria-hidden="true" />
+        <div class="flex min-w-[min(100%,14rem)] flex-1 items-center gap-2 type-body text-v2-text-text-base">
           <Show
             when={totals().agents + totals().tasks > 0}
             fallback={
@@ -360,7 +362,7 @@ export function CommandHub(props: {
         </div>
         <Show when={lead()}>
           {(thread) => (
-            <ButtonV2 variant="ghost" onClick={() => props.open(thread().id)}>
+            <ButtonV2 class="ml-auto" variant="ghost" onClick={() => props.open(thread().id)}>
               {language.t("secondBrain.commandCentre.hub.openThread")}
             </ButtonV2>
           )}
@@ -388,18 +390,20 @@ export function CommandHub(props: {
               return (
                 <li
                   data-need={entry.item.requestID}
-                  class="animate-enter flex min-w-0 flex-wrap items-center gap-3 rounded-[16px] bg-v2-background-bg-layer-02 px-3.5 py-2.5"
+                  class="animate-enter flex min-w-0 flex-col gap-2.5 rounded-[var(--v2-radius-lg)] bg-v2-background-bg-layer-02 px-4 py-3 @min-[560px]:flex-row @min-[560px]:flex-wrap @min-[560px]:items-center"
                 >
-                  <span class="flex shrink-0 text-v2-state-fg-warning" aria-hidden="true">
-                    <Icon name="warning" size="small" />
-                  </span>
-                  <div class="flex min-w-0 flex-[1_1_240px] flex-col">
-                    <span class="truncate type-row-title [font-weight:600] text-v2-text-text-base">
-                      {entry.root.project} › {entry.root.title}
+                  <div class="flex min-w-0 flex-1 items-start gap-3 @min-[560px]:items-center">
+                    <span class="mt-0.5 flex shrink-0 text-v2-state-fg-warning @min-[560px]:mt-0" aria-hidden="true">
+                      <Icon name="warning" size="small" />
                     </span>
-                    <span class="truncate type-meta text-v2-text-text-muted">{asks()}</span>
+                    <div class="flex min-w-0 flex-1 flex-col">
+                      <span class="truncate type-row-title [font-weight:600] text-v2-text-text-base">
+                        {entry.root.project} › {entry.root.title}
+                      </span>
+                      <span class="truncate type-meta text-v2-text-text-muted">{asks()}</span>
+                    </div>
                   </div>
-                  <div class="flex shrink-0 items-center gap-1.5">
+                  <div class="flex shrink-0 flex-wrap items-center gap-1.5 pl-7 @min-[560px]:pl-0">
                     <Show when={entry.permission}>
                       <ButtonV2
                         size="small"
@@ -424,7 +428,7 @@ export function CommandHub(props: {
                     </ButtonV2>
                   </div>
                   <Show when={state.failed === entry.item.requestID}>
-                    <p role="alert" class="w-full type-meta text-v2-text-text-critical">
+                    <p role="alert" class="w-full basis-full type-meta text-v2-text-text-critical">
                       {language.t("common.requestFailed")}
                     </p>
                   </Show>
@@ -531,8 +535,11 @@ export function CommandHub(props: {
               )}
             </For>
           </span>
-          <span class="flex justify-end @[760px]:justify-start">
+          <span class="flex items-center justify-end gap-2 @[760px]:justify-start">
             <StateLabel state={item.card.state} />
+            <span class="text-right type-meta tabular-nums text-v2-text-text-muted @[760px]:hidden">
+              {item.card.progress}%
+            </span>
           </span>
           <span class="hidden text-right type-meta tabular-nums text-v2-text-text-muted @[760px]:block">
             {item.card.progress}%
@@ -543,18 +550,18 @@ export function CommandHub(props: {
   }
 
   const Hub = () => (
-    <div data-component="command-hub" class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3 pb-28 pt-1">
+    <div data-component="command-hub" class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-28 pt-2">
       <Band />
       <Needs />
       <Show when={atWork().length > 0}>
-        <section data-component="hub-at-work" class="flex flex-col gap-1">
+        <section data-component="hub-at-work" class="flex flex-col gap-1.5">
           <Caption label={language.t("secondBrain.commandCentre.hub.atWork")} count={atWork().length} />
-          <ul class="flex flex-col">
+          <ul class={`flex flex-col ${dashboardCardClass} p-1.5`}>
             <For each={atWork()}>{(agent, index) => <AtWorkRow agent={agent} index={index()} />}</For>
           </ul>
         </section>
       </Show>
-      <section class="flex flex-col gap-1">
+      <section class="flex flex-col gap-1.5">
         <Caption label={language.t("secondBrain.commandCentre.hub.projects")} count={cards().length} />
         <Show
           when={cards().length > 0}
@@ -562,7 +569,7 @@ export function CommandHub(props: {
             <p class="px-1 type-body text-v2-text-text-muted">{language.t("secondBrain.commandCentre.hub.empty")}</p>
           }
         >
-          <ul class="flex flex-col">
+          <ul class={`flex flex-col ${dashboardCardClass} p-1.5`}>
             <For each={cardIDs()}>
               {(id, index) => (
                 <Show when={cardByID().get(id)}>{(item) => <ProjectRow card={item()} index={index()} />}</Show>
@@ -594,7 +601,7 @@ export function CommandHub(props: {
     <Show
       when={crew().lead}
       fallback={
-        <section class={`${CARD} px-[18px] py-4 type-body text-v2-text-text-muted`}>
+        <section class={`${dashboardCardClass} px-4 py-4 type-body text-v2-text-text-muted`}>
           {language.t("secondBrain.commandCentre.hub.noLead")}
         </section>
       }
@@ -604,7 +611,10 @@ export function CommandHub(props: {
         const now = () => todoStep(todos())
         const working = () => (value().project ? value().state === "running" : centre.working(value().id))
         return (
-          <section data-component="hub-lead" class={`${CARD} animate-enter flex flex-col gap-3 px-[18px] py-4`}>
+          <section
+            data-component="hub-lead"
+            class={`${dashboardCardClass} animate-enter flex flex-col gap-3 px-4 py-4`}
+          >
             <div class="flex items-center gap-2.5">
               <Who
                 harness={value().harness}
@@ -738,7 +748,7 @@ export function CommandHub(props: {
       <div class="flex min-h-0 flex-col gap-3">
         <Show when={card()}>
           {(value) => (
-            <section class={`${CARD} animate-enter flex flex-col gap-2.5 px-[18px] py-4`}>
+            <section class={`${dashboardCardClass} animate-enter flex flex-col gap-2.5 px-4 py-4`}>
               <div class="flex items-baseline gap-2">
                 <span class="min-w-0 flex-1 truncate type-section text-v2-text-text-base">
                   {value().milestone ?? language.t("secondBrain.commandCentre.hub.noMilestone")}
@@ -750,7 +760,7 @@ export function CommandHub(props: {
             </section>
           )}
         </Show>
-        <section class={`${CARD} animate-enter flex min-h-0 flex-col px-[18px] py-3.5`}>
+        <section class={`${dashboardCardClass} animate-enter flex min-h-0 flex-col px-4 py-3.5`}>
           <span class="pb-1 type-section text-v2-text-text-base">
             {language.t("secondBrain.commandCentre.hub.activity")}
           </span>
@@ -804,7 +814,7 @@ export function CommandHub(props: {
                         )}
                       </Show>
                     </span>
-                    <span class="shrink-0 type-meta text-v2-text-text-faint">{ago(action.at)}</span>
+                    <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">{ago(action.at)}</span>
                   </li>
                 )}
               </For>
@@ -818,7 +828,7 @@ export function CommandHub(props: {
   const AgentPanel = () => {
     const agent = () => crew().agents.find((item) => item.id === state.agent)
     return (
-      <Presence when={!!agent()} class="absolute bottom-3 right-3 top-1 z-20 w-[420px] max-w-[calc(100%-24px)]">
+      <Presence when={!!agent()} class="absolute bottom-20 right-6 top-2 z-20 w-[420px] max-w-[calc(100%-48px)]">
         <Show when={agent()}>
           {(value) => {
             const todos = () => serverSync().session.data.todo[value().id] ?? []
@@ -829,7 +839,7 @@ export function CommandHub(props: {
                 aria-label={value().model ?? harnessName(value().harness)}
                 class="flex h-full flex-col overflow-hidden rounded-[24px] bg-v2-background-bg-floating shadow-[0_0_0_1px_var(--v2-border-border-muted),var(--v2-elevation-floating)]"
               >
-                <div class="flex items-center gap-2.5 px-[18px] pb-3 pt-4">
+                <div class="flex items-center gap-2.5 px-4 pb-3 pt-4">
                   <Who
                     harness={value().harness}
                     name={value().model ?? harnessName(value().harness)}
@@ -843,7 +853,7 @@ export function CommandHub(props: {
                     onClick={() => setState("agent", undefined)}
                   />
                 </div>
-                <div class="flex min-h-0 flex-col gap-4 overflow-y-auto px-[18px] pb-[18px]">
+                <div class="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 pb-4">
                   <div class="flex flex-col gap-1">
                     <span class="type-section text-v2-text-text-base">{value().title}</span>
                     <Show when={value().commandCentre}>
@@ -894,7 +904,7 @@ export function CommandHub(props: {
 
   const ProjectView = () => (
     <div data-component="hub-project" class="relative flex min-h-0 flex-1 flex-col">
-      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-28 pt-1 @[1000px]:grid @[1000px]:grid-cols-[minmax(0,1fr)_380px] @[1000px]:items-start">
+      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-28 pt-2 @[1000px]:grid @[1000px]:grid-cols-[minmax(0,1fr)_380px] @[1000px]:items-start">
         <div class="flex min-w-0 flex-col gap-3">
           <Lead />
           <Show
@@ -955,10 +965,10 @@ export function CommandHub(props: {
           data-component="hub-sheet"
           role="dialog"
           aria-label={language.t("secondBrain.commandCentre.hub.lead")}
-          class="flex max-h-[420px] flex-col overflow-hidden rounded-[24px] bg-v2-background-bg-floating shadow-[0_0_0_1px_var(--v2-border-border-muted),var(--v2-elevation-floating)]"
+          class="flex max-h-[min(420px,50vh)] flex-col overflow-hidden rounded-[24px] bg-v2-background-bg-floating shadow-[0_0_0_1px_var(--v2-border-border-muted),var(--v2-elevation-floating)]"
           onKeyDown={(event) => event.key === "Escape" && setState("sheet", false)}
         >
-          <div class="flex items-center gap-2 px-[18px] pb-2 pt-3">
+          <div class="flex items-center gap-2 px-4 pb-2 pt-3">
             {logo(sessionHarness(lead()?.session, Harness.OpenCode).harness)}
             <span class="min-w-0 flex-1 truncate type-section text-v2-text-text-base">
               {card()
@@ -979,7 +989,7 @@ export function CommandHub(props: {
               onClick={() => setState("sheet", false)}
             />
           </div>
-          <div class="flex min-h-0 flex-col gap-3 overflow-y-auto px-[18px] pb-4">
+          <div class="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4">
             <Show
               when={lead() && (centre.lastAsk() || centre.lastReply())}
               fallback={
@@ -996,9 +1006,7 @@ export function CommandHub(props: {
                 </p>
               </Show>
               <Show when={centre.lastReply()}>
-                <p class="whitespace-pre-wrap text-[14px] leading-[22px] text-v2-text-text-base">
-                  {centre.lastReply()}
-                </p>
+                <p class="whitespace-pre-wrap type-body text-v2-text-text-base">{centre.lastReply()}</p>
               </Show>
             </Show>
             <Show when={centre.error()}>

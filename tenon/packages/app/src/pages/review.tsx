@@ -4,7 +4,14 @@ import { Icon, type IconProps } from "@tenon/ui/v2/icon"
 import { SegmentedControlItemV2, SegmentedControlV2 } from "@tenon/ui/v2/segmented-control-v2"
 import { createMemo, For, Match, Show, Switch, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
-import { PageEmpty, PageFrame, PageHeader, pageDashboardColumnClass } from "@/components/page"
+import {
+  PageEmpty,
+  PageFrame,
+  PageHeader,
+  dashboardCardClass,
+  dashboardKpiGridClass,
+  pageDashboardColumnClass,
+} from "@/components/page"
 import { listRowClass } from "@/components/surface-classes"
 import { useBrainProjects } from "@/components/sidebar/sidebar-controller"
 import { useLanguage } from "@/context/language"
@@ -119,29 +126,29 @@ export default function ReviewPage() {
   const [view, setView] = createStore({ tab: "done" as WeekTab })
 
   const caption = (title: string, count?: number) => (
-    <h2 class="flex items-baseline gap-2 type-label text-v2-text-text-base">
+    <h2 class="flex items-baseline gap-2 px-0.5 type-section text-v2-text-text-base">
       {title}
       <Show when={count !== undefined}>
         <span class="type-meta tabular-nums text-v2-text-text-muted">{count}</span>
       </Show>
     </h2>
   )
-  const card = (children: JSX.Element) => (
-    <div class="rounded-[16px] bg-v2-background-bg-layer-01 p-1.5 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]">
-      {children}
-    </div>
-  )
+  const card = (children: JSX.Element) => <div class={`${dashboardCardClass} flex-1 p-1.5`}>{children}</div>
   const empty = (text: string) => <p class="px-3 py-2 type-meta text-v2-text-text-muted">{text}</p>
   const row = (input: {
     icon: IconProps["name"]
     title: string
     note?: string
     detail?: string
+    tone?: "warning"
     onClick: () => void
   }) => (
     <li>
       <button type="button" class={listRowClass} onClick={input.onClick}>
-        <Icon name={input.icon} class="shrink-0 text-v2-icon-icon-muted" />
+        <Icon
+          name={input.icon}
+          class={`shrink-0 ${input.tone === "warning" ? "text-v2-state-fg-warning" : "text-v2-icon-icon-muted"}`}
+        />
         <span class="min-w-0 flex-1 truncate">{input.title}</span>
         <Show when={input.note}>
           <span class="hidden shrink-0 truncate type-meta text-v2-text-text-muted @min-[560px]:inline">
@@ -224,20 +231,20 @@ export default function ReviewPage() {
                   <dl
                     data-review-numbers
                     aria-label={language.t("secondBrain.review.numbers.label")}
-                    class="m-0 grid grid-cols-2 rounded-[16px] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)] animate-enter @min-[560px]:grid-cols-4"
+                    class={`${dashboardKpiGridClass} animate-enter`}
                   >
                     <For each={numbers()}>
                       {(cell, index) => (
                         <div
                           data-review-number={cell.key}
                           classList={{
-                            "flex min-w-0 flex-col-reverse gap-0.5 border-v2-border-border-muted px-4 py-3": true,
+                            "flex min-w-0 flex-col-reverse justify-end gap-0.5 border-v2-border-border-muted px-3.5 py-3 sm:px-4": true,
                             "border-l": index() % 2 === 1,
                             "border-t @min-[560px]:border-t-0": index() >= 2,
                             "@min-[560px]:border-l": index() === 2,
                           }}
                         >
-                          <dt class="truncate type-caption text-v2-text-text-muted">{cell.label}</dt>
+                          <dt class="type-caption leading-4 text-v2-text-text-muted">{cell.label}</dt>
                           <dd class="m-0 type-display tabular-nums text-v2-text-text-base">
                             <CountUp value={cell.value} />
                           </dd>
@@ -260,6 +267,7 @@ export default function ReviewPage() {
                                 {(task) =>
                                   row({
                                     icon: "warning",
+                                    tone: "warning",
                                     title: task.title,
                                     detail: language.plural(
                                       "secondBrain.review.late",

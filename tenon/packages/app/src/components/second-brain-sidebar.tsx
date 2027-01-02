@@ -114,8 +114,9 @@ export function SecondBrainSidebar() {
     },
   ])
   const phone = createMediaQuery(PHONE_QUERY)
+  const wide = createMediaQuery("(min-width: 768px)")
   const [sheet, setSheet] = createSignal(false)
-  const shown = () => (phone() ? sheet() : layout.sidebar.opened())
+  const shown = () => (phone() ? sheet() : wide() && layout.sidebar.opened())
   const panel = createReveal(shown)
   const body = createMemo<{ mounted: boolean; waited: boolean }>(
     (was) => {
@@ -374,10 +375,10 @@ function RailItem(props: {
 function MissingFolder(props: { ctrl: SidebarController; directory: string }) {
   const language = useLanguage()
   const action =
-    "rounded-full px-2 py-0.5 text-[12px] text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base motion-reduce:transition-none"
+    "rounded-full px-2 py-0.5 type-meta text-v2-text-text-muted transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base motion-reduce:transition-none"
   return (
     <div role="alert" data-sidebar-item="folder-missing" class="flex flex-col gap-1 px-3 py-1">
-      <p class="text-[12px] text-v2-text-text-critical [font-weight:600]">
+      <p class="type-meta text-v2-text-text-critical [font-weight:600]">
         {language.t("secondBrain.sidebar.folderMissing")}
       </p>
       <p class="break-all type-meta text-v2-text-text-muted">

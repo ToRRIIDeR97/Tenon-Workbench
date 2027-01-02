@@ -4,14 +4,21 @@ import { LoaderV2 } from "@tenon/ui/v2/loader-v2"
 import { TooltipV2 } from "@tenon/ui/v2/tooltip-v2"
 import { children, Show, type JSX, type ParentProps } from "solid-js"
 
-export const pagePanelClass = "rounded-[16px] bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
+export const pagePanelClass =
+  "rounded-[var(--v2-radius-lg)] bg-v2-background-bg-base shadow-[0_0_0_1px_var(--v2-border-border-muted)]"
+
+export const dashboardCardClass =
+  "rounded-[var(--v2-radius-lg)] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)]"
+
+export const dashboardKpiGridClass =
+  "m-0 grid grid-cols-2 rounded-[var(--v2-radius-lg)] bg-v2-background-bg-layer-01 shadow-[inset_0_0_0_1px_var(--v2-border-border-muted)] @min-[560px]:grid-cols-4"
 
 export function PageFrame(
   props: ParentProps<{ labelledBy?: string; label?: string; scroll?: boolean; class?: string }>,
 ) {
   return (
     <section
-      class="titlebar-inset-top flex size-full min-h-0 flex-col p-2 pl-0"
+      class="titlebar-inset-top flex size-full min-h-0 flex-col p-2 min-[600px]:pl-0"
       aria-labelledby={props.labelledBy}
       aria-label={props.label}
     >
@@ -41,7 +48,7 @@ export function PageHeader(props: {
 }) {
   return (
     <header
-      class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 px-6 pt-3"
+      class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2.5 px-6 pt-3 pb-2"
       classList={{
         "mx-auto w-full sm:px-10": !!props.column,
         "max-w-[720px]": props.column === "narrow",
@@ -67,29 +74,39 @@ export function PageHeader(props: {
       <Show
         when={!props.crumb}
         fallback={
-          <p id={props.id} class="min-w-0 flex-1 truncate type-control text-v2-text-text-muted">
+          <p id={props.id} class="min-w-[min(100%,11rem)] flex-1 truncate type-control text-v2-text-text-muted">
             {props.title}
           </p>
         }
       >
-        <h1 id={props.id} class="max-w-full min-w-0 flex-1 shrink-0 truncate type-page-title text-v2-text-text-base">
+        <h1
+          id={props.id}
+          class="max-w-full min-w-[min(100%,11rem)] flex-1 shrink-0 truncate type-page-title text-v2-text-text-base"
+        >
           {props.title}
         </h1>
       </Show>
       <Show when={props.actions}>
-        <div class="flex flex-wrap items-center gap-1.5">{props.actions}</div>
+        <div class="flex max-w-full flex-wrap items-center gap-1.5">{props.actions}</div>
       </Show>
     </header>
   )
 }
 
 export function PageSection(
-  props: ParentProps<{ id?: string; title: string; onTitle?: () => void; actions?: JSX.Element; class?: string }>,
+  props: ParentProps<{
+    id?: string
+    title: string
+    flush?: boolean
+    onTitle?: () => void
+    actions?: JSX.Element
+    class?: string
+  }>,
 ) {
   return (
-    <section class={`flex flex-col gap-1 ${props.class ?? ""}`} aria-labelledby={props.id}>
-      <div class="flex h-8 items-center gap-1 pl-3">
-        <h2 id={props.id} class="flex min-w-0 flex-1 type-section text-v2-text-text-base">
+    <section class={`flex flex-col gap-1.5 ${props.class ?? ""}`} aria-labelledby={props.id}>
+      <div class="flex min-h-7 items-center gap-1.5" classList={{ "pl-3": !props.flush, "px-0.5": !!props.flush }}>
+        <h2 id={props.id} class="flex min-w-0 flex-1 items-baseline gap-2 type-section text-v2-text-text-base">
           <Show when={props.onTitle} fallback={<span class="truncate">{props.title}</span>}>
             <button
               type="button"
@@ -137,4 +154,4 @@ export function PageEmpty(
 }
 
 export const pageRowClass =
-  "flex w-full min-w-0 items-center gap-3 rounded-[8px] px-3 py-2 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover active:bg-v2-overlay-simple-overlay-pressed focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
+  "flex w-full min-w-0 items-center gap-3 rounded-[var(--v2-radius-sm)] px-3 py-2 text-left transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover active:bg-v2-overlay-simple-overlay-pressed focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"

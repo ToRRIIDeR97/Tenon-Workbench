@@ -66,23 +66,27 @@ export default function CommandCentrePage() {
           </>
         }
       />
-      <div class="@container flex min-h-0 flex-1 flex-col px-3 pb-3">
+      <div class="@container flex min-h-0 flex-1 flex-col">
         <Switch>
           <Match when={state.view === "workflows"}>
-            <Workflows
-              ctrl={ctrl}
-              started={() => show("board")}
-              run={state.run}
-              selectRun={(run) => setState("run", run)}
-              open={open}
-              showProject={(id) => {
-                setState({ view: "board" })
-                setSearch({ view: undefined, run: undefined, project: id }, { replace: true })
-              }}
-            />
+            <div class="flex min-h-0 flex-1 flex-col px-3 pb-3">
+              <Workflows
+                ctrl={ctrl}
+                started={() => show("board")}
+                run={state.run}
+                selectRun={(run) => setState("run", run)}
+                open={open}
+                showProject={(id) => {
+                  setState({ view: "board" })
+                  setSearch({ view: undefined, run: undefined, project: id }, { replace: true })
+                }}
+              />
+            </div>
           </Match>
           <Match when={state.view === "waiting"}>
-            <AgentHands ctrl={ctrl} queue={queue()} open={open} />
+            <div class="flex min-h-0 flex-1 flex-col px-3 pb-3">
+              <AgentHands ctrl={ctrl} queue={queue()} open={open} />
+            </div>
           </Match>
           <Match when={true}>
             <CommandHub ctrl={ctrl} queue={queue()} open={open} project={project()} selectProject={selectProject} />
