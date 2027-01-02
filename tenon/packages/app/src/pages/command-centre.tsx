@@ -66,7 +66,7 @@ export default function CommandCentrePage() {
           </>
         }
       />
-      <div class="@container flex min-h-0 flex-1 flex-col px-3 pb-3">
+      <div class="@container flex min-h-0 flex-1 flex-col">
         <Switch>
           <Match when={state.view === "workflows"}>
             <Workflows

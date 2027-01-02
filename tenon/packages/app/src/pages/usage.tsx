@@ -8,7 +8,7 @@ import { createMemo, createSignal, For, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createCachedResource } from "@/utils/page-cache"
 import { HarnessIcon } from "@/components/harness-icon"
-import { PageEmpty, PageFrame, PageHeader, pageDashboardColumnClass } from "@/components/page"
+import { PageEmpty, PageFrame, PageHeader, dashboardCardClass, pageDashboardColumnClass } from "@/components/page"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
@@ -41,7 +41,7 @@ const USAGE_SORTS: ReadonlyArray<UsageSort> = ["tokens", "cost", "recent"]
 const DEFAULT_CUSTOM_DAYS = 29
 
 const dateField =
-  "h-8 rounded-full bg-v2-background-bg-base px-3 text-[13px] text-v2-text-text-base outline-none [box-shadow:inset_0_0_0_1px_var(--v2-border-border-base)] focus:[box-shadow:inset_0_0_0_2px_var(--v2-border-border-focus)]"
+  "h-9 min-w-0 rounded-full bg-v2-background-bg-base px-3 type-control text-v2-text-text-base outline-none [box-shadow:inset_0_0_0_1px_var(--v2-border-border-base)] focus:[box-shadow:inset_0_0_0_2px_var(--v2-border-border-focus)]"
 
 const KIND_FILL: Record<TokenKind, string> = {
   input: "var(--v2-background-bg-accent)",
@@ -195,6 +195,14 @@ export default function UsagePage() {
   }
   const emptyBody = () =>
     language.t(filtered() ? "secondBrain.usage.empty.filteredBody" : "secondBrain.usage.empty.rangeBody")
+  const dayRangeLabel = (bar: DayBar) =>
+    bar.day === bar.last ? dayLabel(bar.day) : `${dayLabel(bar.day)} – ${dayLabel(bar.last)}`
+  const cacheShare = () => {
+    const value = summary()
+    const sum = total()
+    if (!value || sum <= 0) return "0%"
+    return `${Math.round((value.totals.cacheRead / sum) * 100)}%`
+  }
   const axis = () => {
     const list = bars()
     const last = list.length - 1
@@ -211,23 +219,26 @@ export default function UsagePage() {
         column="dashboard"
         title={language.t("secondBrain.usage.title")}
         actions={
-          <SegmentedControlV2
-            aria-label={language.t("secondBrain.usage.range.label")}
-            value={range()}
-            onChange={(value) => {
-              const next = USAGE_RANGES.find((item) => item === value)
-              if (next) pickRange(next)
-            }}
-          >
-            <For each={USAGE_RANGES}>
-              {(value) => <SegmentedControlItemV2 value={value}>{rangeLabel(value)}</SegmentedControlItemV2>}
-            </For>
-          </SegmentedControlV2>
+          <div class="max-w-full overflow-x-auto no-scrollbar">
+            <SegmentedControlV2
+              class="[&_button]:px-2.5 @min-[440px]:[&_button]:px-3.5"
+              aria-label={language.t("secondBrain.usage.range.label")}
+              value={range()}
+              onChange={(value) => {
+                const next = USAGE_RANGES.find((item) => item === value)
+                if (next) pickRange(next)
+              }}
+            >
+              <For each={USAGE_RANGES}>
+                {(value) => <SegmentedControlItemV2 value={value}>{rangeLabel(value)}</SegmentedControlItemV2>}
+              </For>
+            </SegmentedControlV2>
+          </div>
         }
       />
       <div
         data-slot="usage-filters"
-        class="mx-auto flex w-full max-w-[1040px] flex-wrap items-center gap-2 px-6 sm:px-10 @min-[1400px]:max-w-none"
+        class="mx-auto flex w-full max-w-[1040px] flex-wrap items-center gap-2 px-6 pt-1 pb-2 sm:px-10 @min-[1400px]:max-w-none"
       >
         <Show when={filter.range === "custom"}>
           <label class="flex items-center gap-1.5 type-meta text-v2-text-text-muted">
@@ -261,7 +272,7 @@ export default function UsagePage() {
             current={harnessOptions().find((option) => option.value === filter.harness)}
             value={(option) => (option.value ? `harness:${option.value}` : "all")}
             label={(option) => option.label}
-            class="!w-48"
+            class="w-full min-w-0 sm:!w-48"
             sameWidth={false}
             onSelect={(option) => {
               if (!option) return
@@ -279,7 +290,7 @@ export default function UsagePage() {
             current={modelOptions().find((option) => option.value === filter.model)}
             value={(option) => (option.value ? `model:${option.value}` : "all")}
             label={(option) => option.label}
-            class="!w-56"
+            class="w-full min-w-0 sm:!w-56"
             sameWidth={false}
             onSelect={(option) => {
               if (!option) return
@@ -340,149 +351,210 @@ export default function UsagePage() {
             >
               <div class="contents @min-[1400px]:flex @min-[1400px]:min-w-0 @min-[1400px]:flex-col @min-[1400px]:gap-6">
                 <section
-                  class="flex flex-col gap-3 @min-[900px]:col-span-2 @min-[1400px]:col-span-1"
+                  class={`${dashboardCardClass} overflow-hidden @min-[900px]:col-span-2 @min-[1400px]:col-span-1`}
                   aria-label={language.t("secondBrain.usage.composition")}
                 >
-                  <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
-                    <p class="flex items-baseline gap-2.5">
-                      <span data-slot="usage-total" class="type-display text-v2-text-text-base tabular-nums">
+                  <dl class="m-0 grid grid-cols-2 @min-[640px]:grid-cols-4">
+                    <div class="flex min-w-0 flex-col gap-0.5 px-3.5 py-3 sm:px-4">
+                      <dd data-slot="usage-total" class="m-0 type-display tabular-nums text-v2-text-text-base">
                         {tokens(total())}
-                      </span>
-                      <span class="type-body text-v2-text-text-muted">{summaryLabel()}</span>
-                    </p>
-                    <div class="text-right type-meta">
-                      <p class="text-v2-text-text-base tabular-nums">
-                        {language.t("secondBrain.usage.cost", { cost: formatCost(value().cost, locale()) })}
-                      </p>
-                      <p class="text-v2-text-text-muted">{language.t("secondBrain.usage.costNote")}</p>
+                      </dd>
+                      <dt class="type-meta leading-4 text-v2-text-text-muted">{summaryLabel()}</dt>
                     </div>
+                    <div class="flex min-w-0 flex-col gap-0.5 border-l border-v2-border-border-muted px-3.5 py-3 sm:px-4">
+                      <dd class="m-0 type-display tabular-nums text-v2-text-text-base">
+                        {formatCost(value().cost, locale())}
+                      </dd>
+                      <dt class="type-meta leading-4 text-v2-text-text-muted">
+                        {language.t("secondBrain.usage.kpi.cost")}
+                      </dt>
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-0.5 border-t border-v2-border-border-muted px-3.5 py-3 sm:px-4 @min-[640px]:border-t-0 @min-[640px]:border-l">
+                      <dd class="m-0 type-display tabular-nums text-v2-text-text-base">{cacheShare()}</dd>
+                      <dt class="type-meta leading-4 text-v2-text-text-muted">
+                        {language.t("secondBrain.usage.kpi.cachedOf", { cached: tokens(value().totals.cacheRead) })}
+                      </dt>
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-0.5 border-t border-l border-v2-border-border-muted px-3.5 py-3 sm:px-4 @min-[640px]:border-t-0">
+                      <dd class="m-0 type-display tabular-nums text-v2-text-text-base">{value().threads}</dd>
+                      <dt class="type-meta leading-4 text-v2-text-text-muted">
+                        {language.t("secondBrain.usage.kpi.threads")}
+                      </dt>
+                    </div>
+                  </dl>
+                  <div class="flex flex-col gap-2.5 border-t border-v2-border-border-muted px-4 py-3">
+                    <div class="flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
+                      <For each={composition(value().totals).filter((part) => part.share > 0)}>
+                        {(part, index) => (
+                          <span
+                            class={`block h-full shrink-0 origin-left ${grow}`}
+                            style={{
+                              width: `max(3px, calc(${part.share * 100}% - 2px))`,
+                              background: KIND_FILL[part.kind],
+                              transform: revealed() ? "scaleX(1)" : "scaleX(0)",
+                              "transition-delay": `${index() * 70 + 120}ms`,
+                            }}
+                          />
+                        )}
+                      </For>
+                    </div>
+                    <ul class="flex flex-wrap gap-x-4 gap-y-1.5 type-meta">
+                      <For each={composition(value().totals)}>
+                        {(part) => (
+                          <li class="flex items-center gap-1.5">
+                            <span class="size-2 shrink-0 rounded-full" style={{ background: KIND_FILL[part.kind] }} />
+                            <span class="text-v2-text-text-muted">{kindLabel(part.kind)}</span>
+                            <span class="text-v2-text-text-base tabular-nums">{tokens(part.value)}</span>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
                   </div>
-                  <div class="flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
-                    <For each={composition(value().totals).filter((part) => part.share > 0)}>
-                      {(part, index) => (
-                        <span
-                          class={`block h-full shrink-0 origin-left ${grow}`}
-                          style={{
-                            width: `max(3px, calc(${part.share * 100}% - 2px))`,
-                            background: KIND_FILL[part.kind],
-                            transform: revealed() ? "scaleX(1)" : "scaleX(0)",
-                            "transition-delay": `${index() * 70 + 120}ms`,
-                          }}
-                        />
-                      )}
-                    </For>
-                  </div>
-                  <ul class="flex flex-wrap gap-x-5 gap-y-1.5 type-meta">
-                    <For each={composition(value().totals)}>
-                      {(part) => (
-                        <li class="flex items-center gap-1.5">
-                          <span class="size-2.5 shrink-0 rounded-[3px]" style={{ background: KIND_FILL[part.kind] }} />
-                          <span class="text-v2-text-text-muted">{kindLabel(part.kind)}</span>
-                          <span class="text-v2-text-text-base tabular-nums">{tokens(part.value)}</span>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
                 </section>
 
                 <section
-                  class="flex flex-col gap-2.5 @min-[900px]:col-span-2 @min-[1400px]:col-span-1"
+                  class={`${dashboardCardClass} flex flex-col gap-3 p-4 sm:p-5 @min-[900px]:col-span-2 @min-[1400px]:col-span-1`}
                   aria-labelledby="usage-by-day"
                 >
                   <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
                     <h2 id="usage-by-day" class="flex-1 type-section text-v2-text-text-base">
                       {language.t("secondBrain.usage.byDay")}
                     </h2>
-                    <span class="flex items-center gap-1.5 type-meta text-v2-text-text-muted">
-                      <span class="size-2.5 rounded-[3px]" style={{ background: KIND_FILL.input }} />
-                      {language.t("secondBrain.usage.day.fresh")}
-                    </span>
-                    <span class="flex items-center gap-1.5 type-meta text-v2-text-text-muted">
-                      <span class="size-2.5 rounded-[3px]" style={{ background: KIND_FILL.cacheRead }} />
-                      {language.t("secondBrain.usage.day.cached")}
-                    </span>
-                  </div>
-                  <div class="relative" onMouseLeave={() => setHovered(undefined)}>
-                    <div class="pointer-events-none absolute inset-0" aria-hidden="true">
-                      <For each={[1 / 3, 2 / 3, 1]}>
-                        {(line) => (
-                          <span
-                            class="absolute inset-x-0 h-px bg-v2-border-border-muted"
-                            style={{ bottom: `${line * 100}%` }}
-                          />
-                        )}
-                      </For>
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span class="flex items-center gap-1.5 type-meta text-v2-text-text-muted">
+                        <span class="size-2 rounded-full" style={{ background: KIND_FILL.input }} />
+                        {language.t("secondBrain.usage.day.fresh")}
+                      </span>
+                      <span class="flex items-center gap-1.5 type-meta text-v2-text-text-muted">
+                        <span class="size-2 rounded-full" style={{ background: KIND_FILL.cacheRead }} />
+                        {language.t("secondBrain.usage.day.cached")}
+                      </span>
                     </div>
-                    <ol
-                      class="relative flex h-32 items-end gap-1 @min-[1400px]:h-48"
-                      aria-label={language.t("secondBrain.usage.byDay")}
-                    >
-                      <For each={bars()}>
-                        {(bar, index) => (
-                          <DayColumn
-                            bar={bar}
-                            index={index()}
-                            max={maxBar()}
-                            revealed={revealed()}
-                            dimmed={hovered() !== undefined && hovered() !== index()}
-                            label={`${dayLabel(bar.day)}: ${tokens(bar.total)}`}
-                            pick={language.t(
-                              bar.day === bar.last ? "secondBrain.usage.day.pickOne" : "secondBrain.usage.day.pickMany",
-                            )}
-                            onHover={() => setHovered(index())}
-                            onPick={() => pickDays(bar)}
-                          />
-                        )}
-                      </For>
-                    </ol>
-                    <Show when={hovered() !== undefined && bars()[hovered()!]}>
-                      {(bar) => (
-                        <div
-                          role="tooltip"
-                          class="pointer-events-none absolute top-0 z-10 w-52 rounded-[14px] bg-v2-background-bg-floating p-3 shadow-[var(--v2-elevation-floating)]"
-                          style={{
-                            left: `clamp(0px, calc(${((hovered()! + 0.5) / bars().length) * 100}% - 104px), calc(100% - 208px))`,
-                          }}
-                        >
-                          <p class="mb-1.5 type-section text-v2-text-text-base">{dayLabel(bar().day)}</p>
-                          <TipRow label={language.t("secondBrain.usage.day.total")} value={tokens(bar().total)} />
-                          <TipRow label={language.t("secondBrain.usage.day.fresh")} value={tokens(bar().fresh)} />
-                          <TipRow label={language.t("secondBrain.usage.day.cached")} value={tokens(bar().cached)} />
-                          <p class="mt-1.5 type-meta text-v2-text-text-faint">
-                            {language.t(
-                              bar().day === bar().last
-                                ? "secondBrain.usage.day.pickOne"
-                                : "secondBrain.usage.day.pickMany",
-                            )}
-                          </p>
-                        </div>
-                      )}
-                    </Show>
                   </div>
-                  <div class="flex justify-between type-meta text-v2-text-text-faint" aria-hidden="true">
-                    <For each={axis()}>{(bar) => <span>{dayLabel(bar.day)}</span>}</For>
+                  <Show when={hovered() !== undefined && bars()[hovered()!]}>
+                    {(bar) => (
+                      <div
+                        class="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[var(--v2-radius-sm)] bg-v2-background-bg-layer-02 px-3 py-2 type-meta @min-[560px]:hidden"
+                        aria-live="polite"
+                      >
+                        <span class="text-v2-text-text-base [font-weight:600]">{dayRangeLabel(bar())}</span>
+                        <span class="text-v2-text-text-muted">
+                          {language.t("secondBrain.usage.day.total")}{" "}
+                          <span class="tabular-nums text-v2-text-text-base">{tokens(bar().total)}</span>
+                        </span>
+                        <span class="text-v2-text-text-muted">
+                          {language.t("secondBrain.usage.day.fresh")}{" "}
+                          <span class="tabular-nums text-v2-text-text-base">{tokens(bar().fresh)}</span>
+                        </span>
+                        <span class="text-v2-text-text-muted">
+                          {language.t("secondBrain.usage.day.cached")}{" "}
+                          <span class="tabular-nums text-v2-text-text-base">{tokens(bar().cached)}</span>
+                        </span>
+                      </div>
+                    )}
+                  </Show>
+                  <div class="grid grid-cols-[auto_minmax(0,1fr)] items-stretch gap-x-3 gap-y-2">
+                    <div
+                      class="flex flex-col justify-between py-0.5 text-right type-caption tabular-nums text-v2-text-text-muted select-none"
+                      aria-hidden="true"
+                    >
+                      <span>{tokens(maxBar())}</span>
+                      <span>{tokens(Math.round((maxBar() * 2) / 3))}</span>
+                      <span>{tokens(Math.round(maxBar() / 3))}</span>
+                      <span>0</span>
+                    </div>
+                    <div class="relative pt-1" onMouseLeave={() => setHovered(undefined)}>
+                      <div class="pointer-events-none absolute inset-x-0 top-1 bottom-0" aria-hidden="true">
+                        <For each={[1 / 3, 2 / 3, 1]}>
+                          {(line) => (
+                            <span
+                              class="absolute inset-x-0 h-px bg-v2-border-border-muted"
+                              style={{ bottom: `${line * 100}%` }}
+                            />
+                          )}
+                        </For>
+                      </div>
+                      <ol
+                        class="relative flex h-32 items-end gap-1 @min-[1400px]:h-48"
+                        aria-label={language.t("secondBrain.usage.byDay")}
+                      >
+                        <For each={bars()}>
+                          {(bar, index) => (
+                            <DayColumn
+                              bar={bar}
+                              index={index()}
+                              max={maxBar()}
+                              revealed={revealed()}
+                              dimmed={hovered() !== undefined && hovered() !== index()}
+                              label={`${dayRangeLabel(bar)}: ${tokens(bar.total)}`}
+                              pick={language.t(
+                                bar.day === bar.last
+                                  ? "secondBrain.usage.day.pickOne"
+                                  : "secondBrain.usage.day.pickMany",
+                              )}
+                              onHover={() => setHovered(index())}
+                              onPick={() => pickDays(bar)}
+                            />
+                          )}
+                        </For>
+                      </ol>
+                      <Show when={hovered() !== undefined && bars()[hovered()!]}>
+                        {(bar) => (
+                          <div
+                            role="tooltip"
+                            class="pointer-events-none absolute top-0 z-10 hidden w-52 rounded-[var(--v2-radius-md)] bg-v2-background-bg-floating p-3 shadow-[0_0_0_1px_var(--v2-border-border-muted),var(--v2-elevation-floating)] @min-[560px]:block"
+                            style={{
+                              left: `clamp(0px, calc(${((hovered()! + 0.5) / bars().length) * 100}% - 104px), calc(100% - 208px))`,
+                            }}
+                          >
+                            <p class="mb-1.5 type-section text-v2-text-text-base">{dayRangeLabel(bar())}</p>
+                            <TipRow label={language.t("secondBrain.usage.day.total")} value={tokens(bar().total)} />
+                            <TipRow label={language.t("secondBrain.usage.day.fresh")} value={tokens(bar().fresh)} />
+                            <TipRow label={language.t("secondBrain.usage.day.cached")} value={tokens(bar().cached)} />
+                            <p class="mt-1.5 type-meta text-v2-text-text-muted">
+                              {language.t(
+                                bar().day === bar().last
+                                  ? "secondBrain.usage.day.pickOne"
+                                  : "secondBrain.usage.day.pickMany",
+                              )}
+                            </p>
+                          </div>
+                        )}
+                      </Show>
+                    </div>
+                    <div
+                      class="col-start-2 flex justify-between type-caption tabular-nums text-v2-text-text-muted"
+                      aria-hidden="true"
+                    >
+                      <For each={axis()}>{(bar) => <span>{dayLabel(bar.day)}</span>}</For>
+                    </div>
                   </div>
                 </section>
 
-                <section class="flex min-w-0 flex-col gap-1.5" aria-labelledby="usage-by-harness">
-                  <h2 id="usage-by-harness" class="type-section text-v2-text-text-base">
-                    {language.t("secondBrain.usage.byHarness")}
-                  </h2>
+                <section
+                  class={`@container ${dashboardCardClass} flex min-w-0 flex-col overflow-hidden`}
+                  aria-labelledby="usage-by-harness"
+                >
+                  <div class="px-4 pt-3.5 pb-2">
+                    <h2 id="usage-by-harness" class="type-section text-v2-text-text-base">
+                      {language.t("secondBrain.usage.byHarness")}
+                    </h2>
+                  </div>
                   <div class="overflow-x-auto">
-                    <table class="w-full min-w-[400px] table-fixed border-collapse type-body-compact">
+                    <table class="w-full table-fixed border-collapse type-body-compact">
                       <thead>
-                        <tr class="border-b border-v2-border-border-muted type-meta text-v2-text-text-muted">
-                          <th class="px-2 py-1.5 text-left font-[inherit]">
+                        <tr class="border-b border-v2-border-border-muted type-caption text-v2-text-text-muted">
+                          <th class="py-1.5 pr-2 pl-4 text-left font-[inherit]">
                             {language.t("secondBrain.usage.column.harness")}
                           </th>
-                          <th class="w-[12%] px-2 py-1.5" aria-hidden="true" />
-                          <th class="w-[68px] px-2 py-1.5 text-right font-[inherit]">
+                          <th class="hidden w-16 px-2 py-1.5 @min-[540px]:table-cell" aria-hidden="true" />
+                          <th class="w-[72px] whitespace-nowrap px-2 py-1.5 text-right font-[inherit]">
                             {language.t("secondBrain.usage.column.tokens")}
                           </th>
-                          <th class="w-[104px] px-2 py-1.5 text-right font-[inherit]">
+                          <th class="hidden w-[104px] whitespace-nowrap px-2 py-1.5 text-right font-[inherit] @min-[420px]:table-cell">
                             {language.t("secondBrain.usage.column.subagents")}
                           </th>
-                          <th class="w-[72px] px-2 py-1.5 text-right font-[inherit]">
+                          <th class="w-[76px] whitespace-nowrap py-1.5 pr-4 pl-2 text-right font-[inherit]">
                             {language.t("secondBrain.usage.column.cost")}
                           </th>
                         </tr>
@@ -490,8 +562,8 @@ export default function UsagePage() {
                       <tbody>
                         <For each={value().harnesses}>
                           {(item) => (
-                            <tr class="border-b border-v2-border-border-muted">
-                              <td class="px-2 py-2.5">
+                            <tr class="border-b border-v2-border-border-muted last:border-b-0">
+                              <td class="min-w-0 py-2.5 pr-2 pl-4">
                                 <div class="flex min-w-0 items-center gap-2">
                                   <HarnessIcon
                                     instance={{ id: item.harness, name: harnessName(item.harness) }}
@@ -512,7 +584,7 @@ export default function UsagePage() {
                                   </div>
                                 </div>
                               </td>
-                              <td class="px-2 py-2.5" aria-hidden="true">
+                              <td class="hidden w-16 px-2 py-2.5 @min-[540px]:table-cell" aria-hidden="true">
                                 <span class="block h-1 overflow-hidden rounded-full bg-v2-background-bg-layer-03">
                                   <span
                                     class={`block h-full origin-left rounded-full bg-v2-background-bg-accent ${grow}`}
@@ -520,10 +592,10 @@ export default function UsagePage() {
                                   />
                                 </span>
                               </td>
-                              <td class="px-2 py-2.5 text-right tabular-nums text-v2-text-text-base">
+                              <td class="whitespace-nowrap px-2 py-2.5 text-right tabular-nums text-v2-text-text-base">
                                 {tokens(item.total)}
                               </td>
-                              <td class="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">
+                              <td class="hidden whitespace-nowrap px-2 py-2.5 text-right tabular-nums @min-[420px]:table-cell">
                                 <Show
                                   when={item.subagents > 0}
                                   fallback={
@@ -542,7 +614,7 @@ export default function UsagePage() {
                                   </Show>
                                 </Show>
                               </td>
-                              <td class="px-2 py-2.5 text-right tabular-nums text-v2-text-text-base">
+                              <td class="whitespace-nowrap py-2.5 pr-4 pl-2 text-right tabular-nums text-v2-text-text-base">
                                 {formatCost(item.cost, locale())}
                               </td>
                             </tr>
@@ -555,18 +627,18 @@ export default function UsagePage() {
               </div>
 
               <section
-                class="flex min-w-0 flex-col gap-1.5 @min-[1400px]:col-start-2 @min-[1400px]:row-start-1"
+                class={`${dashboardCardClass} flex min-w-0 flex-col p-2 sm:p-2.5 @min-[1400px]:col-start-2 @min-[1400px]:row-start-1`}
                 aria-labelledby="usage-heaviest"
               >
-                <div class="flex items-center gap-2">
-                  <h2 id="usage-heaviest" class="flex-1 type-section text-v2-text-text-base">
-                    {language.t("secondBrain.usage.heaviest")}
-                  </h2>
-                  <span class="type-meta text-v2-text-text-muted">
-                    {language.plural("secondBrain.usage.threadCount", value().threads, { count: value().threads })}
-                    {" · "}
-                    {language.t("secondBrain.usage.heaviestNote")}
-                  </span>
+                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2 pt-1.5 pb-2">
+                  <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <h2 id="usage-heaviest" class="type-section text-v2-text-text-base">
+                      {language.t("secondBrain.usage.heaviest")}
+                    </h2>
+                    <span class="type-meta text-v2-text-text-muted">
+                      {language.t("secondBrain.usage.heaviestNote")}
+                    </span>
+                  </div>
                   <SelectV2
                     appearance="inline"
                     data-action="usage-sort"
@@ -644,15 +716,20 @@ function DayColumn(props: {
         onFocus={() => props.onHover()}
         onClick={() => props.onPick()}
       >
-        <span
-          class={`block w-full origin-bottom rounded-t-[4px] ${grow}`}
-          style={{ ...style(props.bar.cached), background: KIND_FILL.cacheRead }}
-        />
-        <span
-          class={`block w-full origin-bottom rounded-b-[2px] ${grow}`}
-          classList={{ "rounded-t-[4px]": props.bar.cached === 0 }}
-          style={{ ...style(props.bar.fresh), background: KIND_FILL.input }}
-        />
+        <Show
+          when={props.bar.total > 0}
+          fallback={<span class="block h-[2px] w-full rounded-full bg-v2-border-border-muted" aria-hidden="true" />}
+        >
+          <span
+            class={`block w-full origin-bottom rounded-t-[4px] ${grow}`}
+            style={{ ...style(props.bar.cached), background: KIND_FILL.cacheRead }}
+          />
+          <span
+            class={`block w-full origin-bottom rounded-b-[2px] ${grow}`}
+            classList={{ "rounded-t-[4px]": props.bar.cached === 0 }}
+            style={{ ...style(props.bar.fresh), background: KIND_FILL.input }}
+          />
+        </Show>
       </button>
     </li>
   )
@@ -675,10 +752,10 @@ function ThreadRow(props: {
       .join(" · ")
   return (
     <li class="flex flex-col">
-      <div class="-mx-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[10px] px-2.5 py-2 transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover motion-reduce:transition-none">
+      <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[var(--v2-radius-sm)] px-2.5 py-2 transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover motion-reduce:transition-none">
         <button
           type="button"
-          class="min-w-0 rounded-[6px] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
+          class="min-w-0 rounded-[var(--v2-radius-sm)] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
           title={language.t("secondBrain.usage.openThread")}
           onClick={() => props.onOpen(props.thread.id)}
         >

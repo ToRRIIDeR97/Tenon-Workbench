@@ -15,7 +15,7 @@ import { usePlatform } from "@/context/platform"
 import { useServerSDK } from "@/context/server-sdk"
 import { useCommand } from "@/context/command"
 import { useDialog } from "@tenon/ui/context/dialog"
-import { PageEmpty, PageFrame, PageSection, pageRowClass } from "@/components/page"
+import { PageEmpty, PageFrame, PageSection, dashboardCardClass, pageRowClass } from "@/components/page"
 import { eventCoversDay, localDateKey } from "@/features/second-brain/calendar-domain"
 import { createCalendarResource } from "@/features/second-brain/calendar-cache"
 import { TaskCheck } from "@/features/second-brain/calendar-peek"
@@ -146,7 +146,7 @@ export default function BrainHomePage() {
       <h1 id="brain-home-title" class="sr-only">
         {language.t("secondBrain.home.title")}
       </h1>
-      <div class="flex h-14 items-center gap-2 px-4">
+      <div class="flex min-h-14 items-center gap-2 px-6 pt-3 pb-1">
         <span class="flex-1" />
         <TooltipV2
           value={<KeybindV2 keys={command.keybindParts("project.open")} variant="neutral" />}
@@ -173,11 +173,53 @@ export default function BrainHomePage() {
           </PageEmpty>
         }
       >
-        <div class="@container">
-          <div
-            class={`mx-auto flex ${NEW_SESSION_CONTENT_WIDTH} flex-col gap-[clamp(24px,4vh,48px)] px-6 pb-12 pt-[12vh]`}
-          >
-            <HomeComposer directory={directory()} />
+        <div class="@container px-4 sm:px-6">
+          <div class={`mx-auto flex ${NEW_SESSION_CONTENT_WIDTH} flex-col gap-6 pb-12 pt-[clamp(16px,5vh,56px)]`}>
+            <div class="flex flex-col">
+              <HomeComposer directory={directory()} />
+
+              <Reveal open={runningSessions().length > 0}>
+                <PageSection
+                  class="pt-6"
+                  flush
+                  id="brain-home-running"
+                  title={language.t("secondBrain.home.running")}
+                  onTitle={() => navigate("/command")}
+                >
+                  <ul class={`flex flex-col ${dashboardCardClass} p-1.5`}>
+                    <For each={runningSessions()}>
+                      {(record) => {
+                        const approvals = () =>
+                          tenonHome.server.focusedSync().session.data.permission[record.session.id]?.length ?? 0
+                        const enter = freshRun(record.session.id)
+                        return (
+                          <li class={enter ? "animate-enter" : undefined}>
+                            <button
+                              type="button"
+                              class={pageRowClass}
+                              onClick={() => tenonSessions.session.open(record.session)}
+                            >
+                              <span class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
+                              <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
+                                {sessionTitle(record.session.title) || record.session.id}
+                              </span>
+                              <Show when={approvals() > 0}>
+                                <span class="shrink-0 rounded-full bg-v2-state-bg-warning px-2.5 py-0.5 type-caption text-v2-state-fg-warning">
+                                  {language.t("secondBrain.activity.approvals", { count: approvals() })}
+                                </span>
+                              </Show>
+                              <span class="hidden max-w-36 shrink-0 truncate type-meta text-v2-text-text-muted @min-[480px]:inline">
+                                {record.projectName}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      }}
+                    </For>
+                  </ul>
+                </PageSection>
+              </Reveal>
+            </div>
 
             <RevealShow when={!!(projects.failed() || calendar.error())}>
               {() => (
@@ -220,54 +262,14 @@ export default function BrainHomePage() {
               </section>
             </Show>
 
-            <Reveal open={runningSessions().length > 0} class="-mt-8">
-              <PageSection
-                class="pt-8"
-                id="brain-home-running"
-                title={language.t("secondBrain.home.running")}
-                onTitle={() => navigate("/command")}
-              >
-                <ul class="flex flex-col">
-                  <For each={runningSessions()}>
-                    {(record) => {
-                      const approvals = () =>
-                        tenonHome.server.focusedSync().session.data.permission[record.session.id]?.length ?? 0
-                      const enter = freshRun(record.session.id)
-                      return (
-                        <li class={enter ? "animate-enter" : undefined}>
-                          <button
-                            type="button"
-                            class={pageRowClass}
-                            onClick={() => tenonSessions.session.open(record.session)}
-                          >
-                            <span class="size-2 shrink-0 rounded-full bg-v2-icon-icon-accent running-pulse" />
-                            <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
-                              {sessionTitle(record.session.title) || record.session.id}
-                            </span>
-                            <Show when={approvals() > 0}>
-                              <span class="shrink-0 rounded-full bg-v2-state-bg-warning px-2 py-0.5 type-caption text-v2-state-fg-warning">
-                                {language.t("secondBrain.activity.approvals", { count: approvals() })}
-                              </span>
-                            </Show>
-                            <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
-                              {record.projectName}
-                            </span>
-                          </button>
-                        </li>
-                      )
-                    }}
-                  </For>
-                </ul>
-              </PageSection>
-            </Reveal>
-
             <Show when={calendar.snapshot()}>
               <PageSection
+                flush
                 id="brain-home-today"
                 title={language.t("secondBrain.home.today")}
                 onTitle={() => navigate("/calendar")}
               >
-                <ul class="flex flex-col">
+                <ul class={`flex flex-col ${dashboardCardClass} p-1.5`}>
                   <For
                     each={todayItems()}
                     fallback={
@@ -287,46 +289,44 @@ export default function BrainHomePage() {
                       const overdue = item.kind === "task" && item.overdue
                       const project = () => (value.projectId ? projectNames().get(value.projectId) : undefined)
                       return (
-                        <li class="relative">
+                        <li class="flex min-w-0 items-center rounded-[var(--v2-radius-sm)] transition-colors duration-short ease-standard hover:bg-v2-overlay-simple-overlay-hover">
+                          <Show when={item.kind === "task" && item.value}>
+                            {(task) => (
+                              <span class="flex w-15 shrink-0 items-center pl-3">
+                                <TaskCheck small task={task()} onToggle={tasks.toggle} />
+                              </span>
+                            )}
+                          </Show>
                           <button
                             type="button"
-                            class={pageRowClass}
+                            class="flex min-w-0 flex-1 items-center gap-3 rounded-[var(--v2-radius-sm)] px-3 py-2 text-left transition-colors duration-short ease-standard active:bg-v2-overlay-simple-overlay-pressed focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-v2-border-border-focus motion-reduce:transition-none"
                             onClick={() =>
                               navigate(
                                 `/calendar?${item.kind === "task" ? "view=tasks&task" : "event"}=${encodeURIComponent(item.value.id)}`,
                               )
                             }
                           >
-                            <span class="flex w-12 shrink-0">
-                              <Show when={item.kind === "event"}>
-                                <span class="type-meta tabular-nums text-v2-text-text-muted">
-                                  {value.start || language.t("secondBrain.home.allDay")}
-                                </span>
-                              </Show>
-                            </span>
+                            <Show when={item.kind === "event"}>
+                              <span class="w-12 shrink-0 type-meta tabular-nums text-v2-text-text-muted">
+                                {value.start || language.t("secondBrain.home.allDay")}
+                              </span>
+                            </Show>
                             <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
                               {value.title}
                             </span>
                             <Show when={overdue}>
-                              <span class="shrink-0 type-meta text-v2-state-fg-danger">
+                              <span class="shrink-0 type-meta text-v2-state-fg-warning">
                                 {language.t("secondBrain.tasks.overdue")}
                               </span>
                             </Show>
                             <Show when={project()}>
                               {(name) => (
-                                <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
+                                <span class="hidden max-w-36 shrink-0 truncate type-meta text-v2-text-text-muted @min-[480px]:inline">
                                   {name()}
                                 </span>
                               )}
                             </Show>
                           </button>
-                          <Show when={item.kind === "task" && item.value}>
-                            {(task) => (
-                              <span class="absolute inset-y-0 left-3 flex w-12 items-center">
-                                <TaskCheck small task={task()} onToggle={tasks.toggle} />
-                              </span>
-                            )}
-                          </Show>
                         </li>
                       )
                     }}
@@ -347,26 +347,26 @@ export default function BrainHomePage() {
             </Show>
 
             <Show when={usageReports().length > 0}>
-              <PageSection id="brain-home-usage" title={language.t("secondBrain.home.usage")}>
-                <ul class="flex flex-col">
+              <PageSection flush id="brain-home-usage" title={language.t("secondBrain.home.usage")}>
+                <ul class={`flex flex-col ${dashboardCardClass} p-1.5`}>
                   <For each={usageReports()}>
                     {(report) => {
                       const window = () => fullestWindow(report)
                       return (
                         <Show when={window()}>
                           {(fullest) => (
-                            <li class="flex min-w-0 items-center gap-3 px-3 py-2">
-                              <span class="flex w-36 shrink-0 items-center gap-2 type-row-title text-v2-text-text-base">
+                            <li class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 @min-[520px]:flex-nowrap">
+                              <span class="flex min-w-0 flex-1 items-center gap-2 type-row-title text-v2-text-text-base @min-[520px]:w-36 @min-[520px]:flex-none">
                                 <HarnessIcon
                                   instance={{ id: report.instanceID, name: harnessName(report.instanceID) }}
                                 />
                                 <span class="min-w-0 truncate">{harnessName(report.instanceID)}</span>
                               </span>
-                              <span class="w-16 shrink-0 truncate type-meta text-v2-text-text-muted">
+                              <span class="shrink-0 truncate type-meta text-v2-text-text-muted @min-[520px]:w-16">
                                 {fullest().label}
                               </span>
                               <Meter
-                                class="flex-1"
+                                class="order-last basis-full @min-[520px]:order-none @min-[520px]:basis-auto @min-[520px]:flex-1"
                                 value={fullest().usedPercent}
                                 label={`${harnessName(report.instanceID)} ${fullest().label}`}
                               />
@@ -384,8 +384,8 @@ export default function BrainHomePage() {
             </Show>
 
             <Show when={resumeSessions().length > 0}>
-              <PageSection id="brain-home-resume" title={language.t("secondBrain.home.resume")}>
-                <ul class="flex flex-col">
+              <PageSection flush id="brain-home-resume" title={language.t("secondBrain.home.resume")}>
+                <ul class={`flex flex-col ${dashboardCardClass} p-1.5`}>
                   <For each={resumeSessions()}>
                     {(record) => (
                       <li>
@@ -397,10 +397,10 @@ export default function BrainHomePage() {
                           <span class="min-w-0 flex-1 truncate type-row-title text-v2-text-text-base">
                             {sessionTitle(record.session.title) || record.session.id}
                           </span>
-                          <span class="max-w-40 shrink-0 truncate type-meta text-v2-text-text-muted">
+                          <span class="hidden max-w-36 shrink-0 truncate type-meta text-v2-text-text-muted @min-[480px]:inline">
                             {record.projectName}
                           </span>
-                          <span class="shrink-0 type-meta text-v2-text-text-muted">
+                          <span class="shrink-0 type-meta tabular-nums text-v2-text-text-muted">
                             {getRelativeTime(new Date(record.session.time.updated).toISOString(), language.t)}
                           </span>
                         </button>
@@ -413,11 +413,12 @@ export default function BrainHomePage() {
 
             <Show when={activeProjects().length > 0}>
               <PageSection
+                flush
                 id="brain-home-projects"
                 title={language.t("secondBrain.home.projects")}
                 onTitle={() => navigate("/projects")}
               >
-                <ul class="flex flex-col">
+                <ul class={`flex flex-col ${dashboardCardClass} p-1.5`}>
                   <For each={activeProjects()}>
                     {(project) => (
                       <li>
